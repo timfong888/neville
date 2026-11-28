@@ -446,9 +446,19 @@ describe("belief-style titles (issue 305)", () => {
     expect(splitTitle("x\nTitle: Send to hello@example.com now").title).toBeNull();
   });
 
-  it("AT-5: Title instruction describes belief-style with fulfilled-present-fact examples", () => {
+  it("Title instruction describes belief-style with fulfilled-present-fact examples", () => {
     expect(SYSTEM).toMatch(/core identity|desire or assumption|fulfilled present fact/i);
     expect(SYSTEM).toMatch(/I am enough|Wealth comes to me/i);
+  });
+
+  it("AT-5 (305): splitTitle is idempotent — same model output twice gives the same stored title", () => {
+    // Record the same script twice; the title must be identical both times.
+    const script = "You are calm and confident.\nTitle: I am confident\nIt is done.";
+    const r1 = splitTitle(script);
+    const r2 = splitTitle(script);
+    expect(r1.title).toBe("I am confident");
+    expect(r1.title).toBe(r2.title);
+    expect(r1.script).toBe(r2.script);
   });
 });
 
