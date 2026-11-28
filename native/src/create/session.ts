@@ -157,7 +157,7 @@ async function generate(variant: number): Promise<void> {
       asked = { ...wish, speedStep, cadenceStep };
       const voice = resolveVoice(r.voiceId);
       const made: Made = {
-        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? displayTitle(toYouStatement(wish.want))),
+        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
         lines: r.lines,
         note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
         recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
@@ -182,13 +182,15 @@ async function generate(variant: number): Promise<void> {
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
       const how = canSpeak() ? "in your device's own voice" : "to read";
       const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+      const gateBlock = e instanceof ApiError && e.code === "content_policy";
       const made: Made = {
         title: FALLBACK_TITLE,
         lines: written ?? neutralScript(wish.name.trim()),
-        note: `${why} Here is ${written ? "your script" : "a general version"} ${how}.`,
+        note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
         recording: null,
         attemptId,
         ...(support ? { supportCode: support } : {}),
+        ...(gateBlock ? { gateBlock: true as const } : {}),
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });

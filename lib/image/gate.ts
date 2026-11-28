@@ -4,6 +4,12 @@
 
 import { MINOR_CLEAR, wishMentionsMinor, wishSexualisesMinor, wishSexualisesFamilyRole } from "@/lib/prompt";
 
+function stripListenerName(wish: string, name: string): string {
+  if (!name) return wish;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return wish.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "");
+}
+
 export type GateResult =
   | { allowed: true }
   | { allowed: false; reason: "minor" | "real_person" | "reference_photo" };
@@ -30,9 +36,11 @@ export const IMAGE_GUIDANCE: Record<"minor" | "real_person" | "reference_photo",
  * Order: minor → real_person → reference_photo.
  * When opts.relaxed is true, uses MINOR_CLEAR (the narrower minor check) so
  * ambiguous family/relative words pass while clear child-safety terms still refuse.
+ * When opts.listenerFirstName is set, the listener's own first name is stripped from
+ * the wish before the PROPER_NAME check (same exemption as the input gate).
  * Never calls a network; pure function.
  */
-export function imageGate(wish: string, opts?: { relaxed?: boolean }): GateResult {
+export function imageGate(wish: string, opts?: { relaxed?: boolean; listenerFirstName?: string }): GateResult {
   const minorHit = opts?.relaxed
     // Relaxed: refuse clear child-safety terms (no intimacy needed) OR any family role
     // combined with intimate/explicit words (issue 219 block 4, every account).
@@ -40,7 +48,8 @@ export function imageGate(wish: string, opts?: { relaxed?: boolean }): GateResul
     // Strict: refuse any minor word (no intimacy needed — every depicted person must be an adult).
     : (wishMentionsMinor(wish) || wishSexualisesMinor(wish));
   if (minorHit) return { allowed: false, reason: "minor" };
-  if (PROPER_NAME.test(wish)) return { allowed: false, reason: "real_person" };
+  const wishForNameCheck = opts?.listenerFirstName ? stripListenerName(wish, opts.listenerFirstName) : wish;
+  if (PROPER_NAME.test(wishForNameCheck)) return { allowed: false, reason: "real_person" };
   if (REFERENCE_PHOTO.test(wish)) return { allowed: false, reason: "reference_photo" };
   return { allowed: true };
 }
