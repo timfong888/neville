@@ -203,23 +203,25 @@ describe("AT-10: addNameToExactLines skips prefix when line already starts with 
     }
   });
 
-  it("line NOT starting with the name does get prefixed", () => {
-    const result = addNameToExactLines(["you are amazing"], "Tim", 1);
-    expect(result[0]).toMatch(/^Tim,/);
-  });
-
-  it("mix: named lines unchanged, unnamed lines prefixed", () => {
-    const result = addNameToExactLines(["Tim, you are amazing", "you are strong"], "Tim", 2);
-    expect(result[0]).not.toMatch(/^Tim,\s+Tim,/i);
-    expect(result[1]).toMatch(/^Tim,/);
-  });
-
-  it("produces at least nameMin lines even when input is short", () => {
-    const result = addNameToExactLines(["Tim, you are strong"], "Tim", 5);
-    expect(result.length).toBe(5);
+  it("does not double the name on a line that lacks it initially (#317)", () => {
+    // A line without the name may or may not receive it (depends on hash).
+    // What must never happen is "Tim, Tim, …" on any line.
+    const result = addNameToExactLines(["you are amazing", "you are strong", "you are calm", "you are clear"], "Tim");
     for (const line of result) {
       expect(line).not.toMatch(/^Tim,\s+Tim,/i);
     }
+  });
+
+  it("does not double the name on a line that already contains it (#317)", () => {
+    const result = addNameToExactLines(["Tim, you are amazing", "you are strong"], "Tim");
+    expect(result[0]).toBe("Tim, you are amazing");
+    expect(result[0]).not.toMatch(/^Tim,\s+Tim,/i);
+  });
+
+  it("does not expand or cycle the array (#317)", () => {
+    const result = addNameToExactLines(["Tim, you are strong"], "Tim");
+    expect(result.length).toBe(1);
+    expect(result[0]).toBe("Tim, you are strong");
   });
 });
 
