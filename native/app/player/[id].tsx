@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-nati
 import { useLocalSearchParams } from "expo-router";
 import { lineForProgress } from "@/lib/create";
 import { lineStarts as charLineStarts } from "@/lib/audio";
-import { activePhrase, MAX_PHRASE_WORDS, progressWithinLine } from "@/lib/phraseBox";
+import { currentLineText } from "@/lib/phraseBox";
 import { displayTitle } from "@/lib/script";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
@@ -139,16 +139,8 @@ export default function Player() {
     if (l !== null) lastLineRef.current = l;
   }
   const currentLine: number | null = mine && phase !== "idle" ? lastLineRef.current : null;
-  const currentPhrase: string | null = (() => {
-    if (currentLine === null) return null;
-    const lineText = item.lines[currentLine] ?? "";
-    if (!lineText.trim()) return null;
-    // Show whole line (which is a short phrase in new recordings per issue 306).
-    // Fall back to phrase-splitting for old recordings with long lines.
-    if (lineText.trim().split(/\s+/).length <= MAX_PHRASE_WORDS) return lineText;
-    const lineProg = progressWithinLine(currentLine, starts, np.progress);
-    return activePhrase(lineText, lineProg);
-  })();
+  const currentPhrase: string | null =
+    currentLine !== null ? currentLineText(item.lines, currentLine) : null;
   const busy = mine && np.status === "preparing";
   const rawNote = mine && np.status === "idle" ? np.note : "";
   const note = rawNote === "Finished." ? "Session complete." : rawNote;
