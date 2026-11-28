@@ -819,4 +819,11 @@ describe("phrase-level line contract (issue 306)", () => {
   it("AT-10: MAX_PHRASE_WORDS is exported from lib/prompt and equals 9", () => {
     expect(MAX_PHRASE_WORDS).toBe(9);
   });
+
+  it("AT-11 (306): splits at subject/predicate boundary before an opening adverb", () => {
+    const result = splitPhraseLines(["Tim, young attractive single women instinctively want to be near you."]);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toBe("Tim, young attractive single women");
+    expect(result[1]).toBe("instinctively want to be near you.");
+  });
 });

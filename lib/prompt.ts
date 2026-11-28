@@ -606,6 +606,25 @@ export function checkPhraseLines(lines: string[], maxWords = MAX_PHRASE_WORDS): 
  */
 export function splitPhraseLines(lines: string[], maxWords = MAX_PHRASE_WORDS): string[] {
   const CONJS = new Set(["and", "as", "while", "then", "but", "or", "so"]);
+  // Common verbs that open a predicate clause (subject/predicate boundary detection).
+  const SUBJ_PRED_VERBS = new Set([
+    "is","are","was","were","be","been",
+    "want","wants","wanted","feel","feels","felt",
+    "know","knows","knew","seem","seems","seemed",
+    "appear","appears","appeared","become","becomes","became",
+    "get","gets","got","make","makes","made",
+    "have","has","had","go","goes","went",
+    "come","comes","came","look","looks","looked",
+    "move","moves","moved","take","takes","took",
+    "find","finds","found","see","sees","saw",
+    "hear","hears","heard","need","needs","needed",
+    "love","loves","loved","like","likes","liked",
+    "draw","draws","drawn","pull","pulls","pulled",
+    "trust","trusts","trusted","choose","chooses","chose",
+    "believe","believes","believed","understand","understands","understood",
+    "walk","walks","walked","run","runs","ran",
+    "begin","begins","began","start","starts","started",
+  ]);
   const result: string[] = [];
   for (const line of lines) {
     const words = line.trim().split(/\s+/).filter(Boolean);
@@ -614,14 +633,28 @@ export function splitPhraseLines(lines: string[], maxWords = MAX_PHRASE_WORDS): 
     while (remaining.length > maxWords) {
       const window = remaining.slice(0, maxWords);
       let cut = -1;
-      // Prefer the last comma within the window.
-      for (let i = window.length - 1; i >= 1; i--) {
+      // 1. Last comma that leaves ≥ 3 words on the left (avoid name-address comma at position 0).
+      for (let i = window.length - 1; i >= 3; i--) {
         if (window[i - 1].endsWith(",")) { cut = i; break; }
       }
-      // Fall back to the last conjunction.
+      // 2. Last conjunction.
       if (cut < 0) {
         for (let i = window.length - 1; i >= 2; i--) {
           if (CONJS.has(window[i - 1].toLowerCase())) { cut = i - 1; break; }
+        }
+      }
+      // 3. Subject/predicate boundary: first -ly adverb or verb that opens the predicate.
+      //    Scan from i=3 (left ≥ 3 words) to window.length-3 (right ≥ 3 words within window).
+      //    Among candidates, prefer the split closest to the midpoint of the full remaining line.
+      if (cut < 0) {
+        const mid = remaining.length / 2;
+        let bestDist = Infinity;
+        for (let i = 3; i <= window.length - 3; i++) {
+          const w = window[i].replace(/[.,!?;:'"—]+$/, "").toLowerCase();
+          if (w.endsWith("ly") || SUBJ_PRED_VERBS.has(w)) {
+            const dist = Math.abs(i - mid);
+            if (dist < bestDist) { cut = i; bestDist = dist; }
+          }
         }
       }
       if (cut <= 0) cut = maxWords;
