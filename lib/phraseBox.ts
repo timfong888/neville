@@ -60,4 +60,18 @@ export function progressWithinLine(lineIdx: number, lineStarts: number[], progre
   return Math.max(0, Math.min(1, (progress - lineStart) / span));
 }
 
+/** Text alignment for the phrase box — always centred. */
+export const PHRASE_TEXT_ALIGN = "center" as const;
+
+/**
+ * Returns the full text of `lines[lineIdx]`, or null if the index is out of
+ * range or the line is blank. Display logic calls this instead of splitting
+ * into sub-phrases so the whole line is shown at once, timed by lineStarts.
+ */
+export function currentLineText(lines: string[], lineIdx: number): string | null {
+  const text = lines[lineIdx];
+  if (text === undefined) return null;
+  return text.trim() || null;
+}
+
 export { PAUSE_DEFAULTS };

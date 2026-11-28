@@ -8,8 +8,8 @@ import { CREDITS } from "@/lib/credits";
 // AT-265-1: when a name is set the LLM uses it at least 5 times AND "you" throughout.
 // The system prompt encodes this rule; we verify the instruction rather than calling the LLM.
 describe("AT-265-1: with a name, scripts use name ≥5 times AND 'you' throughout", () => {
-  it("system prompt instructs 5–8 name uses across the script", () => {
-    expect(SYSTEM).toMatch(/use it 5 to 8 times across the script/);
+  it("system prompt instructs sparse natural name use (~1 in 4 lines) (#317)", () => {
+    expect(SYSTEM).toMatch(/one line in four/);
   });
   it("system prompt keeps 'you' throughout — name does not replace it", () => {
     // Both instructions appear: name uses AND "you are/have/see/feel".

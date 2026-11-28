@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Platform, StyleSheet, View } from "react-native";
-import { PHRASE_BOX_MIN_HEIGHT } from "@/lib/phraseBox";
+import { PHRASE_BOX_MIN_HEIGHT, PHRASE_TEXT_ALIGN } from "@/lib/phraseBox";
 import { colors, radius, space } from "../theme";
 
 export { PHRASE_BOX_MIN_HEIGHT };
@@ -68,5 +68,6 @@ const s = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "500",
+    textAlign: PHRASE_TEXT_ALIGN,
   },
 });
