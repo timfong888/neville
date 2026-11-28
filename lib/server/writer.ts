@@ -344,12 +344,15 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
-      const lines = parts
+      const rawAdultLines = parts
         ? cleanLines(parts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords })
         : null;
+      // One-pass phrase repair: same contract as writeScript.
+      const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
+        // Gate order is unchanged: output gate runs on the phrase-repaired lines.
         const verdict = classifyScript(lines);
         if (verdict.verdict === "refuse") {
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));

@@ -385,16 +385,20 @@ export function exactLines(want: string, name?: string): { lines: string[]; refr
   // Apply present-tense rewrite then second-person transform per #282/#255.
   const transformed = toUse.map((s) => firstToSecond(rewriteWant(s)));
 
+  // Verbatim phrase contract: split long sentences at clause boundaries.
+  // Words are only rearranged, never dropped; joined phrases equal the input.
+  const phraseTransformed = splitPhraseLines(transformed);
+
   if (!name) {
     let refrain = transformed[0] ?? raw;
     for (const s of transformed) if (s.length >= refrain.length) refrain = s;
     if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
-    return { lines: transformed, refrain };
+    return { lines: phraseTransformed, refrain };
   }
 
-  const withName = addNameToExactLines(transformed, name);
+  const withName = addNameToExactLines(phraseTransformed, name);
 
-  // Refrain uses the transformed sentence without name prefix so it loops cleanly.
+  // Refrain uses the original transformed sentence (without phrase splits) so it loops cleanly.
   let refrain = transformed[0] ?? "";
   for (const s of transformed) if (s.length >= refrain.length) refrain = s;
   if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;

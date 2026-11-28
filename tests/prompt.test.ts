@@ -500,6 +500,15 @@ describe("exactLines (#229)", () => {
     const { lines } = exactLines("I want a house.");
     expect(lines[0]).toBe("You have a house.");
   });
+  it("AT-9 (scope 306): verbatim path splits long typed sentences into phrases; joined lines equal transformed input", () => {
+    // 10-word sentence after transform — exceeds MAX_PHRASE_WORDS=9; must be split
+    const { lines } = exactLines("I want to feel calm and deeply at ease in every moment.");
+    for (const l of lines) {
+      expect(l.trim().split(/\s+/).length, `line too long: "${l}"`).toBeLessThanOrEqual(MAX_PHRASE_WORDS);
+    }
+    // Joining the split lines must equal the full transformed sentence (verbatim invariant)
+    expect(lines.join(" ")).toBe("You feel calm and deeply at ease in every moment.");
+  });
 });
 
 describe("firstToSecond (#255)", () => {
