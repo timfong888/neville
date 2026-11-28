@@ -41,6 +41,15 @@ function visitor(req: Request): string {
   );
 }
 
+/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
+function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
+  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
+  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
+  r.headers.set("X-Attempt-Id", attemptId);
+  r.headers.set("X-Support-Code", supportCode);
+  return r;
+}
+
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The text model vets the
 // script but does not rewrite it. Nothing is stored.
@@ -156,14 +165,11 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         isAdult || relaxed
           ? "This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again."
           : "Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.";
-      return NextResponse.json(
-        {
-          code: "not_recordable",
-          error: "The script has content this service won't record in a synthetic voice.",
-          hint,
-        },
-        { status: 422 },
-      );
+      return reply(attemptId, 422, {
+        code: "not_recordable",
+        error: "The script has content this service won't record in a synthetic voice.",
+        hint,
+      });
     }
     return NextResponse.json({ code: "vet_unavailable", error: "Recording is paused for a moment." }, { status: 503 });
   }

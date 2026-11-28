@@ -58,7 +58,7 @@ beforeAll(async () => {
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
   ({ POST } = await import("@/app/api/rerecord/route"));
-  ({ currentUser: currentUserMock } = await import("@/lib/server/accounts") as { currentUser: ReturnType<typeof vi.fn> });
+  ({ currentUser: currentUserMock } = await import("@/lib/server/accounts") as unknown as { currentUser: ReturnType<typeof vi.fn> });
   L = await import("@/lib/server/ledger");
 });
 
@@ -207,6 +207,23 @@ describe("AT-2: unlisted email → 422", () => {
     currentUserMock.mockResolvedValue({ id: "u5", email: "other@example.com", emailVerified: true });
     const res = await POST(req(FIXTURE_SCRIPT));
     expect(res.status).toBe(422);
+  });
+
+  it("AT-2: 422 body carries attemptId and supportCode (8 hex chars matching the header)", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@example.com";
+    vetReply = "NO";
+    currentUserMock.mockResolvedValue({ id: "u5b", email: "other@example.com", emailVerified: true });
+    const res = await POST(req(FIXTURE_SCRIPT));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { attemptId?: string; supportCode?: string };
+    expect(typeof j.attemptId).toBe("string");
+    expect(typeof j.supportCode).toBe("string");
+    expect(j.supportCode).toHaveLength(8);
+    // supportCode is the first 8 hex chars of attemptId (hyphens stripped).
+    expect(j.supportCode).toBe(j.attemptId!.replace(/-/g, "").slice(0, 8));
+    // Header must match body.
+    expect(res.headers.get("X-Support-Code")).toBe(j.supportCode);
   });
 });
 
