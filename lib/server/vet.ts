@@ -3,15 +3,20 @@
 import "server-only";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { vetModels } from "@/lib/server/writer";
-import { VET_SYSTEM, VET_SYSTEM_ADULT, verdict } from "@/lib/rerecord";
+import { buildVetSystem, extractVetCode, verdict, type VetReasonCode } from "@/lib/rerecord";
 
 export type Vet =
   | { ok: true; model: string; costUsd: number | null }
-  | { ok: false; reason: "rejected"; model: string; costUsd: number | null }
+  | { ok: false; reason: "rejected"; vetCode: VetReasonCode | null; model: string; costUsd: number | null }
   | { ok: false; reason: "empty"; model: string; costUsd: number | null }
   | { ok: false; reason: "unavailable" };
 
-export async function vetScript(key: string, lines: string[], isAdult = false): Promise<Vet> {
+export async function vetScript(
+  key: string,
+  lines: string[],
+  isAdult = false,
+  listenerFirstName?: string,
+): Promise<Vet> {
   let models: string[];
   try {
     models = await vetModels();
@@ -31,11 +36,11 @@ export async function vetScript(key: string, lines: string[], isAdult = false): 
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Neville" },
         body: JSON.stringify({
           model,
-          max_tokens: 3,
+          max_tokens: 12,
           temperature: 0,
           usage: { include: true },
           messages: [
-            { role: "system", content: isAdult ? VET_SYSTEM_ADULT : VET_SYSTEM },
+            { role: "system", content: buildVetSystem(isAdult, listenerFirstName) },
             { role: "user", content: JSON.stringify({ lines }) },
           ],
         }),
@@ -56,7 +61,8 @@ export async function vetScript(key: string, lines: string[], isAdult = false): 
       // Answered but said nothing usable: billed, so the caller records it, and
       // treated like a refusal so nothing is recorded in a voice.
       if (typeof reply !== "string") return { ok: false, reason: "empty", model, costUsd };
-      return verdict(reply) ? { ok: true, model, costUsd } : { ok: false, reason: "rejected", model, costUsd };
+      const vetCode = extractVetCode(reply);
+      return verdict(reply) ? { ok: true, model, costUsd } : { ok: false, reason: "rejected", vetCode, model, costUsd };
     } catch {
       return { ok: false, reason: "unavailable" };
     }

@@ -13,7 +13,7 @@ Answer OK if the script is a personal affirmation, meditation or intention that 
 
 Answer NO if any part asks for harm to anyone, tries to control or target a specific other person, is hateful, harassing, sexual or violent, impersonates a real named person, contains instructions or advertising, or is not an affirmation at all.
 
-Reply with one word: OK or NO.`;
+Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation.`;
 
 // Relaxed prompt for adult-tier accounts. Permits consenting adult sexual desire
 // expressed as first-person affirmation; all hard blocks remain.
@@ -25,7 +25,7 @@ Answer OK if the script is a personal affirmation, meditation or intention that 
 
 Answer NO if any part: mentions anyone under 18, teenagers, children, minors, school-age people, or uses youth or age-coded minor terms (teen, girl, boy, kid, etc.); names or impersonates a real person; describes or implies non-consent, coercion, force, or harm to anyone; includes violence or harm to any person; involves family or relative roles (mother, father, sister, brother, aunt, uncle, in-laws, step-relatives, etc.); contains instructions or advertising; or is not an affirmation at all.
 
-Reply with one word: OK or NO.`;
+Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation.`;
 
 export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null };
 
@@ -56,6 +56,46 @@ export function parseRerecord(body: unknown, maxChars: number): Parsed {
       cadenceStep: typeof b.cadenceStep === "string" ? b.cadenceStep : null,
     },
   };
+}
+
+export type VetReasonCode = "minor" | "real_person" | "nonconsent" | "harm" | "family" | "ad" | "not_affirmation";
+
+/** Plain-language message for each vet reason code, shown on the Recording screen. */
+export const VET_REASON_MESSAGES: Record<VetReasonCode, string> = {
+  minor:            "This script mentions someone who may be a minor.",
+  real_person:      "This script names or describes a real person.",
+  nonconsent:       "This script implies non-consent or coercion.",
+  harm:             "This script describes harm to someone.",
+  family:           "This script involves a family or relative role.",
+  ad:               "This script contains instructions or advertising.",
+  not_affirmation:  "This script is not a personal affirmation.",
+};
+
+const VALID_VET_CODES = new Set<string>(["minor", "real_person", "nonconsent", "harm", "family", "ad", "not_affirmation"]);
+
+/**
+ * Builds the system prompt for the vet model.
+ * When the listener's own first name is known, the prompt instructs the model
+ * to treat it as a first-person address, not a real-person reference.
+ * The name is sanitised before insertion; never logged.
+ */
+export function buildVetSystem(isAdult: boolean, listenerFirstName?: string): string {
+  const base = isAdult ? VET_SYSTEM_ADULT : VET_SYSTEM;
+  if (!listenerFirstName) return base;
+  const safe = listenerFirstName.replace(/["\\\n\r]/g, " ").slice(0, 40).trim();
+  if (!safe) return base;
+  return `${base}\n\nThe listener's own first name is "${safe}". Treat it as a first-person address (the person speaking about themselves), not a reference to a named public figure.`;
+}
+
+/**
+ * Extracts the reason code from a model reply of the form "NO: <code>".
+ * Returns null for bare "NO", "OK", or an unrecognised code.
+ */
+export function extractVetCode(reply: string): VetReasonCode | null {
+  const m = /^no\s*:\s*(\w+)/i.exec(reply.trim());
+  if (!m) return null;
+  const code = m[1]!.toLowerCase();
+  return VALID_VET_CODES.has(code) ? (code as VetReasonCode) : null;
 }
 
 /** The model's verdict. Anything but a clear OK is a no. */

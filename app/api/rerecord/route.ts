@@ -156,7 +156,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
-  const vet = await vetScript(key, lines, isAdult);
+  // First name from the signed-in profile; passed to the vet so the model does not
+  // flag the person's own name as a real-person reference. Never logged.
+  const listenerFirstName = session?.name?.split(/\s+/)[0]?.trim() || undefined;
+  const vet = await vetScript(key, lines, isAdult, listenerFirstName);
   if (vet.ok || vet.reason !== "unavailable") {
     await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd });
   }
@@ -167,6 +170,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     reason: allowlistReason(session),
     relaxed,
     verdict: vet.ok ? "yes" : "no",
+    ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
     ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
   });
   if (!vet.ok) {
@@ -180,6 +184,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
           code: "not_recordable",
           error: "The script has content this service won't record in a synthetic voice.",
           hint: "Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.",
+          ...(vet.vetCode ? { vetCode: vet.vetCode } : {}),
         })
       : reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
