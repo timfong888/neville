@@ -36,6 +36,15 @@ export const freeBanner = (used: number): string => {
 };
 export const nextVariant = (v: number): number => (v + 1) % VARIANT_COUNT;
 
+/**
+ * Whether this selector button should appear as the active/highlighted choice.
+ * True when the button's mode matches the current scriptMode.
+ * Used by the Create screen's "Enhance with AI" / "My own words" selector.
+ */
+export function selectorButtonActive(scriptMode: ScriptMode, buttonMode: ScriptMode): boolean {
+  return scriptMode === buttonMode;
+}
+
 /** The title when there is no recording. It is not about the wish, as on the website's Save. */
 export const FALLBACK_TITLE = "A moment of calm";
 
@@ -95,11 +104,19 @@ export type Made = {
   title: string;
   /** Why this is not the recording that was asked for, or which mode was used. */
   note: string;
-  recording: { audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string; starts: number[] } | null;
+  recording: {
+    audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string;
+    /** Start shares (0–1) for playback timing. May be audio-based or character-count estimated. */
+    starts: number[];
+    /** Only set when starts came from actual audio timing (X-Line-Starts header). */
+    audioStarts?: number[];
+  } | null;
   /** "exact" when the script uses the person's own sentences unchanged. */
   scriptMode?: "exact";
   /** The attempt ID for this generation, used to show a reference on failure. */
   attemptId?: string;
+  /** First 8 hex chars of the attempt_id from the server error; shown as the support reference. */
+  supportCode?: string;
   /** Short build tag from the server, included in the Copy reference line. */
   build?: string;
 };
@@ -131,7 +148,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? displayTitle(toYouStatement(w.want))),
       lines: r.lines,
       note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
+      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
       ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
       ...(r.build ? { build: r.build } : {}),
@@ -140,6 +157,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
     const written = e instanceof ApiError ? scriptLines(e.lines) : null;
     const how = deviceVoice ? "in your device's own voice" : "to read";
+    const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
     return {
       // Nothing typed is shown back when the request failed: not in the script, not in the title.
       title: FALLBACK_TITLE,
@@ -147,6 +165,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       note: `${why} Here is ${written ? "your script" : "a general version"} ${how}.`,
       recording: null,
       attemptId,
+      ...(support ? { supportCode: support } : {}),
     };
   }
 }
@@ -180,6 +199,7 @@ export const LIBRARY_WEB_ROUTE = "/library" as const;
 
 /** The Library item for a result, as the website's Save builds it. */
 export function toManifestation(made: Made, w: Wish, id: string, now = Date.now()): Manifestation {
+  const audioStarts = made.recording?.audioStarts;
   return {
     id,
     title: made.title,
@@ -193,5 +213,6 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     updatedAt: now,
     ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
   };
 }
