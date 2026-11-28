@@ -11,6 +11,7 @@ import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
+import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
 import { ApiError } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
@@ -87,6 +88,7 @@ export default function ManifestationPage() {
           hint?: string;
           supportCode?: string;
           attemptId?: string;
+          vetCode?: string;
         } | null;
         if (res.status === 402) {
           dispatch({ type: "server_402" });
@@ -102,6 +104,7 @@ export default function ManifestationPage() {
           hint: j?.hint,
           supportCode: j?.supportCode,
           attemptId: j?.attemptId,
+          vetCode: j?.vetCode,
         });
         return;
       }
@@ -189,7 +192,10 @@ export default function ManifestationPage() {
         : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
       case "done": return "Recording done.";
       case "failed": {
-        const msg = rrState.failReason ?? "";
+        const vetMsg = rrState.failCode === "not_recordable" && rrState.failVetCode
+          ? (VET_REASON_MESSAGES[rrState.failVetCode as VetReasonCode] ?? null)
+          : null;
+        const msg = vetMsg ?? rrState.failReason ?? "";
         return msg && rrState.creditReturned ? `${msg} Your credit was returned.` : msg;
       }
       case "no_credits": return "You have no recordings left. Get more to keep going.";

@@ -25,6 +25,8 @@ export type RerecordState = {
   supportCode?: string;
   /** Full attempt ID for the Copy button's clipboard text. */
   attemptId?: string;
+  /** Vet reason code returned by the model (e.g. "real_person", "minor"). */
+  failVetCode?: string;
 };
 
 export type RerecordEvent =
@@ -32,7 +34,7 @@ export type RerecordEvent =
   | { type: "record_tap" }
   | { type: "server_charged"; balance: string | null }
   | { type: "server_done" }
-  | { type: "server_failed"; reason: string; creditReturned: boolean; code?: string; hint?: string; supportCode?: string; attemptId?: string }
+  | { type: "server_failed"; reason: string; creditReturned: boolean; code?: string; hint?: string; supportCode?: string; attemptId?: string; vetCode?: string }
   | { type: "server_402" };
 
 export const INITIAL_STATE: RerecordState = {
@@ -76,6 +78,7 @@ export function transition(state: RerecordState, event: RerecordEvent): Rerecord
         ...(event.hint ? { failHint: event.hint } : {}),
         ...(event.supportCode ? { supportCode: event.supportCode } : {}),
         ...(event.attemptId ? { attemptId: event.attemptId } : {}),
+        ...(event.vetCode ? { failVetCode: event.vetCode } : {}),
       };
 
     case "server_402":

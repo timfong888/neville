@@ -160,7 +160,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // Use the relaxed (adult) vet when the account is on either allowlist.
   // isAdult checks ADULT_TIER_EMAILS; relaxed checks RELAXED_FILTER_EMAILS or RELAXED_FILTER_IDS
   // (the ID path lets Apple private-relay accounts match without an email change).
-  const vet = await vetScript(key, lines, isAdult || relaxed);
+  // First name from the signed-in profile; passed to the vet so the model does not
+  // flag the person's own name as a real-person reference. Never logged.
+  const listenerFirstName = session?.name?.split(/\s+/)[0]?.trim() || undefined;
+  const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
   if (vet.ok || vet.reason !== "unavailable") {
     await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd });
   }
@@ -171,6 +174,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     reason: allowlistReason(session),
     relaxed,
     verdict: vet.ok ? "yes" : "no",
+    ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
     ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
   });
   if (!vet.ok) {
@@ -188,6 +192,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         code: "not_recordable",
         error: "The script has content this service won't record in a synthetic voice.",
         hint,
+        ...(vet.vetCode ? { vetCode: vet.vetCode } : {}),
       });
     }
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
