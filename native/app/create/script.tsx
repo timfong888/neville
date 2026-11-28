@@ -30,6 +30,7 @@ export default function ReviewScript() {
   const [rerecording, setRerecording] = useState(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
   const [copyLabel, setCopyLabel] = useState("Copy");
+  const [madeCodeCopyLabel, setMadeCodeCopyLabel] = useState("Copy");
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
@@ -100,6 +101,12 @@ export default function ReviewScript() {
     setTimeout(() => setCopyLabel("Copy"), 2000);
   };
 
+  const handleMadeCodeCopy = async (code: string) => {
+    await Share.share({ message: `Code: ${code}` });
+    setMadeCodeCopyLabel("Copied");
+    setTimeout(() => setMadeCodeCopyLabel("Copy"), 2000);
+  };
+
   if (rerecording) {
     return (
       <Screen title="Recording your edits…">
@@ -115,6 +122,13 @@ export default function ReviewScript() {
       <Stack.Screen options={{ title: "Review your script" }} />
       {/* Fix #301: top note only when it truthfully describes the box contents. */}
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
+      {/* #315: show support code with Copy when the initial generation was refused at the gate. */}
+      {topNote && c.made?.supportCode ? (
+        <View style={s.row}>
+          <Text style={[s.muted, { fontSize: 12 }]}>Code: {c.made.supportCode}</Text>
+          <Button small label={madeCodeCopyLabel} onPress={() => void handleMadeCodeCopy(c.made!.supportCode!)} />
+        </View>
+      ) : null}
       <Text style={[s.muted, { fontSize: 12 }]}>✏ Tap to edit any word.</Text>
       <TextInput
         accessibilityLabel="Script"

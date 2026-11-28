@@ -119,6 +119,8 @@ export type Made = {
   supportCode?: string;
   /** Short build tag from the server, included in the Copy reference line. */
   build?: string;
+  /** True when the manifest route refused the wish at the input gate (content_policy). */
+  gateBlock?: boolean;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -145,7 +147,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const r = await api.manifest(wishRequest(w), { attemptId });
     const voice = resolveVoice(r.voiceId);
     return {
-      title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? displayTitle(toYouStatement(w.want))),
+      title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
       lines: r.lines,
       note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
       recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
@@ -158,14 +160,16 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const written = e instanceof ApiError ? scriptLines(e.lines) : null;
     const how = deviceVoice ? "in your device's own voice" : "to read";
     const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+    const gateBlock = e instanceof ApiError && e.code === "content_policy";
     return {
       // Nothing typed is shown back when the request failed: not in the script, not in the title.
       title: FALLBACK_TITLE,
       lines: written ?? neutralScript(w.name.trim()),
-      note: `${why} Here is ${written ? "your script" : "a general version"} ${how}.`,
+      note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
       recording: null,
       attemptId,
       ...(support ? { supportCode: support } : {}),
+      ...(gateBlock ? { gateBlock: true as const } : {}),
     };
   }
 }

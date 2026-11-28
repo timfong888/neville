@@ -170,13 +170,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   // Hard-block gate: runs for every account, no off switch.
-  const gate = adultGate(want);
+  // Pass the profile first name so the listener's own name is exempt from the real-person check.
+  const gate = adultGate(want, name);
   if (!gate.allowed) {
     await charged.refund();
     await slot?.release();
-    // Log reason only — never log the wish text.
-    log.info("[adult_gate_block]", { reason: gate.reason, route: "manifest" });
-    return reply(attemptId, 422, { code: "content_policy", error: gate.guidance });
+    // Log reason code and class only — never log the wish text or the matched word.
+    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "manifest" });
+    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
   }
 
   // Read scriptMode before the adult branch so exact mode can skip writeAdultScript.
@@ -289,6 +290,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         "X-Script-Source": adultScript.source,
         ...(adultScript.source === "exact" ? { "X-Script-Mode": "exact" } : {}),
         "X-Adult": "1",
+        ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
         ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
         ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
         "X-Voice-Id": usedId, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
