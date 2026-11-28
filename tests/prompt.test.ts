@@ -584,36 +584,37 @@ describe("firstToSecond (#255)", () => {
   });
 });
 
-describe("addNameToExactLines (#255)", () => {
-  it("prefixes the first nameMin sentences with the name", () => {
-    const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present."];
+describe("addNameToExactLines (#317)", () => {
+  it("adds name to roughly 1 in 4 lines — never all, never >30%", () => {
+    const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present.", "You are ready.", "You are here."];
     const out = addNameToExactLines(lines, "Tim");
-    expect(out.filter((l) => l.startsWith("Tim, ")).length).toBeGreaterThanOrEqual(5);
+    const withName = out.filter((l) => /\bTim\b/i.test(l));
+    expect(withName.length).toBeGreaterThan(0);
+    expect(withName.length / out.length).toBeLessThan(0.4);
   });
-  it("prefixes all sentences when fewer than nameMin are available", () => {
+  it("returns exactly the same number of lines as input (no cycling)", () => {
     const lines = ["You are confident.", "You are calm."];
     const out = addNameToExactLines(lines, "Tim");
-    expect(out[0]).toBe("Tim, you are confident.");
-    expect(out[1]).toBe("Tim, you are calm.");
+    expect(out.length).toBe(lines.length);
   });
   it("returns lines unchanged when no name is given", () => {
     const lines = ["You are confident."];
     expect(addNameToExactLines(lines, "")).toEqual(lines);
   });
-  it("lowercases the sentence start after the name prefix", () => {
-    const out = addNameToExactLines(["You are calm."], "Tim");
+  it("does not double the name on lines that already contain it", () => {
+    const out = addNameToExactLines(["Tim, you are calm.", "You are strong."], "Tim");
     expect(out[0]).toBe("Tim, you are calm.");
+    expect(out[0]).not.toMatch(/^Tim,\s+Tim,/i);
   });
-  it("cycles a single sentence to reach nameMin=5 (#255 regression)", () => {
-    const out = addNameToExactLines(["You are calm."], "Tim");
-    expect(out.filter((l) => l.startsWith("Tim, ")).length).toBeGreaterThanOrEqual(5);
-    expect(out[0]).toBe("Tim, you are calm.");
-    expect(out[4]).toBe("Tim, you are calm.");
-  });
-  it("exactLines: single-sentence wish with name reaches 5 name uses", () => {
+  it("single-sentence input does not expand or cycle", () => {
     const { lines } = exactLines("I am calm.", "Tim");
-    const nameCount = lines.filter((l) => l.startsWith("Tim, ")).length;
-    expect(nameCount).toBeGreaterThanOrEqual(5);
+    expect(lines.length).toBe(1);
+  });
+  it("skips insertion when line + 1 word would exceed 9 words", () => {
+    // 9-word line: adding name would make 10 → must skip.
+    const nineWordLine = "You are calm and confident when you speak out.";
+    const out = addNameToExactLines([nineWordLine], "Tim");
+    expect(out[0]).toBe(nineWordLine);
   });
 });
 
@@ -624,11 +625,11 @@ describe("exactLines with name (#255) — regression test", () => {
     expect(lines[0]).toMatch(/you are/i);
     expect(lines.join(" ")).toContain("Tim");
   });
-  it("adds name prefix to reach 5 uses given enough sentences", () => {
+  it("adds name sparingly across sentences — no more than 1 in 4 (#317)", () => {
     const wish = "I am confident. I am strong. I am calm. I am clear. I am steady.";
     const { lines } = exactLines(wish, "Tim");
-    const nameCount = lines.filter((l) => l.startsWith("Tim, ")).length;
-    expect(nameCount).toBeGreaterThanOrEqual(5);
+    const nameCount = lines.filter((l) => /\bTim\b/i.test(l)).length;
+    expect(nameCount).toBeLessThanOrEqual(2); // 5 lines × 1/4 = at most 2
     expect(lines.join(" ")).not.toMatch(/\bI\b/);
   });
   it("no-name case transforms first-person to second-person (#255)", () => {

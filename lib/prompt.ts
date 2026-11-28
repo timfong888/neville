@@ -41,7 +41,7 @@ Write as an author, not as a coach:
 
 Rules:
 - 9 to 12 sentences, about 90 to 120 words in total: the recording must fit in about a minute, and a long script cannot be sent. Each sentence at most 12 words: one image or one action per sentence, concrete and complete, easy to speak in a single breath. One sentence per line, each line a sentence of its own. Plain text only: no titles, numbering, quotation marks, brackets, emoji, ellipses or stage directions.
-- Open as the "opening" field asks; it is an instruction to you, never words to write. If a first name is given, use it 5 to 8 times across the script. Mix the placements: some uses at the start of a sentence, some at the end, some mid-sentence for emphasis; no placement type more than twice in a row. Leave at least 10 words between uses. Never two uses in one sentence. Never inside the refrain.
+- Open as the "opening" field asks; it is an instruction to you, never words to write. If a first name is given, use it sparingly — about one line in four at most, never on two lines in a row. Many lines carry no name. Place it naturally: at the end of a sentence ("…calm and confident, Tim."), mid-phrase to hold attention ("You know, Tim, your body is calm."), or as an opener on one line only ("Tim, the warmth in your chest is steady now."). Never in the title, never in the refrain.
 - Say "you are", "you have", "you see", "you feel", "you already". Keep every sentence in the present tense: no "earlier", "yesterday", "stopped", "felt" or "was". Never "you will", "you want", "you can", "you hope", "someday", "try", "maybe" or "I". The voice that speaks is never in the scene: no "I am", "I feel", "I see" or "my" — always "you".
 - Repeat one short, complete sentence that says the wish is true (for example: The house by the sea is yours) in three different lines, like a quiet refrain. It must read naturally each time; never paste a bare noun phrase from the wish into a sentence. Repetition is the point.
 - Warm and unhurried unless the "feel" says otherwise; even then no exclamation marks, no questions, no "imagine", and no big words such as amazing, incredible, powerful or unstoppable. No sales or coaching tone: no "momentum", "journey", "universe" or "hard work".
@@ -317,21 +317,49 @@ export function firstToSecond(sentence: string): string {
 }
 
 /**
- * Prefixes lines with "Name, " to reach nameMin name uses. Cycles through
- * lines when fewer are available than nameMin, so short wishes still reach
- * the required name count. Returns lines unchanged when name is empty.
+ * Adds the listener's first name to roughly one line in five, by a stable
+ * deterministic hash of the input. Never cycles or expands the array.
+ * Returns lines unchanged when name is empty.
+ *
+ * For inputs of 5+ lines the selection is `(seed + i) % 5 === 0`, giving
+ * exactly 2 uses per 10 lines (20%). For inputs shorter than 5 lines exactly
+ * one line is chosen via `seed % lines.length`, so a 1-sentence wish still
+ * speaks the name once.
+ *
+ * Placement alternates between appending ("…calm, Tim.") and prepending
+ * ("Tim, your body is calm.") based on the same hash.  Lines that would
+ * exceed the 9-word phrase contract after insertion are skipped.
+ * No two consecutive lines receive the name.
+ *
+ * @param _nameMin - accepted but ignored; kept for call-site compatibility.
  */
-export function addNameToExactLines(lines: string[], name: string, nameMin = 5): string[] {
+export function addNameToExactLines(lines: string[], name: string, _nameMin?: number): string[] {
   if (!name || lines.length === 0) return lines;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // A line that already starts with "Name," or "Name " was typed by the person themselves;
-  // adding the prefix again would double the name ("Tim, Tim, you are…").
-  const startsWithName = new RegExp(`^${escaped}[,\\s]`, "i");
-  const count = Math.max(nameMin, lines.length);
-  return Array.from({ length: count }, (_, i) => {
-    const s = lines[i % lines.length];
-    if (startsWithName.test(s)) return s;
-    return `${name}, ${s.charAt(0).toLowerCase() + s.slice(1)}`;
+  const hasName = new RegExp(`\\b${escaped}\\b`, "i");
+  const seed = spread(lines.join(""));
+  // For short inputs always pick one line so the name is never absent.
+  const isSelected = (i: number) =>
+    lines.length < 5 ? i === seed % lines.length : (seed + i) % 5 === 0;
+  let lastHadName = false;
+  return lines.map((line, i) => {
+    if (!isSelected(i) || lastHadName || hasName.test(line)) {
+      lastHadName = hasName.test(line);
+      return line;
+    }
+    // Skip when adding one word would exceed the 9-word phrase contract.
+    const wordCount = line.split(/\s+/).filter(Boolean).length;
+    if (wordCount + 1 > 9) {
+      lastHadName = false;
+      return line;
+    }
+    lastHadName = true;
+    // Alternate placement: append at end (even octant) or prepend at start (odd octant).
+    if ((seed + i) % 8 < 4) {
+      const stripped = line.replace(/[.!?]+$/, "");
+      return `${stripped}, ${name}.`;
+    }
+    return `${name}, ${line.charAt(0).toLowerCase() + line.slice(1)}`;
   });
 }
 

@@ -17,20 +17,20 @@ const asked: Array<{ model: string; user: Record<string, unknown> }> = [];
 
 const GOOD = [
   "Take a slow breath in, and let it go.",
-  "Zorbulon, you stand on the platform in Kyoto.",
+  "You stand on the platform in Kyoto.",
   "The evening light is gold and the air is warm.",
   "Your journey across Japan is complete.",
   "The train doors open and a chime rings out.",
   "A woman in a grey coat steps onto the platform.",
   "Her dark hair is pinned back, her eyes crinkled with a smile.",
-  "Zorbulon, she is the friend who waited for you.",
+  "She is the friend who waited for you, Zorbulon.",
   "She takes your bag and her voice is warm and low.",
   "You hear her laugh and your shoulders drop.",
-  "The paper lanterns above the stairs begin to glow.",
-  "Zorbulon, you feel the cool metal of the rail.",
-  "Your chest is calm and steady, Zorbulon.",
-  "The glow through the stone arch is gold and clear.",
-  "Zorbulon, you are someone who goes where you choose.",
+  "Zorbulon, the glow through the stone arch is gold and clear.",
+  "You feel the cool metal of the rail.",
+  "Your chest is calm and steady.",
+  "The glow above the stairs glows warm and near.",
+  "The warmth is natural now, Zorbulon.",
   "It is done.",
 ].join("\n");
 
