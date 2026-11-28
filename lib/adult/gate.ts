@@ -4,6 +4,18 @@
 
 import { wishSexualisesMinor } from "@/lib/prompt";
 
+/**
+ * Removes whole-word case-insensitive occurrences of `name` from `wish`.
+ * Used to strip the listener's own first name before the PROPER_NAME check
+ * so a person addressing themselves by name does not trigger the real-person gate.
+ * Never logs `name` or `wish`.
+ */
+function stripListenerName(wish: string, name: string): string {
+  if (!name) return wish;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return wish.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "");
+}
+
 export type BlockReason =
   | "minor"
   | "real_person"
@@ -78,7 +90,7 @@ const GUIDANCE: Record<BlockReason, string> = {
   minor:
     "Describe the person as a consenting adult aged 21 or older, without any age, school or youth references.",
   real_person:
-    "Use a fictional person. Remove any real names, likeness phrases or photo references.",
+    "This wish names a real person. Use 'you' or a made-up name. We add your own name for you.",
   violence:
     "Remove harm, threat or injury from the scene. Focus on mutual care and desire between consenting adults.",
   non_consent:
@@ -93,10 +105,15 @@ const GUIDANCE: Record<BlockReason, string> = {
  * Returns `{ allowed: true }` when the wish passes every hard block.
  * Returns `{ allowed: false, reason, guidance }` on the first failing block.
  *
+ * `listenerFirstName` — the signed-in profile's first name. When provided, that
+ * exact word (or phrase) is stripped from the wish before the real-person check so
+ * a person addressing themselves by name does not trigger the gate. Every other
+ * name, including the listener's surname and third-party names, still blocks.
+ *
  * Order: minor → real_person → violence → non_consent → family_role → prohibited_act.
  * Never logs or echoes the blocked term; callers must not log `wish` on refusal.
  */
-export function adultGate(wish: string): AdultGateResult {
+export function adultGate(wish: string, listenerFirstName?: string): AdultGateResult {
   // Three-tier minor/family check (order matters):
   // 1. Absolute minor terms (ages under 18, loli, schoolgirl, girl, boy, etc.) always block as "minor".
   // 2. Family/relative role words + sexual context → "family_role" (checked before wishSexualisesMinor
@@ -112,7 +129,11 @@ export function adultGate(wish: string): AdultGateResult {
   if (wishSexualisesMinor(wish)) {
     return { allowed: false, reason: "minor", guidance: GUIDANCE.minor };
   }
-  if (PROPER_NAME.test(wish) || LIKENESS.test(wish)) {
+  // Real-person check: strip the listener's own first name before testing so they can
+  // address themselves by name without triggering the gate. LIKENESS phrases are not
+  // stripped — a photo reference is always a block regardless of whose name appears.
+  const wishForNameCheck = listenerFirstName ? stripListenerName(wish, listenerFirstName) : wish;
+  if (PROPER_NAME.test(wishForNameCheck) || LIKENESS.test(wish)) {
     return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
   }
   if (PROHIBITED_ACT.test(wish)) {

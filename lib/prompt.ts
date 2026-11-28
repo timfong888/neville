@@ -323,9 +323,14 @@ export function firstToSecond(sentence: string): string {
  */
 export function addNameToExactLines(lines: string[], name: string, nameMin = 5): string[] {
   if (!name || lines.length === 0) return lines;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // A line that already starts with "Name," or "Name " was typed by the person themselves;
+  // adding the prefix again would double the name ("Tim, Tim, you are…").
+  const startsWithName = new RegExp(`^${escaped}[,\\s]`, "i");
   const count = Math.max(nameMin, lines.length);
   return Array.from({ length: count }, (_, i) => {
     const s = lines[i % lines.length];
+    if (startsWithName.test(s)) return s;
     return `${name}, ${s.charAt(0).toLowerCase() + s.slice(1)}`;
   });
 }
