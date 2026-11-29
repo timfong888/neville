@@ -3,14 +3,15 @@
 import LibraryError from "@/app/components/LibraryError";
 import Link from "next/link";
 import PlaylistPlayer from "@/app/components/PlaylistPlayer";
-import { newestFirst } from "@/lib/library/model";
+import { groupByParent } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { useState } from "react";
 
 export default function LibraryPage() {
   const { lib, ready, store, error, reload } = useLibrary();
   const [playAll, setPlayAll] = useState(false);
-  const items = newestFirst(lib.manifestations);
+  const groups = groupByParent(lib.manifestations);
+  const items = groups.map((g) => g.item);
 
   return (
     <>
@@ -52,23 +53,43 @@ export default function LibraryPage() {
             </button>
           )}
           <ul className="items">
-            {items.map((m) => (
-              <li key={m.id}>
-                <div className="grow">
-                  <Link className="title" href={`/library/${m.id}`}>
-                    {m.title}
-                  </Link>
-                  <span className="meta">
-                    {m.lines.length} lines · {m.hasAudio ? m.voiceName : "device voice"} ·{" "}
-                    {new Date(m.createdAt).toLocaleDateString()}
-                  </span>
-                </div>
-                <div className="acts">
-                  <Link className="btn sm" href={`/library/${m.id}`}>
-                    Open
-                  </Link>
-                </div>
-              </li>
+            {groups.map(({ item: m, variations }) => (
+              <>
+                <li key={m.id}>
+                  <div className="grow">
+                    <Link className="title" href={`/library/${m.id}`}>
+                      {m.title}
+                    </Link>
+                    <span className="meta">
+                      {m.lines.length} lines · {m.hasAudio ? m.voiceName : "device voice"} ·{" "}
+                      {new Date(m.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <div className="acts">
+                    <Link className="btn sm" href={`/library/${m.id}`}>
+                      Open
+                    </Link>
+                  </div>
+                </li>
+                {variations.map((v) => (
+                  <li key={v.id} style={{ marginLeft: "1.5rem", borderLeft: "2px solid var(--line, #eee)", paddingLeft: "0.75rem" }}>
+                    <div className="grow">
+                      <Link className="title" href={`/library/${v.id}`}>
+                        {v.title}
+                      </Link>
+                      <span className="meta">
+                        Variation · {v.durationMinutes ? `${v.durationMinutes} min · ` : ""}{v.hasAudio ? v.voiceName : "device voice"} ·{" "}
+                        {new Date(v.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <div className="acts">
+                      <Link className="btn sm" href={`/library/${v.id}`}>
+                        Open
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </>
             ))}
           </ul>
         </>

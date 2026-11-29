@@ -1,6 +1,15 @@
 // Framework-free: no Next, React or browser APIs, so a native app and the
 // server store can import it. The saved library: manifestations and playlists.
 
+export const VARIATION_DURATIONS = [3, 5, 10] as const;
+export type VariationDuration = (typeof VARIATION_DURATIONS)[number];
+
+/** "I am" focus text max length (enforced both on input and server boundary). */
+export const MAX_FOCUS = 120;
+
+/** Word budget (approximate spoken words) for each duration choice. */
+export const DURATION_WORD_BUDGET: Record<VariationDuration, number> = { 3: 360, 5: 600, 10: 1200 };
+
 export type Manifestation = {
   id: string;
   /** Generated from the wish; editable. */
@@ -31,6 +40,12 @@ export type Manifestation = {
    * the trailing inter-line pause. Absent for old recordings.
    */
   lineEnds?: number[];
+  /** Id of the source recording this is a variation of. Absent for originals. */
+  parentId?: string;
+  /** "I am …" focus text for this variation. */
+  focus?: string;
+  /** Duration choice that was used to generate this variation. */
+  durationMinutes?: VariationDuration;
 };
 
 /** A named, ordered set of manifestations. */
@@ -96,6 +111,44 @@ export function sameLines(a: string[], b: string[]): boolean {
 /** Newest first: the order of the library list and of "Play all". */
 export function newestFirst(ms: Manifestation[]): Manifestation[] {
   return [...ms].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Ensure the "I am" prefix rule: trims, lower-cases the check, prepends if missing. */
+export function normaliseFocus(raw: string): string {
+  const t = raw.trim();
+  if (!t) return "I am";
+  return /^i am\b/i.test(t) ? t : `I am ${t}`;
+}
+
+/** Default focus derived from a recording's title. */
+export function defaultFocus(title: string): string {
+  return normaliseFocus(title);
+}
+
+/**
+ * Group items for Library display: originals with their variations nested.
+ * Variations whose parent no longer exists are shown as standalones.
+ */
+export type LibraryGroup = { item: Manifestation; variations: Manifestation[] };
+
+export function groupByParent(ms: Manifestation[]): LibraryGroup[] {
+  const sorted = newestFirst(ms);
+  const byId = new Map(sorted.map((m) => [m.id, m]));
+  const variationIds = new Set(sorted.filter((m) => m.parentId && byId.has(m.parentId)).map((m) => m.id));
+  const childrenOf = new Map<string, Manifestation[]>();
+  for (const m of sorted) {
+    if (m.parentId && byId.has(m.parentId)) {
+      const arr = childrenOf.get(m.parentId) ?? [];
+      arr.push(m);
+      childrenOf.set(m.parentId, arr);
+    }
+  }
+  const groups: LibraryGroup[] = [];
+  for (const m of sorted) {
+    if (variationIds.has(m.id)) continue;
+    groups.push({ item: m, variations: childrenOf.get(m.id) ?? [] });
+  }
+  return groups;
 }
 
 export function makePlaylist(name: string, now = Date.now()): Playlist {
@@ -191,10 +244,15 @@ export function parseLibrary(raw: unknown): Library {
       const lineStartsOk = Array.isArray(ls) && ls.length === m.lines.length && (ls as unknown[]).every(num);
       const le = m.lineEnds;
       const lineEndsOk = Array.isArray(le) && le.length === m.lines.length && (le as unknown[]).every(num);
+      const dur = m.durationMinutes;
+      const durOk = dur === undefined || VARIATION_DURATIONS.includes(dur as VariationDuration);
       return {
         ...m,
         ...(lineStartsOk ? {} : { lineStarts: undefined }),
         ...(lineEndsOk ? {} : { lineEnds: undefined }),
+        parentId: typeof m.parentId === "string" ? m.parentId : undefined,
+        focus: typeof m.focus === "string" ? m.focus.slice(0, MAX_FOCUS) : undefined,
+        durationMinutes: durOk ? (dur as VariationDuration | undefined) : undefined,
       };
     });
   const ids = new Set(manifestations.map((m) => m.id));
