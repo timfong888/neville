@@ -99,6 +99,11 @@ Merging `native/app/library/[id].tsx` (recording detail) and `native/app/player/
 - Shows the playing title and a Stop button when the user navigates away.
 - **Deepen and Delete are not shown on the mini player.**
 
+### Script focus frame
+- **The phrase box (script focus frame) shows whenever playback is active**, regardless of how it started: Play button, Play all, mini player resume, or deep link.
+- **The full script list never appears on the main recording screen.** It is only accessible on the Edit screen (tap "Edit script").
+- When idle (not playing), neither the phrase box nor the full script is shown on the main screen.
+
 ### Deep links
 - Existing `/player/:id` deep links redirect to `/library/:id`. The player route is removed.
 - `/library/:id` is the canonical recording URL in both app and web.
@@ -159,6 +164,7 @@ Sticky hero (title + progress + Play/Stop + phrase box) → Script → Session/S
 | AT-3 | Playlist context shown | Mockup D shows queue strip ("2 of 4 · Next: …") and prev/next transport. No separate screen. §4 "Play all / playlist" section defines the behaviour. |
 | AT-4 | Reading order and large text noted | §7 Accessibility notes lists the VoiceOver order and minimum size rules. |
 | AT-5 | Spec lists what is removed and migrated | §2 "Removed routes" and §3 control inventory rows marked Removed cover all removals. |
+| AT-6 | Script focus frame appears in every playing state; full script list is Edit-screen only | B and D mockups (both options) show phrase box active in all playing states (Play, Play all, mini player resume, deep link). No script list on the main screen (A, B, D). Script list appears only on the C (Edit) screen for both options. |
 
 ---
 
