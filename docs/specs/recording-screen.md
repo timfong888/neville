@@ -104,6 +104,24 @@ Merging `native/app/library/[id].tsx` (recording detail) and `native/app/player/
 - **The full script list never appears on the main recording screen.** It is only accessible on the Edit screen (tap "Edit script").
 - When idle (not playing), neither the phrase box nor the full script is shown on the main screen.
 
+### Script focus frame states (Tim, 2026-11-29)
+
+| State | Trigger | Visual |
+|---|---|---|
+| **Speaking** | Voice begins the line | Text full brightness. 3 px rail under text fills left-to-right as the line is spoken. |
+| **Done in pause** | Line finishes; inter-line pause begins | Rail reaches 100%. Text dims to 60% opacity and stays on screen. A small dot at the right end of the rail pulses slowly (1.6 s, ease-in-out) — signals pause, not stall. |
+| **Next line** | Voice starts the next line | New line text fades in over 150 ms. Rail resets to 0% and begins filling again. |
+
+**Reduce motion (`prefers-reduced-motion: reduce`):**
+- Pulsing dot is hidden.
+- Text opacity steps immediately to 60% at done — no fade transition.
+- Next line text appears instantly (no 150 ms fade).
+
+**VoiceOver / accessibility:**
+- Line text is announced once via `accessibilityLiveRegion="polite"` when the line starts (Next line state).
+- The dim at done is not announced — only the opacity changes, no content change.
+- The pulsing dot carries no semantic meaning and has `aria-hidden="true"`.
+
 ### Deep links
 - Existing `/player/:id` deep links redirect to `/library/:id`. The player route is removed.
 - `/library/:id` is the canonical recording URL in both app and web.
@@ -165,6 +183,7 @@ Sticky hero (title + progress + Play/Stop + phrase box) → Script → Session/S
 | AT-4 | Reading order and large text noted | §7 Accessibility notes lists the VoiceOver order and minimum size rules. |
 | AT-5 | Spec lists what is removed and migrated | §2 "Removed routes" and §3 control inventory rows marked Removed cover all removals. |
 | AT-6 | Script focus frame appears in every playing state; full script list is Edit-screen only | B and D mockups (both options) show phrase box active in all playing states (Play, Play all, mini player resume, deep link). No script list on the main screen (A, B, D). Script list appears only on the C (Edit) screen for both options. |
+| AT-7 | Done state is visible in the playing mockup | option1-focus-done and option2-focus-done mockups show: text at 60% opacity, rail at 100%, pulsing dot at right end. Distinct from the speaking state (partial rail, full brightness) and next-line state (0% rail, 50% opacity fade-in). |
 
 ---
 

@@ -103,6 +103,43 @@
   </div>
 </div>
 
+<h2>Focus frame states — phrase box detail</h2>
+<div class="diff">
+  <strong>Rail:</strong> 3 px, accent blue, fills left-to-right as the line is spoken. <strong>Done:</strong> rail full, text dims to 60%, small dot at rail end pulses slowly (pause signal, not stall). <strong>Next:</strong> new line fades in over 150 ms, rail resets to 0%.<br>
+  <strong>Reduce motion:</strong> dot hidden; text steps immediately to 60% at done (no fade, no pulse).<br>
+  <strong>VoiceOver:</strong> announces the line once when it starts; does not re-announce the dim.
+</div>
+<h3>Option 1 — phrase box in scroll</h3>
+<div class="grid">
+  <div class="card">
+    <iframe src="option1-focus-speaking.html" title="Option 1 · Focus · Speaking"></iframe>
+    <div class="card-label">Speaking<div class="card-sub">Full brightness · rail fills as line is spoken</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-focus-done.html" title="Option 1 · Focus · Done in pause"></iframe>
+    <div class="card-label">Done in pause<div class="card-sub">Text 60% · rail full · dot pulses slowly · stays on screen</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-focus-next.html" title="Option 1 · Focus · Next line"></iframe>
+    <div class="card-label">Next line<div class="card-sub">Fades in 150 ms · rail resets · VoiceOver announces</div></div>
+  </div>
+</div>
+<h3>Option 2 — phrase box in pinned hero</h3>
+<div class="grid">
+  <div class="card">
+    <iframe src="option2-focus-speaking.html" title="Option 2 · Focus · Speaking"></iframe>
+    <div class="card-label">Speaking<div class="card-sub">Full brightness · rail fills as line is spoken</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option2-focus-done.html" title="Option 2 · Focus · Done in pause"></iframe>
+    <div class="card-label">Done in pause<div class="card-sub">Text 60% · rail full · dot pulses slowly · stays on screen</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option2-focus-next.html" title="Option 2 · Focus · Next line"></iframe>
+    <div class="card-label">Next line<div class="card-sub">Fades in 150 ms · rail resets · VoiceOver announces</div></div>
+  </div>
+</div>
+
 <h2>Control inventory — where everything lands</h2>
 <table>
   <thead>
