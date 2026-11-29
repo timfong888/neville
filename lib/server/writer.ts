@@ -345,8 +345,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
+      // The output gate (classifyScript) handles content appropriateness instead.
       const rawAdultLines = titleParts
-        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords })
+        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
         : null;
       // One-pass phrase repair: same contract as writeScript.
       const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;

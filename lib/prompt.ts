@@ -557,12 +557,16 @@ const MIN_BODY_WORDS = 40;
  * Tidy model output into spoken lines within the length cap. Null when
  * unusable, too thin (`floor`; the writer asks for a full scene), a slogan,
  * or sexual beyond what the wish asked for.
+ *
+ * `opts.skipSexual` bypasses the sexualIn guard. Used by writeAdultScript,
+ * where the output gate (classifyScript) handles content appropriateness instead.
  */
 export function cleanLines(
   raw: string,
   maxChars: number,
   wish = "",
   floor: { lines: number; words: number } = { lines: MIN_BODY_LINES, words: MIN_BODY_WORDS },
+  opts: { skipSexual?: boolean } = {},
 ): string[] | null {
   const lines = raw
     .split(/\n+/)
@@ -597,7 +601,7 @@ export function cleanLines(
   if (out.length < floor.lines || words < floor.words) return null;
   if (bannedIn(out, wish)) return null;
   if (grammarIssue(out)) return null;
-  if (sexualIn(out, wish)) return null;
+  if (!opts.skipSexual && sexualIn(out, wish)) return null;
   return [...out, closing];
 }
 
