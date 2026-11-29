@@ -18,13 +18,14 @@ describe("config", () => {
     expect(v!.enabled).toBe(true);
   });
 
-  it("all 8 orpheus voices are enabled and generate=true", () => {
+  it("7 of 8 orpheus voices have generate=true; orpheus-zoe is generate=false (Zoe 502 fix)", () => {
     const orpheus = ENABLED_VOICES.filter((v) => v.model === "canopylabs/orpheus-3b-0.1-ft");
     expect(orpheus).toHaveLength(8);
-    for (const v of orpheus) {
-      expect(v.generate).toBe(true);
-      expect(v.enabled).toBe(true);
-    }
+    const generatable = orpheus.filter((v) => v.generate);
+    expect(generatable).toHaveLength(7);
+    const zoe = orpheus.find((v) => v.id === "orpheus-zoe");
+    expect(zoe).toBeDefined();
+    expect(zoe!.generate).toBe(false);
   });
 
   it("no voices are adultOnly (Orpheus is visible to all)", () => {
