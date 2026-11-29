@@ -140,8 +140,8 @@ describe("AT-5: every line is at most 9 words when the name is present", () => {
 
 // ── AT-6 ─────────────────────────────────────────────────────────────────────
 describe("AT-6: standard and adult writer prompts contain the natural-use instruction", () => {
-  it("SYSTEM prompt says 'one line in four'", () => {
-    expect(SYSTEM).toMatch(/one line in four/);
+  it("SYSTEM prompt states a name frequency target (two lines in five, ~40%)", () => {
+    expect(SYSTEM).toMatch(/two lines in five/);
   });
 
   it("SYSTEM prompt says 'never on two lines in a row'", () => {
