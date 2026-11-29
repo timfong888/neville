@@ -8,7 +8,8 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
@@ -382,5 +383,149 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
   } catch (e) {
     failure = classify(e);
     return template();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Visualization writer (issue #326)
+// ---------------------------------------------------------------------------
+
+export type VisualizationScriptResult =
+  | { ok: true; script: Script }
+  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+
+/**
+ * Write a guided-visualization script.
+ * Uses VISUALIZATION_SYSTEM prompt; word-budget checked within ±15%.
+ * Falls back to ok:false on model failure rather than a neutral template, so
+ * the caller can decide (the temporary route returns a 503; the Phase 2
+ * pipeline will show the failure screen).
+ */
+export async function writeVisualizationScript(opts: {
+  key: string;
+  want: string;
+  focus: string;
+  name: string;
+  durationMinutes: VariationDuration;
+  variant: number;
+  toneNote?: string;
+  relaxed?: boolean;
+  attemptId?: string;
+  voiceId?: string;
+}): Promise<VisualizationScriptResult> {
+  // Reuse the same minor/family checks as standard writer.
+  const withheld = opts.relaxed
+    ? wishSexualisesMinorRelaxed(opts.want)
+    : (wishSexualisesMinor(opts.want) || wishSexualisesFamilyRole(opts.want));
+  if (withheld) return { ok: false, reason: "withheld" };
+
+  const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
+  const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
+  const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
+  // Raise the max-script-chars ceiling proportionally to the word budget.
+  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
+  const scaledMinWords = minWords;
+
+  const started = Date.now();
+  let failure: Failure = { reason: "no_model" };
+  let model: string | undefined;
+  let cost = 0;
+  let priced = false;
+  let variant = opts.variant;
+
+  const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+    return { ok: false, reason: "no_model" };
+  };
+
+  try {
+    const models = await scriptModels();
+    if (!models.length) return fail();
+    const deadline = Date.now() + limits.scriptTimeoutMs;
+    let m = 0;
+    for (let i = 0; i < 2 && m < models.length; i++) {
+      const left = deadline - Date.now();
+      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
+      model = models[m];
+      let res: Response;
+      try {
+        res = await fetch(`${OPENROUTER}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${opts.key}`, "Content-Type": "application/json", "X-Title": "Neville" },
+          body: JSON.stringify({
+            model,
+            max_tokens: Math.ceil(limits.scriptMaxTokens * wordBudget / 600) + 500,
+            temperature: 0.8,
+            reasoning: { effort: limits.scriptReasoningEffort },
+            usage: { include: true },
+            messages: [
+              { role: "system", content: VISUALIZATION_SYSTEM },
+              {
+                role: "user",
+                content: visualizationMessage({ want: opts.want, focus: opts.focus, name: opts.name, wordBudget, variant, toneNote: opts.toneNote }),
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs * 2, left)),
+        });
+      } catch (e) {
+        failure = classify(e);
+        m++;
+        continue;
+      }
+      if (!res.ok) {
+        failure = { reason: "http_status", status: res.status };
+        if (res.status === 429 || res.status >= 500) { m++; continue; }
+        return fail();
+      }
+      let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
+      try { json = await res.json(); } catch (e) {
+        failure = classify(e);
+        if (failure.reason !== "timeout") return fail();
+        m++;
+        continue;
+      }
+      const text = json.choices?.[0]?.message?.content;
+      const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
+      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      const rawLines = titleParts
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords })
+        : null;
+      let lines = rawLines ? splitPhraseLines(rawLines) : null;
+      if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines) {
+        const fpIssue = speakerFirstPersonIn(lines);
+        const tyIssue = thankYouIn(lines);
+        if (fpIssue || tyIssue) {
+          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          const transformed = pronounTransform(lines);
+          lines = transformed.filter((l) => !thankYouIn([l]));
+          if (!lines.length) { failure = { reason: "unusable_reply" }; break; }
+        }
+        const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
+        if (wordCount < minWords || wordCount > maxWords) {
+          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
+        }
+        return {
+          ok: true,
+          script: {
+            lines,
+            source: "model",
+            model,
+            costUsd: priced ? cost : null,
+            refrain: safeRefrain(parts?.refrain ?? null, opts.want),
+            ...(titleParts?.title ? { title: titleParts.title } : {}),
+          },
+        };
+      }
+      failure = { reason: "unusable_reply" };
+      variant++;
+    }
+    return fail();
+  } catch (e) {
+    failure = classify(e);
+    return fail();
   }
 }

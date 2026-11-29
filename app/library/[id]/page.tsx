@@ -9,6 +9,7 @@ import SharePanel from "@/app/components/SharePanel";
 import { addItem, cleanTitle, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
+import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
@@ -339,6 +340,15 @@ export default function ManifestationPage() {
             Delete
           </button>
         </div>
+      )}
+      {!editing && (
+        <DeepenPanel
+          key={m.id}
+          m={m}
+          store={store}
+          disabled={isRecording}
+          onDone={(vid) => router.push(`/library/${vid}`)}
+        />
       )}
       {msg && (
         <p className="small muted" role="status">

@@ -7,8 +7,11 @@ import {
   type Manifestation,
   MAX_LINES,
   MAX_LINE,
+  MAX_FOCUS,
   MAX_PLAYLIST_ITEMS,
   MAX_PLAYLIST_NAME,
+  VARIATION_DURATIONS,
+  type VariationDuration,
   type Playlist,
 } from "@/lib/library/model";
 
@@ -32,6 +35,7 @@ export async function ensureProfile(db: Db, userId: string): Promise<string> {
 export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   const m = await db.query(
     `select m.id, m.title, m.description, m.first_name, m.created_at, m.updated_at,
+            m.parent_id, m.focus, m.duration_minutes,
             r.script, r.voice_id, r.voice_name, r.audio_key
        from manifestation m
        left join lateral (
@@ -51,18 +55,26 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
     [profileId],
   );
   return {
-    manifestations: m.rows.map((r) => ({
-      id: String(r.id),
-      title: String(r.title),
-      want: String(r.description),
-      firstName: String(r.first_name ?? ""),
-      lines: Array.isArray(r.script) ? (r.script as string[]) : [],
-      voiceId: String(r.voice_id ?? ""),
-      voiceName: String(r.voice_name ?? ""),
-      hasAudio: !!r.audio_key,
-      createdAt: ms(r.created_at),
-      updatedAt: ms(r.updated_at),
-    })),
+    manifestations: m.rows.map((r) => {
+      const dur = Number(r.duration_minutes);
+      const durationMinutes: VariationDuration | undefined =
+        VARIATION_DURATIONS.includes(dur as VariationDuration) ? (dur as VariationDuration) : undefined;
+      return {
+        id: String(r.id),
+        title: String(r.title),
+        want: String(r.description),
+        firstName: String(r.first_name ?? ""),
+        lines: Array.isArray(r.script) ? (r.script as string[]) : [],
+        voiceId: String(r.voice_id ?? ""),
+        voiceName: String(r.voice_name ?? ""),
+        hasAudio: !!r.audio_key,
+        createdAt: ms(r.created_at),
+        updatedAt: ms(r.updated_at),
+        ...(r.parent_id ? { parentId: String(r.parent_id) } : {}),
+        ...(typeof r.focus === "string" && r.focus ? { focus: r.focus } : {}),
+        ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+      };
+    }),
     playlists: p.rows.map((r) => ({
       id: String(r.id),
       name: String(r.name),
@@ -84,6 +96,9 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
   if (!title || !lines.length || lines.length > MAX_LINES) return null;
   const now = Date.now();
   const t = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= now + 60_000 ? v : now);
+  const rawDur = r.durationMinutes;
+  const durationMinutes: VariationDuration | undefined =
+    VARIATION_DURATIONS.includes(rawDur as VariationDuration) ? (rawDur as VariationDuration) : undefined;
   return {
     id,
     title,
@@ -95,6 +110,9 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
     hasAudio: false,
     createdAt: t(r.createdAt),
     updatedAt: now,
+    ...(typeof r.parentId === "string" && isId(r.parentId) ? { parentId: r.parentId } : {}),
+    ...(typeof r.focus === "string" && r.focus ? { focus: r.focus.slice(0, MAX_FOCUS) } : {}),
+    ...(durationMinutes !== undefined ? { durationMinutes } : {}),
   };
 }
 
@@ -111,14 +129,18 @@ export async function putManifestation(
   audio: { key: string; mime: string; bytes?: number } | null | undefined,
 ): Promise<string[] | null> {
   const up = await db.query(
-    `insert into manifestation (id, profile_id, title, description, first_name, created_at, updated_at)
-     values ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), now())
+    `insert into manifestation (id, profile_id, title, description, first_name, parent_id, focus, duration_minutes, created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9 / 1000.0), now())
      on conflict (id) do update
        set title = excluded.title, description = excluded.description,
-           first_name = excluded.first_name, updated_at = now()
+           first_name = excluded.first_name,
+           parent_id = excluded.parent_id,
+           focus = excluded.focus,
+           duration_minutes = excluded.duration_minutes,
+           updated_at = now()
        where manifestation.profile_id = excluded.profile_id
      returning id`,
-    [m.id, profileId, m.title, m.want, m.firstName, m.createdAt],
+    [m.id, profileId, m.title, m.want, m.firstName, m.parentId ?? null, m.focus ?? null, m.durationMinutes ?? null, m.createdAt],
   );
   if (!up.rows.length) return null;
   const old = await db.query(`select id, audio_key, audio_mime, audio_bytes from rendition where manifestation_id = $1`, [m.id]);

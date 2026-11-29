@@ -7,6 +7,7 @@ import { shouldShowPaywall } from "@/lib/paywall";
 import { library } from "../../src/seams/library";
 import { nowPlaying, useNowPlaying } from "../../src/player/nowPlayingStore";
 import { Button } from "../../src/ui/Button";
+import { DeepenPanel } from "../../src/components/DeepenPanel";
 import { Screen } from "../../src/ui/Screen";
 import { colors, radius, space, type } from "../../src/theme";
 import { ImageGallery } from "../../src/image/Gallery";
@@ -40,7 +41,6 @@ export default function LibraryDetail() {
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
-
   const np = useNowPlaying();
   const credits = useCredits();
   const rrState = useRerecordState(id);
@@ -291,7 +291,7 @@ export default function LibraryDetail() {
             {confirming ? (
               <View style={s.acts}>
                 <Text style={[type.body, { flexBasis: "100%" }]}>
-                  Delete "{m.title}" from this device? This cannot be undone.
+                  Delete &ldquo;{m.title}&rdquo; from this device? This cannot be undone.
                 </Text>
                 <Button kind="danger" label="Delete for good" onPress={remove} />
                 <Button label="Keep" onPress={() => setConfirming(false)} />
@@ -302,6 +302,12 @@ export default function LibraryDetail() {
                 <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />
               </View>
             )}
+            <DeepenPanel
+              key={m.id}
+              m={m}
+              disabled={isRecording || confirming}
+              onDone={(vid) => router.push(`/library/${vid}`)}
+            />
           </>
         )}
         <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>

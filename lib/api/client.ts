@@ -129,6 +129,26 @@ export type WishRequest = {
   scriptMode?: "exact" | "enhance";
 };
 
+export type DeepenRequest = {
+  parentId: string;
+  want: string;
+  focus: string;
+  name: string;
+  voiceId: string;
+  durationMinutes: 3 | 5 | 10;
+  variant?: number;
+};
+
+/** What POST /api/deepen returns. Extends Recording with variation-specific fields. */
+export type VariationRecording = Recording & {
+  /** Client-generated id to use when saving to the library. */
+  id?: string;
+  /** Normalised "I am" focus text. */
+  focus?: string;
+  /** Duration that was used. */
+  durationMinutes?: 3 | 5 | 10;
+};
+
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */
 export function readStarts(header: string | null, count: number): number[] | undefined {
   try {
@@ -251,6 +271,19 @@ export function createApi(opts: ApiOptions) {
     async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; attemptId?: string } = {}): Promise<Recording> {
       const { attemptId, ...rest } = opts;
       return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
+    },
+
+    /** Creates a guided-visualization variation of a recording. */
+    async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
+      const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
+      const linesHeader = res.headers.get("X-Script-Lines");
+      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
+      const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
+      const focus = res.headers.get("X-Variation-Focus") ?? undefined;
+      const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
+      const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;
+      const base = await recording(res, lines);
+      return { ...base, title: titleHeader, focus, durationMinutes };
     },
 
     async credits(): Promise<CreditsResponse> {
