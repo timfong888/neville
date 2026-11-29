@@ -3,6 +3,28 @@
 // Never echo a blocked term into logs or error messages; return reason codes only.
 
 import { wishSexualisesMinor } from "@/lib/prompt";
+import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
+
+// Regex matching any name from the public-figure seed list (case-insensitive).
+// Uses Unicode lookaheads/lookbehinds so accented names like Beyoncé match correctly at word edges.
+// Blocks unconditionally regardless of the ALLOW_FIRST_NAMES flag.
+const _pgPat = PUBLIC_FIGURE_SEEDS.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const PUBLIC_FIGURE = new RegExp(`(?<![\\p{L}\\p{M}])(?:${_pgPat})(?![\\p{L}\\p{M}])`, "iu");
+
+/**
+ * Reads ALLOW_FIRST_NAMES env var (default true).
+ * When false, any lone capitalized first-name token also blocks as real_person.
+ * This flag is a quick safety valve; it can be flipped without a code deploy.
+ * Called inside adultGate() so env-var changes are reflected immediately.
+ */
+function allowFirstNamesFlag(): boolean {
+  return process.env.ALLOW_FIRST_NAMES !== "false";
+}
+
+// Strict-mode fallback: matches any lone title-cased word (3+ chars).
+// Only applied when ALLOW_FIRST_NAMES=false. Intentionally broad — in strict mode
+// false positives are acceptable; correctness of hard blocks is the priority.
+const LONE_NAME = /\b[A-Z][a-z]{2,}\b/;
 
 /**
  * Removes whole-word case-insensitive occurrences of `name` from `wish`.
@@ -133,7 +155,17 @@ export function adultGate(wish: string, listenerFirstName?: string): AdultGateRe
   // address themselves by name without triggering the gate. LIKENESS phrases are not
   // stripped — a photo reference is always a block regardless of whose name appears.
   const wishForNameCheck = listenerFirstName ? stripListenerName(wish, listenerFirstName) : wish;
+  // Two-word name (first + last) or likeness phrase always blocks.
   if (PROPER_NAME.test(wishForNameCheck) || LIKENESS.test(wish)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
+  // A known public figure identified by a single name always blocks, regardless of flag.
+  if (PUBLIC_FIGURE.test(wishForNameCheck)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
+  // When ALLOW_FIRST_NAMES=false, any lone title-cased name token also blocks.
+  // Default is true — lone first names are allowed so a person can use a partner's name.
+  if (!allowFirstNamesFlag() && LONE_NAME.test(wishForNameCheck)) {
     return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
   }
   if (PROHIBITED_ACT.test(wish)) {

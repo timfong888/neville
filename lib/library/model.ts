@@ -20,12 +20,6 @@ export type Manifestation = {
   speedStep?: string;
   /** Cadence step chosen when this recording was made. Re-record reuses it. */
   cadenceStep?: string;
-  /**
-   * Where each line starts as a share (0–1) of the whole recording, from the
-   * actual audio timing (X-Line-Starts). When present, used in place of the
-   * character-count estimate from lineStarts(lines). Absent for old recordings.
-   */
-  lineStarts?: number[];
 };
 
 /** A named, ordered set of manifestations. */
@@ -135,6 +129,20 @@ export function resolveItems(p: Playlist, ms: Manifestation[]): Manifestation[] 
   return p.itemIds.map((id) => byId.get(id)).filter((m): m is Manifestation => !!m);
 }
 
+/**
+ * When a recording is deleted from an active session, finds the next
+ * play-order position (starting from `afterPos + 1`, wrapping) where the
+ * item id is still in `knownIds`. Returns -1 when every item is deleted.
+ * Used by PlaylistPlayer to skip the playing item immediately on deletion.
+ */
+export function nextValidPlayPos(afterPos: number, order: number[], itemIds: string[], knownIds: Set<string>): number {
+  for (let i = 1; i <= order.length; i++) {
+    const p = (afterPos + i) % order.length;
+    if (knownIds.has(itemIds[order[p]] ?? "")) return p;
+  }
+  return -1;
+}
+
 /** Removes a manifestation everywhere it is referenced. */
 export function withoutManifestation(lib: Library, id: string, now = Date.now()): Library {
   return {
@@ -151,27 +159,21 @@ export function parseLibrary(raw: unknown): Library {
   const r = raw as { manifestations?: unknown; playlists?: unknown };
   const str = (v: unknown) => typeof v === "string";
   const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
-  const manifestations = (Array.isArray(r.manifestations) ? r.manifestations : [])
-    .filter(
-      (m): m is Manifestation =>
-        !!m &&
-        str(m.id) &&
-        str(m.title) &&
-        str(m.want) &&
-        str(m.firstName) &&
-        Array.isArray(m.lines) &&
-        m.lines.every(str) &&
-        str(m.voiceId) &&
-        str(m.voiceName) &&
-        typeof m.hasAudio === "boolean" &&
-        num(m.createdAt) &&
-        num(m.updatedAt),
-    )
-    .map((m): Manifestation => {
-      const ls = m.lineStarts;
-      const lineStartsOk = Array.isArray(ls) && ls.length === m.lines.length && (ls as unknown[]).every(num);
-      return lineStartsOk ? m : { ...m, lineStarts: undefined };
-    });
+  const manifestations = (Array.isArray(r.manifestations) ? r.manifestations : []).filter(
+    (m): m is Manifestation =>
+      !!m &&
+      str(m.id) &&
+      str(m.title) &&
+      str(m.want) &&
+      str(m.firstName) &&
+      Array.isArray(m.lines) &&
+      m.lines.every(str) &&
+      str(m.voiceId) &&
+      str(m.voiceName) &&
+      typeof m.hasAudio === "boolean" &&
+      num(m.createdAt) &&
+      num(m.updatedAt),
+  );
   const ids = new Set(manifestations.map((m) => m.id));
   const playlists = (Array.isArray(r.playlists) ? r.playlists : [])
     .filter(

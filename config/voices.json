@@ -425,7 +425,7 @@
       "sample": "/voice-samples/pick/orpheus-tara.mp3",
       "enabled": true,
       "tier": "low",
-      "generate": true,
+      "generate": false,
       "desc": "Orpheus — female voice",
       "format": "pcm",
       "paceSupport": "ignores",

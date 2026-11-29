@@ -176,7 +176,7 @@ export default function ManifestationPage() {
 
   const remove = async () => {
     const note = store.kind === "account" ? " Its public link, if any, stops working." : "";
-    if (!window.confirm(`Delete "${m.title}"? It is also removed from your playlists.${note}`)) return;
+    if (!window.confirm(`Delete "${m.title}"? This can't be undone. It is also removed from your playlists.${note}`)) return;
     await store.deleteManifestation(m.id);
     router.push("/library");
   };

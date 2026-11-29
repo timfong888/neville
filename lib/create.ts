@@ -104,13 +104,7 @@ export type Made = {
   title: string;
   /** Why this is not the recording that was asked for, or which mode was used. */
   note: string;
-  recording: {
-    audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string;
-    /** Start shares (0–1) for playback timing. May be audio-based or character-count estimated. */
-    starts: number[];
-    /** Only set when starts came from actual audio timing (X-Line-Starts header). */
-    audioStarts?: number[];
-  } | null;
+  recording: { audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string; starts: number[] } | null;
   /** "exact" when the script uses the person's own sentences unchanged. */
   scriptMode?: "exact";
   /** The attempt ID for this generation, used to show a reference on failure. */
@@ -121,6 +115,8 @@ export type Made = {
   build?: string;
   /** True when the manifest route refused the wish at the input gate (content_policy). */
   gateBlock?: boolean;
+  /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
+  adultWriterFailed?: true;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -150,7 +146,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
       lines: r.lines,
       note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
+      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
       ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
       ...(r.build ? { build: r.build } : {}),
@@ -161,15 +157,17 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const how = deviceVoice ? "in your device's own voice" : "to read";
     const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
     const gateBlock = e instanceof ApiError && e.code === "content_policy";
+    const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
     return {
       // Nothing typed is shown back when the request failed: not in the script, not in the title.
       title: FALLBACK_TITLE,
-      lines: written ?? neutralScript(w.name.trim()),
+      lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
       note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
       recording: null,
       attemptId,
       ...(support ? { supportCode: support } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
+      ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
     };
   }
 }
@@ -203,7 +201,6 @@ export const LIBRARY_WEB_ROUTE = "/library" as const;
 
 /** The Library item for a result, as the website's Save builds it. */
 export function toManifestation(made: Made, w: Wish, id: string, now = Date.now()): Manifestation {
-  const audioStarts = made.recording?.audioStarts;
   return {
     id,
     title: made.title,
@@ -217,6 +214,5 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     updatedAt: now,
     ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
-    ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
   };
 }

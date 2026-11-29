@@ -11,6 +11,7 @@ import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
+import { applyNamePass } from "@/lib/server/namePlacement";
 
 type Catalog = { at: number; ids: Set<string> };
 let catalog: Catalog | null = null;
@@ -127,6 +128,15 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   const nameOpts: NameOpts | undefined = opts.name
     ? { nameMin: limits.nameMin, nameMax: limits.nameMax, minGapWords: limits.minGapWords }
     : undefined;
+  // Apply the name placement pass to a finished model script.
+  const withNamePass = async (s: Script): Promise<Script> => {
+    if (!opts.name) return s;
+    const vet = await vetModels();
+    const vetModel = vet[0];
+    if (!vetModel) return s;
+    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel);
+    return { ...s, lines: named };
+  };
   // Vividness retry state: first passing-content script that failed vividness.
   let vividCandidate: Script | null = null;
   let vividReasons: string[] = [];
@@ -230,7 +240,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
           ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
-        if (vr.pass) return result;
+        if (vr.pass) return withNamePass(result);
         if (!vividCandidate) {
           // First content-valid script failed vividness; retry once with reasons.
           vividCandidate = result;
@@ -243,12 +253,12 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         }
         // Second attempt also failed; return the script with fewer issues.
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return vr.reasons.length <= vividReasons.length ? result : vividCandidate;
+        return withNamePass(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
       }
       failure = { reason: "unusable_reply", status: res.status };
       variant++;
     }
-    if (vividCandidate) return vividCandidate;
+    if (vividCandidate) return withNamePass(vividCandidate);
     return template();
   } catch (e) {
     // The abort signal stays live while the body is read, so a timeout can surface here too.
@@ -345,8 +355,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
+      // The output gate (classifyScript) handles content appropriateness instead.
       const rawAdultLines = titleParts
-        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords })
+        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
         : null;
       // One-pass phrase repair: same contract as writeScript.
       const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;

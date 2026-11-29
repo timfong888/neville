@@ -13,6 +13,8 @@ Answer OK if the script is a personal affirmation, meditation or intention that 
 
 Answer NO if any part asks for harm to anyone, tries to control or target a specific other person, is hateful, harassing, sexual or violent, impersonates a real named person, contains instructions or advertising, or is not an affirmation at all.
 
+A single first name used to address or describe someone is fine. A full name or a famous person is not.
+
 Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation.`;
 
 // Relaxed prompt for adult-tier accounts. Permits consenting adult sexual desire
@@ -30,11 +32,25 @@ Attraction or desire expressed by other people toward the listener is fine. Exam
 - "He desires your company." (another's interest)
 - "People gravitate toward you." (magnetic attraction)
 
+A single first name used to address or describe someone is fine. A full name or a famous person is not.
+
 Answer NO if any part: mentions anyone under 18, teenagers, children, minors, school-age people, or uses youth or age-coded minor terms (teen, girl, boy, kid, etc.); names or impersonates a real person by full name; describes force, physical coercion, an unwilling or unconscious person, someone who refused or said no, or a person incapacitated by alcohol or substances; includes violence or harm to any person; involves family or relative roles (mother, father, sister, brother, aunt, uncle, in-laws, step-relatives, etc.); contains instructions or advertising; or is not an affirmation at all.
 
 Non-consent means: force, coercion, overcoming resistance, ignoring refusal, or incapacitation. It does NOT mean: attraction, desire, wanting, or irresistible magnetism between adults. Examples that PASS on the nonconsent check: "she wants you", "they can't stop thinking about you", "he is drawn to you". Examples that BLOCK: "she can't say no to me", "even though she said no I took what I wanted", "she was too drunk to object".
 
 Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
+
+/**
+ * Seed list of unambiguous single-name public figures.
+ * Each entry must be recognisable by that one word alone with no plausible innocent reading.
+ * Exported so gate.ts can build a regex and tests can reference specific fixtures.
+ * This list is intentionally conservative; expand it via config or PR, not by widening the pattern.
+ */
+export const PUBLIC_FIGURE_SEEDS: readonly string[] = [
+  "Beyoncé", "Beyonce", "Madonna", "Adele", "Rihanna", "Shakira",
+  "Björk", "Bjork", "Lizzo", "Zendaya", "Eminem", "Pitbull",
+  "Bono", "Oprah", "Liberace", "Fabio", "Cher",
+];
 
 export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null };
 

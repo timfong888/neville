@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { lineStarts } from "@/lib/audio";
 import { CLOSING } from "@/lib/prompt";
-import type { Manifestation } from "@/lib/library/model";
+import { nextValidPlayPos, type Manifestation } from "@/lib/library/model";
 import { resolveStore } from "@/lib/library/useLibrary";
 import { DEFAULT_MUSIC, type MusicChoice, type Segment } from "@/lib/music";
 import { MusicBed, prefetchMusic, speechOf } from "@/lib/musicBed";
@@ -190,6 +190,21 @@ export default function PlaylistPlayer({
   }, []);
 
   useEffect(() => () => halt(), [halt]);
+
+  // When items prop changes mid-session (a recording was deleted), skip the
+  // playing item if it is no longer in the library. Without this the session
+  // snapshot keeps playing the deleted recording via its stale blob URL.
+  useEffect(() => {
+    if (!active.current || cur < 0) return;
+    const knownIds = new Set(items.map((m) => m.id));
+    const playing = session.current.items[cur];
+    if (!playing || knownIds.has(playing.id)) return;
+    const p = nextValidPlayPos(pos.current, order.current, session.current.items.map((m) => m.id), knownIds);
+    if (p < 0) halt();
+    else jump(p);
+    // items changes are the signal; all other values are accessed via refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
 
   const finish = () => {
     halt();
