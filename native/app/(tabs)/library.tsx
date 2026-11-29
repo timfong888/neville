@@ -4,7 +4,7 @@ import { AccessibilityInfo, Animated, Platform, Pressable, type PressableInstanc
 import { type Manifestation, newestFirst } from "@/lib/library/model";
 import { lineForProgress } from "@/lib/create";
 import { lineStarts as charLineStarts } from "@/lib/audio";
-import { currentLineText } from "@/lib/phraseBox";
+import { activePhrase, MAX_PHRASE_WORDS, progressWithinLine } from "@/lib/phraseBox";
 import { playingItemId } from "@/lib/playingItemId";
 import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
@@ -113,10 +113,14 @@ export default function LibraryScreen() {
     if (l !== null) libLastLineRef.current = l;
   }
   const libCurrentLine = libNowActive ? libLastLineRef.current : null;
-  const libCurrentPhrase: string | null =
-    libCurrentLine !== null && playingItem
-      ? currentLineText(playingItem.lines, libCurrentLine)
-      : null;
+  const libCurrentPhrase: string | null = (() => {
+    if (libCurrentLine === null || !playingItem) return null;
+    const lineText = playingItem.lines[libCurrentLine] ?? "";
+    if (!lineText.trim()) return null;
+    if (lineText.trim().split(/\s+/).length <= MAX_PHRASE_WORDS) return lineText;
+    const lineProg = progressWithinLine(libCurrentLine, libLineStarts, np.progress);
+    return activePhrase(lineText, lineProg);
+  })();
   const prevPlayingId = useRef<string | null>(null);
   useEffect(() => {
     if (playingId === prevPlayingId.current) return;
