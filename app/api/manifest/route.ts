@@ -185,6 +185,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // Adult-tier path: allowlisted users get the uncensored model.
   const isAdult = isAdultTierUser(session?.email ?? null);
+
+  const metricsLogged = new Set<string>();
+  const onMetric = (name: "starts_estimated" | "starts_low_confidence") => {
+    if (!metricsLogged.has(name)) {
+      metricsLogged.add(name);
+      log.event(name, { route: "manifest" });
+    }
+  };
+
   if (isAdult) {
     let adultScript: Script | undefined;
     if (isExact) {
@@ -258,7 +267,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       const audioStart = Date.now();
       let s: Awaited<ReturnType<typeof synthesize>>;
       try {
-        s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic });
+        s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic, onMetric });
       } catch (e) {
         const name = e instanceof Error ? e.name : "unknown";
         log.warn("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, outcome: name, ms: Date.now() - audioStart });
@@ -297,6 +306,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
         ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+        ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
       },
     });
     } // end if (adultScript)
@@ -395,6 +405,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         // 8 s are kept for the ledger writes and the reply; a slow script leaves the voice less, and a failed voice returns the script for the device voice.
         timeoutMs: remainingMs,
         atomic: vc.atomic,
+        onMetric,
       });
     } catch (e) {
       const name = e instanceof Error ? e.name : "unknown";
@@ -463,6 +474,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
       ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
     },
   });
 }

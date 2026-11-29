@@ -110,6 +110,8 @@ export type Made = {
     starts: number[];
     /** Only set when starts came from actual audio timing (X-Line-Starts header). */
     audioStarts?: number[];
+    /** Only set when line ends came from actual audio timing (X-Line-Ends header). */
+    audioEnds?: number[];
   } | null;
   /** "exact" when the script uses the person's own sentences unchanged. */
   scriptMode?: "exact";
@@ -150,7 +152,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
       lines: r.lines,
       note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
+      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
       ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
       ...(r.build ? { build: r.build } : {}),
@@ -204,6 +206,7 @@ export const LIBRARY_WEB_ROUTE = "/library" as const;
 /** The Library item for a result, as the website's Save builds it. */
 export function toManifestation(made: Made, w: Wish, id: string, now = Date.now()): Manifestation {
   const audioStarts = made.recording?.audioStarts;
+  const audioEnds = made.recording?.audioEnds;
   return {
     id,
     title: made.title,
@@ -218,5 +221,6 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
     ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
+    ...(audioEnds && audioEnds.length === made.lines.length ? { lineEnds: audioEnds } : {}),
   };
 }

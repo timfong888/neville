@@ -26,6 +26,11 @@ export type Manifestation = {
    * character-count estimate from lineStarts(lines). Absent for old recordings.
    */
   lineStarts?: number[];
+  /**
+   * Where each line's speech ends as a share (0–1) of the whole recording, before
+   * the trailing inter-line pause. Absent for old recordings.
+   */
+  lineEnds?: number[];
 };
 
 /** A named, ordered set of manifestations. */
@@ -170,7 +175,13 @@ export function parseLibrary(raw: unknown): Library {
     .map((m): Manifestation => {
       const ls = m.lineStarts;
       const lineStartsOk = Array.isArray(ls) && ls.length === m.lines.length && (ls as unknown[]).every(num);
-      return lineStartsOk ? m : { ...m, lineStarts: undefined };
+      const le = m.lineEnds;
+      const lineEndsOk = Array.isArray(le) && le.length === m.lines.length && (le as unknown[]).every(num);
+      return {
+        ...m,
+        ...(lineStartsOk ? {} : { lineStarts: undefined }),
+        ...(lineEndsOk ? {} : { lineEnds: undefined }),
+      };
     });
   const ids = new Set(manifestations.map((m) => m.id));
   const playlists = (Array.isArray(r.playlists) ? r.playlists : [])

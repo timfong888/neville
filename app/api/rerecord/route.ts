@@ -296,6 +296,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Chars": String(text.length),
+      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
     },
   });
 }
