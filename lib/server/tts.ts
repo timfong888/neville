@@ -1,7 +1,7 @@
 // One place that turns text into audio through OpenRouter. Used by the voice
 // bake-off (/api/speak) and by the app itself (/api/manifest).
 import "server-only";
-import { MAX_AUDIO_BYTES, fitPause, fitPauses, silenceBytes, splitAtPauses, startShares, stitchPcm } from "@/lib/delivery";
+import { MAX_AUDIO_BYTES, endShares, fitPause, fitPauses, silenceBytes, splitAtPausesEx, startShares, stitchPcm } from "@/lib/delivery";
 import { normalizePcm16 } from "@/lib/loudness";
 import { OPENROUTER } from "@/lib/server/openrouter";
 
@@ -93,6 +93,8 @@ export type Speech =
       speedApplied: boolean;
       /** Where each line starts as a share of the whole, when lines were stitched with pauses. */
       starts?: number[];
+      /** Where each line's speech ends as a share of the whole, before its trailing pause. Absent for old recordings or MP3. */
+      lineEnds?: number[];
       /** The pause actually used between lines, in ms. */
       pauseMs?: number;
       /**
@@ -202,6 +204,8 @@ export async function synthesize(opts: {
    * take's pauses: room for audio joined after it (the closing and refrain).
    */
   reserveBytes?: number;
+  /** Called when a metric event occurs. The caller is responsible for idempotent logging. */
+  onMetric?: (name: "starts_estimated" | "starts_low_confidence") => void;
 }): Promise<Speech> {
   if (opts.atomic && opts.lines && opts.lines.length > 1 && PCM_ONLY.test(opts.model)) {
     const tail = Math.min(Math.max(0, opts.tail ?? 0), opts.lines.length - 2);
@@ -373,6 +377,7 @@ export async function synthesize(opts: {
     ids,
     speedApplied,
     starts: tail ? tailStarts(sizes, body.length, gapBytes, tailGapBytes) : startShares(sizes, gapBytes),
+    lineEnds: tail ? tailEnds(sizes, body.length, gapBytes, tailGapBytes) : endShares(sizes, gapBytes),
     pauseMs,
   };
 }
@@ -389,6 +394,21 @@ function tailStarts(sizes: number[], bodyCount: number, gap: number | number[], 
     const start = Math.round((at / total) * 10000) / 10000;
     at += b + (i < bodyCount - 1 ? pFor(i) : i === bodyCount - 1 ? tailGap : 0);
     return start;
+  });
+}
+
+/** Line ends (speech end before trailing pause) when the first `bodyCount` pieces have `gap` bytes between them, then `tailGap` before the rest. */
+function tailEnds(sizes: number[], bodyCount: number, gap: number | number[], tailGap = 0): number[] {
+  const pFor = (i: number) => (typeof gap === "number" ? gap : (gap[i] ?? 0));
+  const totalGap = typeof gap === "number"
+    ? Math.max(0, bodyCount - 1) * gap
+    : (gap as number[]).slice(0, bodyCount - 1).reduce((n, b) => n + b, 0);
+  const total = sizes.reduce((n, b) => n + b, 0) + totalGap + tailGap;
+  let at = 0;
+  return sizes.map((b, i) => {
+    const end = Math.round(((at + b) / total) * 10000) / 10000;
+    at += b + (i < bodyCount - 1 ? pFor(i) : i === bodyCount - 1 ? tailGap : 0);
+    return end;
   });
 }
 
@@ -462,6 +482,13 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
     at(a.byteLength + gap.byteLength),
     ...(dropped ? [] : [at(a.byteLength + gap.byteLength + c.byteLength)]),
   ];
+  const lineEnds = first.lineEnds
+    ? [
+        ...first.lineEnds.map((x) => at(x * a.byteLength)),
+        at(a.byteLength + gap.byteLength + c.byteLength),
+        ...(dropped ? [] : [at(total)]),
+      ]
+    : undefined;
   return {
     ...first,
     audio,
@@ -469,6 +496,7 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
     ids: [...first.ids, ...end.ids, ...(refrain.ok ? refrain.ids : [])],
     sentChars: sent,
     starts,
+    ...(lineEnds ? { lineEnds } : {}),
     pauseMs,
     startsEstimated: first.startsEstimated,
     ...(dropped ? { tailDropped: true } : {}),
@@ -507,13 +535,19 @@ async function synthesizeAtomic(opts: Parameters<typeof synthesize>[0]): Promise
   // WAV: 44-byte header, 16-bit mono.
   const rate = new DataView(out.audio).getUint32(24, true) || 24000;
   const pcm = out.audio.slice(44);
-  const pieces = splitAtPauses(pcm, rate, lines.length, lines.map((l) => l.length));
+  const aligned = splitAtPausesEx(pcm, rate, lines.length, lines.map((l) => l.length), opts.pauseMsPerGap);
+  if (aligned?.lowConfidence) {
+    opts.onMetric?.("starts_low_confidence");
+    return { ok: false, status: 413, message: "The recording came out too long to send in one piece.", sentChars: out.sentChars };
+  }
+  const pieces = aligned?.pieces ?? null;
   if (!pieces) {
     // Kept with its own pauses, it must also leave the room reserved for what
     // is joined after it; if not, line by line can shorten the pauses.
     if (out.audio.byteLength > MAX_AUDIO_BYTES - Math.max(0, opts.reserveBytes ?? 0)) {
       return { ok: false, status: 413, message: "The recording came out too long to send in one piece.", sentChars: out.sentChars };
     }
+    opts.onMetric?.("starts_estimated");
     return { ...out, starts: estimateStarts(lines, (out.audio.byteLength - 44) / 2 / rate), startsEstimated: true };
   }
   const sizes = pieces.map((p) => p.byteLength);
@@ -529,5 +563,5 @@ async function synthesizeAtomic(opts: Parameters<typeof synthesize>[0]): Promise
   if (audio.byteLength > MAX_AUDIO_BYTES) {
     return { ok: false, status: 502, message: "The recording came out too long to send.", sentChars: out.sentChars };
   }
-  return { ...out, audio, starts: startShares(sizes, gap), pauseMs };
+  return { ...out, audio, starts: startShares(sizes, gap), lineEnds: endShares(sizes, gap), pauseMs };
 }
