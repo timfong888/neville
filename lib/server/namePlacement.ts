@@ -1,0 +1,157 @@
+// Name placement pass: one small model call that adds the listener's first
+// name to a finished script so it sounds like a close friend speaking.
+// Validates: (1) removing the name and its commas gives back the original
+// words in order (verbatim invariant), (2) line count unchanged, (3) each
+// line ≤ MAX_PHRASE_WORDS. One retry on failure, then a deterministic
+// fallback. Logs counts only — never the name or script text.
+import "server-only";
+import { OPENROUTER } from "@/lib/server/openrouter";
+import { MAX_PHRASE_WORDS } from "@/lib/prompt";
+
+export const NAME_PLACEMENT_PROMPT = `You place a listener's first name into a hypnosis-style script so it sounds like a close friend speaking to them.
+Input: JSON {"name": "<first name>", "lines": ["...", "..."]}.
+Rules:
+1. Use the name in about 40% of the lines (at least 2 of every 5), never in two lines in a row, and in the first two lines at least once.
+2. Vary the position. Mix: at the end ("..., Tim."), in the middle ("You know, Tim, ..."), at the start for emphasis ("Tim, listen."), and as an attention call ("I need you to hear me, Tim.").
+3. Never use the same position twice in a row. Never repeat a lead-in phrase more than twice in the script.
+4. Only add the name and its commas. Do not change, remove, reorder or add any other word. Keep every line in the same order and keep the line count.
+5. Word-count rule: count the words in each line before inserting the name. If the line has 9 words, do NOT add the name to that line (9+1=10 would exceed the limit). Only add the name to lines that have 8 or fewer words; adding one word keeps the line at 9 or fewer. Skip any line where the name would cause the total to exceed 9 words.
+6. The name is one word, spelled exactly as given. Never put it in a title.
+Output: JSON {"lines": [...]}.`;
+
+/**
+ * Verbatim invariant: words in `result` after removing the name must equal
+ * words in `original`, in the same order. Punctuation is normalised so
+ * "confident." and "confident," both reduce to "confident".
+ */
+export function verbatimInvariant(original: string, result: string, name: string): boolean {
+  const nameLower = name.toLowerCase();
+  const normalize = (w: string) => w.replace(/[.,!?;:'"—]+/g, "").toLowerCase().trim();
+  // Strip the name from BOTH sides: the original may already contain the name
+  // (written there by the script model), and the pass may reposition it.
+  // The invariant is: all non-name words are present in the same order.
+  const origWords = original.trim().split(/\s+/).map(normalize).filter((w) => w !== nameLower).filter(Boolean);
+  const resultWords = result.trim().split(/\s+/).map(normalize).filter((w) => w !== nameLower).filter(Boolean);
+  return JSON.stringify(origWords) === JSON.stringify(resultWords);
+}
+
+/**
+ * Remove the name from result lines that exceed MAX_PHRASE_WORDS.
+ * Uses the original to determine whether a line was already over the limit
+ * (in which case the model correctly left it alone and no repair is needed).
+ * The verbatim invariant still holds after removal.
+ */
+export function repairWordCount(result: string[], original: string[], name: string): string[] {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return result.map((line, i) => {
+    const origWc = original[i]?.trim().split(/\s+/).filter(Boolean).length ?? 0;
+    const resultWc = line.trim().split(/\s+/).filter(Boolean).length;
+    // Skip if no extra words were added, or if the result is within the limit.
+    if (resultWc <= origWc) return line;
+    if (resultWc <= MAX_PHRASE_WORDS) return line;
+    // Strip the name and any immediately adjacent commas, then tidy spacing.
+    let fixed = line
+      .replace(new RegExp(`,\\s*${escaped}[,.]?\\s*`, "gi"), " ")
+      .replace(new RegExp(`^\\s*${escaped}[,.]?\\s*`, "gi"), "")
+      .replace(/\s+/g, " ")
+      .trim();
+    // Restore the original terminal punctuation if it was lost.
+    if (!fixed.endsWith(".") && line.endsWith(".")) fixed = `${fixed}.`;
+    // Restore sentence-initial capitalisation when the original started with a capital.
+    if (/^[a-z]/.test(fixed) && /^[A-Z]/.test(original[i] ?? "")) {
+      fixed = fixed[0].toUpperCase() + fixed.slice(1);
+    }
+    return fixed;
+  });
+}
+
+/** Validate a model reply against verbatim, line-count, and word-count constraints. */
+export function validatePlacement(original: string[], result: string[], name: string): boolean {
+  if (result.length !== original.length) return false;
+  for (let i = 0; i < result.length; i++) {
+    const origWc = original[i].trim().split(/\s+/).filter(Boolean).length;
+    const resultWc = result[i].trim().split(/\s+/).filter(Boolean).length;
+    // Allow lines that were already over the limit in the original (model correctly skipped them).
+    if (resultWc > Math.max(MAX_PHRASE_WORDS, origWc)) return false;
+    if (!verbatimInvariant(original[i], result[i], name)) return false;
+  }
+  return true;
+}
+
+/**
+ * Deterministic fallback: add the name to the end of lines at 0-indexed odd
+ * positions (line 2, 4, 6 … in 1-indexed terms). Skips a line when adding
+ * one word would exceed MAX_PHRASE_WORDS.
+ */
+export function deterministicNameFallback(lines: string[], name: string): string[] {
+  return lines.map((line, i) => {
+    if (i % 2 === 0) return line;
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    if (words.length + 1 > MAX_PHRASE_WORDS) return line;
+    const stripped = line.replace(/[.!?]+$/, "");
+    return `${stripped}, ${name}.`;
+  });
+}
+
+/**
+ * Apply the name placement pass.
+ * - Makes one model call; retries once if the reply fails validation.
+ * - Falls back to the deterministic rule if both attempts fail.
+ * - Logs line count, name count, retries and fallback flag — never the name or script text.
+ * - Returns `lines` unchanged (no model call) when `name` is empty or `lines` is empty.
+ */
+export async function applyNamePass(
+  key: string,
+  lines: string[],
+  name: string,
+  model: string,
+): Promise<{ lines: string[]; retries: number; fallbackUsed: boolean }> {
+  if (!name || lines.length === 0) return { lines, retries: 0, fallbackUsed: false };
+
+  const nameRe = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  const input = JSON.stringify({ name, lines });
+  let retries = 0;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) retries++;
+    try {
+      const res = await fetch(`${OPENROUTER}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "X-Title": "Neville",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 1500,
+          temperature: 0,
+          messages: [{ role: "user", content: `${NAME_PLACEMENT_PROMPT}\n\nInput: ${input}` }],
+          response_format: { type: "json_object" },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) continue;
+      let json: { choices?: Array<{ message?: { content?: unknown } }> };
+      try { json = await res.json(); } catch { continue; }
+      const text = json.choices?.[0]?.message?.content;
+      if (typeof text !== "string") continue;
+      let parsed: { lines?: unknown };
+      try { parsed = JSON.parse(text); } catch { continue; }
+      if (!Array.isArray(parsed.lines) || !parsed.lines.every((l: unknown) => typeof l === "string")) continue;
+      // Repair any word-count violations before validating: strip the name from
+      // lines that exceed MAX_PHRASE_WORDS (the model sometimes ignores rule 5).
+      const result = repairWordCount(parsed.lines as string[], lines, name);
+      if (validatePlacement(lines, result, name)) {
+        const withName = result.filter((l) => nameRe.test(l)).length;
+        console.log("[name_pass]", JSON.stringify({ lineCount: lines.length, withName, retries, fallbackUsed: false }));
+        return { lines: result, retries, fallbackUsed: false };
+      }
+    } catch { /* network/timeout — try again on next iteration */ }
+  }
+
+  const fallbackLines = deterministicNameFallback(lines, name);
+  const withName = fallbackLines.filter((l) => nameRe.test(l)).length;
+  console.log("[name_pass]", JSON.stringify({ lineCount: lines.length, withName, retries, fallbackUsed: true }));
+  return { lines: fallbackLines, retries, fallbackUsed: true };
+}

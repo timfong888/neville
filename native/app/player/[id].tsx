@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { lineForProgress } from "@/lib/create";
-import { lineStarts as charLineStarts } from "@/lib/audio";
-import { currentLineText } from "@/lib/phraseBox";
+import { lineStarts } from "@/lib/audio";
 import { displayTitle } from "@/lib/script";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
@@ -17,7 +16,7 @@ import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { kv } from "../../src/seams/kv";
 import { library } from "../../src/seams/library";
 import { colors } from "../../src/theme";
-import { PhraseBox } from "../../src/ui/PhraseBox";
+import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
 import {
@@ -48,11 +47,7 @@ export default function Player() {
   const voice = useRef<{ src: string; seconds: number } | null>(null);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
-  // Use audio-based line starts when stored (new recordings); fall back to character-count.
-  const starts = useMemo(
-    () => (loaded ? (loaded.lineStarts ?? charLineStarts(loaded.lines)) : []),
-    [loaded],
-  );
+  const starts = useMemo(() => (loaded ? lineStarts(loaded.lines) : []), [loaded]);
 
   useEffect(() => {
     let live = true;
@@ -139,8 +134,6 @@ export default function Player() {
     if (l !== null) lastLineRef.current = l;
   }
   const currentLine: number | null = mine && phase !== "idle" ? lastLineRef.current : null;
-  const currentPhrase: string | null =
-    currentLine !== null ? currentLineText(item.lines, currentLine) : null;
   const busy = mine && np.status === "preparing";
   const rawNote = mine && np.status === "idle" ? np.note : "";
   const note = rawNote === "Finished." ? "Session complete." : rawNote;
@@ -196,7 +189,7 @@ export default function Player() {
         <Text style={s.p}>{note}</Text>
       ) : null}
 
-      {currentPhrase !== null ? <PhraseBox phrase={currentPhrase} /> : null}
+      {currentLine !== null ? <CurrentLinePanel line={item.lines[currentLine] ?? ""} /> : null}
 
       <Text style={s.label}>Session length{active ? " (stop to change)" : ""}</Text>
       <View style={s.row}>

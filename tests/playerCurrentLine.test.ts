@@ -67,3 +67,60 @@ describe("lineForProgress", () => {
     expect(lineForProgress(100, 0, starts)).toBe(atStart);
   });
 });
+
+// Regression guard: displayed line must change only when the active line index changes,
+// not on every progress tick. Models the lastLineRef pattern in native/app/player/[id].tsx.
+describe("line display — no churn from progress ticks", () => {
+  const LINES_REG = ["First line.", "Second line.", "Third line.", "Fourth line."];
+  const starts = lineStarts(LINES_REG);
+
+  function simulateRenders(ticks: { index: number; progress: number }[]): string[] {
+    let lastLine = 0;
+    return ticks.map(({ index, progress }) => {
+      const l = lineForProgress(index, progress, starts);
+      if (l !== null) lastLine = l;
+      return LINES_REG[lastLine];
+    });
+  }
+
+  it("rapid progress ticks within one line all show the same text", () => {
+    // Many ticks, all within line 0 (progress < starts[1])
+    const ticks = Array.from({ length: 20 }, (_, i) => ({ index: 0, progress: (i / 20) * starts[1] * 0.99 }));
+    const displayed = simulateRenders(ticks);
+    const unique = new Set(displayed);
+    expect(unique.size).toBe(1);
+    expect([...unique][0]).toBe("First line.");
+  });
+
+  it("displayed text changes exactly once per line boundary crossed", () => {
+    const ticks = [
+      { index: 0, progress: 0 },
+      { index: 0, progress: starts[1] * 0.5 },   // still line 0
+      { index: 0, progress: starts[1] + 0.001 },  // crosses → line 1
+      { index: 0, progress: starts[1] + 0.01 },   // still line 1
+      { index: 0, progress: starts[2] + 0.001 },  // crosses → line 2
+      { index: 0, progress: starts[3 - 1] + 0.01 }, // still line 2
+    ];
+    const displayed = simulateRenders(ticks);
+    expect(displayed[0]).toBe("First line.");
+    expect(displayed[1]).toBe("First line.");   // no change mid-line
+    expect(displayed[2]).toBe("Second line.");  // changed at boundary
+    expect(displayed[3]).toBe("Second line.");  // no change mid-line
+    expect(displayed[4]).toBe("Third line.");   // changed at boundary
+    expect(displayed[5]).toBe("Third line.");   // no change mid-line
+  });
+
+  it("gap clips (odd index) hold the last line — no blank or flicker", () => {
+    const ticks = [
+      { index: 0, progress: starts[1] + 0.001 }, // voice clip → line 1
+      { index: 1, progress: 0.5 },                // gap clip → null, holds line 1
+      { index: 1, progress: 0.9 },                // still gap → holds line 1
+      { index: 2, progress: 0 },                  // next voice clip → line 0 again
+    ];
+    const displayed = simulateRenders(ticks);
+    expect(displayed[0]).toBe("Second line.");
+    expect(displayed[1]).toBe("Second line."); // gap: holds
+    expect(displayed[2]).toBe("Second line."); // gap: holds
+    expect(displayed[3]).toBe("First line.");  // new voice clip starts at beginning
+  });
+});

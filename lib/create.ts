@@ -123,6 +123,8 @@ export type Made = {
   build?: string;
   /** True when the manifest route refused the wish at the input gate (content_policy). */
   gateBlock?: boolean;
+  /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
+  adultWriterFailed?: true;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -163,15 +165,17 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const how = deviceVoice ? "in your device's own voice" : "to read";
     const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
     const gateBlock = e instanceof ApiError && e.code === "content_policy";
+    const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
     return {
       // Nothing typed is shown back when the request failed: not in the script, not in the title.
       title: FALLBACK_TITLE,
-      lines: written ?? neutralScript(w.name.trim()),
+      lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
       note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
       recording: null,
       attemptId,
       ...(support ? { supportCode: support } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
+      ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
     };
   }
 }

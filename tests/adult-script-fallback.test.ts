@@ -1,6 +1,6 @@
 // Regression tests for the adult-tier script model fallback.
-// When writeAdultScript returns no_model, the manifest route falls through
-// to the standard writeScript path rather than returning 422 content_policy.
+// When writeAdultScript returns no_model, the manifest route returns 503 adult_writer_unavailable.
+// It no longer falls through to the standard writeScript path.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import limits from "@/config/limits.json";
@@ -133,11 +133,13 @@ const req = () =>
   });
 
 describe("POST /api/manifest — adult-tier script model fallback", () => {
-  it("no_model falls through to standard writeScript and returns 200", async () => {
+  it("no_model returns 503 adult_writer_unavailable — does NOT fall through to writeScript", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(200);
-    expect(writeScriptCalled).toBe(true);
+    expect(res.status).toBe(503);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("adult_writer_unavailable");
+    expect(writeScriptCalled).toBe(false);
   });
 
   it("output_gate still refuses with 422 content_policy, does not fall through", async () => {
@@ -149,7 +151,7 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model and output_gate return different HTTP status codes", async () => {
+  it("no_model and output_gate return different HTTP status codes (503 vs 422)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const noModelStatus = (await POST(req())).status;
 
@@ -157,7 +159,7 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     const outputGateStatus = (await POST(req())).status;
 
     expect(noModelStatus).not.toBe(outputGateStatus);
-    expect(noModelStatus).toBe(200);
+    expect(noModelStatus).toBe(503);
     expect(outputGateStatus).toBe(422);
   });
 });
