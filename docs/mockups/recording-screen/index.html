@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recording Screen Mockups — Issue #329</title>
+<style>
+  :root {
+    --bg: #0e111a; --card: #12151c; --line: #2a2f3c;
+    --text: #fff; --muted: #a1a0a3; --accent: #105dfb; --accent-text: #6c9bff;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); padding: 32px 24px 64px; }
+  h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+  .meta { font-size: 14px; color: var(--muted); margin-bottom: 32px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 32px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 8px; color: var(--accent-text); }
+  h3 { font-size: 14px; font-weight: 500; color: var(--muted); margin: 16px 0 10px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card-label { padding: 10px 14px; font-size: 13px; font-weight: 500; border-top: 1px solid var(--line); background: #0e111a; }
+  .card-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  iframe { display: block; border: none; width: 390px; height: 844px; }
+  .note { background: rgba(16,93,251,0.08); border: 1px solid rgba(16,93,251,0.3); border-radius: 8px; padding: 12px 16px; font-size: 14px; color: var(--accent-text); margin-bottom: 16px; line-height: 1.6; }
+  .diff { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; font-size: 14px; line-height: 1.7; color: var(--muted); margin-top: 8px; }
+  .diff strong { color: var(--text); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  th { text-align: left; padding: 8px 12px; border-bottom: 2px solid var(--line); color: var(--muted); font-weight: 500; }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(16,93,251,0.15); color: var(--accent-text); }
+  .tag.rm { background: rgba(230,84,84,0.12); color: #e65454; }
+  .tag.mv { background: rgba(88,201,141,0.12); color: #58c98d; }
+</style>
+</head>
+<body>
+<h1>Recording Screen Mockups</h1>
+<p class="meta">Issue <a href="https://github.com/timfong888/neville/issues/329" style="color:var(--accent-text)">#329</a> — Merge recording detail and player screens · 2026-11-29</p>
+
+<div class="note">
+  <strong>Goal:</strong> One screen per recording. Play starts in-place (no navigation). Session, Sound, Voice, and More are collapsed by default — fewer controls visible at once.<br>
+  <strong>Tim's directive (2026-11-29):</strong> Do not add to the lower mini player. Deepen and Delete live under <em>More</em> in the unified screen.<br>
+  <strong>Editing (Tim, 2026-11-29):</strong> Editing a word does not pause playback. Tapping Re-record pauses it; it does not resume by itself.<br>
+  <strong>Play all (Tim, 2026-11-29):</strong> No separate queue screen — same recording screen with a small queue strip only.
+</div>
+
+<h2>Option 1 — Stacked accordion sections</h2>
+<div class="diff">
+  <strong>Layout:</strong> Title + meta → progress bar → Play button → Script (tap to edit) → Session › → Sound › → Voice › → More ›<br>
+  <strong>Pro:</strong> Maximum vertical real estate for the script. Session and Sound are always reachable in-place.<br>
+  <strong>Con:</strong> Play button scrolls out of view on long scripts — user must scroll up to replay.
+</div>
+<div class="grid">
+  <div class="card">
+    <iframe src="option1-a-idle.html" title="Option 1 · A · Idle"></iframe>
+    <div class="card-label">A — Idle<div class="card-sub">Script visible, all accordions collapsed</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-b-playing.html" title="Option 1 · B · Playing"></iframe>
+    <div class="card-label">B — Playing<div class="card-sub">Same screen. No navigation. Phrase box + active line highlight. Session/Sound dimmed.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-c-editing.html" title="Option 1 · C · Editing"></iframe>
+    <div class="card-label">C — Editing while playing<div class="card-sub">Playback continues while editing. Phrase box still active. Re-record pauses — warns before tapping.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-d-playlist.html" title="Option 1 · D · Play all"></iframe>
+    <div class="card-label">D — Play all (no separate screen)<div class="card-sub">Same recording screen. Small strip "2 of 4 · Next: …" + prev/next transport. No queue screen.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option1-expanded-more.html" title="Option 1 · More open"></iframe>
+    <div class="card-label">More section open — Deepen + Delete<div class="card-sub">Deepen creates a guided variation (issue 326); Delete removes the recording (issue 325). Neither appears on the mini player.</div></div>
+  </div>
+</div>
+
+<h2>Option 2 — Play hero pinned at top, Session/Sound inline tabs below</h2>
+<div class="diff">
+  <strong>Layout:</strong> Title → progress bar → Play (always visible at top) → Script → Session/Sound tabs → Voice › → More ›<br>
+  <strong>Pro:</strong> Play/Stop is always on screen. Session and Sound are always visible without expanding.<br>
+  <strong>Con:</strong> The hero takes more vertical space; script is pushed lower. Session/Sound peeking may feel cluttered on a short script.
+</div>
+<div class="grid">
+  <div class="card">
+    <iframe src="option2-a-idle.html" title="Option 2 · A · Idle"></iframe>
+    <div class="card-label">A — Idle<div class="card-sub">Play hero pinned. Session tab open by default.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option2-b-playing.html" title="Option 2 · B · Playing"></iframe>
+    <div class="card-label">B — Playing<div class="card-sub">Phrase box in hero. Sound shown as read-only peek while playing.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option2-c-editing.html" title="Option 2 · C · Editing"></iframe>
+    <div class="card-label">C — Editing while playing<div class="card-sub">Hero remains active (playback continues). Re-record pauses — warning shown.</div></div>
+  </div>
+  <div class="card">
+    <iframe src="option2-d-playlist.html" title="Option 2 · D · Play all"></iframe>
+    <div class="card-label">D — Play all (no separate screen)<div class="card-sub">Hero shows transport + queue strip inline. No separate queue screen.</div></div>
+  </div>
+</div>
+
+<h2>Control inventory — where everything lands</h2>
+<table>
+  <thead>
+    <tr><th>Control / Text</th><th>Current screen</th><th>Job</th><th>New home</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Recording title (h1)</td><td>Player + Detail</td><td>Identity</td><td><span class="tag mv">Top of screen</span></td></tr>
+    <tr><td>Voice name</td><td>Player + Detail</td><td>Show which voice recorded it</td><td><span class="tag mv">Subtitle / meta line</span></td></tr>
+    <tr><td>Saved date</td><td>Detail</td><td>Context</td><td><span class="tag mv">Subtitle / meta line</span></td></tr>
+    <tr><td>Progress bar</td><td>Player (implicit)</td><td>Show playback position</td><td><span class="tag mv">Below title</span></td></tr>
+    <tr><td>▶ Play / ■ Stop button</td><td>Player</td><td>Start / stop playback</td><td><span class="tag mv">Below progress bar (primary)</span></td></tr>
+    <tr><td>▶ Resume / Start over</td><td>Player + Detail</td><td>Resume after pause</td><td><span class="tag mv">Same row as Stop (state-swap)</span></td></tr>
+    <tr><td>Phrase box (now speaking)</td><td>Player + Library card</td><td>Read-along highlight</td><td><span class="tag mv">Between progress and Stop (playing only)</span></td></tr>
+    <tr><td>Session progress info (loops left, play N of N)</td><td>Player</td><td>Live status</td><td><span class="tag mv">Below Stop button</span></td></tr>
+    <tr><td>Script lines (read)</td><td>Player + Detail</td><td>See the full script</td><td><span class="tag mv">Scrollable script area below controls</span></td></tr>
+    <tr><td>Active line highlight</td><td>Player</td><td>Show which line is speaking</td><td><span class="tag mv">In script area, inline accent colour</span></td></tr>
+    <tr><td>Tap to edit a line</td><td>Web Detail (edit mode)</td><td>Edit one line</td><td><span class="tag mv">Tap any script line → inline panel</span></td></tr>
+    <tr><td>Inline edit input + Save/Cancel</td><td>Web Detail</td><td>Edit a line in place</td><td><span class="tag mv">Inline edit panel (C state)</span></td></tr>
+    <tr><td>Session mode: Until stopped / Loops / Time</td><td>Player</td><td>Choose session length</td><td><span class="tag mv">Session › accordion (Option 1) or Session tab (Option 2)</span></td></tr>
+    <tr><td>Loops stepper (− N +)</td><td>Player</td><td>Set loop count</td><td><span class="tag mv">Session › accordion (expanded)</span></td></tr>
+    <tr><td>Time picker (presets + fine control)</td><td>Player</td><td>Set time target</td><td><span class="tag mv">Session › accordion (expanded)</span></td></tr>
+    <tr><td>Plan info (about N loops, ends at HH:MM)</td><td>Player</td><td>Preview session</td><td><span class="tag mv">Inside Session › (expanded)</span></td></tr>
+    <tr><td>Music picker (Off / Track A / B…)</td><td>Player PlayOptions</td><td>Choose background music</td><td><span class="tag mv">Sound › accordion or Sound tab</span></td></tr>
+    <tr><td>Music volume (Quieter / Louder)</td><td>Player PlayOptions</td><td>Adjust music level</td><td><span class="tag mv">Sound › accordion (expanded)</span></td></tr>
+    <tr><td>Bell switch (soft bell between plays)</td><td>Player + Library</td><td>Toggle bell</td><td><span class="tag mv">Sound › accordion (expanded)</span></td></tr>
+    <tr><td>Voice picker (select)</td><td>Detail + Player (via VoiceSection)</td><td>Choose recording voice</td><td><span class="tag mv">Voice › accordion (expanded)</span></td></tr>
+    <tr><td>Speed picker (Slower / Normal / Faster)</td><td>Detail VoiceSection</td><td>Recording speed</td><td><span class="tag mv">Voice › accordion (expanded)</span></td></tr>
+    <tr><td>Cadence picker (pauses)</td><td>Detail VoiceSection</td><td>Pause length</td><td><span class="tag mv">Voice › accordion (expanded)</span></td></tr>
+    <tr><td>Re-record button</td><td>Detail</td><td>Record with current voice/speed</td><td><span class="tag mv">Voice › accordion (expanded)</span></td></tr>
+    <tr><td>Re-record status messages</td><td>Detail</td><td>Feedback (recording/done/failed)</td><td><span class="tag mv">Below Voice › accordion when expanded</span></td></tr>
+    <tr><td>Edit title</td><td>Detail</td><td>Rename recording</td><td><span class="tag mv">Voice › or long-press title (TBD in build ticket)</span></td></tr>
+    <tr><td>Deepen (issue 326)</td><td>Not yet built</td><td>Create guided variation</td><td><span class="tag mv">More › accordion</span></td></tr>
+    <tr><td>Delete button</td><td>Detail</td><td>Remove recording permanently</td><td><span class="tag mv">More › accordion</span></td></tr>
+    <tr><td>Delete confirm dialog</td><td>Detail</td><td>Prevent accidental delete</td><td><span class="tag mv">Inside More › after Delete tap</span></td></tr>
+    <tr><td>Prev / Next buttons (playlist)</td><td>Library "Play all" card</td><td>Navigate playlist</td><td><span class="tag mv">Transport row (playlist context only)</span></td></tr>
+    <tr><td>Queue strip (1 of N)</td><td>Library "Play all" card</td><td>Show position in playlist</td><td><span class="tag mv">Queue area in scroll (D state)</span></td></tr>
+    <tr><td>Mini player bar</td><td>Library card (NowPlayingBar removed)</td><td>Persist playback while navigating</td><td><span class="tag mv">Bottom bar, unchanged — no Deepen/Delete added</span></td></tr>
+    <tr><td>Add to playlist dropdown</td><td>Web Detail</td><td>Add to a named playlist</td><td><span class="tag rm">Removed — handle in Library list view</span></td></tr>
+    <tr><td>Share panel</td><td>Web Detail</td><td>Share recording link</td><td><span class="tag rm">Removed from this screen (share via ··· menu, build ticket)</span></td></tr>
+    <tr><td>In-playlists list</td><td>Web Detail</td><td>Show which playlists include this</td><td><span class="tag rm">Removed — library/playlist view handles this</span></td></tr>
+    <tr><td>Navigate to Player screen</td><td>Detail "Play" button</td><td>Open player (current behaviour)</td><td><span class="tag rm">Removed — Play starts in-place on this screen</span></td></tr>
+  </tbody>
+</table>
+
+<p style="margin-top:24px;font-size:13px;color:var(--muted)">Mockups produced for issue #329 · docs/mockups/recording-screen/ · branch docs/328-recording-screen</p>
+</body>
+</html>
