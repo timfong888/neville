@@ -186,7 +186,8 @@ export async function uploadRefusal(db: Db, userId: string, size: number, replac
   return null;
 }
 
-/** Deletes one manifestation; returns its storage keys, or null when it is not the caller's. */
+/** Deletes one manifestation; returns its storage keys, or null when it belongs to another profile.
+ *  Returns [] when the item is already gone (idempotent: a second delete is a no-op, not an error). */
 export async function deleteManifestation(db: Db, profileId: string, id: string): Promise<string[] | null> {
   // Lock the row first, so a save cannot add a recording between reading the keys and deleting.
   await db.query(`select id from manifestation where id = $1 and profile_id = $2 for update`, [id, profileId]);
@@ -196,7 +197,11 @@ export async function deleteManifestation(db: Db, profileId: string, id: string)
     [id, profileId],
   );
   const del = await db.query(`delete from manifestation where id = $1 and profile_id = $2 returning id`, [id, profileId]);
-  if (!del.rows.length) return null;
+  if (!del.rows.length) {
+    // Distinguish "already deleted" (idempotent → []) from "belongs to another profile" (→ null).
+    const taken = await db.query(`select id from manifestation where id = $1`, [id]);
+    return taken.rows.length ? null : [];
+  }
   return keys.rows.map((r) => String(r.audio_key));
 }
 

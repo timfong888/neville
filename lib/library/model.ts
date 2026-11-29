@@ -135,6 +135,20 @@ export function resolveItems(p: Playlist, ms: Manifestation[]): Manifestation[] 
   return p.itemIds.map((id) => byId.get(id)).filter((m): m is Manifestation => !!m);
 }
 
+/**
+ * When a recording is deleted from an active session, finds the next
+ * play-order position (starting from `afterPos + 1`, wrapping) where the
+ * item id is still in `knownIds`. Returns -1 when every item is deleted.
+ * Used by PlaylistPlayer to skip the playing item immediately on deletion.
+ */
+export function nextValidPlayPos(afterPos: number, order: number[], itemIds: string[], knownIds: Set<string>): number {
+  for (let i = 1; i <= order.length; i++) {
+    const p = (afterPos + i) % order.length;
+    if (knownIds.has(itemIds[order[p]] ?? "")) return p;
+  }
+  return -1;
+}
+
 /** Removes a manifestation everywhere it is referenced. */
 export function withoutManifestation(lib: Library, id: string, now = Date.now()): Library {
   return {
