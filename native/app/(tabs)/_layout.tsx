@@ -38,6 +38,30 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ href: null }} />
+      <Tabs.Screen
+        name="player/[id]"
+        options={{
+          href: null,
+          headerShown: true,
+          title: "Player",
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
+      <Tabs.Screen
+        name="library/[id]"
+        options={{
+          href: null,
+          headerShown: true,
+          title: "Library",
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
       {TABS.map((t) => (
         <Tabs.Screen
           key={t.name}
