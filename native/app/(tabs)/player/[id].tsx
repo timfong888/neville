@@ -7,19 +7,19 @@ import { currentLineText } from "@/lib/phraseBox";
 import { displayTitle } from "@/lib/script";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
-import { audio } from "../../src/seams/audio";
+import { audio } from "../../../src/seams/audio";
 import type { Manifestation } from "@/lib/library/model";
-import { nowPlaying, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { inOrder } from "../../src/player/copies";
-import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { DEMO_ID, demoAudioUri, demoItem } from "../../src/player/demo";
-import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
-import { kv } from "../../src/seams/kv";
-import { library } from "../../src/seams/library";
-import { colors } from "../../src/theme";
-import { PhraseBox } from "../../src/ui/PhraseBox";
-import { PlayOptions } from "../../src/ui/PlayOptions";
-import { Screen } from "../../src/ui/Screen";
+import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { inOrder } from "../../../src/player/copies";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { DEMO_ID, demoAudioUri, demoItem } from "../../../src/player/demo";
+import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../../src/player/loop";
+import { kv } from "../../../src/seams/kv";
+import { library } from "../../../src/seams/library";
+import { colors } from "../../../src/theme";
+import { PhraseBox } from "../../../src/ui/PhraseBox";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
+import { Screen } from "../../../src/ui/Screen";
 import {
   DEFAULT_LOOPS,
   DEFAULT_SESSION_MODE,
@@ -29,7 +29,7 @@ import {
   TIME_OPTIONS,
   makeSessionStore,
   type SessionMode,
-} from "../../src/player/sessionStore";
+} from "../../../src/player/sessionStore";
 
 const sessionStore = makeSessionStore(kv);
 
