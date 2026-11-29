@@ -10,8 +10,8 @@ import {
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
-import { Button } from "./Button";
-import { VoiceSection } from "./VoiceSection";
+import { Button } from "../ui/Button";
+import { VoiceSection } from "../ui/VoiceSection";
 import { colors, radius, space, type as ty } from "../theme";
 import { library } from "../seams/library";
 
