@@ -165,7 +165,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const listenerFirstName = session?.name?.split(/\s+/)[0]?.trim() || undefined;
   const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
   if (vet.ok || vet.reason !== "unavailable") {
-    await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd });
+    await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd, attempt_id: attemptId });
   }
   log.info("[vet_decision]", {
     route: "rerecord",
@@ -175,6 +175,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     relaxed,
     verdict: vet.ok ? "yes" : "no",
     ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
+    // Log the 0-based line index only — never the script text.
+    ...(vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null ? { block_line: vet.lineIndex } : {}),
     ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
   });
   if (!vet.ok) {
@@ -184,15 +186,19 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     if (vet.reason === "unavailable") await slot?.release();
     await charged.refund();
     if (vet.reason === "rejected") {
+      // 1-based line number for the user message; lineIndex is 0-based internally.
+      const vetLine = vet.lineIndex !== null ? vet.lineIndex + 1 : null;
+      const lineMsg = vetLine !== null ? ` Line ${vetLine} may be the issue — reword it and try again.` : "";
       const hint =
         isAdult || relaxed
-          ? "This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again."
-          : "Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.";
+          ? `This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again.${lineMsg}`
+          : `Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.${lineMsg}`;
       return reply(attemptId, 422, {
         code: "not_recordable",
         error: "The script has content this service won't record in a synthetic voice.",
         hint,
         ...(vet.vetCode ? { vetCode: vet.vetCode } : {}),
+        ...(vetLine !== null ? { vetLine } : {}),
       });
     }
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
@@ -296,6 +302,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Chars": String(text.length),
+      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
     },
   });
 }

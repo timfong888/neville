@@ -73,6 +73,8 @@ export type Recording = {
   term?: string;
   /** Line start times as fractions of the clip, when the server sent sound ones. */
   starts?: number[];
+  /** Where each line's speech ends as a share (0–1), when the server sent them. */
+  lineEnds?: number[];
   /** 2–5 word title from the model, via X-Title (base64 UTF-8). Absent for templates. */
   title?: string;
   /** Credits balance after charging. "unlimited" for testers, digit string, or absent when not sent. */
@@ -160,6 +162,17 @@ export function readStarts(header: string | null, count: number): number[] | und
   }
 }
 
+/** Line end times from the `X-Line-Ends` header, or undefined unless they are all sound. */
+export function readEnds(header: string | null, count: number): number[] | undefined {
+  try {
+    const v = JSON.parse(header ?? "null");
+    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
+    return ok ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The script from the `X-Script` header: base64 of UTF-8 JSON, an array of strings. */
 export function readScript(header: string | null): string[] {
   const bin = atob(header ?? "");
@@ -237,6 +250,7 @@ export function createApi(opts: ApiOptions) {
       ...(title !== undefined ? { title } : {}),
       ...(term !== undefined ? { term } : {}),
       starts: readStarts(res.headers.get("X-Line-Starts"), script.length),
+      lineEnds: readEnds(res.headers.get("X-Line-Ends"), script.length),
       ...(creditsBalanceHeader !== null ? { creditsBalance: creditsBalanceHeader } : {}),
       ...(scriptModeHeader === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(attemptId ? { attemptId } : {}),

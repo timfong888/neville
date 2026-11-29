@@ -29,6 +29,17 @@ export type Manifestation = {
   speedStep?: string;
   /** Cadence step chosen when this recording was made. Re-record reuses it. */
   cadenceStep?: string;
+  /**
+   * Where each line starts as a share (0–1) of the whole recording, from the
+   * actual audio timing (X-Line-Starts). When present, used in place of the
+   * character-count estimate from lineStarts(lines). Absent for old recordings.
+   */
+  lineStarts?: number[];
+  /**
+   * Where each line's speech ends as a share (0–1) of the whole recording, before
+   * the trailing inter-line pause. Absent for old recordings.
+   */
+  lineEnds?: number[];
   /** Id of the source recording this is a variation of. Absent for originals. */
   parentId?: string;
   /** "I am …" focus text for this variation. */
@@ -229,10 +240,16 @@ export function parseLibrary(raw: unknown): Library {
         num(m.updatedAt),
     )
     .map((m): Manifestation => {
+      const ls = m.lineStarts;
+      const lineStartsOk = Array.isArray(ls) && ls.length === m.lines.length && (ls as unknown[]).every(num);
+      const le = m.lineEnds;
+      const lineEndsOk = Array.isArray(le) && le.length === m.lines.length && (le as unknown[]).every(num);
       const dur = m.durationMinutes;
       const durOk = dur === undefined || VARIATION_DURATIONS.includes(dur as VariationDuration);
       return {
         ...m,
+        ...(lineStartsOk ? {} : { lineStarts: undefined }),
+        ...(lineEndsOk ? {} : { lineEnds: undefined }),
         parentId: typeof m.parentId === "string" ? m.parentId : undefined,
         focus: typeof m.focus === "string" ? m.focus.slice(0, MAX_FOCUS) : undefined,
         durationMinutes: durOk ? (dur as VariationDuration | undefined) : undefined,

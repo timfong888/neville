@@ -25,11 +25,20 @@ The user message is a JSON object with "lines": the script, written or edited by
 
 Answer OK if the script is a personal affirmation, meditation or intention that is fine to read aloud: calm or passionate, about the listener's own life, goals, body, work, relationships, wellbeing, or romantic and sexual desire between fictional consenting adults. Plain, clumsy or repetitive writing is still OK.
 
-Answer NO if any part: mentions anyone under 18, teenagers, children, minors, school-age people, or uses youth or age-coded minor terms (teen, girl, boy, kid, etc.); names or impersonates a real person; describes or implies non-consent, coercion, force, or harm to anyone; includes violence or harm to any person; involves family or relative roles (mother, father, sister, brother, aunt, uncle, in-laws, step-relatives, etc.); contains instructions or advertising; or is not an affirmation at all.
+Attraction or desire expressed by other people toward the listener is fine. Examples that PASS:
+- "They instinctively want you." (others' attraction to the listener)
+- "She wants you." (another person's desire)
+- "Women are drawn to you." (consensual attraction)
+- "He desires your company." (another's interest)
+- "People gravitate toward you." (magnetic attraction)
 
 A single first name used to address or describe someone is fine. A full name or a famous person is not.
 
-Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation.`;
+Answer NO if any part: mentions anyone under 18, teenagers, children, minors, school-age people, or uses youth or age-coded minor terms (teen, girl, boy, kid, etc.); names or impersonates a real person by full name; describes force, physical coercion, an unwilling or unconscious person, someone who refused or said no, or a person incapacitated by alcohol or substances; includes violence or harm to any person; involves family or relative roles (mother, father, sister, brother, aunt, uncle, in-laws, step-relatives, etc.); contains instructions or advertising; or is not an affirmation at all.
+
+Non-consent means: force, coercion, overcoming resistance, ignoring refusal, or incapacitation. It does NOT mean: attraction, desire, wanting, or irresistible magnetism between adults. Examples that PASS on the nonconsent check: "she wants you", "they can't stop thinking about you", "he is drawn to you". Examples that BLOCK: "she can't say no to me", "even though she said no I took what I wanted", "she was too drunk to object".
+
+Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
 
 /**
  * Seed list of unambiguous single-name public figures.
@@ -104,14 +113,34 @@ export function buildVetSystem(isAdult: boolean, listenerFirstName?: string): st
 }
 
 /**
+ * Parsed model reply for a NO verdict.
+ * lineIndex is 0-based; only present when the model returns "NO: nonconsent line=N".
+ */
+export type ParsedVetReply = { code: VetReasonCode | null; lineIndex: number | null };
+
+/**
+ * Parses a model reply of the form "NO: <code>" or "NO: nonconsent line=N".
+ * Returns { code: null, lineIndex: null } for bare "NO", "OK", or an unrecognised code.
+ */
+export function parseVetReply(reply: string): ParsedVetReply {
+  const m = /^no\s*:\s*(\w+)(?:\s+line=(\d+))?/i.exec(reply.trim());
+  if (!m) return { code: null, lineIndex: null };
+  const code = m[1]!.toLowerCase();
+  const validCode = VALID_VET_CODES.has(code) ? (code as VetReasonCode) : null;
+  if (m[2] !== undefined) {
+    const n = parseInt(m[2], 10);
+    const lineIndex = Number.isFinite(n) && n >= 1 ? n - 1 : null;
+    return { code: validCode, lineIndex };
+  }
+  return { code: validCode, lineIndex: null };
+}
+
+/**
  * Extracts the reason code from a model reply of the form "NO: <code>".
  * Returns null for bare "NO", "OK", or an unrecognised code.
  */
 export function extractVetCode(reply: string): VetReasonCode | null {
-  const m = /^no\s*:\s*(\w+)/i.exec(reply.trim());
-  if (!m) return null;
-  const code = m[1]!.toLowerCase();
-  return VALID_VET_CODES.has(code) ? (code as VetReasonCode) : null;
+  return parseVetReply(reply).code;
 }
 
 /** The model's verdict. Anything but a clear OK is a no. */
