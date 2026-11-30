@@ -4,24 +4,24 @@ import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { LIBRARY_TAB_ROUTE, playlistLabel } from "@/lib/create";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
-import { useAccount } from "../../src/accountStore";
+import { useAccount } from "../../../src/accountStore";
 import { CLOSING } from "@/lib/prompt";
-import { type Playback, play } from "../../src/create/playback";
-import { pauseWatch } from "../../src/create/pauseWatch";
-import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, save, updateMade, useCreate } from "../../src/create/session";
+import { type Playback, play } from "../../../src/create/playback";
+import { pauseWatch } from "../../../src/create/pauseWatch";
+import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, save, updateMade, useCreate } from "../../../src/create/session";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { Share } from "react-native";
-import { Button, Gate, s } from "../../src/create/ui";
-import { setBell, useBell } from "../../src/player/bellStore";
-import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { PlayOptions } from "../../src/ui/PlayOptions";
-import { Screen } from "../../src/ui/Screen";
-import { VoiceSection } from "../../src/ui/VoiceSection";
-import { WaitingPhrases } from "../../src/create/WaitingPhrases";
+import { Button, Gate, s } from "../../../src/create/ui";
+import { setBell, useBell } from "../../../src/player/bellStore";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
+import { Screen } from "../../../src/ui/Screen";
+import { VoiceSection } from "../../../src/ui/VoiceSection";
+import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { resolveSpeed, resolveCadence } from "@/lib/voice/options";
-import { api } from "../../src/api";
+import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
-import { colors, space } from "../../src/theme";
+import { colors, space } from "../../../src/theme";
 
 // Create, step 3: the recording. Plays it and follows the lines. Without a recording the
 // device reads the script, or shows the lines in time.

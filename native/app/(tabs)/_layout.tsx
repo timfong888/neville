@@ -62,6 +62,42 @@ export default function TabsLayout() {
           headerBackButtonDisplayMode: "minimal",
         }}
       />
+      <Tabs.Screen
+        name="create/script"
+        options={{
+          href: null,
+          headerShown: true,
+          title: "Review your script",
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
+      <Tabs.Screen
+        name="create/voice"
+        options={{
+          href: null,
+          headerShown: true,
+          title: "Voice",
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
+      <Tabs.Screen
+        name="create/recording"
+        options={{
+          href: null,
+          headerShown: true,
+          title: "Your recording",
+          headerStyle: { backgroundColor: colors.bg },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
       {TABS.map((t) => (
         <Tabs.Screen
           key={t.name}
