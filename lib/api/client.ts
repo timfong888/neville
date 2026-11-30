@@ -66,6 +66,8 @@ export type Recording = {
   mime: string;
   lines: string[];
   voiceId: string;
+  /** The voice the client requested; may differ from voiceId when the server used a fallback. */
+  requestedVoiceId?: string;
   source: string;
   /** Why the template was used; set when source is "template". */
   reason?: string;
@@ -245,6 +247,7 @@ export function createApi(opts: ApiOptions) {
       mime: res.headers.get("Content-Type") ?? "audio/mpeg",
       lines: script,
       voiceId: res.headers.get("X-Voice-Id") ?? "",
+      requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
       ...(title !== undefined ? { title } : {}),
