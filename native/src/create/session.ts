@@ -143,10 +143,14 @@ async function generate(variant: number): Promise<void> {
   // Capture speed/cadence from state before the async settings.read(): pickSpeed/pickCadence
   // update state synchronously but write to storage async, so storage may be stale.
   const { speedStep, cadenceStep } = state;
+  // Capture the user's on-screen pick before the async settings.read(), because
+  // voiceNow() may clear state.picked if it detects the settings voice changed.
+  const capturedPicked = state.picked;
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
   const chosen = await settings.read();
-  const { voiceId } = set(voiceNow(chosen.voiceId));
+  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+  const voiceId = capturedPicked ?? resolvedVoiceId;
   const scriptMode = state.scriptMode;
 
   if (PAYWALL_ENABLED) {

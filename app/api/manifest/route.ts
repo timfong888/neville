@@ -276,14 +276,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic, onMetric });
       } catch (e) {
         const name = e instanceof Error ? e.name : "unknown";
-        log.warn("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, outcome: name, ms: Date.now() - audioStart });
+        log.warn("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, outcome: name, ms: Date.now() - audioStart });
         s = { ok: false, status: 504, message: name };
       }
-      log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
+      log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
       if (s.ok) {
-        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
       } else {
-        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
       }
       speech = s;
       usedId = c.id;
@@ -308,7 +308,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
         ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
         ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-        "X-Voice-Id": usedId, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
+        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
         ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
@@ -415,14 +415,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       });
     } catch (e) {
       const name = e instanceof Error ? e.name : "unknown";
-      log.warn("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, outcome: name, ms: Date.now() - audioStart });
+      log.warn("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, requested_voice_id: voice.id, outcome: name, ms: Date.now() - audioStart });
       s = { ok: false, status: 504, message: name };
     }
-    log.info("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
+    log.info("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
     if (s.ok) {
-      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId });
+      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId });
     } else {
-      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
+      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
     }
     speech = s;
     usedVoiceId = vc.id;
@@ -448,6 +448,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   log.event("voice_ok", { route: "manifest", model: voice.model, elapsedMs: Date.now() - started });
+  if (usedVoiceId !== voice.id) {
+    log.event("voice_mismatch", { route: "manifest", requested: voice.id, used: usedVoiceId });
+  }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
@@ -473,6 +476,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(repeat && speech.tailDropped ? { "X-Repeat": "skipped" } : {}),
       ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
       "X-Voice-Id": usedVoiceId,
+      "X-Requested-Voice-Id": voice.id,
       "X-Chars": String(text.length),
       "X-Pace": pace.id,
       "X-Tone": tone.id,

@@ -50,16 +50,19 @@ export function editSaved(id: string): void {
   }
 }
 
-/** Start a re-recording for `m`. Idempotent if already recording (double-tap guard). */
-export async function startRecording(m: Manifestation): Promise<void> {
+/** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Idempotent if already recording (double-tap guard). */
+export async function startRecording(m: Manifestation, chosenVoiceId?: string): Promise<void> {
   const id = m.id;
   const after = dispatch(id, { type: "record_tap" });
   if (after.status !== "recording") return; // guard rejected (double-tap or wrong state)
 
-  const voiceId = resolveVoice(m.voiceId).id;
+  const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
 
   try {
     const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined });
+    if (r.voiceId && r.voiceId !== voiceId) {
+      console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
+    }
 
     // May have navigated away while in flight; still update state.
     if (session.id !== id) return;
@@ -120,7 +123,9 @@ export async function startRecording(m: Manifestation): Promise<void> {
     const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
     const code = e instanceof ApiError ? e.code : undefined;
     const hint = e instanceof ApiError ? e.data?.hint : undefined;
-    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint });
+    const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? undefined) : undefined;
+    const attemptId2 = e instanceof ApiError ? (e.data?.attemptId ?? undefined) : undefined;
+    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, supportCode, attemptId: attemptId2 });
   }
 }
 
@@ -133,4 +138,9 @@ export function useRerecordState(id: string): RerecordState {
     () => (session.id === id ? session.state : INITIAL_STATE),
     () => (session.id === id ? session.state : INITIAL_STATE),
   );
+}
+
+/** Returns the current state snapshot without React hooks. For use in tests only. */
+export function getRerecordState(id: string): RerecordState {
+  return session.id === id ? session.state : INITIAL_STATE;
 }

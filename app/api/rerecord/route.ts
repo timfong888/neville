@@ -95,6 +95,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines } = parsed.value;
   let voice = resolveVoice(parsed.value.voiceId);
+  const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
   const cadenceOpt = parsed.value.cadenceStep !== null ? resolveCadence(parsed.value.cadenceStep) : null;
 
@@ -258,7 +259,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // If the voice fails, try the default voice once before giving up.
   if (!speech.ok && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
     const leftMs = voiceBudget(state, 20_000);
@@ -272,7 +273,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
     alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
     await charged.refund();
@@ -285,10 +286,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       code: "voice_failed",
       error: "The voice had a problem recording.",
       hint: "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
+      attemptId,
+      supportCode: attemptId.replace(/-/g, "").slice(0, 8),
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
     rrFailRes.headers.set("X-Attempt-Id", attemptId);
+    rrFailRes.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
     return rrFailRes;
   }
   await record({
@@ -296,10 +300,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     kind: "speech",
     model: voice.model,
     voiceId: voice.id,
+    requested_voice_id: requestedVoice.id,
     // What was sent, as billed: pause tags and any discarded first take included.
     chars: speech.sentChars,
     estUsd: await estimateSpeech(voice.model, speech.sentChars),
+    attempt_id: attemptId,
   });
+  if (voice.id !== requestedVoice.id) {
+    log.info("[voice_mismatch]", { route: "rerecord", requested: requestedVoice.id, used: voice.id });
+  }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId });
@@ -312,6 +321,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(build ? { "X-Build": build } : {}),
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
+      "X-Requested-Voice-Id": requestedVoice.id,
       "X-Chars": String(text.length),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
       ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
