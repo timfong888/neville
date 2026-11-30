@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Option 1 · More section open (Deepen + Delete)</title>
+<style>
+  :root {
+    --bg: #151820; --bg2: #12151c; --card: #12151c; --line: #2a2f3c;
+    --text: #fff; --muted: #a1a0a3; --accent: #105dfb; --accent-text: #6c9bff;
+    --warn: #e65454;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 390px; height: 844px; overflow: hidden; background: var(--bg); font-family: var(--sans); color: var(--text); }
+  .phone { width: 390px; height: 844px; display: flex; flex-direction: column; }
+  .statusbar { height: 44px; padding: 14px 20px 0; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+  .statusbar-time { font-size: 15px; font-weight: 600; }
+  .navbar { height: 44px; display: flex; align-items: center; padding: 0 16px; flex-shrink: 0; border-bottom: 1px solid var(--line); }
+  .nav-back { color: var(--accent-text); font-size: 16px; display: flex; align-items: center; gap: 4px; }
+  .nav-back svg { width: 10px; height: 16px; fill: none; stroke: var(--accent-text); stroke-width: 2; }
+  .scroll { flex: 1; overflow-y: auto; padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .rec-title { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .rec-meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .progress-track { height: 2px; background: var(--line); border-radius: 1px; }
+  .progress-fill { height: 100%; width: 0%; background: var(--accent-text); border-radius: 1px; }
+  .play-btn { background: #fff; color: #151820; border: none; border-radius: 12px; height: 56px; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px; }
+
+  .script-area { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; max-height: 130px; overflow: hidden; }
+  .script-line { font-size: 15px; line-height: 1.5; color: var(--text); }
+  .script-fade { font-size: 13px; color: var(--muted); text-align: center; padding-top: 4px; }
+
+  /* Accordion: Session, Sound, Voice collapsed; More open */
+  .accordion { display: flex; flex-direction: column; gap: 2px; }
+  .acc-row { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .acc-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; font-size: 15px; font-weight: 500; cursor: pointer; }
+  .acc-header .label { display: flex; align-items: center; gap: 8px; }
+  .label-tag { font-size: 10px; background: rgba(16,93,251,0.15); color: var(--accent-text); border-radius: 4px; padding: 2px 6px; }
+  .chevron { color: var(--muted); font-size: 12px; }
+  .chevron.open { transform: rotate(90deg); display: inline-block; color: var(--accent-text); }
+
+  /* More section: open */
+  .more-open { background: var(--card); border-top: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .more-desc { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .btn-deepen { background: rgba(16,93,251,0.12); border: 1px solid var(--accent); color: var(--accent-text); border-radius: 10px; height: 48px; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .btn-delete { background: transparent; border: 1px solid rgba(230,84,84,0.4); color: var(--warn); border-radius: 10px; height: 44px; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 8px; }
+
+  .mini-player { height: 60px; background: var(--card); border-top: 1px solid var(--line); flex-shrink: 0; display: flex; align-items: center; padding: 0 16px; }
+  .mini-idle { font-size: 13px; color: var(--muted); }
+  .tabbar { height: 83px; background: var(--bg2); border-top: 1px solid var(--line); flex-shrink: 0; display: flex; align-items: flex-start; padding-top: 10px; }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .tab-icon { font-size: 22px; }
+  .tab-label { font-size: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="statusbar">
+    <span class="statusbar-time">9:41</span>
+    <div style="display:flex;gap:6px;align-items:center;font-size:12px"><span>●●●</span><span>WiFi</span><span>🔋</span></div>
+  </div>
+  <div class="navbar">
+    <div class="nav-back">
+      <svg viewBox="0 0 10 16"><path d="M9 1L1 8l8 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Library
+    </div>
+  </div>
+
+  <div class="scroll">
+    <div>
+      <div class="rec-title">Inner calm arrives with each breath</div>
+      <div class="rec-meta">Serene Voice · Saved Nov 27</div>
+    </div>
+    <div class="progress-track"><div class="progress-fill"></div></div>
+    <div class="play-btn">▶ Play</div>
+
+    <!-- Script: truncated, More is below -->
+    <div class="script-area">
+      <div class="script-line">Inner calm arrives with each breath</div>
+      <div class="script-line">Every day brings new opportunities forward</div>
+      <div class="script-line">Gratitude flows naturally through each moment</div>
+      <div class="script-fade">↓ scroll to see all lines</div>
+    </div>
+
+    <!-- Accordion: collapsed -->
+    <div class="accordion">
+      <div class="acc-row">
+        <div class="acc-header">
+          <div class="label">⏱ Session <span class="label-tag">Until stopped</span></div>
+          <span class="chevron">›</span>
+        </div>
+      </div>
+      <div class="acc-row">
+        <div class="acc-header">
+          <div class="label">🎵 Sound <span class="label-tag">Off · Bell on</span></div>
+          <span class="chevron">›</span>
+        </div>
+      </div>
+      <div class="acc-row">
+        <div class="acc-header">
+          <div class="label">🎙 Voice <span class="label-tag">Serene</span></div>
+          <span class="chevron">›</span>
+        </div>
+      </div>
+      <!-- More: open -->
+      <div class="acc-row">
+        <div class="acc-header" style="border-bottom:1px solid var(--line)">
+          <div class="label">··· More</div>
+          <span class="chevron open">›</span>
+        </div>
+        <div class="more-open">
+          <div class="more-desc">Create a guided variation of this recording, or remove it permanently.</div>
+          <div class="btn-deepen">✦ Deepen this recording</div>
+          <div class="btn-delete">🗑 Delete recording</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mini-player"><span class="mini-idle">Nothing playing</span></div>
+  <div class="tabbar">
+    <div class="tab"><span class="tab-icon">✦</span><span class="tab-label">Create</span></div>
+    <div class="tab"><span class="tab-icon">📚</span><span class="tab-label" style="color:var(--accent-text)">Library</span></div>
+    <div class="tab"><span class="tab-icon">⚙</span><span class="tab-label">Settings</span></div>
+  </div>
+</div>
+</body>
+</html>
