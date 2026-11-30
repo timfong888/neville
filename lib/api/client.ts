@@ -282,7 +282,7 @@ export function createApi(opts: ApiOptions) {
       return recording(await call("/api/manifest", withAttemptId(json(req), opts.attemptId)));
     },
     /** Records an existing script again, in one voice. */
-    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; attemptId?: string } = {}): Promise<Recording> {
+    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
       const { attemptId, ...rest } = opts;
       return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
     },

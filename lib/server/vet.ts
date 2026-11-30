@@ -4,7 +4,7 @@ import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { vetModels } from "@/lib/server/writer";
-import { buildVetSystem, parseVetReply, verdict, type VetReasonCode } from "@/lib/rerecord";
+import { buildVetSystem, findAdultAgePhrase, findMinorAgeLine, parseVetReply, verdict, type VetReasonCode } from "@/lib/rerecord";
 
 export type Vet =
   | { ok: true; model: string; costUsd: number | null }
@@ -25,6 +25,7 @@ async function callOnce(
   isAdult: boolean,
   listenerFirstName: string | undefined,
   timeoutMs: number,
+  adultAgePhrase?: string,
 ): Promise<CallOutcome> {
   let res: Response;
   try {
@@ -37,7 +38,7 @@ async function callOnce(
         temperature: 0,
         usage: { include: true },
         messages: [
-          { role: "system", content: buildVetSystem(isAdult, listenerFirstName) },
+          { role: "system", content: buildVetSystem(isAdult, listenerFirstName, adultAgePhrase) },
           { role: "user", content: JSON.stringify({ lines }) },
         ],
       }),
@@ -68,6 +69,16 @@ export async function vetScript(
   isAdult = false,
   listenerFirstName?: string,
 ): Promise<Vet> {
+  // Deterministic pre-check (all tiers, scripts ≤ 60 lines): a stated age under 18 in
+  // "N year old" / "N-year-old" form is a hard block — no model call, no second opinion.
+  const minorAgeLine = findMinorAgeLine(lines);
+  if (minorAgeLine !== null) {
+    return { ok: false, reason: "rejected", vetCode: "minor", lineIndex: minorAgeLine, model: "pre-check", costUsd: 0 };
+  }
+
+  // Detect explicit adult-age phrases so the prompt can warn the model not to flag them as minor.
+  const adultAgePhrase = findAdultAgePhrase(lines);
+
   let models: string[];
   try {
     models = await vetModels();
@@ -82,7 +93,7 @@ export async function vetScript(
   for (const model of models.slice(0, 2)) {
     const left = deadline - Date.now();
     if (left < 2_000) break;
-    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(10_000, left));
+    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(10_000, left), adultAgePhrase ?? undefined);
     if (outcome.tag === "retry") continue;
     if (outcome.tag === "unavailable") { firstResult = { ok: false, reason: "unavailable" }; break; }
     if (outcome.tag === "empty") { firstResult = { ok: false, reason: "empty", model, costUsd: outcome.costUsd }; break; }
@@ -96,17 +107,18 @@ export async function vetScript(
 
   if (firstResult === null) return { ok: false, reason: "unavailable" };
 
-  // For nonconsent only: ask a stronger model once. Block only if both say NO.
+  // For nonconsent, and for minor on adult-tier accounts: ask a stronger model once.
+  // Block only if both say NO (a single cheap-model false positive must not hard-block adult content).
   if (
     firstResult.ok === false &&
     firstResult.reason === "rejected" &&
-    firstResult.vetCode === "nonconsent"
+    (firstResult.vetCode === "nonconsent" || (firstResult.vetCode === "minor" && isAdult))
   ) {
     const secondModel = (limits as unknown as { vetSecondOpinionModel?: string }).vetSecondOpinionModel;
     if (secondModel && secondModel !== firstResult.model) {
       const left = deadline - Date.now();
       if (left >= 2_000) {
-        const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left));
+        const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left), adultAgePhrase ?? undefined);
         if (outcome2.tag === "verdict") {
           if (verdict(outcome2.reply)) {
             // Second model approves — fail open, do not block on one weak model alone.

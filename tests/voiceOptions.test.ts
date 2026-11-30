@@ -68,7 +68,7 @@ describe("rerecord parseRerecord with speedStep / cadenceStep", () => {
     const r = parseRerecord({ lines: ["You are calm."], voiceId: "gemini-sulafat", speedStep: "slower", cadenceStep: "natural" }, 700);
     expect(r).toEqual({
       ok: true,
-      value: { lines: ["You are calm."], voiceId: "gemini-sulafat", speedStep: "slower", cadenceStep: "natural" },
+      value: { lines: ["You are calm."], voiceId: "gemini-sulafat", speedStep: "slower", cadenceStep: "natural", listenerName: null },
     });
   });
 
