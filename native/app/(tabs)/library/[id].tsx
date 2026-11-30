@@ -1,10 +1,11 @@
 import { useCallback, useEffect } from "react";
-import { Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { codeRef, copyLine } from "@/lib/attemptId";
+import { CopyCode } from "../../../src/ui/CopyCode";
 import { library } from "../../../src/seams/library";
 import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button } from "../../../src/ui/Button";
@@ -232,16 +233,10 @@ export default function LibraryDetail() {
                   </Text>
                 ) : null}
                 {(rrState.supportCode ?? rrState.attemptId) ? (
-                  <View style={s.acts}>
-                    <Text style={[type.muted, { fontSize: 12 }]}>
-                      Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}
-                    </Text>
-                    <Button
-                      small
-                      label="Copy"
-                      onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })}
-                    />
-                  </View>
+                  <CopyCode
+                    code={rrState.supportCode ?? codeRef(rrState.attemptId!)}
+                    text={copyLine(rrState.attemptId ?? rrState.supportCode ?? "")}
+                  />
                 ) : null}
                 {/* Edit script: shown when recording was refused for content (issue 252's editor will replace startEdit when it ships). */}
                 {rrState.failCode === "not_recordable" && (
