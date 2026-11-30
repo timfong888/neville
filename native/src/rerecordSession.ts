@@ -95,7 +95,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     void nowPlaying.play({
       id,
       title: m.title || "Neville",
-      route: `/player/${id}`,
+      route: `/library/${id}`,
       empty: "",
       prepare: async () => {
         const src = await library.audioUri(id);
