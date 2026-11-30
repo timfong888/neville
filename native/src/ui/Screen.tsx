@@ -7,13 +7,16 @@ import { colors, space, type } from "../theme";
 /**
  * The page frame every screen uses: safe area, scroll, one column capped for wide browsers.
  * `footer` stays in sight below the scroll area and rides above the keyboard (#149).
+ * `hero` pins content above the scroll area (Option 2 play hero, issue #329).
  * `scrollRef` exposes the inner ScrollView for programmatic scrolling.
  * `onScrollBeginDrag` / `onScrollEndDrag` let callers suppress auto-scroll while the user drags.
  */
-export function Screen({ title, children, footer, scrollRef, onScrollBeginDrag, onScrollEndDrag }: {
+export function Screen({ title, children, footer, hero, scrollRef, onScrollBeginDrag, onScrollEndDrag }: {
   title?: string;
   children?: ReactNode;
   footer?: ReactNode;
+  /** Content pinned above the scroll area. */
+  hero?: ReactNode;
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onScrollBeginDrag?: () => void;
   onScrollEndDrag?: () => void;
@@ -24,6 +27,7 @@ export function Screen({ title, children, footer, scrollRef, onScrollBeginDrag, 
   return (
     <KeyboardAvoidingView style={s.safe} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
+        {hero ? <View style={s.heroWrap}>{hero}</View> : null}
         {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
         <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
           <View style={s.col}>
@@ -52,6 +56,7 @@ export function Placeholder({ title, note }: { title: string; note: string }) {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  heroWrap: { borderBottomWidth: 1, borderBottomColor: colors.line, backgroundColor: colors.card },
   page: { flexGrow: 1, padding: space.xl },
   footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.bg },
   col: { width: "100%", maxWidth: 640, alignSelf: "center", gap: space.lg },
