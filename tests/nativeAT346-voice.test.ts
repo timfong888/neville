@@ -150,15 +150,15 @@ describe("AT-346 re-record: failure captures supportCode and attemptId", () => {
       new ApiError("The script has content this service won't record.", 422, "not_recordable", undefined, errData),
     );
 
-    const { startRecording, initSession, useRerecordState } = await import("@/native/src/rerecordSession");
+    const { startRecording, initSession, getRerecordState } = await import("@/native/src/rerecordSession");
     const id = "m-422";
     initSession(id, true);
     await startRecording({ ...baseManifestation, id });
-    const state = useRerecordState(id);
+    const state = getRerecordState(id);
 
     expect(state.status).toBe("failed");
-    expect((state as { supportCode?: string }).supportCode).toBe("ab12cd34");
-    expect((state as { attemptId?: string }).attemptId).toBe("ab12cd34-0000-0000-0000-000000000000");
+    expect(state.supportCode).toBe("ab12cd34");
+    expect(state.attemptId).toBe("ab12cd34-0000-0000-0000-000000000000");
   });
 
   it("populates supportCode + attemptId on a 502 voice failure", async () => {
@@ -171,13 +171,13 @@ describe("AT-346 re-record: failure captures supportCode and attemptId", () => {
       new ApiError("The voice had a problem recording.", 502, "voice_failed", undefined, errData),
     );
 
-    const { startRecording, initSession, useRerecordState } = await import("@/native/src/rerecordSession");
+    const { startRecording, initSession, getRerecordState } = await import("@/native/src/rerecordSession");
     const id = "m-502";
     initSession(id, true);
     await startRecording({ ...baseManifestation, id });
-    const state = useRerecordState(id);
+    const state = getRerecordState(id);
 
     expect(state.status).toBe("failed");
-    expect((state as { supportCode?: string }).supportCode).toBe("ff00ee11");
+    expect(state.supportCode).toBe("ff00ee11");
   });
 });

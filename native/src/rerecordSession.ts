@@ -139,3 +139,8 @@ export function useRerecordState(id: string): RerecordState {
     () => (session.id === id ? session.state : INITIAL_STATE),
   );
 }
+
+/** Returns the current state snapshot without React hooks. For use in tests only. */
+export function getRerecordState(id: string): RerecordState {
+  return session.id === id ? session.state : INITIAL_STATE;
+}
