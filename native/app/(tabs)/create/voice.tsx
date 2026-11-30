@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
-import { useVoices } from "../../src/seams/voiceList";
-import { load, pickVoice, useCreate } from "../../src/create/session";
-import { Button } from "../../src/create/ui";
-import { useSample } from "../../src/create/useSample";
-import { useSettings } from "../../src/seams/settings";
-import { isActive } from "../../src/player/nowPlaying";
-import { useNowPlaying } from "../../src/player/nowPlayingStore";
-import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
-import { PlaybackBar } from "../../src/ui/PlaybackBar";
-import { Screen } from "../../src/ui/Screen";
-import { space, type } from "../../src/theme";
-import { SHOW_VOICE_MODEL } from "../../src/config";
+import { useVoices } from "../../../src/seams/voiceList";
+import { load, pickVoice, useCreate } from "../../../src/create/session";
+import { Button } from "../../../src/create/ui";
+import { useSample } from "../../../src/create/useSample";
+import { useSettings } from "../../../src/seams/settings";
+import { isActive } from "../../../src/player/nowPlaying";
+import { useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { OptionRow, SmallButton } from "../../../src/ui/OptionRow";
+import { PlaybackBar } from "../../../src/ui/PlaybackBar";
+import { Screen } from "../../../src/ui/Screen";
+import { space, type } from "../../../src/theme";
+import { SHOW_VOICE_MODEL } from "../../../src/config";
 import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
 // Create: choose the voice for the next recording. The same voices and samples as Settings.
