@@ -59,7 +59,7 @@ export async function startRecording(m: Manifestation): Promise<void> {
   const voiceId = resolveVoice(m.voiceId).id;
 
   try {
-    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep });
+    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined });
 
     // May have navigated away while in flight; still update state.
     if (session.id !== id) return;

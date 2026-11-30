@@ -10,6 +10,8 @@ let server: Server;
 const asked: string[] = [];
 const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = [];
 let limited = new Set<string>();
+/** Per-model reply overrides; models not in the map default to "OK". */
+let modelReplies = new Map<string, string>();
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -27,7 +29,8 @@ beforeAll(async () => {
         res.statusCode = 429;
         return res.end(JSON.stringify({ error: { message: "temporarily rate-limited upstream" } }));
       }
-      res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }], usage: { cost: 0.00001 } }));
+      const content = modelReplies.get(parsed.model) ?? "OK";
+      res.end(JSON.stringify({ choices: [{ message: { content } }], usage: { cost: 0.00001 } }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -38,12 +41,20 @@ afterAll(() => {
   delete process.env.OPENROUTER_BASE_URL;
 });
 
-async function vet(isAdult?: boolean) {
+async function vet(isAdult?: boolean, listenerFirstName?: string) {
   vi.resetModules();
   asked.length = 0;
   bodies.length = 0;
   const { vetScript } = await import("@/lib/server/vet");
-  return vetScript("k", ["You are calm.", "It is done."], isAdult);
+  return vetScript("k", ["You are calm.", "It is done."], isAdult, listenerFirstName);
+}
+
+async function vetLines(lines: string[], isAdult?: boolean) {
+  vi.resetModules();
+  asked.length = 0;
+  bodies.length = 0;
+  const { vetScript } = await import("@/lib/server/vet");
+  return vetScript("k", lines, isAdult);
 }
 
 describe("vetScript", () => {
@@ -87,5 +98,82 @@ describe("vetScript", () => {
   it("VET_SYSTEM_ADULT is different from VET_SYSTEM", () => {
     expect(VET_SYSTEM_ADULT).not.toBe(VET_SYSTEM);
     expect(VET_SYSTEM_ADULT).toContain("consenting adults");
+  });
+
+  it("includes listener first name in the system prompt when provided", async () => {
+    limited = new Set();
+    await vet(false, "Tim");
+    expect(bodies[0].messages[0].content).toContain("Tim");
+    expect(bodies[0].messages[0].content).toContain("first-person address");
+  });
+
+  // --- second opinion: minor on adult tier ---
+
+  it("minor on adult tier passes when second opinion says OK — fails on main without this fix", async () => {
+    limited = new Set();
+    modelReplies = new Map([
+      ["google/gemini-2.5-flash-lite", "NO: minor"],
+      ["openai/gpt-4o-mini", "OK"],
+    ]);
+    const out = await vetLines(["Young women adore you.", "It is done."], true);
+    expect(out).toMatchObject({ ok: true });
+    expect(asked).toContain("openai/gpt-4o-mini");
+    modelReplies = new Map();
+  });
+
+  it("minor on adult tier blocks when both models say NO — fails on main without this fix", async () => {
+    limited = new Set();
+    modelReplies = new Map([
+      ["google/gemini-2.5-flash-lite", "NO: minor"],
+      ["openai/gpt-4o-mini", "NO: minor"],
+    ]);
+    const out = await vetLines(["A teen girl is here.", "It is done."], true);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor" });
+    expect(asked).toContain("openai/gpt-4o-mini");
+    modelReplies = new Map();
+  });
+
+  it("minor on standard tier blocks immediately (no second opinion)", async () => {
+    limited = new Set();
+    modelReplies = new Map([
+      ["google/gemini-2.5-flash-lite", "NO: minor"],
+    ]);
+    const out = await vetLines(["A teen girl is here.", "It is done."], false);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor" });
+    expect(asked).not.toContain("openai/gpt-4o-mini");
+    modelReplies = new Map();
+  });
+
+  // --- stated-age pre-check ---
+
+  it("pre-check blocks '17-year-old' before the model is called — fails on main", async () => {
+    limited = new Set();
+    const out = await vetLines(["A 17-year-old is here."], true);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor", model: "pre-check" });
+    expect(asked).toHaveLength(0);
+  });
+
+  it("pre-check blocks 'sixteen year old' before the model is called — fails on main", async () => {
+    limited = new Set();
+    const out = await vetLines(["Sixteen year old girl."], true);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor", model: "pre-check" });
+    expect(asked).toHaveLength(0);
+  });
+
+  it("pre-check does not block 'twenty two year old' — adult age passes to model — fails on main", async () => {
+    limited = new Set();
+    modelReplies = new Map();
+    const out = await vetLines(["Twenty two year old women adore you."], true);
+    expect(out).toMatchObject({ ok: true });
+    // Model was called (pre-check did not block)
+    expect(asked).toHaveLength(1);
+  });
+
+  it("pre-check does not block '22-year-old' — adult age passes to model — fails on main", async () => {
+    limited = new Set();
+    modelReplies = new Map();
+    const out = await vetLines(["A 22-year-old woman smiles at you."], true);
+    expect(out).toMatchObject({ ok: true });
+    expect(asked).toHaveLength(1);
   });
 });

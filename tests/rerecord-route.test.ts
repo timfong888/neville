@@ -330,4 +330,75 @@ describe("POST /api/rerecord", () => {
       expect(s.deadlineAt).toBeDefined();
     }
   }, 15_000);
+
+  // --- #347: listener name, minor second opinion, stated-age pre-check ---
+
+  it("listenerName from body reaches the vet system prompt — fails on main without this fix", async () => {
+    const res = await POST(req({ ...script, listenerName: "Tim" }));
+    expect(res.status).toBe(200);
+    const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
+    const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
+    expect(body.messages[0].content).toContain("Tim");
+  });
+
+  it("logs has_listener_name true when listenerName is sent — fails on main without this fix", async () => {
+    const fields: Record<string, unknown>[] = [];
+    const orig = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
+        fields.push(JSON.parse(args[1]) as Record<string, unknown>);
+      orig(...args);
+    };
+    try {
+      await POST(req({ ...script, listenerName: "Tim" }));
+    } finally {
+      console.info = orig;
+    }
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields[0]).toMatchObject({ has_listener_name: true });
+  });
+
+  it("logs has_listener_name false when no listenerName is sent", async () => {
+    const fields: Record<string, unknown>[] = [];
+    const orig = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
+        fields.push(JSON.parse(args[1]) as Record<string, unknown>);
+      orig(...args);
+    };
+    try {
+      await POST(req(script));
+    } finally {
+      console.info = orig;
+    }
+    expect(fields[0]).toMatchObject({ has_listener_name: false });
+  });
+
+  it("pre-check blocks '17-year-old' before model call and returns 422 — fails on main", async () => {
+    const res = await POST(req({ lines: ["A 17-year-old is here.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string; vetCode?: string };
+    expect(j.code).toBe("not_recordable");
+    expect(j.vetCode).toBe("minor");
+    // No model call was made (pre-check caught it).
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks 'sixteen year old' before model call — fails on main", async () => {
+    const res = await POST(req({ lines: ["Sixteen year old girl.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
+  });
+
+  it("'twenty two year old women' is not pre-blocked — passes through to model — fails on main", async () => {
+    const res = await POST(req({ lines: ["Twenty two year old women adore you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
+  });
+
+  it("'22-year-old woman' is not pre-blocked — passes through to model — fails on main", async () => {
+    const res = await POST(req({ lines: ["A 22-year-old woman smiles at you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
+  });
 });
