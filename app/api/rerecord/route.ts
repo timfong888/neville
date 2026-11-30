@@ -161,23 +161,34 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // Use the relaxed (adult) vet when the account is on either allowlist.
   // isAdult checks ADULT_TIER_EMAILS; relaxed checks RELAXED_FILTER_EMAILS or RELAXED_FILTER_IDS
   // (the ID path lets Apple private-relay accounts match without an email change).
-  // First name from the signed-in profile; passed to the vet so the model does not
-  // flag the person's own name as a real-person reference. Never logged.
-  const listenerFirstName = session?.name?.split(/\s+/)[0]?.trim() || undefined;
+  // Listener first name: prefer the name stored with the recording (from the client), fall back to
+  // the signed-in profile name. Passed to the vet so the model does not flag it as a real-person
+  // reference. Never logged — only the boolean presence is tracked.
+  const listenerFirstName =
+    parsed.value.listenerName ||
+    session?.name?.split(/\s+/)[0]?.trim() ||
+    undefined;
   const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
   if (vet.ok || vet.reason !== "unavailable") {
     await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd, attempt_id: attemptId });
   }
+  // block_line_words: word count of the blocked line — diagnostic, never the text itself.
+  const blockLineWords =
+    vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null
+      ? lines[vet.lineIndex]?.split(/\s+/).filter(Boolean).length ?? null
+      : null;
   log.info("[vet_decision]", {
     route: "rerecord",
     tier_flag: adultTierEnabled(),
     allowlisted: isAdult || relaxed,
     reason: allowlistReason(session),
     relaxed,
+    has_listener_name: !!listenerFirstName,
     verdict: vet.ok ? "yes" : "no",
     ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
-    // Log the 0-based line index only — never the script text.
+    // Log the 0-based line index and word count only — never the script text.
     ...(vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null ? { block_line: vet.lineIndex } : {}),
+    ...(blockLineWords !== null ? { block_line_words: blockLineWords } : {}),
     ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
   });
   if (!vet.ok) {
