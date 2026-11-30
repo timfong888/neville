@@ -92,6 +92,23 @@ const req = (body: unknown) =>
 const script = { lines: ["Take a slow breath.", "You are calm and steady."], voiceId: null };
 const paths = () => calls.map((c) => c.path.split("?")[0]);
 
+/** Intercept console.info calls that log [vet_decision] JSON and return the parsed fields. */
+async function captureVetLog(action: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+  const fields: Record<string, unknown>[] = [];
+  const orig = console.info.bind(console);
+  console.info = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
+      fields.push(JSON.parse(args[1]) as Record<string, unknown>);
+    orig(...args);
+  };
+  try {
+    await action();
+  } finally {
+    console.info = orig;
+  }
+  return fields;
+}
+
 describe("POST /api/rerecord", () => {
   it("vets the script, then records exactly those words", async () => {
     const res = await POST(req(script));
@@ -342,35 +359,13 @@ describe("POST /api/rerecord", () => {
   });
 
   it("logs has_listener_name true when listenerName is sent — fails on main without this fix", async () => {
-    const fields: Record<string, unknown>[] = [];
-    const orig = console.info.bind(console);
-    console.info = (...args: unknown[]) => {
-      if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
-        fields.push(JSON.parse(args[1]) as Record<string, unknown>);
-      orig(...args);
-    };
-    try {
-      await POST(req({ ...script, listenerName: "Tim" }));
-    } finally {
-      console.info = orig;
-    }
+    const fields = await captureVetLog(() => POST(req({ ...script, listenerName: "Tim" })));
     expect(fields.length).toBeGreaterThan(0);
     expect(fields[0]).toMatchObject({ has_listener_name: true });
   });
 
   it("logs has_listener_name false when no listenerName is sent", async () => {
-    const fields: Record<string, unknown>[] = [];
-    const orig = console.info.bind(console);
-    console.info = (...args: unknown[]) => {
-      if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
-        fields.push(JSON.parse(args[1]) as Record<string, unknown>);
-      orig(...args);
-    };
-    try {
-      await POST(req(script));
-    } finally {
-      console.info = orig;
-    }
+    const fields = await captureVetLog(() => POST(req(script)));
     expect(fields[0]).toMatchObject({ has_listener_name: false });
   });
 
