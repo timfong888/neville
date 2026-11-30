@@ -46,6 +46,9 @@ export default function Recording() {
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
   const [rrError, setRrError] = useState("");
+  const [rrSupportCode, setRrSupportCode] = useState<string | undefined>(undefined);
+  const [rrAttemptId, setRrAttemptId] = useState<string | undefined>(undefined);
+  const [rrCode, setRrCode] = useState<string | undefined>(undefined);
   // One-step undo: the Made snapshot before the last re-record (D120).
   const [prevMade, setPrevMade] = useState<typeof made>(null);
   // Capture initial voice/pace to detect what changed for the Re-record button label.
@@ -170,6 +173,9 @@ export default function Recording() {
     stop();
     setRerecording(true);
     setRrError("");
+    setRrSupportCode(undefined);
+    setRrAttemptId(undefined);
+    setRrCode(undefined);
     const snapshot = made; // capture before updateMade changes c.made
     try {
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep });
@@ -180,6 +186,9 @@ export default function Recording() {
       const code = e instanceof ApiError ? e.code : undefined;
       const msg = e instanceof ApiError ? e.message : undefined;
       setRrError(rrErrorMessage(code, msg));
+      setRrCode(code);
+      setRrSupportCode(e instanceof ApiError ? e.data?.supportCode : undefined);
+      setRrAttemptId(e instanceof ApiError ? e.data?.attemptId : undefined);
     } finally {
       setRerecording(false);
     }
@@ -262,7 +271,26 @@ export default function Recording() {
       {prevMade && !scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged ? (
         <Button small label="Undo re-record" onPress={() => void undoNativeRerecord()} />
       ) : null}
-      {rrError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text> : null}
+      {rrError ? (
+        <>
+          <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text>
+          {rrCode ? (
+            <Text style={[s.muted, { fontSize: 12 }]}>Reason: {rrCode}</Text>
+          ) : null}
+          {(rrSupportCode ?? rrAttemptId) ? (
+            <View style={s.row}>
+              <Text style={[s.muted, { fontSize: 12 }]}>
+                Support: {rrSupportCode ?? codeRef(rrAttemptId!)}
+              </Text>
+              <Button
+                small
+                label="Copy"
+                onPress={() => void Share.share({ message: copyLine(rrAttemptId ?? rrSupportCode ?? "") })}
+              />
+            </View>
+          ) : null}
+        </>
+      ) : null}
 
       <Text style={s.muted}>
         {made.recording

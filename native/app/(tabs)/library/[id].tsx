@@ -1,9 +1,10 @@
 import { useCallback, useEffect } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
+import { codeRef, copyLine } from "@/lib/attemptId";
 import { library } from "../../../src/seams/library";
 import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button } from "../../../src/ui/Button";
@@ -222,10 +223,25 @@ export default function LibraryDetail() {
                 <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>
                   {failMessage}
                 </Text>
+                {rrState.failCode ? (
+                  <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text>
+                ) : null}
                 {rrState.failHint ? (
                   <Text accessibilityLiveRegion="polite" style={type.muted}>
                     {rrState.failHint}
                   </Text>
+                ) : null}
+                {(rrState.supportCode ?? rrState.attemptId) ? (
+                  <View style={s.acts}>
+                    <Text style={[type.muted, { fontSize: 12 }]}>
+                      Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}
+                    </Text>
+                    <Button
+                      small
+                      label="Copy"
+                      onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })}
+                    />
+                  </View>
                 ) : null}
                 {/* Edit script: shown when recording was refused for content (issue 252's editor will replace startEdit when it ships). */}
                 {rrState.failCode === "not_recordable" && (
