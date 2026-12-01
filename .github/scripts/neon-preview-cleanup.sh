@@ -76,11 +76,12 @@ delete_branch() { # delete_branch <neon-branch-json> <reason>
   esac
 }
 
-# Hours since the last push to a git ref; non-zero exit when the lookup fails (keep).
-last_push_hours() { # last_push_hours <git-ref>
-  local ref="$1" ts now pushed
-  ts=$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=${ref}&per_page=1" \
-    --jq '.[0].commit.committer.date // empty' 2>/dev/null) || return 1
+# Hours since the Neon preview branch was last updated, used as a proxy for the most
+# recent git push to that branch.  Uses updated_at from the branch JSON rather than
+# git commit timestamps so that force-pushing an old commit does not falsely look idle.
+last_push_hours() { # last_push_hours <neon-branch-json>
+  local branch_json="$1" ts now pushed
+  ts=$(jq -r '.updated_at // empty' <<<"$branch_json") || return 1
   [ -n "$ts" ] || return 1
   now=$(date -u +%s)
   pushed=$(date -u -d "$ts" +%s 2>/dev/null) \
@@ -89,17 +90,49 @@ last_push_hours() { # last_push_hours <git-ref>
   echo $(( (now - pushed) / 3600 ))
 }
 
-# Record one eviction in the per-day metric file; idempotent by branch+hour.
-# Opens a GH alert issue when unique evictions today exceed 15.
+# Record one eviction in the per-day metric.  Idempotent by branch+hour.
+# Persists to a GitHub issue (title: "neon-eviction-metric:YYYY-MM-DD") so counts
+# survive ephemeral GitHub Actions runners.  The local NEON_METRIC_FILE is used as a
+# fast within-run dedup cache; it need not persist across runs.
+# Opens a needs-human alert issue when unique evictions today exceed 15.
 record_eviction_metric() { # record_eviction_metric <branch-name>
-  local branch="$1" date_key hour entry count
+  local branch="$1" date_key hour entry issue_num body new_body count
   date_key=$(date -u +%Y-%m-%d)
   hour=$(date -u +%H)
   entry="${branch}:${hour}"
-  grep -qxF "$entry" "${NEON_METRIC_FILE}" 2>/dev/null && { echo "METRIC already counted: $entry"; return 0; }
-  echo "$entry" >> "${NEON_METRIC_FILE}"
+  local metric_title="neon-eviction-metric:${date_key}"
+
+  # Fast within-run dedup via local file (avoids a GitHub API round-trip).
+  if [ -n "${NEON_METRIC_FILE:-}" ]; then
+    grep -qxF "$entry" "${NEON_METRIC_FILE}" 2>/dev/null && { echo "METRIC already counted (local): $entry"; return 0; }
+    echo "$entry" >> "${NEON_METRIC_FILE}"
+  fi
   echo "METRIC eviction: $entry"
-  count=$(wc -l < "${NEON_METRIC_FILE}" 2>/dev/null | tr -d ' ') || return 0
+
+  # Persist to and count from a GitHub issue so counts survive fresh runners.
+  count=1
+  if [ -n "${GH_TOKEN:-}" ]; then
+    issue_num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+      --search "\"${metric_title}\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null) || issue_num=""
+    if [ -z "${issue_num:-}" ]; then
+      gh issue create --repo "$GITHUB_REPOSITORY" --title "$metric_title" \
+        --body "$entry" >/dev/null 2>&1 || true
+      count=1
+    else
+      body=$(gh issue view "$issue_num" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null) || body=""
+      if echo "${body}" | grep -qxF "$entry"; then
+        echo "METRIC already counted (remote): $entry"; return 0
+      fi
+      if [ -n "$body" ]; then
+        new_body="${body}"$'\n'"${entry}"
+      else
+        new_body="$entry"
+      fi
+      gh issue edit "$issue_num" --repo "$GITHUB_REPOSITORY" --body "$new_body" >/dev/null 2>&1 || true
+      count=$(echo "$new_body" | grep -c . 2>/dev/null || echo 1)
+    fi
+  fi
+
   if [ "${count:-0}" -gt 15 ] && [ -n "${GH_TOKEN:-}" ]; then
     local alert_title="Neon eviction thrash: ${count} evictions on ${date_key}"
     local existing
@@ -208,9 +241,11 @@ case "${1:-}" in
         echo "KEEP   $name (default/primary/protected)"; continue
       fi
       verdict=$(decide "${name#"$PREFIX"}")
-      # Idle rule: delete open-PR branches with no push for >= NEON_IDLE_HOURS
+      # Idle rule: delete open-PR branches with no push for >= NEON_IDLE_HOURS.
+      # Uses the Neon branch's updated_at (not commit timestamps) so a force-push
+      # of an old commit doesn't make a recently-synced branch look idle.
       if [[ "$verdict" == "keep:open PR on "* ]]; then
-        idle_h=$(last_push_hours "${name#"$PREFIX"}") \
+        idle_h=$(last_push_hours "$json") \
           && [ "$idle_h" -ge "$NEON_IDLE_HOURS" ] \
           && verdict="delete:open PR idle ${idle_h}h (>${NEON_IDLE_HOURS}h)" \
           || true
@@ -220,24 +255,32 @@ case "${1:-}" in
         *)        echo "KEEP   $name (${verdict#keep:})" ;;
       esac
     done <<<"$all"
-    # Eviction pass: when count is still >= NEON_EVICT_AT after regular sweep,
-    # delete the oldest-pushed preview/ branches (including open-PR ones) until
-    # count <= NEON_EVICT_TO. Never deletes main, tmp/, default/primary/protected.
-    if [ -n "${NEON_BRANCH_LIMIT:-}" ] && [ "$((total - removed))" -ge "$NEON_EVICT_AT" ]; then
-      echo "Evict mode: $((total - removed)) of ${NEON_BRANCH_LIMIT} >= ${NEON_EVICT_AT}; evicting to ${NEON_EVICT_TO}"
-      while IFS= read -r ej; do
-        [ -z "$ej" ] && continue
-        [ "$((total - removed))" -le "$NEON_EVICT_TO" ] && break
-        ename=$(jq -r .name <<<"$ej")
-        delete_branch "$ej" "eviction: $((total - removed)) branches >= ${NEON_EVICT_AT}"
-        evictions=$((evictions + 1))
-        [ "$DRY_RUN" != "true" ] && record_eviction_metric "$ename" || true
-      done < <(jq -cs --arg p "$PREFIX" \
-        '[.[] | select(.name | startswith($p)) |
-          select((.name | ltrimstr($p) | startswith("tmp/")) | not) |
-          select([.default,.primary,.protected] | all(. == false))] |
-         sort_by(.updated_at) | .[]' \
-        <<<"$all")
+    # Eviction pass: re-list after the regular sweep so it operates on the current
+    # branch state.  Branches deleted by the sweep are no longer in the list, which
+    # prevents double-delete attempts: a 404 on an already-deleted branch is counted
+    # as a removal by delete_branch, causing the loop to stop before enough real
+    # branches are evicted.  Never deletes main, tmp/, default/primary/protected.
+    if [ -n "${NEON_BRANCH_LIMIT:-}" ]; then
+      evict_all=$(list_branches) || { echo "WARN could not re-list for eviction; eviction skipped"; evict_all=""; }
+      evict_total=$(grep -c . <<<"$evict_all" 2>/dev/null || echo 0)
+      if [ "$evict_total" -ge "$NEON_EVICT_AT" ]; then
+        echo "Evict mode: $evict_total of ${NEON_BRANCH_LIMIT} >= ${NEON_EVICT_AT}; evicting to ${NEON_EVICT_TO}"
+        removed_snap=$removed
+        while IFS= read -r ej; do
+          [ -z "$ej" ] && continue
+          evict_net=$((removed - removed_snap))
+          [ "$((evict_total - evict_net))" -le "$NEON_EVICT_TO" ] && break
+          ename=$(jq -r .name <<<"$ej")
+          delete_branch "$ej" "eviction: $((evict_total - evict_net)) branches >= ${NEON_EVICT_AT}"
+          evictions=$((evictions + 1))
+          [ "$DRY_RUN" != "true" ] && record_eviction_metric "$ename" || true
+        done < <(jq -cs --arg p "$PREFIX" \
+          '[.[] | select(.name | startswith($p)) |
+            select((.name | ltrimstr($p) | startswith("tmp/")) | not) |
+            select([.default,.primary,.protected] | all(. == false))] |
+           sort_by(.updated_at) | .[]' \
+          <<<"$evict_all")
+      fi
     fi
     # Report the branch count after cleanup; warn (issue) at 80% of the limit. Never fails the sweep.
     # A dry run only projects the count, so it never opens an issue.

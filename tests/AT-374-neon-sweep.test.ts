@@ -1,5 +1,6 @@
 // AT-374: Neon preview eviction — file-based stub harness (no network)
 // AT-1 evicts oldest to 6; AT-2 idle rule; AT-3 keep on failure; AT-4 metric idempotent; AT-5 dry run
+// AT-6 old-commit push not idle; AT-7 sweep-deleted branch not re-deleted; AT-8 metric counts across runs
 import {
   mkdtempSync, writeFileSync, rmSync, chmodSync, readFileSync, existsSync,
 } from "node:fs";
@@ -108,7 +109,50 @@ case "$1" in
       _in "$H" "$OPEN" && echo '[{"state":"OPEN","isCrossRepository":false,"number":1}]' \
         || { _in "$H" "$KNOWN" && echo '[{"state":"MERGED","isCrossRepository":false,"number":2}]' || echo '[]'; }
     fi; exit 0 ;;
-  issue|label) echo ""; exit 0 ;; *) echo "[]"; exit 0 ;;
+  issue)
+    shift
+    IDIR=$STUB_ISSUE_DIR
+    [ -z "$IDIR" ] && IDIR=$STUB_DIR
+    IFILE="$IDIR/gh-metric-issue.txt"
+    subcmd="$1"; shift
+    case "$subcmd" in
+      list)
+        JQ=""
+        while [ $# -gt 0 ]; do
+          case "$1" in --jq) JQ="$2"; shift 2 ;; --repo|--state|--label) shift 2 ;; --json) shift 2 ;; --search) shift 2 ;; *) shift ;; esac
+        done
+        if [ -f "$IFILE" ]; then [ -n "$JQ" ] && echo "42" || echo '[{"number":42}]'
+        else [ -n "$JQ" ] && echo "" || echo "[]"; fi ;;
+      view)
+        shift
+        JQ=""
+        while [ $# -gt 0 ]; do
+          case "$1" in --jq) JQ="$2"; shift 2 ;; --repo) shift 2 ;; --json) shift 2 ;; *) shift ;; esac
+        done
+        [ -f "$IFILE" ] && cat "$IFILE" || echo "" ;;
+      edit)
+        shift
+        BODY=""
+        while [ $# -gt 0 ]; do
+          case "$1" in --body) BODY="$2"; shift 2 ;; --repo) shift 2 ;; *) shift ;; esac
+        done
+        printf '%s' "$BODY" > "$IFILE" ;;
+      create)
+        TITLE="" BODY=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --title) TITLE="$2"; shift 2 ;;
+            --body) BODY="$2"; shift 2 ;;
+            --repo|--label) shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        printf '%s' "$BODY" > "$IFILE"
+        echo "https://github.com/owner/repo/issues/42" ;;
+      *) echo "" ;;
+    esac; exit 0 ;;
+  label) echo ""; exit 0 ;;
+  *) echo "[]"; exit 0 ;;
 esac
 `;
   writeFileSync(path.join(binDir, "gh"), s);
@@ -297,5 +341,128 @@ describe("AT-5 — dry run", () => {
     expect(status).toBe(0);
     expect(deleted).toHaveLength(0);
     expect(stdout).toMatch(/DRY-RUN would delete/i);
+  });
+});
+
+// ── AT-6: idle rule uses Neon branch updated_at, not git commit timestamp ──────
+
+describe("AT-6 — idle rule uses Neon branch updated_at, not git commit timestamp", () => {
+  it("branch with 100h-old commit but updated_at 1h ago is NOT marked idle", () => {
+    // Before this fix, last_push_hours() called the GitHub commits API and used the
+    // commit's committer date.  Pushing an old commit (rebase, cherry-pick, etc.)
+    // would make a recently-active branch appear idle and get deleted.
+    // Fix: use the Neon branch's updated_at field instead.
+    const oldCommitDate = new Date(Date.now() - 100 * 3_600_000).toISOString();
+    const bs = [
+      branch("main", 0, { default: true, primary: true }),
+      branch("preview/recently-synced", 1),  // Neon updated_at = 1h ago
+    ];
+    const { stdout, status, deleted } = run(bs, {
+      openPrs: ["recently-synced"],
+      commitDates: { "recently-synced": oldCommitDate },  // commit is 100h old
+    }, { DRY_RUN: "false", NEON_IDLE_HOURS: "24" });
+
+    expect(status).toBe(0);
+    expect(deleted).toHaveLength(0);  // updated_at 1h < 24h → kept
+    expect(stdout).toMatch(/KEEP.*recently-synced/);
+  });
+});
+
+// ── AT-7: sweep-deleted branch not re-deleted; eviction reaches target ─────────
+
+describe("AT-7 — sweep-deleted branch not re-deleted; eviction reaches target", () => {
+  it("stale branch deleted in sweep is absent from the eviction list; eviction evicts 3 to reach 6", () => {
+    // Before this fix, the eviction pass reused the pre-sweep $all snapshot.
+    // The already-deleted branch would return 404, which was counted as a removal,
+    // causing the loop to stop one eviction short of the target.
+    // Fix: re-list branches after the sweep so the eviction pass operates on
+    // current state.
+    const bs = [
+      branch("main", 0, { default: true, primary: true }),
+      branch("tmp/credits-test", 0),
+      branch("preview/stale-merged", 100),   // merged PR → swept in regular pass
+      branch("preview/pr-a", 1),             // open PRs, not idle → survive sweep
+      branch("preview/pr-b", 2),
+      branch("preview/pr-c", 3),
+      branch("preview/pr-d", 4),
+      branch("preview/pr-e", 5),             // older → evicted
+      branch("preview/pr-f", 6),             // oldest open-PR → evicted first
+      branch("preview/pr-g", 7),             // oldest of all open-PRs → evicted first
+    ];
+    // stale-merged has a merged PR (in knownRefs, not in openPrs)
+    const openPrs = ["pr-a", "pr-b", "pr-c", "pr-d", "pr-e", "pr-f", "pr-g"];
+    const knownRefs = ["stale-merged"];
+
+    const { stdout, status, deleted } = run(bs, { openPrs, knownRefs }, {
+      DRY_RUN: "false",
+      NEON_EVICT_AT: "8",
+      NEON_EVICT_TO: "6",
+      NEON_BRANCH_LIMIT: "10",
+    });
+
+    expect(status).toBe(0);
+    // 10 total → 1 swept (stale-merged) → 9 remaining → still >= 8 → eviction fires
+    // eviction evicts 3 (pr-g, pr-f, pr-e) → 9 - 3 = 6
+    // total actual deletes: 1 (sweep) + 3 (eviction) = 4
+    expect(deleted).toHaveLength(4);
+    // stale-merged deleted exactly once (by sweep, not by eviction)
+    const staleId = "br-preview-stale-merged";
+    expect(deleted.filter(d => d === staleId)).toHaveLength(1);
+    expect(stdout).toMatch(/6 after/);
+  });
+});
+
+// ── AT-8: eviction metric accumulates across runs via GitHub issue ─────────────
+
+describe("AT-8 — eviction metric accumulates across runs via GitHub issue persistence", () => {
+  it("two sequential runs with different branch sets accumulate 4 unique entries in the GitHub issue", () => {
+    // Before this fix, NEON_METRIC_FILE defaulted to /tmp/... on the runner, which
+    // is fresh each run.  The daily count never accumulated across workflow runs.
+    // Fix: persist to a GitHub issue (title: "neon-eviction-metric:YYYY-MM-DD") so
+    // counts survive ephemeral runners.  The stub stores issue state in STUB_ISSUE_DIR.
+    const issueDir = mkdtempSync(path.join(rootDir, "issue-persist-"));
+
+    const makeRun1Branches = () => [
+      branch("main", 0, { default: true, primary: true }),
+      branch("tmp/credits", 0),
+      branch("preview/run1-a", 1), branch("preview/run1-b", 2),
+      branch("preview/run1-c", 3), branch("preview/run1-d", 4),
+      branch("preview/run1-e", 5), branch("preview/run1-f", 6), // oldest → evicted
+    ];
+    const makeRun2Branches = () => [
+      branch("main", 0, { default: true, primary: true }),
+      branch("tmp/credits", 0),
+      branch("preview/run2-a", 1), branch("preview/run2-b", 2),
+      branch("preview/run2-c", 3), branch("preview/run2-d", 4),
+      branch("preview/run2-e", 5), branch("preview/run2-f", 6), // oldest → evicted
+    ];
+
+    const run1Prs = ["run1-a", "run1-b", "run1-c", "run1-d", "run1-e", "run1-f"];
+    const run2Prs = ["run2-a", "run2-b", "run2-c", "run2-d", "run2-e", "run2-f"];
+
+    // Run 1: evicts run1-f and run1-e → creates metric issue with 2 entries.
+    // Each run() call creates a fresh stubDir (and thus a fresh NEON_METRIC_FILE),
+    // simulating a fresh ephemeral runner with no prior metric file.
+    const r1 = run(makeRun1Branches(), { openPrs: run1Prs }, {
+      DRY_RUN: "false",
+      STUB_ISSUE_DIR: issueDir,
+    });
+    expect(r1.status).toBe(0);
+    expect(r1.stdout).toMatch(/METRIC eviction/i);
+
+    // Run 2: different branch names → evicts run2-f and run2-e → appends 2 more entries.
+    // Fresh metric file (new stubDir), but shared STUB_ISSUE_DIR → accumulates in GitHub issue.
+    const r2 = run(makeRun2Branches(), { openPrs: run2Prs }, {
+      DRY_RUN: "false",
+      STUB_ISSUE_DIR: issueDir,
+    });
+    expect(r2.status).toBe(0);
+    expect(r2.stdout).toMatch(/METRIC eviction/i);
+
+    // Verify 4 unique entries accumulated in the persistent GitHub issue
+    const issueFile = path.join(issueDir, "gh-metric-issue.txt");
+    expect(existsSync(issueFile)).toBe(true);
+    const rawEntries = readFileSync(issueFile, "utf8").trim().split("\n").filter(Boolean);
+    expect(new Set(rawEntries).size).toBe(4);
   });
 });
