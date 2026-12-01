@@ -11,3 +11,4 @@ export const AppState = { addEventListener: () => ({ remove: () => {} }) };
 export const Platform = { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default };
 export const Share = { share: async () => ({ action: "sharedAction" }) };
 export const TextInput = (p: unknown) => p;
+export const AccessibilityInfo = { announceForAccessibility: (_msg: string) => {} };
