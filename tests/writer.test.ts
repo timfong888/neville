@@ -54,7 +54,15 @@ beforeAll(async () => {
         } catch {}
         return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ lines: passLines }) } }] }));
       }
-      asked.push({ model: body.model, user: JSON.parse(body.messages[1].content) });
+      // Title calls send plain script text, not JSON; detect and handle them.
+      let userParsed: Record<string, unknown>;
+      try {
+        userParsed = JSON.parse(body.messages[1].content);
+      } catch {
+        // Title generation call: return a valid I AM title and do not add to asked.
+        return res.end(JSON.stringify({ choices: [{ message: { content: "I AM CALM AND AT PEACE" } }] }));
+      }
+      asked.push({ model: body.model, user: userParsed });
       const turns = plan[body.model] ?? ["ok"];
       const reply = turns.length > 1 ? turns.shift()! : turns[0];
       if (/^\d{3}$/.test(reply)) {
@@ -316,8 +324,8 @@ describe("writeScript fallback log (#176)", () => {
     plan = {};
     const s = await write(0, "my journey across Japan");
     expect(s).toMatchObject({ source: "model", model: M2 });
-    // chats = M1 timeout + M2 success + 1 name-placement-pass call
-    expect(chats).toBe(3);
+    // chats = M1 timeout + M2 success + 1 name-placement-pass call + 1 title call
+    expect(chats).toBe(4);
     expect(warn).not.toHaveBeenCalled();
   });
 
