@@ -32,6 +32,7 @@ export default defineConfig({
       // Native modules are not installed for this run; tests that touch them vi.mock these.
       "expo-audio": fileURLToPath(new URL("./tests/stubs/expo-audio.ts", import.meta.url)),
       "expo-file-system": fileURLToPath(new URL("./tests/stubs/expo-file-system.ts", import.meta.url)),
+      "expo-clipboard": fileURLToPath(new URL("./tests/stubs/expo-clipboard.ts", import.meta.url)),
       // react-native uses Flow types that Rolldown cannot parse; stub it for tests.
       "react-native": fileURLToPath(new URL("./tests/stubs/react-native.ts", import.meta.url)),
     },
