@@ -12,11 +12,29 @@ import type { MusicChoice } from "@/lib/music";
 /** What should be playing: a track, at the level it sits under the voice. */
 export type Track = { id: Exclude<MusicChoice, "none">; src: string | number; volume: number };
 /** One loaded player. `remove` stops and unloads it; nothing is called after it. */
-export type MusicHandle = { play(): void; pause(): void; setVolume(v: number): void; remove(): void; /** Fade volume to 0 over `durationSec` s, then remove. When present, called instead of `remove` on natural session end. */ fade?(durationSec: number): void };
+export type MusicHandle = {
+  play(): void;
+  pause(): void;
+  setVolume(v: number): void;
+  remove(): void;
+  /** Fade volume to 0 over `durationSec` s, then remove. When present, called instead of `remove` on natural session end. */
+  fade?(durationSec: number): void;
+  /** Fade volume to 0 over `fadeSec` s, then pause (keeping the player alive). */
+  fadePause?(fadeSec: number): void;
+  /** Set volume to 0, play, then fade volume to `targetVolume` over `fadeSec` s. */
+  fadeResume?(targetVolume: number, fadeSec: number): void;
+};
 /** Loops the track. May finish late, or fail. */
 export type MusicEngine = { load(src: string | number, volume: number): Promise<MusicHandle> };
 /** A session's hold on the music. Calls from a session that has been replaced do nothing. */
-export type Follower = { voice(playing: boolean): void; close(): void; /** Fade music to silence over `durationSec` seconds instead of an instant cut-off. */ fade(durationSec: number): void };
+export type Follower = {
+  voice(playing: boolean): void;
+  /** Like `voice`, but fades over `fadeSec` s — fade out then pause, or play then fade in. Falls back to immediate play/pause when the handle does not support fades. */
+  softVoice(playing: boolean, fadeSec: number): void;
+  close(): void;
+  /** Fade music to silence over `durationSec` seconds instead of an instant cut-off. */
+  fade(durationSec: number): void;
+};
 /** What is really there: the track that is loading or loaded ("none" if none), and whether a session holds the music. */
 export type MusicView = { choice: MusicChoice; active: boolean };
 
@@ -36,6 +54,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
   let loading: Track | null = null;
   /** Handle that is currently fading to silence after a natural session end. Cleared by release(). */
   let fading: MusicHandle | null = null;
+  /** Fade-in duration (s) requested via softVoice(true, …) before the track finished loading. Applied once load completes. */
+  let pendingFadeSec: number | null = null;
   let snap: MusicView = { choice: "none", active: false };
   const subs = new Set<() => void>();
 
@@ -103,7 +123,19 @@ export function makeMusicPlayer(engine: MusicEngine) {
               h.setVolume(track.volume);
             } catch {}
           }
-          follow();
+          // If softVoice(true, fadeSec) was called before the track loaded, apply the fade-in now.
+          const fs = pendingFadeSec;
+          pendingFadeSec = null;
+          if (fs !== null && voice) {
+            loaded.playing = true;
+            if (h.fadeResume) {
+              h.fadeResume(track.volume, fs);
+            } else {
+              try { h.play(); } catch {}
+            }
+          } else {
+            follow();
+          }
           publish();
         },
         () => {
@@ -131,6 +163,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     attach(): Follower {
       if (loaded || loading) console.warn("[music_double_attach]", { loaded: !!loaded, loading: !!loading });
       release();
+      pendingFadeSec = null;
       const mine = ++session;
       hasSession = true;
       voice = false;
@@ -140,6 +173,35 @@ export function makeMusicPlayer(engine: MusicEngine) {
           if (session !== mine) return;
           voice = playing;
           follow();
+        },
+        softVoice(playing, fadeSec) {
+          if (session !== mine) return;
+          if (voice === playing) return;
+          voice = playing;
+          if (!loaded) {
+            // Track still loading: remember the fade-in so the load callback applies it.
+            if (playing) pendingFadeSec = fadeSec;
+            return;
+          }
+          const h = loaded.h;
+          const targetVol = loaded.track.volume;
+          if (playing) {
+            if (loaded.playing) return;
+            loaded.playing = true;
+            if (h.fadeResume) {
+              h.fadeResume(targetVol, fadeSec);
+            } else {
+              try { h.play(); } catch {}
+            }
+          } else {
+            if (!loaded.playing) return;
+            loaded.playing = false;
+            if (h.fadePause) {
+              h.fadePause(fadeSec);
+            } else {
+              try { h.pause(); } catch {}
+            }
+          }
         },
         close() {
           if (session !== mine) return;
