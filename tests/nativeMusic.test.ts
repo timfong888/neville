@@ -11,12 +11,12 @@ import type { PlayState } from "@/native/src/seams/types";
 type Fn = ReturnType<typeof vi.fn>;
 const h = vi.hoisted(() => ({
   lists: [] as Array<{ sources: string[]; opts: { loop?: string }; emit(s: Record<string, unknown>): void; play: Fn; pause: Fn; destroy: Fn; setActiveForLockScreen: Fn }>,
-  beds: [] as Array<{ src: unknown; loop: boolean; volume: number; play: Fn; pause: Fn; remove: Fn }>,
+  beds: [] as Array<{ src: unknown; loop: boolean; volume: number; play: Fn; pause: Fn; remove: Fn; fade: Fn; fadePause: Fn; fadeResume: Fn }>,
 }));
 vi.mock("expo-audio", () => ({
   setAudioModeAsync: vi.fn(async () => undefined),
   createAudioPlayer: (src: unknown) => {
-    const bed = { src, loop: false, volume: 1, play: vi.fn(), pause: vi.fn(), remove: vi.fn(), fade: vi.fn() };
+    const bed = { src, loop: false, volume: 1, play: vi.fn(), pause: vi.fn(), remove: vi.fn(), fade: vi.fn(), fadePause: vi.fn(), fadeResume: vi.fn() };
     h.beds.push(bed);
     return bed;
   },
@@ -142,10 +142,11 @@ describe("the phone seam: the music is the one shared player, tied to the voice 
     const s = open();
     await tick();
     expect(h.beds[0]).toMatchObject({ src: "rise.mp3", loop: true, volume: 0.3 });
+    // Initial play fades in (issue 373 AT-2); subsequent external play/pause are direct.
     s.play();
-    expect(h.beds[0].play).toHaveBeenCalledTimes(1);
+    expect(h.beds[0].fadeResume).toHaveBeenCalledWith(0.3, 2);
     s.pause();
-    expect(h.beds[0].pause).toHaveBeenCalledTimes(1);
+    expect(h.beds[0].fadePause).toHaveBeenCalledWith(0.4);
   });
 
   it("follows the voice when the lock screen, a call or the bar pauses or resumes it, and when the screen is locked and unlocked", async () => {
@@ -213,7 +214,7 @@ describe("the phone seam: the music is the one shared player, tied to the voice 
     await tick();
     expect(h.beds[1].play).not.toHaveBeenCalled();
     s.play();
-    expect(h.beds[1].play).toHaveBeenCalledTimes(1);
+    expect(h.beds[1].fadeResume).toHaveBeenCalledWith(0.3, 0.4);
   });
 
   it("in loop mode the pause between rounds and the loop bell neither restart nor duplicate the music", async () => {

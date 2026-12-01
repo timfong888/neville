@@ -59,8 +59,14 @@ export const audio: AudioSeam = {
     // The music is the app's one other player, never the lock screen's: only the voice puts its controls up.
     // It is the shared player's to make and remove; this session only tells it what the voice is doing.
     const bed = o.music ? musicPlayer.attach() : null;
-    // Whether the voice is playing, as last seen, so the music follows it when the lock screen, a call or a bar pauses it.
+    // Whether the music has been started (null = not yet, true/false = last intent sent to bed).
     let voice: boolean | null = null;
+    // Last playlist index seen; used to detect clip-join transitions so they don't pause the music.
+    let lastIndex: number | null = null;
+    // Count of explicit user-initiated music pauses this session, for the music_pauses_per_session metric.
+    let musicPauses = 0;
+    // Capture session identity at open time (opened already incremented above).
+    const sessionId = opened;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
     let announced = false;
     // The playlist status has no error field. A clip that cannot be loaded or decoded
@@ -77,11 +83,16 @@ export const audio: AudioSeam = {
         } catch {}
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
-      // Skip the voice-state update when ended so the bed is not paused right before the fade.
       if (bed && !ended && s.playing !== voice) {
-        voice = s.playing;
-        bed.voice(s.playing);
+        // AT-1: A playing→false that coincides with an index change is a clip join or loop wrap,
+        // not a user action. Skip updating the music bed in that case to keep it continuous.
+        const isClipTransition = !s.playing && lastIndex !== null && lastIndex !== s.currentIndex;
+        if (!isClipTransition) {
+          voice = s.playing;
+          bed.voice(s.playing);
+        }
       }
+      lastIndex = s.currentIndex;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // The recording is over: fade the music over 5 s instead of cutting it off immediately.
       if (ended) bed?.fade(5);
@@ -105,13 +116,23 @@ export const audio: AudioSeam = {
       play() {
         if (!open) return;
         list.play();
-        bed?.voice(true);
+        if (bed) {
+          // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
+          const fadeSec = voice === null ? 2 : 0.4;
+          voice = true;
+          bed.softVoice(true, fadeSec);
+        }
         guard();
       },
       pause() {
         if (!open) return;
         list.pause();
-        bed?.voice(false);
+        if (bed) {
+          // AT-2: fade out 400 ms on user Pause.
+          musicPauses++;
+          voice = false;
+          bed.softVoice(false, 0.4);
+        }
       },
       stop() {
         if (!open) return;
@@ -124,7 +145,12 @@ export const audio: AudioSeam = {
           list.clearLockScreenControls();
           list.destroy();
         } catch {}
-        bed?.close();
+        // AT-4: 1 s fade on Stop (natural end already fades 5 s via bed.fade(5) above).
+        // AT-6: log the music-pause count once per session.
+        if (bed) {
+          if (o.music) console.log("[music_pauses_per_session]", { sessionId, count: musicPauses });
+          bed.fade(1);
+        }
       },
     };
     const end = () => {

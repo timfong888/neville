@@ -1,30 +1,141 @@
 // The phone's music engine (#184): one looping expo-audio player per load. The rules (one at a time, a late
 // load never plays) live in player/musicPlayer.ts; this only makes and removes players.
+// Crossfade loop: when the track's duration is known, a second player starts CROSSFADE_SEC before the
+// first ends (equal-power crossfade) and the first is removed. Falls back to p.loop=true when unknown.
 import { createAudioPlayer } from "expo-audio";
 import { type MusicEngine, makeMusicPlayer } from "../player/musicPlayer";
 
+/** How many seconds before track end the crossfade begins. */
+const CROSSFADE_SEC = 6;
+/** Poll interval for the crossfade scheduler (ms). */
+const POLL_MS = 500;
+
+function rampSteps(
+  h: ReturnType<typeof createAudioPlayer>,
+  from: number,
+  to: number,
+  durationSec: number,
+  done?: () => void,
+) {
+  const STEPS = 10;
+  const stepMs = (durationSec * 1000) / STEPS;
+  for (let i = 1; i <= STEPS; i++) {
+    const v = from + (to - from) * (i / STEPS);
+    setTimeout(() => { try { h.volume = v; } catch {} }, i * stepMs);
+  }
+  if (done) setTimeout(done, durationSec * 1000 + stepMs);
+}
+
 const engine: MusicEngine = {
   async load(src, volume) {
-    const p = createAudioPlayer(src);
-    p.loop = true;
-    p.volume = volume;
+    let cur = createAudioPlayer(src);
+    cur.volume = volume;
+
+    let removed = false;
+    let next: ReturnType<typeof createAudioPlayer> | null = null;
+    let crossfadeTimer: ReturnType<typeof setInterval> | null = null;
+    let currentVolume = volume;
+
+    // Check duration immediately (available when player is already cached/loaded synchronously).
+    // If not yet known, start with native loop and poll until duration becomes available.
+    const knownDuration = Number.isFinite(cur.duration) && cur.duration > 0 ? cur.duration : null;
+    if (knownDuration !== null) {
+      cur.loop = false;
+      scheduleCrossfade(knownDuration);
+    } else {
+      cur.loop = true; // native loop as fallback; upgraded once duration is known
+      const pollId = setInterval(() => {
+        if (removed) { clearInterval(pollId); return; }
+        const d = cur.duration;
+        if (Number.isFinite(d) && d > 0) {
+          clearInterval(pollId);
+          cur.loop = false;
+          scheduleCrossfade(d);
+        }
+      }, POLL_MS);
+    }
+
+    function scheduleCrossfade(duration: number) {
+      if (crossfadeTimer) clearInterval(crossfadeTimer);
+      crossfadeTimer = setInterval(() => {
+        if (removed) { clearInterval(crossfadeTimer!); crossfadeTimer = null; return; }
+        if (next) return; // crossfade already in progress
+        const remaining = duration - cur.currentTime;
+        if (remaining > 0 && remaining <= CROSSFADE_SEC) {
+          clearInterval(crossfadeTimer!); crossfadeTimer = null;
+          doCrossfade(remaining);
+        }
+      }, POLL_MS);
+    }
+
+    function doCrossfade(fadeSec: number) {
+      if (removed) return;
+      next = createAudioPlayer(src);
+      next.volume = 0;
+      next.play();
+
+      const STEPS = 20;
+      const stepMs = (fadeSec * 1000) / STEPS;
+      for (let i = 1; i <= STEPS; i++) {
+        const t = i / STEPS;
+        // Equal-power curve: total energy = cos² + sin² = constant
+        const v1 = Math.cos((t * Math.PI) / 2) * currentVolume;
+        const v2 = Math.sin((t * Math.PI) / 2) * currentVolume;
+        setTimeout(() => {
+          if (!removed) {
+            try { cur.volume = v1; next!.volume = v2; } catch {}
+          }
+        }, i * stepMs);
+      }
+
+      setTimeout(() => {
+        if (!removed) {
+          try { cur.pause(); cur.remove(); } catch {}
+          cur = next!;
+          next = null;
+          scheduleCrossfade(cur.duration ?? 0); // reschedule for the new player
+        }
+      }, fadeSec * 1000 + stepMs);
+    }
+
     return {
-      play: () => p.play(),
-      pause: () => p.pause(),
-      setVolume: (v) => void (p.volume = v),
-      remove: () => p.remove(),
+      play: () => { cur.play(); next?.play(); },
+      pause: () => { cur.pause(); next?.pause(); },
+      setVolume: (v) => {
+        currentVolume = v;
+        cur.volume = v;
+        if (next) next.volume = v;
+      },
+      remove: () => {
+        removed = true;
+        if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+        try { cur.remove(); } catch {}
+        try { next?.remove(); } catch {}
+        next = null;
+      },
       fade(durationSec) {
         // If the platform player exposes a native fade hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if (typeof (p as any).fade === "function") { (p as any).fade(durationSec); return; }
-        const steps = 10;
-        const stepMs = (durationSec * 1000) / steps;
-        const startVol = p.volume;
-        for (let i = 1; i <= steps; i++) {
-          // Fire-and-forget: no stored timer reference.
-          setTimeout(() => { try { p.volume = startVol * (1 - i / steps); } catch {} }, i * stepMs);
-        }
-        setTimeout(() => { try { p.remove(); } catch {} }, durationSec * 1000 + stepMs);
+        if (typeof (cur as any).fade === "function") { (cur as any).fade(durationSec); return; }
+        rampSteps(cur, cur.volume, 0, durationSec, () => {
+          if (!removed) { try { cur.remove(); } catch {} }
+        });
+      },
+      fadePause(fadeSec) {
+        // If the platform player exposes a native hook (e.g. in tests), use it directly.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (typeof (cur as any).fadePause === "function") { (cur as any).fadePause(fadeSec); return; }
+        const startVol = cur.volume;
+        rampSteps(cur, startVol, 0, fadeSec, () => {
+          try { cur.volume = startVol; cur.pause(); } catch {}
+        });
+      },
+      fadeResume(targetVolume, fadeSec) {
+        // If the platform player exposes a native hook (e.g. in tests), use it directly.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (typeof (cur as any).fadeResume === "function") { (cur as any).fadeResume(targetVolume, fadeSec); return; }
+        try { cur.volume = 0; cur.play(); } catch {}
+        rampSteps(cur, 0, targetVolume, fadeSec);
       },
     };
   },
