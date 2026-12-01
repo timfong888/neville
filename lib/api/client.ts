@@ -5,6 +5,28 @@
 import { type Library, type Manifestation, type Playlist, parseLibrary } from "@/lib/library/model";
 
 export type PackInfo = { id: string; credits: number; price: string };
+
+/** A single voice entry returned by /api/voices. Mirrors lib/voices.ts Voice. */
+export type ServerVoice = {
+  id: string;
+  provider: string;
+  model: string;
+  voice: string;
+  name: string;
+  label: string;
+  desc?: string;
+  sample: string;
+  enabled: boolean;
+  generate: boolean;
+  atomic?: boolean;
+  tier: string;
+  adultOnly?: boolean;
+  gender?: "male" | "female";
+  pitch?: "Low" | "Medium" | "High";
+  language?: string;
+};
+
+export type VoicesResponse = { voices: ServerVoice[]; default: string };
 export type CreditsResponse = {
   balance: number;
   unlimited: boolean;
@@ -20,6 +42,12 @@ export type ApiErrorData = {
   creditReturned?: boolean;
   /** Actionable suggestions shown below the error message, when the server sent them. */
   hint?: string;
+  /** First 8 hex chars of the attempt_id; shown to the user as a support reference. */
+  supportCode?: string;
+  /** The full attempt UUID, from X-Attempt-Id header or body. */
+  attemptId?: string;
+  /** Plain-language reason returned by the server for a content_policy gate block. */
+  reason?: string;
 };
 
 export type AccountState = {
@@ -38,6 +66,8 @@ export type Recording = {
   mime: string;
   lines: string[];
   voiceId: string;
+  /** The voice the client requested; may differ from voiceId when the server used a fallback. */
+  requestedVoiceId?: string;
   source: string;
   /** Why the template was used; set when source is "template". */
   reason?: string;
@@ -45,6 +75,8 @@ export type Recording = {
   term?: string;
   /** Line start times as fractions of the clip, when the server sent sound ones. */
   starts?: number[];
+  /** Where each line's speech ends as a share (0–1), when the server sent them. */
+  lineEnds?: number[];
   /** 2–5 word title from the model, via X-Title (base64 UTF-8). Absent for templates. */
   title?: string;
   /** Credits balance after charging. "unlimited" for testers, digit string, or absent when not sent. */
@@ -101,8 +133,39 @@ export type WishRequest = {
   scriptMode?: "exact" | "enhance";
 };
 
+export type DeepenRequest = {
+  parentId: string;
+  want: string;
+  focus: string;
+  name: string;
+  voiceId: string;
+  durationMinutes: 3 | 5 | 10;
+  variant?: number;
+};
+
+/** What POST /api/deepen returns. Extends Recording with variation-specific fields. */
+export type VariationRecording = Recording & {
+  /** Client-generated id to use when saving to the library. */
+  id?: string;
+  /** Normalised "I am" focus text. */
+  focus?: string;
+  /** Duration that was used. */
+  durationMinutes?: 3 | 5 | 10;
+};
+
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */
 export function readStarts(header: string | null, count: number): number[] | undefined {
+  try {
+    const v = JSON.parse(header ?? "null");
+    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
+    return ok ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Line end times from the `X-Line-Ends` header, or undefined unless they are all sound. */
+export function readEnds(header: string | null, count: number): number[] | undefined {
   try {
     const v = JSON.parse(header ?? "null");
     const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
@@ -141,14 +204,23 @@ export function createApi(opts: ApiOptions) {
     const extra = (await opts.headers?.()) ?? {};
     const res = await doFetch(`${base}${path}`, { cache: "no-store", ...(opts.credentials ? { credentials: opts.credentials } : {}), ...init, headers: { ...extra, ...(init.headers as Record<string, string>) } });
     if (res.ok) return res;
-    const j = (await res.json().catch(() => null)) as { error?: string; code?: string; lines?: unknown; balance?: unknown; creditReturned?: unknown; hint?: unknown } | null;
+    const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string; lines?: unknown; balance?: unknown; creditReturned?: unknown; hint?: unknown; supportCode?: unknown; attemptId?: unknown } | null;
     const lines = Array.isArray(j?.lines) && j.lines.every((l) => typeof l === "string") ? (j.lines as string[]) : undefined;
+    const supportCode = typeof j?.supportCode === "string" && j.supportCode
+      ? j.supportCode
+      : (res.headers.get("X-Support-Code") ?? undefined);
+    const attemptId = typeof j?.attemptId === "string" && j.attemptId
+      ? j.attemptId
+      : (res.headers.get("X-Attempt-Id") ?? undefined);
     const data = j
       ? {
           ...(typeof j.code === "string" ? { code: j.code } : {}),
           ...(typeof j.balance === "number" ? { balance: j.balance } : {}),
           ...(j.creditReturned === true ? { creditReturned: true } : {}),
           ...(typeof j.hint === "string" && j.hint ? { hint: j.hint } : {}),
+          ...(supportCode ? { supportCode } : {}),
+          ...(attemptId ? { attemptId } : {}),
+          ...(typeof j.reason === "string" && j.reason ? { reason: j.reason } : {}),
         }
       : undefined;
     throw new ApiError(j?.error ?? `Request failed (${res.status}).`, res.status, j?.code, lines, data);
@@ -175,11 +247,13 @@ export function createApi(opts: ApiOptions) {
       mime: res.headers.get("Content-Type") ?? "audio/mpeg",
       lines: script,
       voiceId: res.headers.get("X-Voice-Id") ?? "",
+      requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(term !== undefined ? { term } : {}),
       starts: readStarts(res.headers.get("X-Line-Starts"), script.length),
+      lineEnds: readEnds(res.headers.get("X-Line-Ends"), script.length),
       ...(creditsBalanceHeader !== null ? { creditsBalance: creditsBalanceHeader } : {}),
       ...(scriptModeHeader === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(attemptId ? { attemptId } : {}),
@@ -211,9 +285,22 @@ export function createApi(opts: ApiOptions) {
       return recording(await call("/api/manifest", withAttemptId(json(req), opts.attemptId)));
     },
     /** Records an existing script again, in one voice. */
-    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; attemptId?: string } = {}): Promise<Recording> {
+    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
       const { attemptId, ...rest } = opts;
       return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
+    },
+
+    /** Creates a guided-visualization variation of a recording. */
+    async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
+      const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
+      const linesHeader = res.headers.get("X-Script-Lines");
+      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
+      const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
+      const focus = res.headers.get("X-Variation-Focus") ?? undefined;
+      const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
+      const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;
+      const base = await recording(res, lines);
+      return { ...base, title: titleHeader, focus, durationMinutes };
     },
 
     async credits(): Promise<CreditsResponse> {
@@ -229,8 +316,8 @@ export function createApi(opts: ApiOptions) {
       await call("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ firstName }) });
     },
 
-    async voices(): Promise<unknown> {
-      return (await call("/api/voices")).json();
+    async voices(): Promise<VoicesResponse> {
+      return (await (await call("/api/voices")).json()) as VoicesResponse;
     },
     async status(): Promise<unknown> {
       return (await call("/api/status")).json();

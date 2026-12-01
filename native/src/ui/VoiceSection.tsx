@@ -1,12 +1,16 @@
 // Collapsed "Voice" section for the create screen and library item screen.
 // Shows the current choice as a one-line summary; expands to let the user pick
 // a voice (with sample playback), speed and cadence.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { CADENCE_OPTIONS, CURATED_VOICES, SPEED_OPTIONS, voiceOptionLabel, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { CADENCE_OPTIONS, SPEED_OPTIONS, voiceOptionLabel, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { resolveVoiceId, useVoices } from "../seams/voiceList";
+import { useSettings } from "../seams/settings";
 import { useSample } from "../create/useSample";
 import { OptionRow, SmallButton } from "./OptionRow";
 import { colors, radius, space, type as ty } from "../theme";
+import { SHOW_VOICE_MODEL } from "../config";
+import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
 type Props = {
   voiceId: string;
@@ -21,8 +25,24 @@ type Props = {
 export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const [open, setOpen] = useState(false);
   const { playing, toggle, stop } = useSample();
+  const { voices, defaultId } = useVoices();
+  const { settings } = useSettings();
+  const pickableVoices = filterVoicesByLanguage(voices.filter((v) => v.generate), settings.language);
 
-  const summary = voiceOptionLabel(voiceName, speedStep, cadenceStep);
+  // Resolve stale stored id against server list; fall back to server default.
+  const effectiveId = resolveVoiceId(voiceId, pickableVoices) ?? defaultId;
+  const resolvedName = pickableVoices.find((v) => v.id === effectiveId)?.name ?? voiceName;
+
+  // When server list loads and the stored id is gone, update the parent once.
+  useEffect(() => {
+    if (pickableVoices.length > 0 && effectiveId !== voiceId) {
+      onPickVoice(effectiveId);
+    }
+    // onPickVoice is recreated each render; omit it to avoid infinite loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, voiceId, pickableVoices.length]);
+
+  const summary = voiceOptionLabel(resolvedName, speedStep, cadenceStep);
 
   const close = () => {
     stop();
@@ -46,12 +66,12 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPic
         <View style={s.panel}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-            {CURATED_VOICES.map((v) => (
+            {pickableVoices.map((v) => (
               <OptionRow
                 key={v.id}
                 label={v.name}
-                note={v.desc ?? v.label}
-                selected={voiceId === v.id}
+                note={voiceRowNote(v, SHOW_VOICE_MODEL)}
+                selected={effectiveId === v.id}
                 onPress={() => onPickVoice(v.id)}
                 right={
                   <SmallButton

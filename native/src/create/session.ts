@@ -13,6 +13,7 @@ import { displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
 import { ApiError } from "@/lib/api/client";
 import { resolveVoice } from "@/lib/voices";
+import { FALLBACK_VOICE_ID } from "../seams/voiceConstants";
 import { currentView } from "../accountStore";
 import { api } from "../api";
 import { PAYWALL_ENABLED } from "../config";
@@ -44,7 +45,7 @@ export type CreateState = {
   scriptMode: ScriptMode;
 };
 
-let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: resolveVoice(null).id, voiceName: resolveVoice(null).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
+let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
 const subs = new Set<() => void>();
 const set = <P extends Partial<CreateState>>(p: P): P => {
   state = { ...state, ...p };
@@ -142,10 +143,14 @@ async function generate(variant: number): Promise<void> {
   // Capture speed/cadence from state before the async settings.read(): pickSpeed/pickCadence
   // update state synchronously but write to storage async, so storage may be stale.
   const { speedStep, cadenceStep } = state;
+  // Capture the user's on-screen pick before the async settings.read(), because
+  // voiceNow() may clear state.picked if it detects the settings voice changed.
+  const capturedPicked = state.picked;
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
   const chosen = await settings.read();
-  const { voiceId } = set(voiceNow(chosen.voiceId));
+  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+  const voiceId = capturedPicked ?? resolvedVoiceId;
   const scriptMode = state.scriptMode;
 
   if (PAYWALL_ENABLED) {
@@ -156,9 +161,9 @@ async function generate(variant: number): Promise<void> {
       asked = { ...wish, speedStep, cadenceStep };
       const voice = resolveVoice(r.voiceId);
       const made: Made = {
-        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? displayTitle(toYouStatement(wish.want))),
+        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
         lines: r.lines,
-        note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your exact words." : "",
+        note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
         recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         attemptId: r.attemptId ?? attemptId,
@@ -180,12 +185,16 @@ async function generate(variant: number): Promise<void> {
       const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
       const how = canSpeak() ? "in your device's own voice" : "to read";
+      const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+      const gateBlock = e instanceof ApiError && e.code === "content_policy";
       const made: Made = {
         title: FALLBACK_TITLE,
         lines: written ?? neutralScript(wish.name.trim()),
-        note: `${why} Here is ${written ? "your script" : "a general version"} ${how}.`,
+        note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
         recording: null,
         attemptId,
+        ...(support ? { supportCode: support } : {}),
+        ...(gateBlock ? { gateBlock: true as const } : {}),
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });

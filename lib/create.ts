@@ -36,6 +36,15 @@ export const freeBanner = (used: number): string => {
 };
 export const nextVariant = (v: number): number => (v + 1) % VARIANT_COUNT;
 
+/**
+ * Whether this selector button should appear as the active/highlighted choice.
+ * True when the button's mode matches the current scriptMode.
+ * Used by the Create screen's "Enhance with AI" / "My own words" selector.
+ */
+export function selectorButtonActive(scriptMode: ScriptMode, buttonMode: ScriptMode): boolean {
+  return scriptMode === buttonMode;
+}
+
 /** The title when there is no recording. It is not about the wish, as on the website's Save. */
 export const FALLBACK_TITLE = "A moment of calm";
 
@@ -95,13 +104,27 @@ export type Made = {
   title: string;
   /** Why this is not the recording that was asked for, or which mode was used. */
   note: string;
-  recording: { audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string; starts: number[] } | null;
+  recording: {
+    audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string;
+    /** Start shares (0–1) for playback timing. May be audio-based or character-count estimated. */
+    starts: number[];
+    /** Only set when starts came from actual audio timing (X-Line-Starts header). */
+    audioStarts?: number[];
+    /** Only set when line ends came from actual audio timing (X-Line-Ends header). */
+    audioEnds?: number[];
+  } | null;
   /** "exact" when the script uses the person's own sentences unchanged. */
   scriptMode?: "exact";
   /** The attempt ID for this generation, used to show a reference on failure. */
   attemptId?: string;
+  /** First 8 hex chars of the attempt_id from the server error; shown as the support reference. */
+  supportCode?: string;
   /** Short build tag from the server, included in the Copy reference line. */
   build?: string;
+  /** True when the manifest route refused the wish at the input gate (content_policy). */
+  gateBlock?: boolean;
+  /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
+  adultWriterFailed?: true;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -128,10 +151,10 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const r = await api.manifest(wishRequest(w), { attemptId });
     const voice = resolveVoice(r.voiceId);
     return {
-      title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? displayTitle(toYouStatement(w.want))),
+      title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
       lines: r.lines,
-      note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your exact words." : "",
-      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
+      note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
+      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
       ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
       ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
       ...(r.build ? { build: r.build } : {}),
@@ -140,13 +163,19 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
     const written = e instanceof ApiError ? scriptLines(e.lines) : null;
     const how = deviceVoice ? "in your device's own voice" : "to read";
+    const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+    const gateBlock = e instanceof ApiError && e.code === "content_policy";
+    const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
     return {
       // Nothing typed is shown back when the request failed: not in the script, not in the title.
       title: FALLBACK_TITLE,
-      lines: written ?? neutralScript(w.name.trim()),
-      note: `${why} Here is ${written ? "your script" : "a general version"} ${how}.`,
+      lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
+      note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
       recording: null,
       attemptId,
+      ...(support ? { supportCode: support } : {}),
+      ...(gateBlock ? { gateBlock: true as const } : {}),
+      ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
     };
   }
 }
@@ -180,6 +209,8 @@ export const LIBRARY_WEB_ROUTE = "/library" as const;
 
 /** The Library item for a result, as the website's Save builds it. */
 export function toManifestation(made: Made, w: Wish, id: string, now = Date.now()): Manifestation {
+  const audioStarts = made.recording?.audioStarts;
+  const audioEnds = made.recording?.audioEnds;
   return {
     id,
     title: made.title,
@@ -193,5 +224,7 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     updatedAt: now,
     ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
+    ...(audioEnds && audioEnds.length === made.lines.length ? { lineEnds: audioEnds } : {}),
   };
 }

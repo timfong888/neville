@@ -46,10 +46,19 @@ export function ledger(): LedgerStore {
 /** For tests, and for a durable store later. */
 export function setLedger(s: LedgerStore) {
   store = s;
+  seenEntries.clear();
 }
+
+// Dedup: the same attempt_id + kind + route must not be recorded twice in this process.
+const seenEntries = new Set<string>();
 
 /** Records one paid call. Never throws: a ledger failure must not fail the request. */
 export async function record(e: Omit<LedgerEntry, "at">): Promise<void> {
+  if (e.attempt_id) {
+    const key = `${e.attempt_id}:${e.kind}:${e.route}`;
+    if (seenEntries.has(key)) return;
+    seenEntries.add(key);
+  }
   const entry: LedgerEntry = { at: Date.now(), ...e };
   console.info("[ledger]", JSON.stringify(entry));
   try {

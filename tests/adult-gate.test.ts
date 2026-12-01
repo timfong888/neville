@@ -343,3 +343,16 @@ describe("adultGate — guidance never echoes the blocked term", () => {
     }
   });
 });
+
+// ── Merge verification: SINGLE_NAME_CONTEXT + listenerFirstName stripping ────
+// Confirms that the SINGLE_NAME_CONTEXT block added by PR 277 still fires after
+// main's listener-name stripping (wishForNameCheck) is applied in the same check.
+describe("adultGate — SINGLE_NAME_CONTEXT fires after listener-name stripping (merge)", () => {
+  it("blocks a celebrity via context verb even when listener name is stripped from the wish", () => {
+    // "Alex" (listener name) is stripped from the wish; "sleep with Rihanna" still
+    // matches SINGLE_NAME_CONTEXT and must block as real_person.
+    const r = adultGate("sleep with Rihanna, Alex", "Alex");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});

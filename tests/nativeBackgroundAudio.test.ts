@@ -262,7 +262,7 @@ describe("the Create step tells the person why playback paused", () => {
     vi.useRealTimers();
   });
   it("the screen shows the player's warning", () => {
-    expect(readFileSync("native/app/create/recording.tsx", "utf8")).toMatch(/onWarn: setToast/);
+    expect(readFileSync("native/app/(tabs)/create/recording.tsx", "utf8")).toMatch(/onWarn: setToast/);
   });
 });
 

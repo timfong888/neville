@@ -3,16 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { displayTitle, hashOf, neutralScript, scriptLines, toYouStatement, VARIANT_COUNT } from "@/lib/script";
 import { FALLBACK_TITLE, noteForReason } from "@/lib/create";
-import { newAttemptId, shortRef, copyLine } from "@/lib/attemptId";
+import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import Link from "next/link";
 import { useRouter as useNextRouter } from "next/navigation";
 import { DEFAULT_VOICE_ID, resolveVoice, voiceBlurb } from "@/lib/voices";
+import { paceSupport } from "@/lib/voiceMix";
 import { ensureModeVoice, readMode } from "@/lib/modeStore";
 import { readVoiceChoice, writeVoiceChoice } from "@/lib/voiceStore";
 import { advanceMix, peekMixVoice, readMixOn } from "@/lib/voiceMixStore";
 import { readCadenceStepChoice, readPaceChoice, readSpeedStepChoice, readToneChoice, writeSpeedStepChoice, writeCadenceStepChoice } from "@/lib/deliveryStore";
-import { CURATED_VOICES, SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
+import { SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
+import type { ServerVoice, VoicesResponse } from "@/lib/api/client";
 import { REPEAT_MINUTES } from "@/lib/repetition";
 import { composeSession, scriptOnly } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
@@ -27,7 +29,7 @@ import { newId } from "@/lib/library/model";
 import { resolveStore } from "@/lib/library/useLibrary";
 import Onboarding from "@/app/components/Onboarding";
 import { WaitingPhrasesWeb } from "@/app/components/WaitingPhrasesWeb";
-import { editEnablesRerecord, linesFromText, rrErrorMessage } from "@/lib/scriptEdit";
+import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
 
 type Stage = "form" | "making" | "player";
 
@@ -133,6 +135,10 @@ export default function DemoPage() {
   const [rrRunning, setRrRunning] = useState(false);
   const [rrError, setRrError] = useState("");
   const [prevMade, setPrevMade] = useState<Made | null>(null);
+  // Voice and pace for re-record. Initialized from the recording; changing here updates the label.
+  const [rrVoiceId, setRrVoiceId] = useState("");
+  const [rrVoiceName, setRrVoiceName] = useState("");
+  const [initRrVoiceId, setInitRrVoiceId] = useState("");
 
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceURI, setVoiceURI] = useState("");
@@ -155,6 +161,13 @@ export default function DemoPage() {
   useEffect(() => {
     refreshNextVoice();
   }, [refreshNextVoice]);
+  const [serverVoices, setServerVoices] = useState<ServerVoice[]>([]);
+  useEffect(() => {
+    fetch("/api/voices")
+      .then((r) => r.json() as Promise<VoicesResponse>)
+      .then((d) => setServerVoices(d.voices.filter((v) => v.generate)))
+      .catch(() => {});
+  }, []);
   const [canSpeak, setCanSpeak] = useState(true);
   const [music, setMusic] = useState(true);
   const [volume, setVolume] = useState(0.6);
@@ -492,7 +505,7 @@ export default function DemoPage() {
           ? `${why} Here is your script in your device's own voice.`
           : `${why} Here is a general version in your device's own voice.`
         : [
-            next.source === "template" ? noteForReason(scriptReason) : next.source === "exact" ? "Your exact words." : "",
+            next.source === "template" ? noteForReason(scriptReason) : next.source === "exact" ? "Your words, spoken to you." : "",
             noLoop === "voice"
               ? `${next.voiceName}'s recordings cannot be looped, so this plays without the repetition. Choose another voice in Settings to repeat it.`
               : noLoop === "build"
@@ -505,6 +518,7 @@ export default function DemoPage() {
     setEditScript((next?.saveLines ?? next?.lines ?? written ?? []).join("\n"));
     setRrError("");
     setPrevMade(null);
+    if (next) { setRrVoiceId(next.voiceId); setRrVoiceName(next.voiceName); setInitRrVoiceId(next.voiceId); }
     setStage("player");
   };
 
@@ -519,7 +533,7 @@ export default function DemoPage() {
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lines, voiceId: made.voiceId }),
+        body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
@@ -548,6 +562,7 @@ export default function DemoPage() {
       }
       setPrevMade(made);
       setMade(newMade);
+      setRrVoiceId(newMade.voiceId); setRrVoiceName(newMade.voiceName); setInitRrVoiceId(newMade.voiceId);
       setEditScript(lines.join("\n"));
       if (savedId) {
         try {
@@ -748,7 +763,7 @@ export default function DemoPage() {
           </div>
           <div className="row" role="radiogroup" aria-label="Voice">
             <span className="small muted">Voice</span>
-            {CURATED_VOICES.map((v) => (
+            {serverVoices.map((v) => (
               <span key={v.id} style={{ display: "inline-flex", gap: "2px", alignItems: "center" }}>
                 <button
                   type="button"
@@ -846,6 +861,9 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
+          {paceSupport(nextVoice) === "ignores" && (
+            <p className="small muted">{nextVoice.name} keeps its own pace; pauses are adjustable.</p>
+          )}
           <div className="row">
             <span className="small muted">Cadence</span>
             {CADENCE_OPTIONS.map((o) => (
@@ -900,7 +918,7 @@ export default function DemoPage() {
       {note && <p className="small muted">{note}</p>}
       {!made && attemptId.current ? (
         <p className="small muted">
-          Reference {shortRef(attemptId.current)}{" "}
+          Code: {codeRef(attemptId.current)}{" "}
           <button
             className="chip"
             onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
@@ -922,7 +940,7 @@ export default function DemoPage() {
       >
         <div className="blob" />
         <div className="line" aria-live="polite">
-          {current ?? (idx >= lines.length ? CLOSING : "")}
+          {current ?? (idx >= lines.length ? CLOSING : (lines[0] ?? ""))}
         </div>
       </div>
 
@@ -937,7 +955,7 @@ export default function DemoPage() {
           </button>
         )}
         <button className="btn sm" onClick={newVariation}>
-          New variation
+          Write a new script
         </button>
         <button className="btn sm" onClick={share}>
           Share
@@ -1000,6 +1018,31 @@ export default function DemoPage() {
         </div>
       ) : (
         <>
+          {/* Voice and pace for re-record */}
+          <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
+            <span className="small muted">Re-record voice:</span>
+            {serverVoices.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                className={`chip${rrVoiceId === v.id ? " active" : ""}`}
+                aria-pressed={rrVoiceId === v.id}
+                onClick={() => { setRrVoiceId(v.id); setRrVoiceName(v.name); }}
+              >{v.name}</button>
+            ))}
+          </div>
+          <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
+            <span className="small muted">Speed:</span>
+            {SPEED_OPTIONS.map((o) => (
+              <button key={o.id} type="button" className={`chip${speedStep === o.id ? " active" : ""}`} aria-pressed={speedStep === o.id} onClick={() => setSpeedStep(o.id as SpeedStep)}>{o.label}</button>
+            ))}
+            <span className="small muted">Cadence:</span>
+            {CADENCE_OPTIONS.map((o) => (
+              <button key={o.id} type="button" className={`chip${cadenceStep === o.id ? " active" : ""}`} aria-pressed={cadenceStep === o.id} onClick={() => setCadenceStep(o.id as CadenceStep)}>{o.label}</button>
+            ))}
+          </div>
+          {/* Editable script */}
+          <p className="small muted">✏ Edit and re-record — edits are recorded exactly as written.</p>
           <textarea
             className="script-edit"
             aria-label="Script"
@@ -1007,10 +1050,13 @@ export default function DemoPage() {
             disabled={playing}
             onChange={(e) => { setEditScript(e.target.value); setRrError(""); }}
           />
-          {editEnablesRerecord(lines, editScript) && (
+          {charOverage(editScript) > 0 && (
+            <p className="small muted" role="alert">{charOverage(editScript)} character{charOverage(editScript) !== 1 ? "s" : ""} to cut.</p>
+          )}
+          {(editEnablesRerecord(lines, editScript) || rrVoiceId !== initRrVoiceId) && (
             <div className="controls">
-              <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing}>
-                Re-record
+              <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || charOverage(editScript) > 0}>
+                {rrButtonLabel(editEnablesRerecord(lines, editScript), rrVoiceId !== initRrVoiceId, rrVoiceName, false, "", false, "")}
               </button>
               {prevMade && (
                 <button className="btn sm ghost" onClick={undoRerecord}>
@@ -1019,7 +1065,7 @@ export default function DemoPage() {
               )}
             </div>
           )}
-          {prevMade && !editEnablesRerecord(lines, editScript) && (
+          {prevMade && !editEnablesRerecord(lines, editScript) && rrVoiceId === initRrVoiceId && (
             <div className="controls">
               <button className="btn sm ghost" onClick={undoRerecord}>
                 Undo re-record

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { exactLines, firstToSecond, addNameToExactLines, speakerFirstPersonIn, thankYouIn, pronounTransform, grammarIssue, sexualIn, wishAsksForIntimacy, wishSexualisesMinor, wishSexualisesMinorRelaxed, BANNED, CLOSING, DEFAULT_REFRAIN, METHOD_VERSION, splitRefrain, splitTitle, MOMENTS, OPENINGS, momentFor, SYSTEM, bannedIn, cleanLines, openingFor, wishMessage } from "@/lib/prompt";
+import { exactLines, firstToSecond, addNameToExactLines, speakerFirstPersonIn, thankYouIn, pronounTransform, grammarIssue, sexualIn, wishAsksForIntimacy, wishSexualisesMinor, wishSexualisesMinorRelaxed, BANNED, CLOSING, DEFAULT_REFRAIN, METHOD_VERSION, splitRefrain, splitTitle, MOMENTS, OPENINGS, momentFor, SYSTEM, bannedIn, cleanLines, openingFor, wishMessage, checkPhraseLines, splitPhraseLines, MAX_PHRASE_WORDS } from "@/lib/prompt";
 import { TONES } from "@/lib/delivery";
 import limits from "@/config/limits.json";
 
@@ -57,7 +57,7 @@ describe("calm delivery", () => {
   });
   it("tells the model to be slow, short, repetitive and never salesy", () => {
     expect(SYSTEM).toMatch(/slowly/);
-    expect(SYSTEM).toMatch(/9 to 12 sentences/);
+    expect(SYSTEM).toMatch(/3 to 9 words/);
     expect(SYSTEM).toMatch(/Repeat one short, complete sentence/);
     expect(SYSTEM).toMatch(/present tense/);
     expect(SYSTEM).toMatch(/no exclamation marks/);
@@ -377,21 +377,23 @@ describe("sexual content (#170)", () => {
 
 describe("splitTitle (#205)", () => {
   it("parses a valid Title label and strips it from the script", () => {
-    const { script, title } = splitTitle("Line one.\nTitle: Magnetic confidence\nLine two.");
-    expect(title).toBe("Magnetic confidence");
+    const { script, title } = splitTitle("Line one.\nTitle: I am confident\nLine two.");
+    expect(title).toBe("I am confident");
     expect(script).not.toMatch(/Title/);
     expect(script).toContain("Line one.");
     expect(script).toContain("Line two.");
   });
-  it("accepts 2 to 5 words", () => {
-    expect(splitTitle("x\nTitle: Calm sleep").title).toBe("Calm sleep");
-    expect(splitTitle("x\nTitle: Calm and clear speech now").title).toBe("Calm and clear speech now");
+  it("accepts 2 to 5 words; first-person required (Tim, 2026-11-28)", () => {
+    expect(splitTitle("x\nTitle: I am enough").title).toBe("I am enough");
+    expect(splitTitle("x\nTitle: I speak clearly now").title).toBe("I speak clearly now"); // 4 words, first-person
     expect(splitTitle("x\nTitle: One").title).toBeNull(); // 1 word → invalid
     expect(splitTitle("x\nTitle: One two three four five six").title).toBeNull(); // 6 words → invalid
+    expect(splitTitle("x\nTitle: Calm sleep").title).toBeNull(); // no first-person
+    expect(splitTitle("x\nTitle: Calm and clear speech now").title).toBeNull(); // no first-person
   });
   it("rejects titles with ellipsis", () => {
-    expect(splitTitle("x\nTitle: Magnetic confidence…").title).toBeNull();
-    expect(splitTitle("x\nTitle: Magnetic confidence...").title).toBeNull();
+    expect(splitTitle("x\nTitle: I am calm…").title).toBeNull();
+    expect(splitTitle("x\nTitle: I am calm...").title).toBeNull();
   });
   it("rejects titles starting with 'You are' or 'You have'", () => {
     expect(splitTitle("x\nTitle: You are calm now").title).toBeNull();
@@ -400,21 +402,63 @@ describe("splitTitle (#205)", () => {
   });
   it("rejects titles containing the listener's name", () => {
     expect(splitTitle("x\nTitle: Tim finds peace", "Tim").title).toBeNull();
-    expect(splitTitle("x\nTitle: Calm and peaceful", "Tim").title).toBe("Calm and peaceful");
+    expect(splitTitle("x\nTitle: I find my peace", "Tim").title).toBe("I find my peace");
   });
   it("returns null title when no Title label is present", () => {
     expect(splitTitle("Just a line.\nAnother line.").title).toBeNull();
   });
   it("strips decoration from the label", () => {
-    expect(splitTitle('x\n**Title:** Calm and clear').title).toBe("Calm and clear");
-    expect(splitTitle('x\n## Title: Calm and clear').title).toBe("Calm and clear");
+    expect(splitTitle('x\n**Title:** I am clear').title).toBe("I am clear");
+    expect(splitTitle('x\n## Title: I am clear').title).toBe("I am clear");
   });
   it("capitalises the first letter of the title", () => {
-    expect(splitTitle("x\nTitle: magnetic confidence").title).toBe("Magnetic confidence");
+    expect(splitTitle("x\nTitle: i am calm").title).toBe("I am calm");
   });
   it("asks the model for a 2 to 5 word title", () => {
     expect(SYSTEM).toMatch(/Title:/);
     expect(SYSTEM).toMatch(/2 to 5 words/);
+  });
+});
+
+// ── Belief-style titles (AT-1–AT-5, issue 305) ───────────────────────────────
+describe("belief-style titles (issue 305)", () => {
+  it("AT-1: splitTitle accepts belief-style titles; rejects gerunds and topic labels", () => {
+    // Good: first-person assertion (all titles require first-person, Tim 2026-11-28)
+    expect(splitTitle("x\nTitle: I am enough").title).toBe("I am enough");
+    expect(splitTitle("x\nTitle: Wealth comes to me").title).toBe("Wealth comes to me");
+    expect(splitTitle("x\nTitle: I attract ease").title).toBe("I attract ease");
+    expect(splitTitle("x\nTitle: My health is real").title).toBe("My health is real");
+    // Bad: gerund opener
+    expect(splitTitle("x\nTitle: Tapping into creative wealth opportunities").title).toBeNull();
+    expect(splitTitle("x\nTitle: Attracting effortless beautiful women").title).toBeNull();
+    // Bad: topic label (3+ words, no first-person marker)
+    expect(splitTitle("x\nTitle: Warm rest nearby").title).toBeNull();
+    // Bad: name + fragment (with listener name)
+    expect(splitTitle("x\nTitle: Tim, you are attracting immense", "Tim").title).toBeNull();
+    // Bad: ellipsis
+    expect(splitTitle("x\nTitle: I am calm...").title).toBeNull();
+    // Bad: too many words
+    expect(splitTitle("x\nTitle: I am calm bold free strong clear").title).toBeNull();
+  });
+
+  it("AT-3: title never contains the listener's name or an email address", () => {
+    expect(splitTitle("x\nTitle: Tim is peaceful", "Tim").title).toBeNull();
+    expect(splitTitle("x\nTitle: Send to hello@example.com now").title).toBeNull();
+  });
+
+  it("Title instruction describes belief-style with fulfilled-present-fact examples", () => {
+    expect(SYSTEM).toMatch(/core identity|desire or assumption|fulfilled present fact/i);
+    expect(SYSTEM).toMatch(/I am enough|Wealth comes to me/i);
+  });
+
+  it("AT-5 (305): splitTitle is idempotent — same model output twice gives the same stored title", () => {
+    // Record the same script twice; the title must be identical both times.
+    const script = "You are calm and confident.\nTitle: I am confident\nIt is done.";
+    const r1 = splitTitle(script);
+    const r2 = splitTitle(script);
+    expect(r1.title).toBe("I am confident");
+    expect(r1.title).toBe(r2.title);
+    expect(r1.script).toBe(r2.script);
   });
 });
 
@@ -496,6 +540,19 @@ describe("exactLines (#229)", () => {
     expect(lines[0]).toBe("You are calm.");
     expect(lines[1]).toBe("You are strong.");
   });
+  it("rewrites want-language to present tense before the second-person transform (#282)", () => {
+    const { lines } = exactLines("I want a house.");
+    expect(lines[0]).toBe("You have a house.");
+  });
+  it("AT-9 (scope 306): verbatim path splits long typed sentences into phrases; joined lines equal transformed input", () => {
+    // 10-word sentence after transform — exceeds MAX_PHRASE_WORDS=9; must be split
+    const { lines } = exactLines("I want to feel calm and deeply at ease in every moment.");
+    for (const l of lines) {
+      expect(l.trim().split(/\s+/).length, `line too long: "${l}"`).toBeLessThanOrEqual(MAX_PHRASE_WORDS);
+    }
+    // Joining the split lines must equal the full transformed sentence (verbatim invariant)
+    expect(lines.join(" ")).toBe("You feel calm and deeply at ease in every moment.");
+  });
 });
 
 describe("firstToSecond (#255)", () => {
@@ -536,36 +593,37 @@ describe("firstToSecond (#255)", () => {
   });
 });
 
-describe("addNameToExactLines (#255)", () => {
-  it("prefixes the first nameMin sentences with the name", () => {
-    const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present."];
+describe("addNameToExactLines (#317)", () => {
+  it("adds name to roughly 1 in 4 lines — never all, never >30%", () => {
+    const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present.", "You are ready.", "You are here."];
     const out = addNameToExactLines(lines, "Tim");
-    expect(out.filter((l) => l.startsWith("Tim, ")).length).toBeGreaterThanOrEqual(5);
+    const withName = out.filter((l) => /\bTim\b/i.test(l));
+    expect(withName.length).toBeGreaterThan(0);
+    expect(withName.length / out.length).toBeLessThan(0.4);
   });
-  it("prefixes all sentences when fewer than nameMin are available", () => {
+  it("returns exactly the same number of lines as input (no cycling)", () => {
     const lines = ["You are confident.", "You are calm."];
     const out = addNameToExactLines(lines, "Tim");
-    expect(out[0]).toBe("Tim, you are confident.");
-    expect(out[1]).toBe("Tim, you are calm.");
+    expect(out.length).toBe(lines.length);
   });
   it("returns lines unchanged when no name is given", () => {
     const lines = ["You are confident."];
     expect(addNameToExactLines(lines, "")).toEqual(lines);
   });
-  it("lowercases the sentence start after the name prefix", () => {
-    const out = addNameToExactLines(["You are calm."], "Tim");
+  it("does not double the name on lines that already contain it", () => {
+    const out = addNameToExactLines(["Tim, you are calm.", "You are strong."], "Tim");
     expect(out[0]).toBe("Tim, you are calm.");
+    expect(out[0]).not.toMatch(/^Tim,\s+Tim,/i);
   });
-  it("cycles a single sentence to reach nameMin=5 (#255 regression)", () => {
-    const out = addNameToExactLines(["You are calm."], "Tim");
-    expect(out.filter((l) => l.startsWith("Tim, ")).length).toBeGreaterThanOrEqual(5);
-    expect(out[0]).toBe("Tim, you are calm.");
-    expect(out[4]).toBe("Tim, you are calm.");
-  });
-  it("exactLines: single-sentence wish with name reaches 5 name uses", () => {
+  it("single-sentence input does not expand or cycle", () => {
     const { lines } = exactLines("I am calm.", "Tim");
-    const nameCount = lines.filter((l) => l.startsWith("Tim, ")).length;
-    expect(nameCount).toBeGreaterThanOrEqual(5);
+    expect(lines.length).toBe(1);
+  });
+  it("skips insertion when line + 1 word would exceed 9 words", () => {
+    // 9-word line: adding name would make 10 → must skip.
+    const nineWordLine = "You are calm and confident when you speak out.";
+    const out = addNameToExactLines([nineWordLine], "Tim");
+    expect(out[0]).toBe(nineWordLine);
   });
 });
 
@@ -576,11 +634,11 @@ describe("exactLines with name (#255) — regression test", () => {
     expect(lines[0]).toMatch(/you are/i);
     expect(lines.join(" ")).toContain("Tim");
   });
-  it("adds name prefix to reach 5 uses given enough sentences", () => {
+  it("adds name sparingly across sentences — no more than 1 in 4 (#317)", () => {
     const wish = "I am confident. I am strong. I am calm. I am clear. I am steady.";
     const { lines } = exactLines(wish, "Tim");
-    const nameCount = lines.filter((l) => l.startsWith("Tim, ")).length;
-    expect(nameCount).toBeGreaterThanOrEqual(5);
+    const nameCount = lines.filter((l) => /\bTim\b/i.test(l)).length;
+    expect(nameCount).toBeLessThanOrEqual(2); // 5 lines × 1/4 = at most 2
     expect(lines.join(" ")).not.toMatch(/\bI\b/);
   });
   it("no-name case transforms first-person to second-person (#255)", () => {
@@ -675,5 +733,143 @@ describe("authority voice — SYSTEM prompt (#255)", () => {
   });
   it("bans thank-you language", () => {
     expect(SYSTEM).toMatch(/thank you/i);
+  });
+});
+
+// ── Phrase-level line contract (AT-1–AT-10, issue 306) ────────────────────────
+describe("phrase-level line contract (issue 306)", () => {
+  it("AT-1: checkPhraseLines returns empty for valid phrases", () => {
+    const lines = [
+      "You are calm and clear.",        // 5 words, ends on "clear"
+      "You are whole and complete.",    // 5 words, ends on "complete"
+      "The light is gold and warm.",    // 6 words, ends on "warm"
+      "Your journey across Japan is complete.", // 6 words, ends on "complete"
+    ];
+    expect(checkPhraseLines(lines)).toEqual([]);
+  });
+
+  it("AT-2: checkPhraseLines flags lines longer than MAX_PHRASE_WORDS", () => {
+    const long = "You breathe full and slow as the morning light fills the room."; // 12 words
+    const v = checkPhraseLines([long]);
+    expect(v.length).toBeGreaterThan(0);
+    expect(v[0]).toMatch(/too long/);
+  });
+
+  it("AT-3: checkPhraseLines flags lines shorter than 3 words", () => {
+    const v = checkPhraseLines(["Done."]);
+    expect(v.length).toBeGreaterThan(0);
+    expect(v[0]).toMatch(/too short/);
+  });
+
+  it("AT-4: checkPhraseLines flags lines ending on a function word", () => {
+    const v = checkPhraseLines(["You step into the"]);
+    expect(v.length).toBeGreaterThan(0);
+    expect(v[0]).toMatch(/function word/);
+  });
+
+  it("AT-5: splitPhraseLines splits at comma boundary", () => {
+    const line = "You step inside, and your heart is lighter now."; // 9 words — fits; needs a longer one
+    const long = "You step inside, and your heart is lighter now and clear."; // 11 words
+    const result = splitPhraseLines([long]);
+    expect(result.length).toBeGreaterThan(1);
+    result.forEach((p) => {
+      expect(p.trim().split(/\s+/).length).toBeLessThanOrEqual(MAX_PHRASE_WORDS);
+    });
+    // Split should happen at the comma
+    expect(result[0]).toMatch(/inside,$/);
+  });
+
+  it("AT-6: splitPhraseLines falls back to conjunction split when no comma", () => {
+    const long = "You breathe full and slow as the morning light fills the room."; // 12 words
+    const result = splitPhraseLines([long]);
+    expect(result.length).toBeGreaterThan(1);
+    result.forEach((p) => {
+      expect(p.trim().split(/\s+/).length).toBeLessThanOrEqual(MAX_PHRASE_WORDS);
+    });
+  });
+
+  it("AT-7: splitPhraseLines preserves all words (joined = original)", () => {
+    const lines = [
+      "You breathe full and slow as the morning light fills the room.", // 12w
+      "Take a slow breath in, and let it go.",                           // 9w — unchanged
+    ];
+    const result = splitPhraseLines(lines);
+    // Joining all result phrases with " " must give back original words
+    const resultWords = result.join(" ").split(/\s+/);
+    const inputWords = lines.join(" ").split(/\s+/);
+    expect(resultWords).toEqual(inputWords);
+  });
+
+  it("AT-8: SYSTEM prompt states phrase-level line contract (3–9 words per line)", () => {
+    expect(SYSTEM).toMatch(/3 to 9 words/);
+    expect(SYSTEM).toMatch(/clause boundary/i);
+    expect(SYSTEM).toMatch(/function word/i);
+  });
+
+  it("AT-9: splitPhraseLines never ends a phrase on a function word", () => {
+    const long = "You breathe full and slow as the morning light fills the room."; // 12 words
+    const result = splitPhraseLines([long]);
+    for (const phrase of result) {
+      const words = phrase.trim().split(/\s+/);
+      const lastWord = words[words.length - 1].replace(/[.,!?;:'"—]+$/, "").toLowerCase();
+      const functionWords = new Set(["the", "a", "an", "in", "on", "at", "by", "for", "of", "to", "and", "or", "but", "nor", "so", "yet", "with", "from", "as", "is", "are", "was", "were", "it", "its", "this", "that"]);
+      expect(functionWords.has(lastWord), `phrase ends on "${lastWord}": "${phrase}"`).toBe(false);
+    }
+  });
+
+  it("AT-10: MAX_PHRASE_WORDS is exported from lib/prompt and equals 9", () => {
+    expect(MAX_PHRASE_WORDS).toBe(9);
+  });
+
+  it("AT-11 (306): splits at subject/predicate boundary before an opening adverb", () => {
+    const result = splitPhraseLines(["Tim, young attractive single women instinctively want to be near you."]);
+    expect(result).toHaveLength(2);
+    expect(result[0]).toBe("Tim, young attractive single women");
+    expect(result[1]).toBe("instinctively want to be near you.");
+  });
+
+  it("AT-2 (306): 20 model-output lines — ≥95% of repaired phrases pass checkPhraseLines", () => {
+    const MODEL_LINES = [
+      "You are whole.",
+      "You are calm and clear.",
+      "She smiles and the room gets lighter.",
+      "It is done.",
+      "The ground under your feet is steady.",
+      "She reaches across and finds your hand.",
+      "You are known here.",
+      "The quiet is real and you let it stay.",
+      "She says your name and her voice is warm.",
+      "You breathe deep and the calm arrives.",
+      "She looks at you with warmth and her eyes are soft.",
+      "The warmth in your chest is real and it has always been yours.",
+      "You open the door and the light is soft and golden.",
+      "Your name is spoken clearly and that word lands clean.",
+      "A slow breath moves and you hear nothing now.",
+      "You hear your own laugh and it feels right.",
+      "He nods and the deal is settled now.",
+      "You hold the key and the door opens wide.",
+      "The number climbs and you already know it is yours.",
+      "She looks at you and her eyes carry a quiet welcome.",
+    ];
+    const repaired = splitPhraseLines(MODEL_LINES);
+    const violations = checkPhraseLines(repaired);
+    const violationRate = violations.length / repaired.length;
+    expect(
+      violationRate,
+      `${violations.length}/${repaired.length} violations after repair: ${violations.join("; ")}`
+    ).toBeLessThan(0.05);
+  });
+
+  it("AT-5 (306): translate path (issue 284) — exactLines phrase-splits without dropping words", () => {
+    const want = "I feel calm and deeply at ease in every waking moment.";
+    const { lines } = exactLines(want);
+    for (const l of lines) {
+      const wc = l.trim().split(/\s+/).length;
+      expect(wc, `phrase "${l}" exceeds 9 words`).toBeLessThanOrEqual(MAX_PHRASE_WORDS);
+      expect(wc, `phrase "${l}" is under 3 words`).toBeGreaterThanOrEqual(3);
+    }
+    // splitPhraseLines never drops words — joined output equals the transformed input
+    const transformed = firstToSecond(want);
+    expect(lines.join(" ")).toBe(transformed);
   });
 });

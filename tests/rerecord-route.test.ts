@@ -92,6 +92,23 @@ const req = (body: unknown) =>
 const script = { lines: ["Take a slow breath.", "You are calm and steady."], voiceId: null };
 const paths = () => calls.map((c) => c.path.split("?")[0]);
 
+/** Intercept console.info calls that log [vet_decision] JSON and return the parsed fields. */
+async function captureVetLog(action: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+  const fields: Record<string, unknown>[] = [];
+  const orig = console.info.bind(console);
+  console.info = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].includes("[vet_decision]") && typeof args[1] === "string")
+      fields.push(JSON.parse(args[1]) as Record<string, unknown>);
+    orig(...args);
+  };
+  try {
+    await action();
+  } finally {
+    console.info = orig;
+  }
+  return fields;
+}
+
 describe("POST /api/rerecord", () => {
   it("vets the script, then records exactly those words", async () => {
     const res = await POST(req(script));
@@ -99,14 +116,9 @@ describe("POST /api/rerecord", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
     expect(paths()).toContain("/chat/completions");
     const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
-    // The default voice is atomic: one request, a pause marker between lines.
+    // The default voice (orpheus-tara) is non-atomic: one request, lines joined with a blank line.
     expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(1);
-    expect((speech?.body as { input: string }).input).toBe("Take a slow breath. [pause] You are calm and steady.");
-    // Same delivery as /api/manifest at the default pace and tone.
-    const D = await import("@/lib/delivery");
-    const pace = D.resolvePace(undefined);
-    const tone = D.resolveTone(undefined);
-    expect(speech?.body).toMatchObject({ speed: D.speedFor(pace, tone), instructions: D.styleInstruction(pace, tone) });
+    expect((speech?.body as { input: string }).input).toBe("Take a slow breath.\n\nYou are calm and steady.");
   });
 
   it("records a non-atomic PCM voice (HeyGen) line-by-line so pauses can be stitched", async () => {
@@ -173,8 +185,8 @@ describe("POST /api/rerecord", () => {
     const rows = await L.ledger().recent(10);
     expect(rows.map((r) => r.kind)).toEqual(["speech", "vet"]);
     expect(rows[1]).toMatchObject({ route: "rerecord", model: "google/gemini-2.5-flash-lite", estUsd: 0.00002 });
-    // The default voice is atomic: the ledger counts the pause tags sent with the lines.
-    expect(rows[0].chars).toBe("Take a slow breath. [pause] You are calm and steady.".length);
+    // The default voice (orpheus-tara) is non-atomic: chars = lines joined with blank-line separator.
+    expect(rows[0].chars).toBe("Take a slow breath.\n\nYou are calm and steady.".length);
   });
 
   it("records a rejected vet (it was paid for) but no speech", async () => {
@@ -253,6 +265,7 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(422);
   });
 
+
   // --- regression: error messages must carry suggestions, not dead-ends (#253) ---
 
   it("not_recordable carries a plain-words error and a hint with suggestions — fails on main without this fix", async () => {
@@ -288,11 +301,11 @@ describe("POST /api/rerecord", () => {
   }, 15_000);
 
   it("falls back to the default voice when the requested voice fails", async () => {
-    // gemini-charon has voice "Charon"; gemini-sulafat (default) has voice "Sulafat".
+    // gemini-charon has voice "Charon"; orpheus-tara is now the default voice.
     speechFailsForVoice = "Charon";
     const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("gemini-sulafat");
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
   }, 15_000);
 
   it("returns voice_failed when both the requested voice and the default fail", async () => {
@@ -304,7 +317,7 @@ describe("POST /api/rerecord", () => {
   }, 15_000);
 
   it("does not attempt fallback when the default voice itself fails", async () => {
-    // Default voice is gemini-sulafat; failing it should not loop.
+    // Default voice is orpheus-tara; failing it should not loop.
     speechFails = true;
     const res = await POST(req(script)); // voiceId: null → resolves to default
     expect(res.status).toBe(502);
@@ -334,4 +347,53 @@ describe("POST /api/rerecord", () => {
       expect(s.deadlineAt).toBeDefined();
     }
   }, 15_000);
+
+  // --- #347: listener name, minor second opinion, stated-age pre-check ---
+
+  it("listenerName from body reaches the vet system prompt — fails on main without this fix", async () => {
+    const res = await POST(req({ ...script, listenerName: "Tim" }));
+    expect(res.status).toBe(200);
+    const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
+    const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
+    expect(body.messages[0].content).toContain("Tim");
+  });
+
+  it("logs has_listener_name true when listenerName is sent — fails on main without this fix", async () => {
+    const fields = await captureVetLog(() => POST(req({ ...script, listenerName: "Tim" })));
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields[0]).toMatchObject({ has_listener_name: true });
+  });
+
+  it("logs has_listener_name false when no listenerName is sent", async () => {
+    const fields = await captureVetLog(() => POST(req(script)));
+    expect(fields[0]).toMatchObject({ has_listener_name: false });
+  });
+
+  it("pre-check blocks '17-year-old' before model call and returns 422 — fails on main", async () => {
+    const res = await POST(req({ lines: ["A 17-year-old is here.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string; vetCode?: string };
+    expect(j.code).toBe("not_recordable");
+    expect(j.vetCode).toBe("minor");
+    // No model call was made (pre-check caught it).
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks 'sixteen year old' before model call — fails on main", async () => {
+    const res = await POST(req({ lines: ["Sixteen year old girl.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
+  });
+
+  it("'twenty two year old women' is not pre-blocked — passes through to model — fails on main", async () => {
+    const res = await POST(req({ lines: ["Twenty two year old women adore you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
+  });
+
+  it("'22-year-old woman' is not pre-blocked — passes through to model — fails on main", async () => {
+    const res = await POST(req({ lines: ["A 22-year-old woman smiles at you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
+  });
 });

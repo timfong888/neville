@@ -9,8 +9,10 @@ import SharePanel from "@/app/components/SharePanel";
 import { addItem, cleanTitle, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
+import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
+import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
 import { ApiError } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
@@ -85,6 +87,9 @@ export default function ManifestationPage() {
           code?: string;
           creditReturned?: boolean;
           hint?: string;
+          supportCode?: string;
+          attemptId?: string;
+          vetCode?: string;
         } | null;
         if (res.status === 402) {
           dispatch({ type: "server_402" });
@@ -92,7 +97,16 @@ export default function ManifestationPage() {
         }
         const reason = j?.error ?? "The recording could not be made just now.";
         const creditReturned = j?.creditReturned === true;
-        dispatch({ type: "server_failed", reason, creditReturned, code: j?.code, hint: j?.hint });
+        dispatch({
+          type: "server_failed",
+          reason,
+          creditReturned,
+          code: j?.code,
+          hint: j?.hint,
+          supportCode: j?.supportCode,
+          attemptId: j?.attemptId,
+          vetCode: j?.vetCode,
+        });
         return;
       }
       const creditsBalanceHeader = res.headers.get("X-Credits-Balance");
@@ -163,7 +177,7 @@ export default function ManifestationPage() {
 
   const remove = async () => {
     const note = store.kind === "account" ? " Its public link, if any, stops working." : "";
-    if (!window.confirm(`Delete "${m.title}"? It is also removed from your playlists.${note}`)) return;
+    if (!window.confirm(`Delete "${m.title}"? This can't be undone. It is also removed from your playlists.${note}`)) return;
     await store.deleteManifestation(m.id);
     router.push("/library");
   };
@@ -179,7 +193,10 @@ export default function ManifestationPage() {
         : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
       case "done": return "Recording done.";
       case "failed": {
-        const msg = rrState.failReason ?? "";
+        const vetMsg = rrState.failCode === "not_recordable" && rrState.failVetCode
+          ? (VET_REASON_MESSAGES[rrState.failVetCode as VetReasonCode] ?? null)
+          : null;
+        const msg = vetMsg ?? rrState.failReason ?? "";
         return msg && rrState.creditReturned ? `${msg} Your credit was returned.` : msg;
       }
       case "no_credits": return "You have no recordings left. Get more to keep going.";
@@ -209,6 +226,25 @@ export default function ManifestationPage() {
       {rrState.status === "failed" && rrState.failHint && (
         <p className="small muted" role="note">
           {rrState.failHint}
+        </p>
+      )}
+      {rrState.status === "failed" && rrState.supportCode && (
+        <p className="small muted">
+          {"Reference: "}
+          <code>{rrState.supportCode}</code>
+          {" "}
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => {
+              const text = rrState.attemptId
+                ? `Neville ref ${rrState.attemptId} ${new Date().toISOString()}`
+                : rrState.supportCode!;
+              void navigator.clipboard.writeText(text);
+            }}
+          >
+            Copy
+          </button>
         </p>
       )}
 
@@ -304,6 +340,15 @@ export default function ManifestationPage() {
             Delete
           </button>
         </div>
+      )}
+      {!editing && (
+        <DeepenPanel
+          key={m.id}
+          m={m}
+          store={store}
+          disabled={isRecording}
+          onDone={(vid) => router.push(`/library/${vid}`)}
+        />
       )}
       {msg && (
         <p className="small muted" role="status">

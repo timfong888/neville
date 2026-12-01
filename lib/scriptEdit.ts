@@ -1,8 +1,46 @@
-// Pure helpers for the edit-and-re-record feature on the recording screen.
+// Pure helpers for the edit-and-re-record feature on the recording and review screens.
 // No React, no network: used by the web page, the native screen, and tests.
 import { linesFromText, sameLines } from "@/lib/library/model";
+import limits from "@/config/limits.json";
 
 export { linesFromText };
+
+/** Maximum characters the server will record. Source: config/limits.json maxScriptChars. */
+export const MAX_SCRIPT_CHARS: number = limits.maxScriptChars;
+
+/**
+ * Derives the initial value of the editable script textarea from `made.lines`.
+ * Returns "" when made is null — this happens on the non-PAYWALL path where the
+ * Review screen is pushed before generate() completes. The screen's useEffect
+ * calls this function again once c.made becomes populated, so the box is never
+ * left empty after the API returns.
+ */
+export function editScriptFromMade(made: { lines: string[] } | null): string {
+  return (made?.lines ?? []).join("\n");
+}
+
+/** How many characters over the audio limit the edited text is; 0 when within budget. */
+export function charOverage(text: string, limit: number = MAX_SCRIPT_CHARS): number {
+  return Math.max(0, linesFromText(text).join(" ").length - limit);
+}
+
+/**
+ * Label for the Re-record button: describes what changed from the current recording.
+ * Any combination of voice, speed, cadence and script edits is handled.
+ */
+export function rrButtonLabel(
+  scriptDiffers: boolean,
+  voiceChanged: boolean, voiceName: string,
+  speedChanged: boolean, speedLabel: string,
+  cadenceChanged: boolean, cadenceLabel: string,
+): string {
+  const parts: string[] = [];
+  if (voiceChanged) parts.push(`in ${voiceName}`);
+  if (speedChanged) parts.push(speedLabel.toLowerCase());
+  if (cadenceChanged) parts.push(cadenceLabel.toLowerCase());
+  if (scriptDiffers) parts.push("with my edits");
+  return parts.length ? `Re-record ${parts.join(", ")}` : "Re-record";
+}
 
 /** True when the edited textarea text has at least one line that differs from the original. */
 export function editEnablesRerecord(original: string[], editedText: string): boolean {

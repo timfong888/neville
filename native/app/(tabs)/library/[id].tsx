@@ -1,22 +1,24 @@
 import { useCallback, useEffect } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
-import { library } from "../../src/seams/library";
-import { nowPlaying, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { Button } from "../../src/ui/Button";
-import { Screen } from "../../src/ui/Screen";
-import { colors, radius, space, type } from "../../src/theme";
-import { ImageGallery } from "../../src/image/Gallery";
-import { useAccountView } from "../../src/accountStore";
-import { PAYWALL_ENABLED } from "../../src/config";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
-import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
-import { PaywallSheet } from "../../src/paywall/PaywallSheet";
-import { editSaved, initSession, startRecording, useRerecordState } from "../../src/rerecordSession";
-import { VoiceSection } from "../../src/ui/VoiceSection";
+import { codeRef, copyLine } from "@/lib/attemptId";
+import { library } from "../../../src/seams/library";
+import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { Button } from "../../../src/ui/Button";
+import { DeepenPanel } from "../../../src/components/DeepenPanel";
+import { Screen } from "../../../src/ui/Screen";
+import { colors, radius, space, type } from "../../../src/theme";
+import { ImageGallery } from "../../../src/image/Gallery";
+import { useAccountView } from "../../../src/accountStore";
+import { PAYWALL_ENABLED } from "../../../src/config";
+import { refreshCredits, useCredits } from "../../../src/creditsStore";
+import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
+import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
 import { useState, useRef } from "react";
@@ -40,7 +42,6 @@ export default function LibraryDetail() {
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
-
   const np = useNowPlaying();
   const credits = useCredits();
   const rrState = useRerecordState(id);
@@ -222,10 +223,25 @@ export default function LibraryDetail() {
                 <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>
                   {failMessage}
                 </Text>
+                {rrState.failCode ? (
+                  <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text>
+                ) : null}
                 {rrState.failHint ? (
                   <Text accessibilityLiveRegion="polite" style={type.muted}>
                     {rrState.failHint}
                   </Text>
+                ) : null}
+                {(rrState.supportCode ?? rrState.attemptId) ? (
+                  <View style={s.acts}>
+                    <Text style={[type.muted, { fontSize: 12 }]}>
+                      Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}
+                    </Text>
+                    <Button
+                      small
+                      label="Copy"
+                      onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })}
+                    />
+                  </View>
                 ) : null}
                 {/* Edit script: shown when recording was refused for content (issue 252's editor will replace startEdit when it ships). */}
                 {rrState.failCode === "not_recordable" && (
@@ -291,7 +307,7 @@ export default function LibraryDetail() {
             {confirming ? (
               <View style={s.acts}>
                 <Text style={[type.body, { flexBasis: "100%" }]}>
-                  Delete "{m.title}" from this device? This cannot be undone.
+                  Delete &ldquo;{m.title}&rdquo; from this device? This cannot be undone.
                 </Text>
                 <Button kind="danger" label="Delete for good" onPress={remove} />
                 <Button label="Keep" onPress={() => setConfirming(false)} />
@@ -302,6 +318,12 @@ export default function LibraryDetail() {
                 <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />
               </View>
             )}
+            <DeepenPanel
+              key={m.id}
+              m={m}
+              disabled={isRecording || confirming}
+              onDone={(vid) => router.push(`/library/${vid}`)}
+            />
           </>
         )}
         <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>

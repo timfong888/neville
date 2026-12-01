@@ -12,9 +12,10 @@ import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
-import { isAdultTierUser } from "@/lib/adult/tier";
+import { adultTierEnabled, isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
+import { forAttempt } from "@/lib/server/logger";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -41,6 +42,23 @@ function visitor(req: Request): string {
   );
 }
 
+/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
+function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
+  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
+  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
+  r.headers.set("X-Attempt-Id", attemptId);
+  r.headers.set("X-Support-Code", supportCode);
+  return r;
+}
+
+/** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
+function allowlistReason(session: { email?: string | null } | null | undefined): "flag_off" | "no_email" | "not_listed" | "listed" {
+  if (!adultTierEnabled()) return "flag_off";
+  if (!session?.email) return "no_email";
+  return isAdultTierUser(session.email) ? "listed" : "not_listed";
+}
+
+
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The text model vets the
 // script but does not rewrite it. Nothing is stored.
@@ -53,11 +71,12 @@ export async function POST(req: Request) {
 async function handle(req: Request, state: PaidState): Promise<Response> {
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
   const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+  const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
-    return NextResponse.json({ code: "off", error: "Recording is switched off." }, { status: 503 });
+    return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });
   }
   const key = apiKey();
-  if (!key) return NextResponse.json({ code: "off", error: "Recording is not set up here." }, { status: 503 });
+  if (!key) return reply(attemptId, 503, { code: "off", error: "Recording is not set up here." });
 
   // With the paywall off, runPaid does not set deadlineAt. Set one now so
   // voiceBudget caps both voice attempts to remaining time, keeping the total
@@ -70,12 +89,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ code: "bad_request", error: "Send JSON." }, { status: 400 });
+    return reply(attemptId, 400, { code: "bad_request", error: "Send JSON." });
   }
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
-  if (!parsed.ok) return NextResponse.json({ code: "bad_request", error: parsed.error }, { status: 400 });
+  if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines } = parsed.value;
   let voice = resolveVoice(parsed.value.voiceId);
+  const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
   const cadenceOpt = parsed.value.cadenceStep !== null ? resolveCadence(parsed.value.cadenceStep) : null;
 
@@ -138,32 +158,68 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
-  const vet = await vetScript(key, lines, isAdult);
+  // Use the relaxed (adult) vet when the account is on either allowlist.
+  // isAdult checks ADULT_TIER_EMAILS; relaxed checks RELAXED_FILTER_EMAILS or RELAXED_FILTER_IDS
+  // (the ID path lets Apple private-relay accounts match without an email change).
+  // Listener first name: prefer the name stored with the recording (from the client), fall back to
+  // the signed-in profile name. Passed to the vet so the model does not flag it as a real-person
+  // reference. Never logged — only the boolean presence is tracked.
+  const listenerFirstName =
+    parsed.value.listenerName ||
+    session?.name?.split(/\s+/)[0]?.trim() ||
+    undefined;
+  const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
   if (vet.ok || vet.reason !== "unavailable") {
-    await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd });
+    await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd, attempt_id: attemptId });
   }
+  // block_line_words: word count of the blocked line — diagnostic, never the text itself.
+  const blockLineWords =
+    vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null
+      ? lines[vet.lineIndex]?.split(/\s+/).filter(Boolean).length ?? null
+      : null;
+  log.info("[vet_decision]", {
+    route: "rerecord",
+    tier_flag: adultTierEnabled(),
+    allowlisted: isAdult || relaxed,
+    reason: allowlistReason(session),
+    relaxed,
+    has_listener_name: !!listenerFirstName,
+    verdict: vet.ok ? "yes" : "no",
+    ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
+    // Log the 0-based line index and word count only — never the script text.
+    ...(vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null ? { block_line: vet.lineIndex } : {}),
+    ...(blockLineWords !== null ? { block_line_words: blockLineWords } : {}),
+    ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
+  });
   if (!vet.ok) {
     // A rejection was a paid model call, so it keeps its slot: otherwise a
     // caller could loop rejected scripts past the daily limits. Only a check
     // that never answered gives the slot back.
     if (vet.reason === "unavailable") await slot?.release();
     await charged.refund();
-    return vet.reason === "rejected"
-      ? NextResponse.json(
-          {
-            code: "not_recordable",
-            error: "The script has content this service won't record in a synthetic voice.",
-            hint: "Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.",
-          },
-          { status: 422 },
-        )
-      : NextResponse.json({ code: "vet_unavailable", error: "Recording is paused for a moment." }, { status: 503 });
+    if (vet.reason === "rejected") {
+      // 1-based line number for the user message; lineIndex is 0-based internally.
+      const vetLine = vet.lineIndex !== null ? vet.lineIndex + 1 : null;
+      const lineMsg = vetLine !== null ? ` Line ${vetLine} may be the issue — reword it and try again.` : "";
+      const hint =
+        isAdult || relaxed
+          ? `This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again.${lineMsg}`
+          : `Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.${lineMsg}`;
+      return reply(attemptId, 422, {
+        code: "not_recordable",
+        error: "The script has content this service won't record in a synthetic voice.",
+        hint,
+        ...(vet.vetCode ? { vetCode: vet.vetCode } : {}),
+        ...(vetLine !== null ? { vetLine } : {}),
+      });
+    }
+    return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
     await charged.refund();
-    return NextResponse.json({ code: "off", error: "Recording is switched off." }, { status: 503 });
+    return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });
   }
 
   // A blank line between lines is the pause we can ask of non-PCM voices (e.g. HeyGen);
@@ -203,7 +259,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // If the voice fails, try the default voice once before giving up.
   if (!speech.ok && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
     const leftMs = voiceBudget(state, 20_000);
@@ -217,7 +273,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
     alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
     await charged.refund();
@@ -230,10 +286,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       code: "voice_failed",
       error: "The voice had a problem recording.",
       hint: "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
+      attemptId,
+      supportCode: attemptId.replace(/-/g, "").slice(0, 8),
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
     rrFailRes.headers.set("X-Attempt-Id", attemptId);
+    rrFailRes.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
     return rrFailRes;
   }
   await record({
@@ -241,10 +300,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     kind: "speech",
     model: voice.model,
     voiceId: voice.id,
+    requested_voice_id: requestedVoice.id,
     // What was sent, as billed: pause tags and any discarded first take included.
     chars: speech.sentChars,
     estUsd: await estimateSpeech(voice.model, speech.sentChars),
+    attempt_id: attemptId,
   });
+  if (voice.id !== requestedVoice.id) {
+    log.info("[voice_mismatch]", { route: "rerecord", requested: requestedVoice.id, used: voice.id });
+  }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId });
@@ -253,10 +317,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       "Content-Type": speech.mime,
       "Cache-Control": "no-store",
       "X-Attempt-Id": attemptId,
+      "X-Support-Code": attemptId.replace(/-/g, "").slice(0, 8),
       ...(build ? { "X-Build": build } : {}),
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
+      "X-Requested-Voice-Id": requestedVoice.id,
       "X-Chars": String(text.length),
+      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
     },
   });
 }

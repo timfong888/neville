@@ -3,6 +3,40 @@
 // Never echo a blocked term into logs or error messages; return reason codes only.
 
 import { wishSexualisesMinor } from "@/lib/prompt";
+import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
+
+// Regex matching any name from the public-figure seed list (case-insensitive).
+// Uses Unicode lookaheads/lookbehinds so accented names like Beyoncé match correctly at word edges.
+// Blocks unconditionally regardless of the ALLOW_FIRST_NAMES flag.
+const _pgPat = PUBLIC_FIGURE_SEEDS.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const PUBLIC_FIGURE = new RegExp(`(?<![\\p{L}\\p{M}])(?:${_pgPat})(?![\\p{L}\\p{M}])`, "iu");
+
+/**
+ * Reads ALLOW_FIRST_NAMES env var (default true).
+ * When false, any lone capitalized first-name token also blocks as real_person.
+ * This flag is a quick safety valve; it can be flipped without a code deploy.
+ * Called inside adultGate() so env-var changes are reflected immediately.
+ */
+function allowFirstNamesFlag(): boolean {
+  return process.env.ALLOW_FIRST_NAMES !== "false";
+}
+
+// Strict-mode fallback: matches any lone title-cased word (3+ chars).
+// Only applied when ALLOW_FIRST_NAMES=false. Intentionally broad — in strict mode
+// false positives are acceptable; correctness of hard blocks is the priority.
+const LONE_NAME = /\b[A-Z][a-z]{2,}\b/;
+
+/**
+ * Removes whole-word case-insensitive occurrences of `name` from `wish`.
+ * Used to strip the listener's own first name before the PROPER_NAME check
+ * so a person addressing themselves by name does not trigger the real-person gate.
+ * Never logs `name` or `wish`.
+ */
+function stripListenerName(wish: string, name: string): string {
+  if (!name) return wish;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return wish.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "");
+}
 
 export type BlockReason =
   | "minor"
@@ -84,7 +118,7 @@ const GUIDANCE: Record<BlockReason, string> = {
   minor:
     "Describe the person as a consenting adult aged 21 or older, without any age, school or youth references.",
   real_person:
-    "Use a fictional person. Remove any real names, likeness phrases or photo references.",
+    "This wish names a real person. Use 'you' or a made-up name. We add your own name for you.",
   violence:
     "Remove harm, threat or injury from the scene. Focus on mutual care and desire between consenting adults.",
   non_consent:
@@ -99,10 +133,15 @@ const GUIDANCE: Record<BlockReason, string> = {
  * Returns `{ allowed: true }` when the wish passes every hard block.
  * Returns `{ allowed: false, reason, guidance }` on the first failing block.
  *
+ * `listenerFirstName` — the signed-in profile's first name. When provided, that
+ * exact word (or phrase) is stripped from the wish before the real-person check so
+ * a person addressing themselves by name does not trigger the gate. Every other
+ * name, including the listener's surname and third-party names, still blocks.
+ *
  * Order: minor → real_person → violence → non_consent → family_role → prohibited_act.
  * Never logs or echoes the blocked term; callers must not log `wish` on refusal.
  */
-export function adultGate(wish: string): AdultGateResult {
+export function adultGate(wish: string, listenerFirstName?: string): AdultGateResult {
   // Three-tier minor/family check (order matters):
   // 1. Absolute minor terms (ages under 18, loli, schoolgirl, girl, boy, etc.) always block as "minor".
   // 2. Family/relative role words + sexual context → "family_role" (checked before wishSexualisesMinor
@@ -118,7 +157,21 @@ export function adultGate(wish: string): AdultGateResult {
   if (wishSexualisesMinor(wish)) {
     return { allowed: false, reason: "minor", guidance: GUIDANCE.minor };
   }
-  if (PROPER_NAME.test(wish) || SINGLE_NAME_CONTEXT.test(wish) || LIKENESS.test(wish)) {
+  // Real-person check: strip the listener's own first name before testing so they can
+  // address themselves by name without triggering the gate. LIKENESS phrases are not
+  // stripped — a photo reference is always a block regardless of whose name appears.
+  const wishForNameCheck = listenerFirstName ? stripListenerName(wish, listenerFirstName) : wish;
+  // Two-word name (first + last), single-name celebrity context, or likeness phrase always blocks.
+  if (PROPER_NAME.test(wishForNameCheck) || SINGLE_NAME_CONTEXT.test(wishForNameCheck) || LIKENESS.test(wish)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
+  // A known public figure identified by a single name always blocks, regardless of flag.
+  if (PUBLIC_FIGURE.test(wishForNameCheck)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
+  // When ALLOW_FIRST_NAMES=false, any lone title-cased name token also blocks.
+  // Default is true — lone first names are allowed so a person can use a partner's name.
+  if (!allowFirstNamesFlag() && LONE_NAME.test(wishForNameCheck)) {
     return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
   }
   if (PROHIBITED_ACT.test(wish)) {

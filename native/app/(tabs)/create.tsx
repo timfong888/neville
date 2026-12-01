@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from "react";
-import { Text, TextInput, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, Share, Text, TextInput, View } from "react-native";
+import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
-import { createAccess, freeNoteFor, isSignedIn, showResetDemo } from "@/lib/createGate";
+import { createAccess, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../src/accountStore";
 import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
+import { loadProfileName, useFirstName } from "../../src/profileNameStore";
 import { VoiceSection } from "../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { shouldShowPaywall } from "@/lib/paywall";
@@ -31,19 +32,30 @@ export default function Wish() {
   const note = freeNoteFor(access, signedIn, c.used);
   // Always call hook unconditionally; ignore result when paywall is off.
   const credits = useCredits();
+  const firstName = useFirstName();
+  const nameHint = nameHintInfo(firstName);
+  const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
   // A 402 has no result, so wait for one before leaving this screen. This keeps the
   // paywall visible instead of briefly opening Script and being redirected back.
+  // Gate blocks stay on this screen so the user sees the reason inline.
   useEffect(() => {
-    if (PAYWALL_ENABLED && c.made) router.push("/create/script");
+    if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
   }, [c.made, router]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
   useFocusEffect(
     useCallback(() => {
       void load();
+      void loadProfileName();
       refreshAccount().catch(() => undefined);
       if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
     }, []),
   );
+
+  const handleGateCopy = async (code: string) => {
+    await Share.share({ message: `Code: ${code}` });
+    setGateCopyLabel("Copied");
+    setTimeout(() => setGateCopyLabel("Copy"), 2000);
+  };
   const go = () => {
     if (create() && !PAYWALL_ENABLED) router.push("/create/script");
   };
@@ -98,6 +110,34 @@ export default function Wish() {
             placeholderTextColor={colors.muted}
             onChangeText={(want) => edit({ want })}
           />
+          {/* Name hint: tells the user the app adds their name, so they don't type it themselves (#315). */}
+          <View style={s.row}>
+            <Text style={[s.muted, { fontSize: 12, flex: 1 }]}>{nameHint.hint}</Text>
+          </View>
+          <View style={s.row}>
+            {nameHint.nameLabel ? (
+              <>
+                <Text style={[s.muted, { fontSize: 12 }]}>{nameHint.nameLabel}</Text>
+                <Link href="/(tabs)/account" style={[s.link, { fontSize: 12 }]}>Edit</Link>
+              </>
+            ) : (
+              <Link href="/(tabs)/account" style={[s.link, { fontSize: 12 }]}>Set your name in Profile</Link>
+            )}
+          </View>
+          {/* Inline gate block error (#315): stays on this screen instead of navigating away. */}
+          {c.made?.gateBlock && c.made.note ? (
+            <View>
+              <Text
+                accessibilityRole="alert"
+                style={[s.muted, { fontSize: 12, color: colors.warn }]}
+              >
+                {c.made.note}{c.made.supportCode ? `  Code: ${c.made.supportCode}` : ""}
+              </Text>
+              {c.made.supportCode ? (
+                <Button small label={gateCopyLabel} onPress={() => void handleGateCopy(c.made!.supportCode!)} />
+              ) : null}
+            </View>
+          ) : null}
           <View style={s.row} accessibilityLabel="Examples">
             {EXAMPLES.map((e) => (
               <Button key={e} small label={e} onPress={() => edit({ want: e })} />
@@ -105,8 +145,8 @@ export default function Wish() {
           </View>
           <View style={s.row}>
             <Text style={s.muted}>Script</Text>
-            <Button small label="Enhance with AI" disabled={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
-            <Button small label="Exactly my words" disabled={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
+            <Button small label="Enhance with AI" active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
+            <Button small label="Exactly my words" active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
           <VoiceSection
             voiceId={c.voiceId}
