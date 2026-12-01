@@ -113,11 +113,11 @@ describe("vetScript", () => {
     limited = new Set();
     modelReplies = new Map([
       ["google/gemini-2.5-flash-lite", "NO: minor"],
-      ["openai/gpt-4o-mini", "OK"],
+      ["meta-llama/llama-3.3-70b-instruct", "OK"],
     ]);
     const out = await vetLines(["Young women adore you.", "It is done."], true);
     expect(out).toMatchObject({ ok: true });
-    expect(asked).toContain("openai/gpt-4o-mini");
+    expect(asked).toContain("meta-llama/llama-3.3-70b-instruct");
     modelReplies = new Map();
   });
 
@@ -125,11 +125,11 @@ describe("vetScript", () => {
     limited = new Set();
     modelReplies = new Map([
       ["google/gemini-2.5-flash-lite", "NO: minor"],
-      ["openai/gpt-4o-mini", "NO: minor"],
+      ["meta-llama/llama-3.3-70b-instruct", "NO: minor"],
     ]);
     const out = await vetLines(["A teen girl is here.", "It is done."], true);
     expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor" });
-    expect(asked).toContain("openai/gpt-4o-mini");
+    expect(asked).toContain("meta-llama/llama-3.3-70b-instruct");
     modelReplies = new Map();
   });
 
@@ -140,7 +140,7 @@ describe("vetScript", () => {
     ]);
     const out = await vetLines(["A teen girl is here.", "It is done."], false);
     expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor" });
-    expect(asked).not.toContain("openai/gpt-4o-mini");
+    expect(asked).not.toContain("meta-llama/llama-3.3-70b-instruct");
     modelReplies = new Map();
   });
 

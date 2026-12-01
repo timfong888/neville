@@ -63,7 +63,7 @@ describe("AT-3: Queue strip — playlist context", () => {
   });
 
   it("queue strip hidden when np.id is a recording id", () => {
-    const npId = "some-recording-uuid";
+    const npId: string = "some-recording-uuid";
     const inPlaylist = npId === "all";
     expect(inPlaylist).toBe(false);
   });
