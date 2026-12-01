@@ -2,7 +2,7 @@
 // as one job it runs. Both are framework-free and take the audio seam as input, so they are tested with fakes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Manifestation } from "@/lib/library/model";
-import { LOOP_GAP_MS, playerGapName, playlistGapName } from "@/native/src/player/loop";
+import { DEFAULT_GAP_MS, LOOP_GAP_MS, playerGapName, playlistGapName } from "@/native/src/player/loop";
 import { type PlayJob, type Prepared, makeNowPlaying, showsBar } from "@/native/src/player/nowPlaying";
 import { makePlayAll } from "@/native/src/player/playAll";
 import type { PlayState } from "@/native/src/seams/types";
@@ -204,7 +204,7 @@ describe("Play all on loop, as a job (#157)", () => {
     const players = [false, true].flatMap((l) => [false, true].map((b) => playerGapName(l, b)));
     expect(players).not.toContain(playlistGapName(true));
     expect(players).not.toContain(playlistGapName(false));
-    expect(LOOP_GAP_MS).toBeLessThanOrEqual(1800);
+    expect(LOOP_GAP_MS).toBe(DEFAULT_GAP_MS);
   });
 
   it("follows the session to the recording playing; a gap shows the one before it, and the wrap returns to the first", async () => {

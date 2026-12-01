@@ -11,8 +11,27 @@ export const LOOP_MODES: readonly LoopMode[] = ["off", "one", "all"];
 export const DEFAULT_LOOP: LoopMode = "off";
 /** Not one of the website's `nv_` keys: the website has its own Repeat setting. */
 export const LOOP_KEY = "nvn_loop";
-/** Silence between manifestations, the last and the first included. The bell (1.8 s) fits inside it. */
-export const LOOP_GAP_MS = 1800;
+/** Default gap between manifestations, in ms (normal setting). */
+export const DEFAULT_GAP_MS = 4000;
+/** @deprecated Use DEFAULT_GAP_MS or the gap store. */
+export const LOOP_GAP_MS = DEFAULT_GAP_MS;
+
+/** Gap length options stored with the bell setting (Short / Normal / Long). */
+export const GAP_LENGTH_OPTIONS = [2000, 4000, 8000] as const;
+export type GapMs = typeof GAP_LENGTH_OPTIONS[number];
+export const GAP_KEY = "nvn_loop_gap";
+
+export const parseGapMs = (v: string | null | undefined): GapMs => {
+  const n = Number(v);
+  return (GAP_LENGTH_OPTIONS as readonly number[]).includes(n) ? (n as GapMs) : DEFAULT_GAP_MS;
+};
+
+export function makeGapStore(kv: KV) {
+  return {
+    async read(): Promise<GapMs> { return parseGapMs(await kv.get(GAP_KEY)); },
+    write: (ms: GapMs): Promise<boolean> => kv.set(GAP_KEY, String(ms)),
+  };
+}
 
 export const parseLoop = (v: string | null | undefined): LoopMode => LOOP_MODES.find((m) => m === v) ?? DEFAULT_LOOP;
 
