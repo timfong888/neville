@@ -17,20 +17,20 @@ const asked: Array<{ model: string; user: Record<string, unknown> }> = [];
 
 const GOOD = [
   "Take a slow breath in, and let it go.",
-  "Zorbulon, you stand on the platform in Kyoto.",
+  "You stand on the platform in Kyoto.",
   "The evening light is gold and the air is warm.",
   "Your journey across Japan is complete.",
   "The train doors open and a chime rings out.",
   "A woman in a grey coat steps onto the platform.",
   "Her dark hair is pinned back, her eyes crinkled with a smile.",
-  "Zorbulon, she is the friend who waited for you.",
+  "She is the friend who waited for you, Zorbulon.",
   "She takes your bag and her voice is warm and low.",
   "You hear her laugh and your shoulders drop.",
-  "The paper lanterns above the stairs begin to glow.",
-  "Zorbulon, you feel the cool metal of the rail.",
-  "Your chest is calm and steady, Zorbulon.",
-  "The glow through the stone arch is gold and clear.",
-  "Zorbulon, you are someone who goes where you choose.",
+  "Zorbulon, the glow through the stone arch is gold and clear.",
+  "You feel the cool metal of the rail.",
+  "Your chest is calm and steady.",
+  "The glow above the stairs glows warm and near.",
+  "The warmth is natural now, Zorbulon.",
   "It is done.",
 ].join("\n");
 
@@ -44,6 +44,16 @@ beforeAll(async () => {
       res.setHeader("Content-Type", "application/json");
       if (req.url?.startsWith("/models")) return res.end(JSON.stringify({ data: listed.map((id) => ({ id })) }));
       const body = JSON.parse(raw);
+      // Name placement pass sends a single user message; return the input lines unchanged.
+      if (!body.messages?.[1]) {
+        let passLines: string[] = [];
+        try {
+          // The actual JSON input is always the last "Input: " segment in the message.
+          const inputStr = (body.messages[0].content as string).split("Input: ").at(-1) ?? "{}";
+          passLines = (JSON.parse(inputStr) as { lines?: string[] }).lines ?? [];
+        } catch {}
+        return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ lines: passLines }) } }] }));
+      }
       asked.push({ model: body.model, user: JSON.parse(body.messages[1].content) });
       const turns = plan[body.model] ?? ["ok"];
       const reply = turns.length > 1 ? turns.shift()! : turns[0];
@@ -306,7 +316,8 @@ describe("writeScript fallback log (#176)", () => {
     plan = {};
     const s = await write(0, "my journey across Japan");
     expect(s).toMatchObject({ source: "model", model: M2 });
-    expect(chats).toBe(2);
+    // chats = M1 timeout + M2 success + 1 name-placement-pass call
+    expect(chats).toBe(3);
     expect(warn).not.toHaveBeenCalled();
   });
 

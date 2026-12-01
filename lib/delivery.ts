@@ -228,6 +228,22 @@ export function startShares(chunkBytes: number[], pauseBytes: number | number[])
   });
 }
 
+/** Where each piece's speech ends as a share of the whole (before its trailing pause). Accepts a uniform pause or one per gap. */
+export function endShares(chunkBytes: number[], pauseBytes: number | number[]): number[] {
+  const pFor = (i: number) => (typeof pauseBytes === "number" ? pauseBytes : (pauseBytes[i] ?? 0));
+  const totalGap = typeof pauseBytes === "number"
+    ? Math.max(0, chunkBytes.length - 1) * pauseBytes
+    : chunkBytes.slice(0, -1).reduce((n, _, i) => n + pFor(i), 0);
+  const total = chunkBytes.reduce((n, b) => n + b, 0) + totalGap;
+  if (total <= 0) return chunkBytes.map(() => 0);
+  let at = 0;
+  return chunkBytes.map((b, i) => {
+    const end = (at + b) / total;
+    at += b + (i < chunkBytes.length - 1 ? pFor(i) : 0);
+    return Math.round(end * 10000) / 10000;
+  });
+}
+
 /** Silent runs in 16-bit mono PCM as [first, end) sample indexes, each at least `minMs` long. */
 export function silentRuns(pcm: Int16Array, rate: number, minMs = 250, threshold = 500): Array<[number, number]> {
   const win = Math.max(1, Math.floor(rate * 0.02));
@@ -273,13 +289,47 @@ export function splitAtPauses(
   const longest = [...runs].sort((x, y) => y[1] - y[0] - (x[1] - x[0])).slice(0, gaps).sort((x, y) => x[0] - y[0]);
   if (!lineChars || lineChars.length !== lines) return cutAt(pcm, rate, longest);
   // With the words per line, each cut is anchored where the words put that
-  // line's end, counted in speech time: the longest silence near there. A
-  // long breath inside another line is out of reach, and a pause the voice
-  // under-honoured is still found. The pieces are then checked once more.
-  const guided = guidedCuts(runs, speechBounds(samples, rate), lineChars);
-  if (!guided) return null;
-  const pieces = cutAt(pcm, rate, guided);
+  // line's end, counted in speech time: a DP finds the globally optimal
+  // assignment of silences to line boundaries. The pieces are then checked.
+  const result = guidedCuts(runs, speechBounds(samples, rate), lineChars);
+  if (!result) return null;
+  const pieces = cutAt(pcm, rate, result.cuts);
   return piecesFitLines(pieces.map((p) => p.byteLength), lineChars) ? pieces : null;
+}
+
+export type AlignedSplit = { pieces: ArrayBuffer[]; lowConfidence: boolean };
+
+/** Cost-to-speechSamples ratio above which alignment is considered low confidence. */
+export const LOW_CONFIDENCE_FACTOR = 1.0;
+
+/**
+ * Like splitAtPauses but returns confidence information and accepts per-gap pause lengths.
+ * Uses pauseMsPerGap (if provided) to distinguish inter-line pauses from inside-line pauses.
+ * lowConfidence is true when the best alignment cost exceeds LOW_CONFIDENCE_FACTOR × speechSamples.
+ */
+export function splitAtPausesEx(
+  pcm: ArrayBuffer,
+  rate: number,
+  lines: number,
+  lineChars?: number[],
+  pauseMsPerGap?: number[],
+): AlignedSplit | null {
+  const gaps = lines - 1;
+  if (gaps <= 0) return { pieces: [pcm], lowConfidence: false };
+  const samples = new Int16Array(pcm, 0, Math.floor(pcm.byteLength / 2));
+  const runs = silentRuns(samples, rate).filter(([a, b]) => a > 0 && b < samples.length);
+  if (runs.length < gaps) return null;
+  if (!lineChars || lineChars.length !== lines) {
+    const longest = [...runs].sort((x, y) => y[1] - y[0] - (x[1] - x[0])).slice(0, gaps).sort((x, y) => x[0] - y[0]);
+    return { pieces: cutAt(pcm, rate, longest), lowConfidence: false };
+  }
+  const result = guidedCuts(runs, speechBounds(samples, rate), lineChars, pauseMsPerGap, rate);
+  if (!result) return null;
+  const { cuts, cost, speechSamples } = result;
+  const lowConfidence = speechSamples > 0 && cost > speechSamples * LOW_CONFIDENCE_FACTOR;
+  const pieces = cutAt(pcm, rate, cuts);
+  if (!piecesFitLines(pieces.map((p) => p.byteLength), lineChars)) return null;
+  return { pieces, lowConfidence };
 }
 
 /** Cuts `pcm` at the given silences, keeping a little silence on both sides of each cut. */
@@ -297,27 +347,28 @@ function cutAt(pcm: ArrayBuffer, rate: number, cuts: Array<[number, number]>): A
 }
 
 /**
- * One silence per line end. Where each line should end is worked out from its
- * share of the characters, counted in speech time (silences left out), so
- * breaths inside a line do not move the estimate. Among the silences within
- * reach of that point (about half a line), the best is the longest after a
- * penalty of twice its distance, so a long breath just out of place loses to
- * the real pause; with none in reach, the nearest.
+ * Globally optimal assignment of silent runs to line boundaries, using dynamic
+ * programming. Each boundary i must use a different run j (strictly increasing
+ * order), minimising the total timing cost (distance from expected speech
+ * position) plus optional pause-length cost (deviation from requested pause
+ * duration). O(gaps × n) with running-min optimisation.
  */
 function guidedCuts(
   runs: Array<[number, number]>,
   bounds: [number, number],
   lineChars: number[],
-): Array<[number, number]> | null {
-  // Speech is counted from the first to the last sound: silence before the
-  // first word or after the last is not speech, and would push every
-  // expected line end late.
+  pauseMsPerGap?: number[],
+  rate?: number,
+): { cuts: Array<[number, number]>; cost: number; speechSamples: number } | null {
+  const gaps = lineChars.length - 1;
+  if (gaps <= 0) return { cuts: [], cost: 0, speechSamples: 0 };
   const [first, last] = bounds;
   const inner = runs.filter(([a, b]) => a >= first && b <= last);
+  if (inner.length < gaps) return null;
   const silent = inner.reduce((n, [a, b]) => n + (b - a), 0);
-  const speech = last - first - silent;
-  if (speech <= 0) return null;
-  // The sample at which `t` samples of speech have been heard.
+  const speechSamples = last - first - silent;
+  if (speechSamples <= 0) return null;
+  // The absolute sample position where `t` speech samples have been heard since `first`.
   const sampleAt = (t: number): number => {
     let pos = first;
     let heard = 0;
@@ -329,25 +380,47 @@ function guidedCuts(
     return pos + (t - heard);
   };
   const chars = lineChars.reduce((n, c) => n + c, 0);
-  const reach = (speech / lineChars.length) * 0.6;
-  const out: Array<[number, number]> = [];
+  const n = inner.length;
+  // Expected speech-sample position for each boundary.
+  const expectedT: number[] = [];
   let acc = 0;
-  let after = 0;
-  for (let i = 0; i < lineChars.length - 1; i++) {
+  for (let i = 0; i < gaps; i++) {
     acc += lineChars[i];
-    const expect = sampleAt((acc / chars) * speech);
-    const left = runs.filter(([a]) => a >= after);
-    if (!left.length) return null;
-    // Distance from the expected line end to a silence: 0 if it falls inside it.
-    const dist = ([a, b]: [number, number]) => (expect < a ? a - expect : expect > b ? expect - b : 0);
-    const near = left.filter((r) => dist(r) <= reach);
-    const pick = near.length
-      ? near.reduce((x, y) => (y[1] - y[0] - 2 * dist(y) > x[1] - x[0] - 2 * dist(x) ? y : x))
-      : left.reduce((x, y) => (dist(y) < dist(x) ? y : x));
-    out.push(pick);
-    after = pick[1];
+    expectedT.push((acc / chars) * speechSamples);
   }
-  return out;
+  const costOf = (i: number, j: number): number => {
+    const [a, b] = inner[j];
+    const timingCost = Math.abs((a + b) / 2 - sampleAt(expectedT[i]));
+    let pauseCost = 0;
+    if (pauseMsPerGap && rate && i < pauseMsPerGap.length) {
+      const reqSamples = Math.round((pauseMsPerGap[i] * rate) / 1000);
+      pauseCost = Math.abs(b - a - reqSamples);
+    }
+    return timingCost + pauseCost;
+  };
+  const INF = Infinity;
+  const dp: Float64Array[] = Array.from({ length: gaps }, () => new Float64Array(n).fill(INF));
+  const prevIdx: Int32Array[] = Array.from({ length: gaps }, () => new Int32Array(n).fill(-1));
+  for (let j = 0; j < n; j++) dp[0][j] = costOf(0, j);
+  for (let i = 1; i < gaps; i++) {
+    let minCost = INF;
+    let minJ = -1;
+    for (let j = 0; j < n; j++) {
+      if (j > 0 && dp[i - 1][j - 1] < minCost) { minCost = dp[i - 1][j - 1]; minJ = j - 1; }
+      if (minCost < INF) { dp[i][j] = minCost + costOf(i, j); prevIdx[i][j] = minJ; }
+    }
+  }
+  let bestJ = -1;
+  let bestCost = INF;
+  for (let j = gaps - 1; j < n; j++) {
+    if (dp[gaps - 1][j] < bestCost) { bestCost = dp[gaps - 1][j]; bestJ = j; }
+  }
+  if (bestJ < 0) return null;
+  const chosen = new Array<number>(gaps);
+  chosen[gaps - 1] = bestJ;
+  for (let i = gaps - 1; i > 0; i--) chosen[i - 1] = prevIdx[i][chosen[i]];
+  if (chosen.some((j) => j < 0)) return null;
+  return { cuts: chosen.map((j) => inner[j]), cost: bestCost, speechSamples };
 }
 
 /** The first and last sample of sound (not silence) in 16-bit mono PCM, by the same windows as `silentRuns`. */

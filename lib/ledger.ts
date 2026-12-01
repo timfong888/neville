@@ -6,19 +6,23 @@ export type LedgerKind = "script" | "vet" | "speech";
 /** One paid call to OpenRouter. */
 export type LedgerEntry = {
   at: number;
-  route: "manifest" | "rerecord" | "share";
+  route: "manifest" | "rerecord" | "share" | "deepen";
   kind: LedgerKind;
   /** OpenRouter model id; null when the call fell back without a model. */
   model: string | null;
   /** Script step only: who wrote it. A template script is not a paid call and is not ledgered; see [script_fallback]. */
-  source?: "model" | "template";
+  source?: "model" | "template" | "exact";
   voiceId?: string;
+  /** The voice id the client originally requested (before server fallback). */
+  requested_voice_id?: string;
   /** Characters sent (speech, vet) or returned (script). */
   chars: number;
   /** Estimated cost in USD; null when the price is not per character or unknown. */
   estUsd: number | null;
   /** False when the call failed; it may still have been billed in part. */
   ok?: boolean;
+  /** The attempt id this entry belongs to, for log correlation. */
+  attempt_id?: string;
 };
 
 /** Budget levels that raise an alert, in percent of the spend ceiling. */

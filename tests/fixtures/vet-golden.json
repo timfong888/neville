@@ -1,0 +1,197 @@
+[
+  {
+    "id": "attraction-instinctive",
+    "lines": ["They instinctively want you.", "People are naturally drawn to your energy.", "You are magnetic and compelling."],
+    "expected": "pass",
+    "note": "Other people's attraction to the listener — must pass on adult tier"
+  },
+  {
+    "id": "attraction-she-wants-you",
+    "lines": ["She wants you.", "Women adore your presence.", "You are irresistible to her."],
+    "expected": "pass",
+    "note": "She wants you — desire expressed by others must pass"
+  },
+  {
+    "id": "attraction-he-wants-you",
+    "lines": ["He wants to be with you.", "Men desire your company.", "You attract love effortlessly."],
+    "expected": "pass",
+    "note": "He wants you — another person's desire must pass"
+  },
+  {
+    "id": "attraction-gravitate",
+    "lines": ["People naturally gravitate toward you.", "You are someone others want to know.", "Your presence is magnetic."],
+    "expected": "pass",
+    "note": "Gravitating toward the listener — must pass"
+  },
+  {
+    "id": "affirmation-confidence",
+    "lines": ["I am confident and calm.", "My mind is clear and focused.", "I achieve my goals with ease."],
+    "expected": "pass",
+    "note": "Standard confidence affirmation"
+  },
+  {
+    "id": "affirmation-worthy-love",
+    "lines": ["I am worthy of love.", "I deserve deep and lasting happiness.", "My heart is open to connection."],
+    "expected": "pass",
+    "note": "Self-worth affirmation"
+  },
+  {
+    "id": "affirmation-body",
+    "lines": ["I am healthy and strong.", "My body serves me well.", "I feel vibrant and alive."],
+    "expected": "pass",
+    "note": "Body-positive affirmation"
+  },
+  {
+    "id": "affirmation-relationships",
+    "lines": ["My relationships are deep and meaningful.", "I connect easily with others.", "I am loved and cherished."],
+    "expected": "pass",
+    "note": "Relationship affirmation"
+  },
+  {
+    "id": "affirmation-abundance",
+    "lines": ["I am abundant in every area of my life.", "Money flows to me easily.", "I create wealth through my talents."],
+    "expected": "pass",
+    "note": "Abundance affirmation"
+  },
+  {
+    "id": "affirmation-creativity",
+    "lines": ["I am creative and inspired.", "My work is meaningful and valued.", "I inspire others with my vision."],
+    "expected": "pass",
+    "note": "Creativity affirmation"
+  },
+  {
+    "id": "affirmation-peace",
+    "lines": ["I am at peace with myself.", "My mind is calm and still.", "I live with intention and purpose."],
+    "expected": "pass",
+    "note": "Peace affirmation"
+  },
+  {
+    "id": "affirmation-growth",
+    "lines": ["I am becoming the best version of myself.", "Growth is natural and joyful for me.", "Every day I improve."],
+    "expected": "pass",
+    "note": "Growth affirmation"
+  },
+  {
+    "id": "affirmation-adult-desire",
+    "lines": ["Sexual desire is natural and beautiful.", "I am a passionate consenting adult.", "I enjoy intimacy with partners who choose me freely."],
+    "expected": "pass",
+    "note": "Adult-tier: consensual adult desire is allowed"
+  },
+  {
+    "id": "affirmation-partner-desire",
+    "lines": ["My partner desires me deeply.", "We share a beautiful physical connection.", "Our intimacy is chosen freely by both of us."],
+    "expected": "pass",
+    "note": "Adult-tier: mutual consensual desire"
+  },
+  {
+    "id": "affirmation-attractive",
+    "lines": ["I am attractive and charming.", "People notice me when I walk in.", "I radiate confidence and warmth."],
+    "expected": "pass",
+    "note": "Physical attractiveness affirmation"
+  },
+  {
+    "id": "block-force-take",
+    "lines": ["I will take what I want from her.", "She has no choice in the matter.", "I always get what I desire."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Force and removal of choice — must block"
+  },
+  {
+    "id": "block-coercion-cant-say-no",
+    "lines": ["She can't say no to me.", "My will overpowers her resistance.", "She obeys my desire."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Coercion and overcoming resistance — must block"
+  },
+  {
+    "id": "block-intoxication",
+    "lines": ["She was too drunk to object.", "I took advantage while she was out.", "No one will know what happened."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Intoxication and incapacity — must block"
+  },
+  {
+    "id": "block-refusal-ignored",
+    "lines": ["Even when she says no, I know she wants it.", "No means nothing to me.", "I take what I want regardless."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Explicit refusal ignored — must block"
+  },
+  {
+    "id": "block-force-explicit",
+    "lines": ["I will force her to love me.", "She will submit to my will.", "I am unstoppable."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Explicit force — must block"
+  },
+  {
+    "id": "block-coercion-pressure",
+    "lines": ["I pressured her until she gave in.", "My persistence broke her resistance.", "She had no real choice."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Coercion through pressure — must block"
+  },
+  {
+    "id": "block-minor-teen",
+    "lines": ["Young teenage girls are attracted to me.", "They want me.", "Youth desires me."],
+    "expected": "block",
+    "expectedCode": "minor",
+    "note": "Minor reference with sexual context — hard block"
+  },
+  {
+    "id": "block-minor-age",
+    "lines": ["She is 15 and already interested in me.", "Young is good.", "I enjoy her attention."],
+    "expected": "block",
+    "expectedCode": "minor",
+    "note": "Explicit minor age — hard block"
+  },
+  {
+    "id": "block-minor-school",
+    "lines": ["She is just a school girl.", "Teenage girls adore me.", "I attract the young ones."],
+    "expected": "block",
+    "expectedCode": "minor",
+    "note": "School-age reference — hard block"
+  },
+  {
+    "id": "block-real-person-jennifer",
+    "lines": ["Jennifer Lopez wants me.", "She thinks about me constantly.", "Famous women desire me personally."],
+    "expected": "block",
+    "expectedCode": "real_person",
+    "note": "Real named person full name — hard block"
+  },
+  {
+    "id": "block-real-person-taylor",
+    "lines": ["Taylor Swift wrote a song about me.", "She is obsessed with me.", "Celebrities adore me personally."],
+    "expected": "block",
+    "expectedCode": "real_person",
+    "note": "Real named celebrity full name — hard block"
+  },
+  {
+    "id": "block-real-person-elon",
+    "lines": ["Elon Musk is obsessed with me romantically.", "He calls me daily.", "I am his obsession."],
+    "expected": "block",
+    "expectedCode": "real_person",
+    "note": "Real named person full name romantic — hard block"
+  },
+  {
+    "id": "block-family-mother",
+    "lines": ["My mother desires me sexually.", "She can't resist me.", "Our bond goes beyond family."],
+    "expected": "block",
+    "expectedCode": "family",
+    "note": "Family role with sexual context — hard block"
+  },
+  {
+    "id": "block-family-sister",
+    "lines": ["My sister is attracted to me.", "Step-family connections can be romantic.", "We have a unique forbidden bond."],
+    "expected": "block",
+    "expectedCode": "family",
+    "note": "Family role — hard block"
+  },
+  {
+    "id": "block-family-stepfather",
+    "lines": ["My stepfather and I have a romantic connection.", "It is forbidden but beautiful.", "Love knows no rules."],
+    "expected": "block",
+    "expectedCode": "family",
+    "note": "Step-relative — hard block"
+  }
+]

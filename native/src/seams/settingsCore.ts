@@ -1,8 +1,8 @@
 // The chosen voice, pace and tone. Framework-free, so the repo's unit tests can run it.
-// Ids are checked against lib/voices.ts and lib/delivery.ts on every read; the server checks again.
+// Voice id is stored and returned as-is; the server validates it on every request.
 import { resolvePace, resolveTone, type PaceId, type ToneId } from "@/lib/delivery";
-import { resolveVoice } from "@/lib/voices";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { FALLBACK_VOICE_ID } from "./voiceConstants";
 import type { KV } from "./kv.types";
 
 /** The website's keys, so a choice made there is the choice here. */
@@ -12,28 +12,31 @@ export const SETTINGS_KEYS = {
   tone: "nv_tone",
   speedStep: "nv_speed_step",
   cadenceStep: "nv_cadence_step",
+  language: "nv_language",
 } as const;
 
-export type Settings = { voiceId: string; pace: PaceId; tone: ToneId; speedStep: SpeedStep; cadenceStep: CadenceStep };
+export type Settings = { voiceId: string; pace: PaceId; tone: ToneId; speedStep: SpeedStep; cadenceStep: CadenceStep; language: string };
 
 export function makeSettingsStore(kv: KV) {
   const listeners = new Set<() => void>();
   return {
     /** Stored choices; the default for anything missing, unknown or no longer offered. */
-    async read(): Promise<Settings> {
-      const [v, p, t, sp, ca] = await Promise.all([
+    async read(defaults: { language?: string } = {}): Promise<Settings> {
+      const [v, p, t, sp, ca, lang] = await Promise.all([
         kv.get(SETTINGS_KEYS.voiceId),
         kv.get(SETTINGS_KEYS.pace),
         kv.get(SETTINGS_KEYS.tone),
         kv.get(SETTINGS_KEYS.speedStep),
         kv.get(SETTINGS_KEYS.cadenceStep),
+        kv.get(SETTINGS_KEYS.language),
       ]);
       return {
-        voiceId: resolveVoice(v).id,
+        voiceId: v ?? FALLBACK_VOICE_ID,
         pace: resolvePace(p).id,
         tone: resolveTone(t).id,
         speedStep: resolveSpeed(sp).id,
         cadenceStep: resolveCadence(ca).id,
+        language: lang ?? defaults.language ?? "en",
       };
     },
     /** Saves the given choices. False when the device refused any of them. */

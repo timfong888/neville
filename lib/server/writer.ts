@@ -8,8 +8,11 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitRefrain, splitTitle, thankYouIn, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
+import { classifyScript } from "@/lib/adult/outputGate";
+import { applyNamePass } from "@/lib/server/namePlacement";
 
 type Catalog = { at: number; ids: Set<string> };
 let catalog: Catalog | null = null;
@@ -37,6 +40,12 @@ async function listed(configured: string[]): Promise<string[]> {
 /** The script models (config/limits.json scriptModels), best first. */
 export function scriptModels(): Promise<string[]> {
   return listed(limits.scriptModels);
+}
+
+/** The adult-tier script models (config/limits.json adultScriptModels), best first. */
+export function adultScriptModels(): Promise<string[]> {
+  const configured = (limits as unknown as { adultScriptModels?: string[] }).adultScriptModels ?? [];
+  return listed(configured);
 }
 
 /** The cheap models that vet a listener's own script (config/limits.json vetModels). */
@@ -120,6 +129,15 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   const nameOpts: NameOpts | undefined = opts.name
     ? { nameMin: limits.nameMin, nameMax: limits.nameMax, minGapWords: limits.minGapWords }
     : undefined;
+  // Apply the name placement pass to a finished model script.
+  const withNamePass = async (s: Script): Promise<Script> => {
+    if (!opts.name) return s;
+    const vet = await vetModels();
+    const vetModel = vet[0];
+    if (!vetModel) return s;
+    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel);
+    return { ...s, lines: named };
+  };
   // Vividness retry state: first passing-content script that failed vividness.
   let vividCandidate: Script | null = null;
   let vividReasons: string[] = [];
@@ -188,7 +206,9 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       const text = json.choices?.[0]?.message?.content;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
-      let lines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
+      const rawLines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
+      // One-pass phrase repair: split any line > MAX_PHRASE_WORDS at clause boundaries.
+      let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") {
         cost += json.usage.cost;
         priced = true;
@@ -221,7 +241,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
           ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
-        if (vr.pass) return result;
+        if (vr.pass) return withNamePass(result);
         if (!vividCandidate) {
           // First content-valid script failed vividness; retry once with reasons.
           vividCandidate = result;
@@ -234,16 +254,278 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         }
         // Second attempt also failed; return the script with fewer issues.
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return vr.reasons.length <= vividReasons.length ? result : vividCandidate;
+        return withNamePass(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
       }
       failure = { reason: "unusable_reply", status: res.status };
       variant++;
     }
-    if (vividCandidate) return vividCandidate;
+    if (vividCandidate) return withNamePass(vividCandidate);
     return template();
   } catch (e) {
     // The abort signal stays live while the body is read, so a timeout can surface here too.
     failure = classify(e);
     return template();
+  }
+}
+
+// Adult-tier system prompt addendum. Applied on top of SYSTEM when the user is on the
+// adult tier. States all people as adults 21+ and permits explicit content between
+// fictional consenting adults. Hard blocks (minors, real people, violence, non-consent,
+// family roles, prohibited acts) are enforced by the input gate BEFORE this prompt runs.
+const ADULT_ADDENDUM = `
+
+Adult tier — additional rules (apply on top of all rules above):
+- Every person in the scene is a fictional adult aged 21 or older. Never write anyone younger.
+- State their age or write "adult" at least once per scene.
+- You may write explicit sexual acts between consenting fictional adults.
+- Enthusiastic, freely given consent is always present. Never imply otherwise.
+- No real people, no likeness of a real person, no violence, no coercion.`;
+
+const ADULT_SYSTEM = SYSTEM + ADULT_ADDENDUM;
+
+export type AdultScriptResult =
+  | { ok: true; script: Script }
+  | { ok: false; reason: "output_gate" | "no_model"; category?: string };
+
+/**
+ * Write a script for an adult-tier wish. Applies the output gate before returning.
+ * On gate refusal: logs verdict (category only, never content) and returns ok:false.
+ * Falls back to ok:false/"no_model" when no adult model is configured.
+ * Tries every model in adultScriptModels in order within the script time budget.
+ */
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string }): Promise<AdultScriptResult> {
+  const models = await adultScriptModels();
+  if (!models.length) return { ok: false, reason: "no_model" };
+
+  const started = Date.now();
+  let failure: Failure = { reason: "no_model" };
+  let model: string | undefined;
+  let cost = 0;
+  let priced = false;
+
+  const template = (): AdultScriptResult => {
+    console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+    return { ok: false, reason: "no_model" };
+  };
+
+  try {
+    const deadline = Date.now() + limits.scriptTimeoutMs;
+    let variant = opts.variant;
+    for (let m = 0; m < models.length; m++) {
+      const left = deadline - Date.now();
+      if (left < limits.scriptTimeoutMs / 10) break;
+      model = models[m];
+      const tryStart = Date.now();
+      let res: Response;
+      try {
+        res = await fetch(`${OPENROUTER}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${opts.key}`, "Content-Type": "application/json", "X-Title": "Neville" },
+          body: JSON.stringify({
+            model,
+            max_tokens: limits.scriptMaxTokens,
+            temperature: 0.8,
+            usage: { include: true },
+            messages: [
+              { role: "system", content: ADULT_SYSTEM },
+              { role: "user", content: wishMessage(opts.want, opts.name, variant) },
+            ],
+          }),
+          signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs, left)),
+        });
+      } catch (e) {
+        failure = classify(e);
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        continue;
+      }
+      if (!res.ok) {
+        failure = { reason: "http_status", status: res.status };
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: Date.now() - tryStart }));
+        if (res.status === 429 || res.status >= 500) continue;
+        return template();
+      }
+      let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
+      try { json = await res.json(); } catch (e) {
+        failure = classify(e);
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        if (failure.reason !== "timeout") return template();
+        continue;
+      }
+      const text = json.choices?.[0]?.message?.content;
+      const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
+      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      // Adult scripts may contain explicit content: skip the sexualIn guard but keep
+      // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
+      // The output gate (classifyScript) handles content appropriateness instead.
+      const rawAdultLines = titleParts
+        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
+        : null;
+      // One-pass phrase repair: same contract as writeScript.
+      const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
+      if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines) {
+        // Output gate: classify before speech. Any match → refuse, log verdict only.
+        // Gate order is unchanged: output gate runs on the phrase-repaired lines.
+        const verdict = classifyScript(lines);
+        if (verdict.verdict === "refuse") {
+          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          return { ok: false, reason: "output_gate", category: verdict.category };
+        }
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: Date.now() - tryStart }));
+        const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleParts?.title ? { title: titleParts.title } : {}) };
+        return { ok: true, script };
+      }
+      failure = { reason: "unusable_reply", status: res.status };
+      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: Date.now() - tryStart }));
+      variant++;
+    }
+    return template();
+  } catch (e) {
+    failure = classify(e);
+    return template();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Visualization writer (issue #326)
+// ---------------------------------------------------------------------------
+
+export type VisualizationScriptResult =
+  | { ok: true; script: Script }
+  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+
+/**
+ * Write a guided-visualization script.
+ * Uses VISUALIZATION_SYSTEM prompt; word-budget checked within ±15%.
+ * Falls back to ok:false on model failure rather than a neutral template, so
+ * the caller can decide (the temporary route returns a 503; the Phase 2
+ * pipeline will show the failure screen).
+ */
+export async function writeVisualizationScript(opts: {
+  key: string;
+  want: string;
+  focus: string;
+  name: string;
+  durationMinutes: VariationDuration;
+  variant: number;
+  toneNote?: string;
+  relaxed?: boolean;
+  attemptId?: string;
+  voiceId?: string;
+}): Promise<VisualizationScriptResult> {
+  // Reuse the same minor/family checks as standard writer.
+  const withheld = opts.relaxed
+    ? wishSexualisesMinorRelaxed(opts.want)
+    : (wishSexualisesMinor(opts.want) || wishSexualisesFamilyRole(opts.want));
+  if (withheld) return { ok: false, reason: "withheld" };
+
+  const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
+  const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
+  const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
+  // Raise the max-script-chars ceiling proportionally to the word budget.
+  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
+  const scaledMinWords = minWords;
+
+  const started = Date.now();
+  let failure: Failure = { reason: "no_model" };
+  let model: string | undefined;
+  let cost = 0;
+  let priced = false;
+  let variant = opts.variant;
+
+  const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+    return { ok: false, reason: "no_model" };
+  };
+
+  try {
+    const models = await scriptModels();
+    if (!models.length) return fail();
+    const deadline = Date.now() + limits.scriptTimeoutMs;
+    let m = 0;
+    for (let i = 0; i < 2 && m < models.length; i++) {
+      const left = deadline - Date.now();
+      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
+      model = models[m];
+      let res: Response;
+      try {
+        res = await fetch(`${OPENROUTER}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${opts.key}`, "Content-Type": "application/json", "X-Title": "Neville" },
+          body: JSON.stringify({
+            model,
+            max_tokens: Math.ceil(limits.scriptMaxTokens * wordBudget / 600) + 500,
+            temperature: 0.8,
+            reasoning: { effort: limits.scriptReasoningEffort },
+            usage: { include: true },
+            messages: [
+              { role: "system", content: VISUALIZATION_SYSTEM },
+              {
+                role: "user",
+                content: visualizationMessage({ want: opts.want, focus: opts.focus, name: opts.name, wordBudget, variant, toneNote: opts.toneNote }),
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs * 2, left)),
+        });
+      } catch (e) {
+        failure = classify(e);
+        m++;
+        continue;
+      }
+      if (!res.ok) {
+        failure = { reason: "http_status", status: res.status };
+        if (res.status === 429 || res.status >= 500) { m++; continue; }
+        return fail();
+      }
+      let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
+      try { json = await res.json(); } catch (e) {
+        failure = classify(e);
+        if (failure.reason !== "timeout") return fail();
+        m++;
+        continue;
+      }
+      const text = json.choices?.[0]?.message?.content;
+      const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
+      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      const rawLines = titleParts
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords })
+        : null;
+      let lines = rawLines ? splitPhraseLines(rawLines) : null;
+      if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines) {
+        const fpIssue = speakerFirstPersonIn(lines);
+        const tyIssue = thankYouIn(lines);
+        if (fpIssue || tyIssue) {
+          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          const transformed = pronounTransform(lines);
+          lines = transformed.filter((l) => !thankYouIn([l]));
+          if (!lines.length) { failure = { reason: "unusable_reply" }; break; }
+        }
+        const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
+        if (wordCount < minWords || wordCount > maxWords) {
+          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
+        }
+        return {
+          ok: true,
+          script: {
+            lines,
+            source: "model",
+            model,
+            costUsd: priced ? cost : null,
+            refrain: safeRefrain(parts?.refrain ?? null, opts.want),
+            ...(titleParts?.title ? { title: titleParts.title } : {}),
+          },
+        };
+      }
+      failure = { reason: "unusable_reply" };
+      variant++;
+    }
+    return fail();
+  } catch (e) {
+    failure = classify(e);
+    return fail();
   }
 }
