@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useRouter } from "expo-router";
-import { AccessibilityInfo, Animated, Platform, Pressable, type PressableInstance, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
-import { type Manifestation, newestFirst } from "@/lib/library/model";
+import {
+  AccessibilityInfo,
+  Animated,
+  Platform,
+  PanResponder,
+  Pressable,
+  type PressableInstance,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
 import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
@@ -12,6 +23,7 @@ import { LOOP_GAP_MS } from "../../src/player/loop";
 import { planSession } from "@/lib/session/planSession";
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
+import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
 import { Button } from "../../src/ui/Button";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
@@ -52,16 +64,34 @@ function PlayingDot({ paused }: { paused: boolean }) {
   return <Animated.View accessible={false} style={[s.dot, !paused && !reducedMotion && s.dotGlow, { opacity }]} />;
 }
 
-// Everything saved on this device, newest first. Playlists and account sync come in Phase 2.
+/** Three-bar drag handle. Transparent hit area ensures the full handle region responds to touch. */
+function DragHandle({ panHandlers }: { panHandlers: object }) {
+  return (
+    <View
+      {...panHandlers}
+      style={s.handle}
+      accessibilityLabel="Drag to reorder"
+      accessible={false}
+    >
+      <View style={s.bar} />
+      <View style={s.bar} />
+      <View style={s.bar} />
+    </View>
+  );
+}
+
+const ROW_HEIGHT = 72; // approximate row height in px; used for insertion-point calculation
+
+// Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
   const { lib, ready, error, reload } = useLibrary();
   const router = useRouter();
-  const items = newestFirst(lib.manifestations);
   const np = useNowPlaying();
   const bell = useBell();
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
+  const [savedOrder, setSavedOrder] = useState<string[]>([]);
   useEffect(() => {
     void sessionStore.readMode().then((m) => {
       setSessionMode(m);
@@ -70,10 +100,64 @@ export default function LibraryScreen() {
         else if (m === "time") setSessionTarget(t);
       });
     });
+    void readOrder(kv).then(setSavedOrder);
   }, []);
+
+  // Derive display order from library + persisted order
+  const allItems = applyOrder(lib.manifestations, savedOrder);
+  const items = allItems; // show all items; dragging reorders; link navigates
+  const recordings = items.filter((m) => m.hasAudio);
+
+  // Drag state
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [insertIndex, setInsertIndex] = useState<number | null>(null);
+  const dragOffset = useRef(new Animated.Value(0)).current;
+  const isDraggingRef = useRef(false);
+  const startYRef = useRef(0);
+  const latestDyRef = useRef(0);
+
+  const makePanResponder = (index: number) =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        isDraggingRef.current = true;
+        setDragIndex(index);
+        setInsertIndex(index);
+        dragOffset.setValue(0);
+        startYRef.current = 0;
+      },
+      onPanResponderMove: (_, gesture) => {
+        dragOffset.setValue(gesture.dy);
+        latestDyRef.current = gesture.dy;
+        const newInsert = Math.max(0, Math.min(items.length - 1, Math.round(index + gesture.dy / ROW_HEIGHT)));
+        setInsertIndex(newInsert);
+      },
+      onPanResponderRelease: () => {
+        const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDyRef.current / ROW_HEIGHT)));
+        isDraggingRef.current = false;
+        setDragIndex(null);
+        setInsertIndex(null);
+        dragOffset.setValue(0);
+        latestDyRef.current = 0;
+        if (to !== index) {
+          const next = reorder(items, index, to);
+          const ids = next.map((m) => m.id);
+          setSavedOrder(ids);
+          void writeOrder(kv, ids).then(() => playAll.reset());
+        }
+      },
+      onPanResponderTerminate: () => {
+        isDraggingRef.current = false;
+        setDragIndex(null);
+        setInsertIndex(null);
+        dragOffset.setValue(0);
+        latestDyRef.current = 0;
+      },
+    });
+
   // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
-  const recordings = items.filter((m) => m.hasAudio);
   // Copy the recordings ahead, and again when the Library changes, so Play all starts straight from the tap.
   const key = recordings.map((m) => `${m.id}:${m.updatedAt}`).join(",");
   // Play waits for the copies, so it starts inside the tap: on the web a wait after the tap loses its permission to play.
@@ -94,13 +178,12 @@ export default function LibraryScreen() {
   // Scroll the playing row into view (#204).
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
-  const isDragging = useRef(false);
   const playingId = playingItemId(np, items, (i) => playAll.idAtClipIndex(i));
   const prevPlayingId = useRef<string | null>(null);
   useEffect(() => {
     if (playingId === prevPlayingId.current) return;
     prevPlayingId.current = playingId;
-    if (!playingId || isDragging.current) return;
+    if (!playingId || isDraggingRef.current) return;
     const row = rowRefs.current.get(playingId);
     const sv = scrollRef.current;
     if (!row || !sv) return;
@@ -140,10 +223,10 @@ export default function LibraryScreen() {
     <Screen
       title="My manifestations"
       scrollRef={scrollRef}
-      onScrollBeginDrag={() => { isDragging.current = true; }}
-      onScrollEndDrag={() => { isDragging.current = false; }}
+      onScrollBeginDrag={() => { isDraggingRef.current = true; }}
+      onScrollEndDrag={() => { isDraggingRef.current = false; }}
     >
-      <Text style={type.muted}>Everything you have saved, newest first. Saved on this device only.</Text>
+      <Text style={type.muted}>Everything you have saved, newest first. Drag ☰ to reorder. Saved on this device only.</Text>
       {recordings.length > 0 ? (
         <View style={s.card}>
           {st === "idle" ? (
@@ -154,7 +237,7 @@ export default function LibraryScreen() {
                 disabled={!copied}
                 onPress={() => void nowPlaying.play(playJob)}
               />
-              {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording, newest first, and starts again after the last.</Text>}
+              {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording in the order shown, and starts again after the last.</Text>}
               <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
             </>
           ) : st === "preparing" ? (
@@ -192,29 +275,81 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View accessibilityRole="list" style={s.list}>
-          {items.map((m) => {
+          {items.map((m, index) => {
             const isPlaying = playingId === m.id;
             const isPaused = isPlaying && np.status === "stopped-mid";
+            const isDragged = dragIndex === index;
+            const isInsertTarget = insertIndex !== null && dragIndex !== null && insertIndex === index && dragIndex !== index;
+
+            const panResponder = makePanResponder(index);
+
+            const moveUp = () => {
+              if (index === 0) return;
+              const next = reorder(items, index, index - 1);
+              const ids = next.map((m) => m.id);
+              setSavedOrder(ids);
+              void writeOrder(kv, ids).then(() => playAll.reset());
+            };
+            const moveDown = () => {
+              if (index === items.length - 1) return;
+              const next = reorder(items, index, index + 1);
+              const ids = next.map((m) => m.id);
+              setSavedOrder(ids);
+              void writeOrder(kv, ids).then(() => playAll.reset());
+            };
+
             return (
-              <Link key={m.id} href={`/library/${m.id}`} asChild>
-                <Pressable
-                  ref={(r) => { rowRefs.current.set(m.id, r); }}
-                  accessibilityRole="link"
-                  accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
-                  accessibilityState={{ selected: isPlaying }}
-                  style={[s.row, isPlaying && s.rowPlaying]}
-                >
-                  <View style={s.rowInner}>
-                    <View style={s.dotSlot}>
-                      {isPlaying && <PlayingDot paused={isPaused} />}
+              <View key={m.id} style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
+                {isDragged ? (
+                  <Animated.View
+                    style={[
+                      s.row,
+                      s.rowLifted,
+                      { transform: [{ translateY: dragOffset }] },
+                    ]}
+                  >
+                    <View style={s.rowInner}>
+                      <View style={s.dotSlot}>
+                        {isPlaying && <PlayingDot paused={isPaused} />}
+                      </View>
+                      <View style={s.rowText}>
+                        <Text style={type.body}>{displayTitle(m.title)}</Text>
+                        <Text style={type.muted}>{itemMeta(m)}</Text>
+                      </View>
+                      <DragHandle panHandlers={panResponder.panHandlers} />
                     </View>
-                    <View style={s.rowText}>
-                      <Text style={type.body}>{displayTitle(m.title)}</Text>
-                      <Text style={type.muted}>{itemMeta(m)}</Text>
-                    </View>
-                  </View>
-                </Pressable>
-              </Link>
+                  </Animated.View>
+                ) : (
+                  <Link href={`/library/${m.id}`} asChild>
+                    <Pressable
+                      ref={(r) => { rowRefs.current.set(m.id, r); }}
+                      accessibilityRole="link"
+                      accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
+                      accessibilityState={{ selected: isPlaying }}
+                      accessibilityActions={[
+                        { name: "moveUp", label: "Move up" },
+                        { name: "moveDown", label: "Move down" },
+                      ]}
+                      onAccessibilityAction={(e) => {
+                        if (e.nativeEvent.actionName === "moveUp") moveUp();
+                        else if (e.nativeEvent.actionName === "moveDown") moveDown();
+                      }}
+                      style={[s.row, isPlaying && s.rowPlaying]}
+                    >
+                      <View style={s.rowInner}>
+                        <View style={s.dotSlot}>
+                          {isPlaying && <PlayingDot paused={isPaused} />}
+                        </View>
+                        <View style={s.rowText}>
+                          <Text style={type.body}>{displayTitle(m.title)}</Text>
+                          <Text style={type.muted}>{itemMeta(m)}</Text>
+                        </View>
+                        <DragHandle panHandlers={panResponder.panHandlers} />
+                      </View>
+                    </Pressable>
+                  </Link>
+                )}
+              </View>
             );
           })}
         </View>
@@ -226,12 +361,17 @@ export default function LibraryScreen() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
+  rowWrap: { borderRadius: radius.md },
   row: { padding: space.md, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
   // Accent outline + low-alpha tint; white text contrast on this bg is well above 4.5:1 (#204).
   rowPlaying: { borderColor: colors.accent, backgroundColor: "rgba(16, 93, 251, 0.12)" },
-  rowInner: { flexDirection: "row", alignItems: "flex-start" },
-  dotSlot: { width: 20, paddingTop: 7, alignItems: "center" },
+  rowLifted: { borderColor: colors.accent, opacity: 0.85, elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
+  insertTarget: { borderTopWidth: 2, borderTopColor: colors.accent },
+  rowInner: { flexDirection: "row", alignItems: "center" },
+  dotSlot: { width: 20, paddingTop: 0, alignItems: "center" },
   rowText: { flex: 1, gap: 2 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
+  handle: { width: 36, height: 36, alignItems: "center", justifyContent: "center", gap: 4, padding: 8 },
+  bar: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.muted },
 });

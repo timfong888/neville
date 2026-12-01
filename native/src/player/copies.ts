@@ -1,8 +1,9 @@
 // Copies of recordings for the Player and the Library loop (#157): the library may free its addresses at
 // any time, so a session plays its own copy. Made one at a time, so a late copy never replaces a newer one.
-import { newestFirst } from "@/lib/library/model";
 import { audio } from "../seams/audio";
+import { kv } from "../seams/kv";
 import { library } from "../seams/library";
+import { applyOrder, readOrder } from "./playlistOrder";
 import type { LoopItem } from "./loop";
 
 let copying: Promise<unknown> = Promise.resolve();
@@ -13,10 +14,11 @@ export const inOrder = <T,>(fn: () => Promise<T>): Promise<T> => {
   return (copying = next.catch(() => {})), next;
 };
 
-/** Every saved recording in the Library's order (newest first), each copied once. `me` is already copied. */
+/** Every saved recording in the user's chosen order (custom or newest-first), each copied once. `me` is already copied. */
 export async function libraryRecordings(gone: () => boolean, me?: LoopItem<string>): Promise<LoopItem<string>[]> {
   const out: LoopItem<string>[] = [];
-  for (const m of newestFirst((await library.load()).manifestations)) {
+  const [{ manifestations }, savedOrder] = await Promise.all([library.load(), readOrder(kv)]);
+  for (const m of applyOrder(manifestations, savedOrder)) {
     if (!m.hasAudio || gone()) continue;
     const src =
       me && m.id === me.id
