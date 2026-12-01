@@ -21,8 +21,13 @@ DRY_RUN="${DRY_RUN:-true}"; DRY_RUN="${DRY_RUN,,}"
 API="${NEON_API_BASE:-https://console.neon.tech/api/v2}/projects/${NEON_PROJECT_ID}"
 PREFIX="preview/"
 ISSUE_TITLE="Neon branch count near the limit"
+NEON_EVICT_AT="${NEON_EVICT_AT:-8}"      # evict when branch count >= this
+NEON_EVICT_TO="${NEON_EVICT_TO:-6}"      # evict down to this count
+NEON_IDLE_HOURS="${NEON_IDLE_HOURS:-24}" # idle rule: hours without a push
+NEON_METRIC_FILE="${NEON_METRIC_FILE:-/tmp/neon-evictions-$(date -u +%Y-%m-%d).log}"
 failures=0
-removed=0   # branches deleted, or that would be deleted in a dry run (for the branch-count report)
+removed=0    # branches deleted, or that would be deleted in a dry run (for the branch-count report)
+evictions=0  # branches removed by the eviction pass this run
 
 neon() { # neon METHOD PATH
   curl -fsS -X "$1" -H "Authorization: Bearer ${NEON_API_KEY}" -H "Accept: application/json" "${API}$2"
@@ -69,6 +74,46 @@ delete_branch() { # delete_branch <neon-branch-json> <reason>
     404) echo "GONE   $name ($id): already deleted"; removed=$((removed + 1)) ;;
     *)   echo "ERROR  failed to delete $name ($id): HTTP $code"; failures=$((failures + 1)) ;;
   esac
+}
+
+# Hours since the last push to a git ref; non-zero exit when the lookup fails (keep).
+last_push_hours() { # last_push_hours <git-ref>
+  local ref="$1" ts now pushed
+  ts=$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=${ref}&per_page=1" \
+    --jq '.[0].commit.committer.date // empty' 2>/dev/null) || return 1
+  [ -n "$ts" ] || return 1
+  now=$(date -u +%s)
+  pushed=$(date -u -d "$ts" +%s 2>/dev/null) \
+    || pushed=$(python3 -c "import datetime,sys; print(int(datetime.datetime.fromisoformat(sys.argv[1].replace('Z','+00:00')).timestamp()))" "$ts" 2>/dev/null) \
+    || return 1
+  echo $(( (now - pushed) / 3600 ))
+}
+
+# Record one eviction in the per-day metric file; idempotent by branch+hour.
+# Opens a GH alert issue when unique evictions today exceed 15.
+record_eviction_metric() { # record_eviction_metric <branch-name>
+  local branch="$1" date_key hour entry count
+  date_key=$(date -u +%Y-%m-%d)
+  hour=$(date -u +%H)
+  entry="${branch}:${hour}"
+  grep -qxF "$entry" "${NEON_METRIC_FILE}" 2>/dev/null && { echo "METRIC already counted: $entry"; return 0; }
+  echo "$entry" >> "${NEON_METRIC_FILE}"
+  echo "METRIC eviction: $entry"
+  count=$(wc -l < "${NEON_METRIC_FILE}" 2>/dev/null | tr -d ' ') || return 0
+  if [ "${count:-0}" -gt 15 ] && [ -n "${GH_TOKEN:-}" ]; then
+    local alert_title="Neon eviction thrash: ${count} evictions on ${date_key}"
+    local existing
+    existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+      --search "\"Neon eviction thrash\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null) || true
+    if [ -z "${existing:-}" ]; then
+      gh label create needs-human --repo "$GITHUB_REPOSITORY" --color D93F0B \
+        --description "Needs a human decision or action" >/dev/null 2>&1 || true
+      gh issue create --repo "$GITHUB_REPOSITORY" --title "$alert_title" \
+        --body "${count} preview branches evicted today (${date_key}) in Neon project ${NEON_PROJECT_ID}. Consider upgrading the plan or a shared preview branch." \
+        --label needs-human >/dev/null 2>&1 || true
+      echo "ALERT opened: $alert_title"
+    fi
+  fi
 }
 
 # prs <head-ref> <state> -> JSON array of this repo's own PRs (not fork PRs) with that head branch.
@@ -154,6 +199,7 @@ case "${1:-}" in
     echo "Neon preview sweep on ${GITHUB_REPOSITORY} (dry-run=$DRY_RUN)"
     canary || { echo "ERROR default branch ref did not resolve (HTTP 200); deleting nothing"; exit 1; }
     all=$(list_branches) || { echo "ERROR listing Neon branches"; exit 1; }
+    total=$(grep -c . <<<"$all" || true)
     while IFS= read -r json; do
       [ -z "$json" ] && continue
       name=$(jq -r .name <<<"$json")
@@ -162,14 +208,39 @@ case "${1:-}" in
         echo "KEEP   $name (default/primary/protected)"; continue
       fi
       verdict=$(decide "${name#"$PREFIX"}")
+      # Idle rule: delete open-PR branches with no push for >= NEON_IDLE_HOURS
+      if [[ "$verdict" == "keep:open PR on "* ]]; then
+        idle_h=$(last_push_hours "${name#"$PREFIX"}") \
+          && [ "$idle_h" -ge "$NEON_IDLE_HOURS" ] \
+          && verdict="delete:open PR idle ${idle_h}h (>${NEON_IDLE_HOURS}h)" \
+          || true
+      fi
       case "$verdict" in
         delete:*) delete_branch "$json" "${verdict#delete:}" ;;
         *)        echo "KEEP   $name (${verdict#keep:})" ;;
       esac
     done <<<"$all"
+    # Eviction pass: when count is still >= NEON_EVICT_AT after regular sweep,
+    # delete the oldest-pushed preview/ branches (including open-PR ones) until
+    # count <= NEON_EVICT_TO. Never deletes main, tmp/, default/primary/protected.
+    if [ -n "${NEON_BRANCH_LIMIT:-}" ] && [ "$((total - removed))" -ge "$NEON_EVICT_AT" ]; then
+      echo "Evict mode: $((total - removed)) of ${NEON_BRANCH_LIMIT} >= ${NEON_EVICT_AT}; evicting to ${NEON_EVICT_TO}"
+      while IFS= read -r ej; do
+        [ -z "$ej" ] && continue
+        [ "$((total - removed))" -le "$NEON_EVICT_TO" ] && break
+        ename=$(jq -r .name <<<"$ej")
+        delete_branch "$ej" "eviction: $((total - removed)) branches >= ${NEON_EVICT_AT}"
+        evictions=$((evictions + 1))
+        [ "$DRY_RUN" != "true" ] && record_eviction_metric "$ename" || true
+      done < <(jq -cs --arg p "$PREFIX" \
+        '[.[] | select(.name | startswith($p)) |
+          select((.name | ltrimstr($p) | startswith("tmp/")) | not) |
+          select([.default,.primary,.protected] | all(. == false))] |
+         sort_by(.updated_at) | .[]' \
+        <<<"$all")
+    fi
     # Report the branch count after cleanup; warn (issue) at 80% of the limit. Never fails the sweep.
     # A dry run only projects the count, so it never opens an issue.
-    total=$(grep -c . <<<"$all" || true)
     remaining=$((total - removed))
     echo "Neon branches: $total before cleanup, $remaining after (limit ${NEON_BRANCH_LIMIT:-unset})"
     if [ "$DRY_RUN" != "true" ] && [ -n "${NEON_BRANCH_LIMIT:-}" ] && [ -n "${GH_TOKEN:-}" ]; then
