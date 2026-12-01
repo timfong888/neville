@@ -87,7 +87,12 @@ export const audio: AudioSeam = {
         // AT-1: A playing→false that coincides with an index change is a clip join or loop wrap,
         // not a user action. Skip updating the music bed in that case to keep it continuous.
         const isClipTransition = !s.playing && lastIndex !== null && lastIndex !== s.currentIndex;
-        if (!isClipTransition) {
+        // Issue-399: on a looping playlist the native engine emits didJustFinish=true with the
+        // same index when it wraps back to clip 0. The index has NOT changed yet, so
+        // isClipTransition is false, but this is still a wrap event, not a user pause.
+        const isPlaylistWrap = !s.playing && o.loop && Boolean(s.didJustFinish);
+        if (!isClipTransition && !isPlaylistWrap) {
+          if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: s.playing });
           voice = s.playing;
           bed.voice(s.playing);
         }
@@ -119,6 +124,8 @@ export const audio: AudioSeam = {
         if (bed) {
           // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
           const fadeSec = voice === null ? 2 : 0.4;
+          const event = voice === null ? "[music_start]" : "[music_restart]";
+          console.log(event, { sessionId });
           voice = true;
           bed.softVoice(true, fadeSec);
         }
@@ -129,6 +136,7 @@ export const audio: AudioSeam = {
         list.pause();
         if (bed) {
           // AT-2: fade out 400 ms on user Pause.
+          console.log("[music_pause]", { sessionId });
           musicPauses++;
           voice = false;
           bed.softVoice(false, 0.4);
@@ -148,6 +156,7 @@ export const audio: AudioSeam = {
         // AT-4: 1 s fade on Stop (natural end already fades 5 s via bed.fade(5) above).
         // AT-6: log the music-pause count once per session.
         if (bed) {
+          console.log("[music_stop]", { sessionId });
           if (o.music) console.log("[music_pauses_per_session]", { sessionId, count: musicPauses });
           bed.fade(1);
         }
