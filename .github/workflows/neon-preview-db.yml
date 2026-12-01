@@ -1,0 +1,132 @@
+name: Neon per-PR database branch (needs-db)
+# When a PR is labelled 'needs-db', creates a dedicated Neon branch preview/<branch>
+# and sets a Vercel branch-specific DATABASE_URL override so that PR's previews use
+# their own schema-isolated database copy. On unlabel or close, removes the override.
+# Neon branch deletion on close is delegated to neon-preview-cleanup.yml.
+#
+# Part of the Option A "shared preview branch" design — see docs/specs/preview-database.md.
+#
+# Requires secrets: NEON_API_KEY (existing), VERCEL_TOKEN (new), VERCEL_PROJECT_ID (new).
+#
+# ⚠ REVIEW REQUIRED before merge: this workflow holds NEON_API_KEY and VERCEL_TOKEN.
+# See CLAUDE.md: "a workflow that holds a Neon or Vercel token needs the orchestrator's
+# independent review before merge."
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, closed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  NEON_PROJECT_ID: mute-queen-44138923
+  NEON_API: https://console.neon.tech/api/v2
+
+jobs:
+  provision:
+    # Runs when 'needs-db' is added to a PR in this repo (not a fork).
+    if: >
+      github.event.action == 'labeled' &&
+      github.event.label.name == 'needs-db' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Create Neon branch and set Vercel preview DATABASE_URL
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          BRANCH_NAME="preview/${HEAD_REF}"
+          echo "Provisioning Neon branch: ${BRANCH_NAME}"
+
+          # 1. Create Neon branch with a read-write endpoint.
+          #    If the branch already exists (re-label), fall back to listing.
+          set +e
+          branch_resp=$(curl -fsS -X POST \
+            "${NEON_API}/projects/${NEON_PROJECT_ID}/branches" \
+            -H "Authorization: Bearer ${NEON_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"branch\":{\"name\":\"${BRANCH_NAME}\"},\"endpoints\":[{\"type\":\"read_write\"}]}" \
+            2>/tmp/neon_create_err)
+          create_exit=$?
+          set -e
+
+          if [ $create_exit -eq 0 ]; then
+            branch_id=$(echo "$branch_resp" | jq -r '.branch.id')
+            echo "Created branch: ${branch_id}"
+          else
+            echo "Create failed (may already exist); looking up existing branch..."
+            branch_id=$(curl -fsS \
+              "${NEON_API}/projects/${NEON_PROJECT_ID}/branches" \
+              -H "Authorization: Bearer ${NEON_API_KEY}" | \
+              jq -r --arg n "${BRANCH_NAME}" '.branches[] | select(.name == $n) | .id // empty')
+            if [ -z "$branch_id" ]; then
+              echo "ERROR: branch creation failed and branch not found"
+              cat /tmp/neon_create_err >&2
+              exit 1
+            fi
+            echo "Using existing branch: ${branch_id}"
+          fi
+
+          # 2. Get the pooled connection URI for the branch.
+          #    Default Neon role and database; adjust if your project differs.
+          conn_resp=$(curl -fsS \
+            "${NEON_API}/projects/${NEON_PROJECT_ID}/connection_uri?branch_id=${branch_id}&role_name=neondb_owner&database_name=neondb&pooled=true" \
+            -H "Authorization: Bearer ${NEON_API_KEY}")
+          conn_uri=$(echo "$conn_resp" | jq -r '.uri // empty')
+          [ -n "$conn_uri" ] || { echo "ERROR: empty connection URI from Neon"; exit 1; }
+
+          # 3. Set Vercel branch-specific DATABASE_URL for this git branch (upsert).
+          #    This overrides the project-level Preview value only for this branch.
+          echo "Setting Vercel branch env var for ${HEAD_REF}..."
+          curl -fsS -X POST \
+            "https://api.vercel.com/v10/projects/${VERCEL_PROJECT_ID}/env?upsert=true" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"key\":\"DATABASE_URL\",\"value\":\"${conn_uri}\",\"type\":\"encrypted\",\"target\":[\"preview\"],\"gitBranch\":\"${HEAD_REF}\"}" \
+            > /dev/null
+          echo "Vercel branch override set for: ${HEAD_REF}"
+
+  teardown:
+    # Runs when 'needs-db' is removed, or when the PR closes while still labelled.
+    if: >
+      github.event.pull_request.head.repo.full_name == github.repository && (
+        (github.event.action == 'unlabeled' && github.event.label.name == 'needs-db') ||
+        (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'needs-db'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Remove Vercel branch-specific DATABASE_URL override
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+
+          # Find the env var ID for this branch's DATABASE_URL override.
+          HEAD_REF_ENC=$(python3 -c "import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))" "${HEAD_REF}")
+          env_resp=$(curl -fsS \
+            "https://api.vercel.com/v10/projects/${VERCEL_PROJECT_ID}/env?gitBranch=${HEAD_REF_ENC}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}")
+          env_id=$(echo "$env_resp" | jq -r --arg branch "${HEAD_REF}" \
+            '[.envs[] | select(.key == "DATABASE_URL" and .gitBranch == $branch)] | .[0].id // empty')
+
+          if [ -z "$env_id" ]; then
+            echo "No DATABASE_URL branch override found for ${HEAD_REF} — already removed or never set"
+            exit 0
+          fi
+
+          curl -fsS -X DELETE \
+            "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}/env/${env_id}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            > /dev/null
+          echo "Removed Vercel DATABASE_URL override for: ${HEAD_REF}"
+          # Note: Neon branch deletion is handled by neon-preview-cleanup.yml on PR close.

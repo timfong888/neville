@@ -19,6 +19,7 @@ describe("decide", () => {
     expect(decide({ vercelEnv: "staging", files: ["native/a.ts"] }).skip).toBe(false);
   });
   it("native-only preview skips", () => expect(preview(["native/app/index.tsx", "native/package.json"])).toBe(true));
+  it("ios-shell-only preview skips", () => expect(preview(["ios-shell/App.js", "ios-shell/package.json"])).toBe(true));
   it("docs, evals, .github and markdown-only previews skip", () => {
     expect(preview(["docs/specs/x.png"])).toBe(true);
     expect(preview(["evals/a.ts"])).toBe(true);
