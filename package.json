@@ -21,7 +21,7 @@
     "@better-auth/expo": "^1.7.27",
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.11.4",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.28",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.1",
