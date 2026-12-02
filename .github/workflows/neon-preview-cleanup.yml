@@ -7,7 +7,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
