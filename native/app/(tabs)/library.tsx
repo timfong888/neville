@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useRouter } from "expo-router";
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
-  Platform,
   PanResponder,
+  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -210,7 +211,14 @@ export default function LibraryScreen() {
       }
       // time mode (issue 398): stop at the last recording whose cumulative time < limitSec.
       const p = await playAll.jobFixed(sessionTarget * 60).prepare();
-      return p ? { ...p, music: MUSIC_ENABLED } : null;
+      if (!p) return null;
+      if (p.warn) {
+        Alert.alert(
+          "Recording longer than your time limit",
+          "Your first recording is longer than your chosen time, so it will play in full.",
+        );
+      }
+      return { ...p, music: MUSIC_ENABLED };
     },
   };
   const st = now.status;
