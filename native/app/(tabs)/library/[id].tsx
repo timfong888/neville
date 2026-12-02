@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Pressable, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -9,7 +9,6 @@ import { lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
-import { CopyCode } from "../../../src/ui/CopyCode";
 import { library } from "../../../src/seams/library";
 import { audio } from "../../../src/seams/audio";
 import { kv } from "../../../src/seams/kv";
@@ -348,10 +347,10 @@ export default function LibraryDetail() {
             {rrState.failCode ? <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text> : null}
             {rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}
             {(rrState.supportCode ?? rrState.attemptId) ? (
-              <CopyCode
-                code={rrState.supportCode ?? codeRef(rrState.attemptId!)}
-                text={copyLine(rrState.attemptId ?? rrState.supportCode ?? "")}
-              />
+              <View style={s.acts}>
+                <Text style={[type.muted, { fontSize: 12 }]}>Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}</Text>
+                <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
+              </View>
             ) : null}
             {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={startEdit} />}
           </>
