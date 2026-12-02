@@ -151,6 +151,8 @@ export default function LibraryDetail() {
   const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
+  // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
+  const playlistActive = inPlaylist && playAll.idAtClipIndex(np.index) === m.id && (np.status === "playing" || np.status === "stopped-mid");
   const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
@@ -285,20 +287,20 @@ export default function LibraryDetail() {
   const hero = (
     <View style={s.hero}>
       <View style={s.titleRow}>
-        {active ? <View style={s.dot} /> : null}
+        {active || playlistActive ? <View style={s.dot} /> : null}
         <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
       </View>
       <Text style={type.muted} numberOfLines={1}>
         {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : ` · Saved ${new Date(m.createdAt).toLocaleDateString()}`}
       </Text>
       <View style={s.progress}>
-        <View style={[s.progressFill, { width: `${Math.round((mine ? np.progress : 0) * 100)}%` as `${number}%` }]} />
+        <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
       </View>
       {/* Script focus frame — only while playing (AT-6) */}
       {currentLine !== null ? <CurrentLinePanel line={m.lines[currentLine] ?? ""} /> : null}
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
-        inPlaylist && active ? (
+        playlistActive ? (
           <View style={s.transport}>
             <Pressable style={s.skipBtn} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
               <Text style={s.chipText}>⏮</Text>
