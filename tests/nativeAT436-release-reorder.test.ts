@@ -15,6 +15,8 @@
 // AT-3: drag to same position is a no-op.
 // AT-4: order persists across a simulated reload (readOrder after writeOrder).
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { applyOrder, reorder, readOrder, writeOrder } from "@/native/src/player/playlistOrder";
 import type { KV } from "@/native/src/seams/kv.types";
@@ -105,5 +107,38 @@ describe("AT-436: release-reorder", () => {
     const reloaded = await readOrder(kv);
     const displayed = applyOrder(items, reloaded);
     expect(displayed.map((x) => x.id)).toEqual(["item-3", "item-1", "item-2"]);
+  });
+
+  it("AT-5: structural — DragHandle is outside the isDragged ternary, Animated.View is the unconditional outer container", () => {
+    // Regression guard for the outer-container bug in issue #436.
+    // Old code toggled the entire row between Animated.View (dragging) and Link/Pressable
+    // (rest) via {isDragged ? ...}. When isDragged changed, React Native unmounted DragHandle's
+    // native node, terminating the gesture responder. The fix always renders Animated.View as
+    // the outer container and only toggles the text area, keeping DragHandle mounted throughout.
+    //
+    // Guard 1 catches duplicated DragHandle across both branches (old code).
+    // Guard 2 catches Animated.View moved inside the isDragged branch (old code).
+    // Both guards pass only when DragHandle is a sibling after the closed ternary.
+
+    const src = readFileSync(
+      fileURLToPath(new URL("../native/app/(tabs)/library.tsx", import.meta.url)),
+      "utf-8",
+    );
+
+    // Guard 1: exactly one <DragHandle invocation.
+    // The buggy code duplicated it inside each branch of the isDragged ternary.
+    const dragHandleCount = (src.match(/<DragHandle/g) ?? []).length;
+    expect(dragHandleCount).toBe(1);
+
+    // Guard 2: <Animated.View appears as the outer wrapper BEFORE {isDragged ?,
+    // not inside it. In the buggy code, <Animated.View was the first branch of isDragged ?,
+    // so its last occurrence before <DragHandle came AFTER {isDragged ?.
+    const dragIdx = src.indexOf("<DragHandle");
+    const animIdx = src.lastIndexOf("<Animated.View", dragIdx);
+    const condIdx = src.lastIndexOf("{isDragged ?", dragIdx);
+    expect(animIdx).toBeGreaterThan(0); // sanity: outer Animated.View exists
+    expect(condIdx).toBeGreaterThan(0); // sanity: isDragged ternary exists
+    // Animated.View must precede the ternary (outer wrapper, not a branch of it).
+    expect(animIdx).toBeLessThan(condIdx);
   });
 });
