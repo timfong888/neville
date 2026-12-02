@@ -106,7 +106,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
             const item = p.at(k % M * 2); // map to pass-local at() result for title
             return { title: item.title, position: k + 1, total: count };
           };
-          return { clips, loop: false, at, warn };
+          return { clips, loop: false, at, warn, music: d.music };
         },
       };
     },

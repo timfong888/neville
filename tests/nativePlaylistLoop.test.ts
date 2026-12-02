@@ -275,6 +275,19 @@ describe("Play all on loop, as a job (#157)", () => {
     const prepared = await p.jobFrom(null).prepare();
     expect(prepared?.music).toBeUndefined();
   });
+
+  it("jobFixed fixed-time result also carries music: true (#434 P3)", async () => {
+    // Uses duration so the fixed-time code path is taken (not the loop fallback).
+    const pa = makePlayAll({
+      save: async (name) => `file:${name}`,
+      load: async () => items,
+      bell: async () => false,
+      music: true,
+      duration: async () => 60,
+    });
+    const prepared = await pa.jobFixed(999).prepare();
+    expect(prepared?.music).toBe(true); // FAILS without fix (fixed-time path drops music)
+  });
 });
 
 describe("the Library's recordings", () => {
