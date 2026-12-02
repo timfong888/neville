@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
-import { createAccess, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
+import { createAccess, createButtonProps, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../src/accountStore";
 import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
 import { loadProfileName, useFirstName } from "../../src/profileNameStore";
@@ -78,7 +78,7 @@ export default function Wish() {
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button label="Create my manifestation" disabled={!c.want.trim() || checking} onPress={go} />
+            <Button {...createButtonProps(c.want, checking, c.making)} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }
