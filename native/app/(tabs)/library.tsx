@@ -257,7 +257,15 @@ export default function LibraryScreen() {
                       accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
                       accessibilityState={{ selected: sessionMode === m }}
                       style={[s.chip, sessionMode === m && s.chipOn]}
-                      onPress={() => { setSessionMode(m); void sessionStore.writeMode(m); }}
+                      onPress={() => {
+                        setSessionMode(m);
+                        void sessionStore.writeMode(m);
+                        // Write the new mode's current in-memory target so readTarget(m) on the
+                        // next launch returns a value that is valid for m, not a stale value from
+                        // the previous mode (loops and time share one key).
+                        if (m === "loops") void sessionStore.writeTarget(sessionLoops);
+                        else if (m === "time") void sessionStore.writeTarget(sessionTarget);
+                      }}
                     >
                       <Text style={s.chipText}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
                     </Pressable>
