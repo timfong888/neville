@@ -1,0 +1,43 @@
+{
+  "_comment": "6-shot storyboard for iPhone 6.9-inch (1320x2868, iPhone 16 Pro Max). Captions from docs/specs/store-research.md §4. First 2 carry the core mechanic pitch.",
+  "device": "iPhone 16 Pro Max",
+  "size": { "width": 1320, "height": 2868 },
+  "shots": [
+    {
+      "id": "01-create",
+      "lines": ["Type a wish.", "Hear it as already yours."],
+      "screen": "Create tab — wish input, example text visible",
+      "note": "Lead with the unique mechanic. No feature list."
+    },
+    {
+      "id": "02-recording",
+      "lines": ["Your words,", "in a voice you choose."],
+      "screen": "Recording screen — waveform playing, script line highlighted",
+      "note": "Audio differentiator, voice choice visible."
+    },
+    {
+      "id": "03-library",
+      "lines": ["Save them.", "Play them on loop."],
+      "screen": "Library tab — 3 saved items, Play all button",
+      "note": "Habit and retention angle."
+    },
+    {
+      "id": "04-voices",
+      "lines": ["Choose the voice", "you hear yourself in."],
+      "screen": "Settings — voice list with Play sample buttons",
+      "note": "Voice selection is a key differentiator."
+    },
+    {
+      "id": "05-morning",
+      "lines": ["Morning routine.", "One tap."],
+      "screen": "Library — Play all in progress, playing dot on first item",
+      "note": "Use-case framing."
+    },
+    {
+      "id": "06-onboarding",
+      "lines": ["Type a wish.", "Done in seconds."],
+      "screen": "Create tab with onboarding tip visible",
+      "note": "Shows first-run experience."
+    }
+  ]
+}
