@@ -40,7 +40,12 @@ export function fixedTimeStop(
   let cumulative = firstDur;
   let count = 1;
 
-  for (let i = 1; i <= 10_000; i++) {
+  // Derive a safe upper bound: the shortest recording can fit at most
+  // ceil(limitSec / minDur) times within the limit, so the loop is finite.
+  const minDur = Math.min(...durations);
+  const safeCap = Math.ceil(limitSec / minDur) + 1;
+
+  for (let i = 1; i <= safeCap; i++) {
     // The next candidate: gap before it + its own duration
     const next = cumulative + gapSec + dur(i);
     // Strictly less than: equal means "would end exactly at the limit" → do not start.
