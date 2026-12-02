@@ -38,7 +38,11 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       const gapSec = LOOP_GAP_MS / 1000;
       // Each item is followed by a gap (including the last, before looping back).
       durationSec = durs.reduce((s, v) => s + v, 0) + items.length * gapSec;
-      itemDurations = durs;
+      // Only publish durations when every measurement is valid; a zero from a failed read
+      // (AudioSeam.duration returns 0 rather than rejecting) must not reach fixedTimeStop.
+      if (durs.every((v) => v > 0 && isFinite(v))) {
+        itemDurations = durs;
+      }
     }
     return { clips: q.clips, loop: true, at, durationSec, itemDurations };
   };
@@ -91,9 +95,6 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           }
           const gapSec = LOOP_GAP_MS / 1000;
           const { count, warn } = fixedTimeStop(p.itemDurations, gapSec, limitSec);
-          if (warn) {
-            console.warn("[fixed_time_first_exceeds_limit]", { duration: p.itemDurations[0], limitSec });
-          }
           const M = p.itemDurations.length; // recordings per pass
           // Build clips for `count` recordings. Each pass is p.clips = [r0,gap,r1,gap,...,rM-1,gap].
           // Extending and slicing to 2*count-1 gives: [r0,gap,r1,gap,...,r_{count-1}] — no trailing gap.
@@ -105,7 +106,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
             const item = p.at(k % M * 2); // map to pass-local at() result for title
             return { title: item.title, position: k + 1, total: count };
           };
-          return { clips, loop: false, at };
+          return { clips, loop: false, at, warn };
         },
       };
     },
