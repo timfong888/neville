@@ -146,3 +146,7 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Native tests
         run: npx vitest run --project native
+      - if: steps.scope.outputs.run == 'true'
+        name: Web export (verify native/ builds for web)
+        run: npx expo export --platform web
+        working-directory: native
