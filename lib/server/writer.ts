@@ -13,6 +13,7 @@ import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/mode
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
+import { generateIAmTitle } from "@/lib/server/titleWriter";
 
 type Catalog = { at: number; ids: Set<string> };
 let catalog: Catalog | null = null;
@@ -113,6 +114,27 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     }
     return { lines: neutralScript(opts.name), source: "template", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN };
   };
+  // Adds an "I AM..." title to a finished model script after the name pass.
+  // Falls back to a built-in clause if the title call fails or returns bad output.
+  const addIAmTitle = async (s: Script): Promise<Script> => {
+    const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
+    if (!titleModel) return s;
+    const { title, costUsd: titleCost } = await generateIAmTitle({
+      key: opts.key,
+      lines: s.lines,
+      model: titleModel,
+      attemptId: opts.attemptId,
+    });
+    const addedCost = titleCost != null && titleCost > 0 ? titleCost : null;
+    return {
+      ...s,
+      title,
+      costUsd: s.costUsd != null
+        ? (s.costUsd + (addedCost ?? 0))
+        : addedCost,
+    };
+  };
+  const finalizeScript = async (s: Script): Promise<Script> => addIAmTitle(await withNamePass(s));
   // A romantic or sexual wish about someone under 18 is never sent to a model (#170).
   // Relaxed accounts use the narrower MINOR_CLEAR list; the check is never fully off.
   const withheld = opts.relaxed ? wishSexualisesMinorRelaxed(opts.want) : (wishSexualisesMinor(opts.want) || wishSexualisesFamilyRole(opts.want));
@@ -239,9 +261,8 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           model,
           costUsd: priced ? cost : null,
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
-          ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
-        if (vr.pass) return withNamePass(result);
+        if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
           // First content-valid script failed vividness; retry once with reasons.
           vividCandidate = result;
@@ -254,12 +275,12 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         }
         // Second attempt also failed; return the script with fewer issues.
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return withNamePass(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
+        return finalizeScript(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
       }
       failure = { reason: "unusable_reply", status: res.status };
       variant++;
     }
-    if (vividCandidate) return withNamePass(vividCandidate);
+    if (vividCandidate) return finalizeScript(vividCandidate);
     return template();
   } catch (e) {
     // The abort signal stays live while the body is read, so a timeout can surface here too.
@@ -372,7 +393,19 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: Date.now() - tryStart }));
-        const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleParts?.title ? { title: titleParts.title } : {}) };
+        const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
+          ?? (limits as unknown as { titleModel?: string }).titleModel;
+        let titleForScript: string | undefined;
+        if (adultTitleModel) {
+          const { title: t } = await generateIAmTitle({
+            key: opts.key,
+            lines,
+            model: adultTitleModel,
+            attemptId: opts.attemptId,
+          });
+          titleForScript = t;
+        }
+        const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
         return { ok: true, script };
       }
       failure = { reason: "unusable_reply", status: res.status };
