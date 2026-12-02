@@ -18,6 +18,7 @@ function fakeKv() {
   return {
     get: async (k: string) => store.get(k) ?? null,
     set: async (k: string, v: string) => { store.set(k, v); return true; },
+    remove: async (k: string) => { store.delete(k); },
   };
 }
 
