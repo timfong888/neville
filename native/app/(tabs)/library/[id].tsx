@@ -156,11 +156,11 @@ export default function LibraryDetail() {
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
 
-  if (mine && active) {
+  if ((mine && active) || playlistActive) {
     const l = lineForProgress(np.index, np.progress, starts);
     if (l !== null) lastLineRef.current = l;
   }
-  const currentLine: number | null = mine && active ? lastLineRef.current : null;
+  const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   const plan = (() => {
     const v = voice.current;
@@ -216,10 +216,12 @@ export default function LibraryDetail() {
     });
   };
 
-  const skipToNext = () => { if (nextItemId) void nowPlaying.play(playAll.jobFrom(nextItemId)); };
+  // jobFrom(id) starts the queue from the item AFTER id; pass m.id to land on the next item.
+  const skipToNext = () => { void nowPlaying.play(playAll.jobFrom(m.id)); };
   const skipToPrev = () => {
-    const beforeId = playAll.idAtClipIndex(Math.max(0, np.index - 2));
-    void nowPlaying.play(playAll.jobFrom(beforeId ?? null));
+    // Start from the item two positions back so jobFrom lands on the item immediately before this one.
+    const twoBeforeId = np.index >= 4 ? (playAll.idAtClipIndex(np.index - 4) ?? null) : null;
+    void nowPlaying.play(playAll.jobFrom(twoBeforeId));
   };
 
   // ─── Edit helpers ──────────────────────────────────────────────────────────
