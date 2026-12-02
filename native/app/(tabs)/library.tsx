@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useFocusEffect, useRouter } from "expo-router";
 import {
   AccessibilityInfo,
   Alert,
@@ -91,16 +91,18 @@ export default function LibraryScreen() {
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
-  useEffect(() => {
-    void sessionStore.readMode().then((m) => {
-      setSessionMode(m);
-      void sessionStore.readTarget(m).then((t) => {
-        if (m === "loops") setSessionLoops(t);
-        else if (m === "time") setSessionTarget(t);
+  useFocusEffect(
+    useCallback(() => {
+      void sessionStore.readMode().then((m) => {
+        setSessionMode(m);
+        void sessionStore.readTarget(m).then((t) => {
+          if (m === "loops") setSessionLoops(t);
+          else if (m === "time") setSessionTarget(t);
+        });
       });
-    });
-    void readOrder(kv).then(setSavedOrder);
-  }, []);
+      void readOrder(kv).then(setSavedOrder);
+    }, []),
+  );
 
   // Derive display order from library + persisted order
   const allItems = applyOrder(lib.manifestations, savedOrder);
@@ -247,6 +249,31 @@ export default function LibraryScreen() {
                 onPress={() => void nowPlaying.play(playJob)}
               />
               {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording in the order shown, and starts again after the last.</Text>}
+            </>
+          ) : st === "preparing" ? (
+            <Text style={type.body} accessibilityLiveRegion="polite">Getting your playlist ready…</Text>
+          ) : (
+            <>
+              <Text style={type.body} accessibilityLiveRegion="polite">
+                {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
+              </Text>
+              {!now.loop && now.total > 0 && now.position === now.total ? (
+                <Text style={type.muted}>Stops after this one</Text>
+              ) : null}
+              <View style={s.row}>
+                {st === "stopped-mid" ? (
+                  <>
+                    <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
+                    <Button label="Start over" onPress={() => nowPlaying.stop()} />
+                  </>
+                ) : (
+                  <Button label="Stop" onPress={() => nowPlaying.pause()} />
+                )}
+              </View>
+            </>
+          )}
+          {st !== "preparing" && (
+            <>
               <View>
                 <Text style={type.muted}>Session length</Text>
                 <View style={s.optRow}>
@@ -300,28 +327,6 @@ export default function LibraryScreen() {
                       </Pressable>
                     ))}
                   </View>
-                )}
-              </View>
-              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
-            </>
-          ) : st === "preparing" ? (
-            <Text style={type.body} accessibilityLiveRegion="polite">Getting your playlist ready…</Text>
-          ) : (
-            <>
-              <Text style={type.body} accessibilityLiveRegion="polite">
-                {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
-              </Text>
-              {!now.loop && now.total > 0 && now.position === now.total ? (
-                <Text style={type.muted}>Stops after this one</Text>
-              ) : null}
-              <View style={s.row}>
-                {st === "stopped-mid" ? (
-                  <>
-                    <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
-                    <Button label="Start over" onPress={() => nowPlaying.stop()} />
-                  </>
-                ) : (
-                  <Button label="Stop" onPress={() => nowPlaying.pause()} />
                 )}
               </View>
               <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
