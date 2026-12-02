@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useRouter } from "expo-router";
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
-  Platform,
   PanResponder,
+  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -19,8 +20,6 @@ import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
-import { LOOP_GAP_MS } from "../../src/player/loop";
-import { planSession } from "@/lib/session/planSession";
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
@@ -199,23 +198,27 @@ export default function LibraryScreen() {
   const playJob = {
     ...playAll.job,
     prepare: async () => {
-      const p = await playAll.job.prepare();
-      if (!p) return null;
-      if (sessionMode === "until-stopped") return { ...p, music: MUSIC_ENABLED };
+      if (sessionMode === "until-stopped") {
+        const p = await playAll.job.prepare();
+        return p ? { ...p, music: MUSIC_ENABLED } : null;
+      }
       if (sessionMode === "loops") {
+        const p = await playAll.job.prepare();
+        if (!p) return null;
         const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
         return { clips, loop: false, music: MUSIC_ENABLED, at: p.at };
       }
-      if (p.durationSec && p.durationSec > 0) {
-        const gapSec = LOOP_GAP_MS / 1000;
-        const plan = planSession([p.durationSec], "time", sessionTarget, undefined, gapSec);
-        const loops = plan.loops ?? 1;
-        const allClips = Array.from({ length: loops }, () => p.clips).flat();
-        const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-        return { clips, loop: false, music: MUSIC_ENABLED, at: p.at };
+      // time mode (issue 398): stop at the last recording whose cumulative time < limitSec.
+      const p = await playAll.jobFixed(sessionTarget * 60).prepare();
+      if (!p) return null;
+      if (p.warn) {
+        Alert.alert(
+          "Recording longer than your time limit",
+          "Your first recording is longer than your chosen time, so it will play in full.",
+        );
       }
-      return { ...p, loop: true, music: MUSIC_ENABLED };
+      return { ...p, music: MUSIC_ENABLED };
     },
   };
   const st = now.status;
@@ -247,6 +250,9 @@ export default function LibraryScreen() {
               <Text style={type.body} accessibilityLiveRegion="polite">
                 {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
               </Text>
+              {!now.loop && now.total > 0 && now.position === now.total ? (
+                <Text style={type.muted}>Stops after this one</Text>
+              ) : null}
               <View style={s.row}>
                 {st === "stopped-mid" ? (
                   <>
