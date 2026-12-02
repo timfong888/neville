@@ -173,8 +173,8 @@ export default function Player() {
       ) : (
         <Text style={s.p}>
           {loaded.hasAudio
-            ? "This recording could not be loaded. Go back and open it again."
-            : "No recording is saved with this one, so there is nothing to play yet."}
+            ? "This recording could not be loaded."
+            : "This recording is not on this device."}
         </Text>
       )}
       {active ? (
