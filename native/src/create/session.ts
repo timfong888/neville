@@ -148,20 +148,33 @@ async function generate(variant: number): Promise<void> {
   const capturedPicked = state.picked;
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
-  const chosen = await settings.read();
-  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
-  const voiceId = capturedPicked ?? resolvedVoiceId;
-  const scriptMode = state.scriptMode;
 
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
-    // A 20-second client-side timeout prevents an indefinite hang from leaving the
-    // screen frozen with no feedback. If the fetch is still in flight when the timer
-    // fires, the AbortController cancels it and the catch block builds a failed Made
-    // so the useEffect can navigate to the script screen and show the error.
+    //
+    // The AbortController starts BEFORE settings.read() so a hanging or rejecting
+    // read is also guarded: the abort race rejects the await and the catch block
+    // sets making=false rather than leaving it true forever.
+    //
+    // Timeout is 55 s to match the server's ~52 s voice budget (maxDuration 60 s).
+    // A shorter timeout would race the client against a still-running server request
+    // that has already charged a credit.
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20_000);
+    // Reject with AbortError when the signal fires so Promise.race can cancel
+    // settings.read() — settings does not accept a signal itself.
+    const abortPromise = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => {
+        reject(Object.assign(new Error("The user aborted a request."), { name: "AbortError" }));
+      });
+    });
+    const timeoutId = setTimeout(() => controller.abort(), 55_000);
     try {
+      // Race settings.read() against the abort so a hanging read cannot leave
+      // making=true beyond the watchdog budget.
+      const chosen = await Promise.race([settings.read(), abortPromise]);
+      const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+      const voiceId = capturedPicked ?? resolvedVoiceId;
+      const scriptMode = state.scriptMode;
       const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }), { attemptId, signal: controller.signal });
       clearTimeout(timeoutId);
       if (run !== mine) return;
@@ -185,15 +198,17 @@ async function generate(variant: number): Promise<void> {
         set({ making: false, paywallError: pe });
         return;
       }
-      // Non-paywall error (including client-side AbortError after 20 s): build a "failed" Made
-      // so the useEffect navigates to the script screen and the user sees the error with a retry path.
+      // Non-paywall error (including AbortError after the 55 s watchdog fires):
+      // build a "failed" Made so the useEffect navigates to the script screen.
+      // When the client gives up after 55 s, the server may still be running and
+      // may have already charged a credit — tell the user.
       const isAbort = e instanceof Error && e.name === "AbortError";
       const withReset = (err: ApiError) =>
         err.code === "visitor_full" || err.code === "day_full"
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
       const why = isAbort
-        ? "The recording timed out after 20 seconds."
+        ? "The recording timed out. A credit may have been used."
         : !(e instanceof ApiError) ? "The recording could not be made just now."
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
@@ -215,7 +230,11 @@ async function generate(variant: number): Promise<void> {
     return;
   }
 
-  // Original non-paywall path.
+  // Original non-paywall path: read settings here (the PAYWALL path reads its own copy above).
+  const chosen = await settings.read();
+  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+  const voiceId = capturedPicked ?? resolvedVoiceId;
+  const scriptMode = state.scriptMode;
   const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }, canSpeak(), attemptId);
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;

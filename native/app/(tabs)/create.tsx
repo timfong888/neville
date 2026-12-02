@@ -41,6 +41,14 @@ export default function Wish() {
   useEffect(() => {
     if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
   }, [c.made, router]);
+  // When a 402 arrives before refreshCredits() completes, credits is still null and the
+  // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
+  // so credits loads and the sheet (or a meaningful message) can render.
+  useEffect(() => {
+    if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
+      refreshCredits().catch(() => undefined);
+    }
+  }, [c.paywallError, credits]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
   useFocusEffect(
     useCallback(() => {
