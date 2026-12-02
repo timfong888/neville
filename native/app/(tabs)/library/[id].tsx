@@ -301,15 +301,22 @@ export default function LibraryDetail() {
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
-          <View style={s.transport}>
-            <Pressable style={s.skipBtn} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
-              <Text style={s.chipText}>⏮</Text>
-            </Pressable>
-            <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
-            <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
-              <Text style={s.chipText}>⏭</Text>
-            </Pressable>
-          </View>
+          np.status === "stopped-mid" ? (
+            <View style={s.transport}>
+              <View style={s.transportFlex}><Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} /></View>
+              <Button label="Start over" onPress={() => nowPlaying.stop()} />
+            </View>
+          ) : (
+            <View style={s.transport}>
+              <Pressable style={s.skipBtn} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
+                <Text style={s.chipText}>⏮</Text>
+              </Pressable>
+              <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
+              <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+                <Text style={s.chipText}>⏭</Text>
+              </Pressable>
+            </View>
+          )
         ) : np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
           <View style={s.transport}>
             {np.status === "stopped-mid" ? (
