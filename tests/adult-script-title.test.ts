@@ -24,6 +24,8 @@ vi.mock("@/config/limits.json", () => ({
     vetModels: ["test-vet"],
     adultScriptModels: [MODEL],
     adultTtsFallback: [],
+    titleModel: "test-title/model",
+    adultTitleModel: "test-adult-title/model",
     nameEveryWords: 50,
     nameMin: 5,
     nameMax: 8,
@@ -63,6 +65,14 @@ beforeAll(async () => {
       req.on("data", (d: Buffer) => { body += d.toString(); });
       req.on("end", () => {
         res.setHeader("Content-Type", "application/json");
+        const parsed = JSON.parse(body) as { messages?: Array<{ content?: string }> };
+        const userContent = parsed.messages?.[1]?.content ?? "";
+        // Title calls send plain script text (not JSON); return a valid I AM title.
+        let isJson = false;
+        try { JSON.parse(userContent); isJson = true; } catch {}
+        if (!isJson) {
+          return res.end(JSON.stringify({ choices: [{ message: { content: "I AM CALM AND AT PEACE" } }], usage: { cost: 0.0001 } }));
+        }
         const content = `${GOOD_LINES.join("\n")}\n\nRefrain: You are calm.`;
         res.end(JSON.stringify({ choices: [{ message: { content } }], usage: { cost: 0.001 } }));
       });
@@ -83,8 +93,8 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-describe("AT-2 (305): writeAdultScript extracts belief-style title from model output", () => {
-  it("returns ok:true with title extracted from Title: label", async () => {
+describe("AT-2 (305/397): writeAdultScript title is in I AM format", () => {
+  it("returns ok:true with an I AM format title from the title model", async () => {
     const { writeAdultScript } = await import("@/lib/server/writer");
     const result = await writeAdultScript({
       key: "test",
@@ -95,27 +105,25 @@ describe("AT-2 (305): writeAdultScript extracts belief-style title from model ou
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.script.title).toBe("I am calm");
-      // Title label must not appear in the spoken lines
+      // Title must be in I AM format (issue 397 supersedes the belief-style title from 305)
+      expect(result.script.title).toMatch(/^I AM /);
+      expect(result.script.title).toBe(result.script.title?.toUpperCase());
+      // Title label from script writer must not appear in the spoken lines
       expect(result.script.lines.join(" ")).not.toMatch(/Title:/i);
     }
   });
 
-  it("returns ok:true with no title when model omits Title label", async () => {
+  it("title is always a non-empty string when present", async () => {
     const { writeAdultScript } = await import("@/lib/server/writer");
-    // The mock always returns a Title label — this test demonstrates the absence case
-    // by checking that title is a string when present, not an empty string.
     const result = await writeAdultScript({
       key: "test",
       want: "I want to feel calm",
       name: "Alex",
       variant: 0,
     });
-    if (result.ok) {
-      // title is either a valid string or undefined — never empty
-      if (result.script.title !== undefined) {
-        expect(result.script.title.length).toBeGreaterThan(0);
-      }
+    if (result.ok && result.script.title !== undefined) {
+      expect(result.script.title.length).toBeGreaterThan(0);
+      expect(result.script.title).toMatch(/^I AM /);
     }
   });
 });
