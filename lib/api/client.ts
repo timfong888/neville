@@ -281,8 +281,9 @@ export function createApi(opts: ApiOptions) {
     },
 
     /** A wish in; a script and its recording out. One paid request. */
-    async manifest(req: WishRequest, opts: { attemptId?: string } = {}): Promise<Recording> {
-      return recording(await call("/api/manifest", withAttemptId(json(req), opts.attemptId)));
+    async manifest(req: WishRequest, opts: { attemptId?: string; signal?: AbortSignal } = {}): Promise<Recording> {
+      const { attemptId, signal } = opts;
+      return recording(await call("/api/manifest", { ...withAttemptId(json(req), attemptId), ...(signal ? { signal } : {}) }));
     },
     /** Records an existing script again, in one voice. */
     async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {

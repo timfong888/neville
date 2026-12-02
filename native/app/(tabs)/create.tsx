@@ -59,6 +59,12 @@ export default function Wish() {
   const go = () => {
     if (create() && !PAYWALL_ENABLED) router.push("/create/script");
   };
+  // Retry: clear the paywall error state and re-submit. The user should not have to
+  // scroll past the error to find the Create button — a local Retry is clearer.
+  const retry = () => {
+    clearPaywallError();
+    go();
+  };
 
   return (
     <>
@@ -72,9 +78,21 @@ export default function Wish() {
               <Text style={s.muted}>Sign in to continue recording.</Text>
             ) : null}
             {PAYWALL_ENABLED && c.paywallError?.type === "timeout" ? (
-              <Text style={s.muted}>
-                {c.paywallError.creditReturned ? "Recording timed out. Your credit was returned." : "Recording timed out."}
-              </Text>
+              <>
+                <Text style={s.muted}>
+                  {c.paywallError.creditReturned ? "Recording timed out. Your credit was returned." : "Recording timed out."}
+                </Text>
+                <Button small label="Try again" onPress={retry} />
+              </>
+            ) : null}
+            {/* When credits haven't loaded yet, the PaywallSheet condition below is false and
+                the screen would appear frozen with no feedback. Show a fallback text so the
+                user knows a credit issue blocked the request and can retry once credits load. */}
+            {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
+              <>
+                <Text style={s.muted}>No credits available. {credits === null ? "Checking your balance…" : "Sign in or purchase credits to continue."}</Text>
+                <Button small label="Try again" onPress={retry} />
+              </>
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}

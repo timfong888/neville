@@ -155,8 +155,15 @@ async function generate(variant: number): Promise<void> {
 
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
+    // A 20-second client-side timeout prevents an indefinite hang from leaving the
+    // screen frozen with no feedback. If the fetch is still in flight when the timer
+    // fires, the AbortController cancels it and the catch block builds a failed Made
+    // so the useEffect can navigate to the script screen and show the error.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20_000);
     try {
-      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }), { attemptId });
+      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }), { attemptId, signal: controller.signal });
+      clearTimeout(timeoutId);
       if (run !== mine) return;
       asked = { ...wish, speedStep, cadenceStep };
       const voice = resolveVoice(r.voiceId);
@@ -171,18 +178,24 @@ async function generate(variant: number): Promise<void> {
       };
       set({ making: false, made });
     } catch (e) {
+      clearTimeout(timeoutId);
       if (run !== mine) return;
       const pe = detectPaywallError(e, true);
       if (pe) {
         set({ making: false, paywallError: pe });
         return;
       }
-      // Non-paywall error: build a "failed" Made.
+      // Non-paywall error (including client-side AbortError after 20 s): build a "failed" Made
+      // so the useEffect navigates to the script screen and the user sees the error with a retry path.
+      const isAbort = e instanceof Error && e.name === "AbortError";
       const withReset = (err: ApiError) =>
         err.code === "visitor_full" || err.code === "day_full"
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
-      const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
+      const why = isAbort
+        ? "The recording timed out after 20 seconds."
+        : !(e instanceof ApiError) ? "The recording could not be made just now."
+        : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
       const how = canSpeak() ? "in your device's own voice" : "to read";
       const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;

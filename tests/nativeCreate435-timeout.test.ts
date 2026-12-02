@@ -1,0 +1,142 @@
+// Regression test for issue #435: "Create still produces no manifestation."
+//
+// Root cause: api.manifest had no client-side timeout. With PAYWALL_ENABLED=true,
+// navigation only fires when c.made is set. If the API hangs indefinitely, c.made is
+// never set and the Create screen stays frozen forever with no feedback or retry path.
+//
+// Fix: a 20-second AbortController in generate() aborts the fetch and builds a failed
+// Made so the useEffect can navigate to the script screen and show the error.
+//
+// AT-1 fails without the fix (c.made stays null, navigation never fires after a hang).
+// AT-2 verifies the error message names the timeout so the user understands what happened.
+// AT-3 verifies that after the timeout c.made is set and navigation can proceed.
+import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import { DEFAULT_VOICE_ID } from "@/lib/voices";
+
+const mockManifest = vi.fn();
+const signedInUser = { enabled: true as const, user: { id: "u1", name: "Tim", email: "t@test.com", image: null } };
+
+vi.mock("@/native/src/accountStore", () => ({
+  currentView: () => ({ account: signedInUser, checked: true }),
+}));
+vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest } }));
+vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: true, SHOW_VOICE_MODEL: false }));
+vi.mock("@/native/src/seams/kv", () => ({
+  kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },
+}));
+vi.mock("@/native/src/seams/library", () => ({
+  library: { save: vi.fn(), subscribe: vi.fn(() => () => {}) },
+}));
+vi.mock("@/native/src/seams/settings", () => ({
+  settings: {
+    read: vi.fn().mockResolvedValue({
+      voiceId: DEFAULT_VOICE_ID, pace: "slow", tone: "calm",
+      speedStep: "slower", cadenceStep: "natural",
+    }),
+    write: vi.fn().mockResolvedValue(true),
+    subscribe: vi.fn().mockReturnValue(() => {}),
+  },
+}));
+
+type SessionState = {
+  making: boolean;
+  made: { note: string; recording: unknown; gateBlock?: boolean } | null;
+  paywallError: { type: string } | null;
+};
+
+let createFn: () => boolean;
+let getCreateState: () => SessionState;
+let editFn: (p: { want?: string }) => void;
+let leaveFn: () => void;
+let clearPaywallErrorFn: () => void;
+
+beforeAll(async () => {
+  const session = await import("@/native/src/create/session");
+  createFn = session.create;
+  getCreateState = session.getCreateState as () => SessionState;
+  editFn = session.edit;
+  leaveFn = session.leave;
+  clearPaywallErrorFn = session.clearPaywallError;
+  editFn({ want: "I am calm and confident" });
+});
+
+afterEach(async () => {
+  mockManifest.mockReset();
+  leaveFn();
+  clearPaywallErrorFn();
+  vi.useRealTimers();
+  await new Promise<void>((r) => setTimeout(r, 20));
+});
+
+// A mock that hangs until the AbortSignal fires, then rejects with AbortError.
+// This mirrors how the real fetch() behaves when an AbortController aborts it.
+function hangUntilAborted(_req: unknown, opts?: { signal?: AbortSignal }): Promise<never> {
+  return new Promise<never>((_, reject) => {
+    if (opts?.signal?.aborted) {
+      reject(Object.assign(new Error("The user aborted a request."), { name: "AbortError" }));
+      return;
+    }
+    opts?.signal?.addEventListener("abort", () => {
+      reject(Object.assign(new Error("The user aborted a request."), { name: "AbortError" }));
+    });
+  });
+}
+
+// Two Promise.resolve() ticks let the settings.read() microtask resolve so api.manifest is called.
+const tick = () => Promise.resolve();
+
+describe("issue #435: Create produces nothing — 20s client timeout (regression)", () => {
+  it("AT-1: c.made is set after 20s when api.manifest never resolves — navigation can proceed", async () => {
+    // Before fix: api.manifest had no timeout. c.made stayed null forever and
+    // the useEffect navigation never fired.
+    // After fix: AbortController fires after 20 s; catch builds a failed Made.
+    vi.useFakeTimers();
+    mockManifest.mockImplementationOnce(hangUntilAborted);
+
+    createFn();
+    expect(getCreateState().making).toBe(true);
+    expect(getCreateState().made).toBeNull();
+
+    // Let settings.read() micro-tasks complete so api.manifest is called
+    await tick();
+    await tick();
+
+    // Advance clock past the 20 s AbortController timeout
+    await vi.advanceTimersByTimeAsync(20_001);
+
+    // After fix: AbortError → non-paywall error path → failed Made is built
+    expect(getCreateState().making).toBe(false);
+    expect(getCreateState().made).not.toBeNull();
+  });
+
+  it("AT-2: timeout error note names the 20-second limit so the user understands what happened", async () => {
+    vi.useFakeTimers();
+    mockManifest.mockImplementationOnce(hangUntilAborted);
+
+    createFn();
+    await tick();
+    await tick();
+    await vi.advanceTimersByTimeAsync(20_001);
+
+    const s = getCreateState();
+    expect(s.made).not.toBeNull();
+    expect(s.made!.note).toMatch(/timed out after 20/i);
+    // The failed Made has no recording so the script screen shows the note
+    expect(s.made!.recording).toBeNull();
+  });
+
+  it("AT-3: c.made is null before 20s — the AbortController does not fire prematurely", async () => {
+    vi.useFakeTimers();
+    mockManifest.mockImplementationOnce(hangUntilAborted);
+
+    createFn();
+    await tick();
+    await tick();
+
+    // 19 seconds — AbortController has not fired yet
+    await vi.advanceTimersByTimeAsync(19_000);
+
+    expect(getCreateState().made).toBeNull();
+    expect(getCreateState().making).toBe(true);
+  });
+});
