@@ -367,55 +367,56 @@ export default function LibraryScreen() {
 
             return (
               <View key={m.id} style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
-                {isDragged ? (
-                  <Animated.View
-                    style={[
-                      s.row,
-                      s.rowLifted,
-                      { transform: [{ translateY: dragOffset }] },
-                    ]}
-                  >
-                    <View style={s.rowInner}>
-                      <View style={s.dotSlot}>
-                        {isPlaying && <PlayingDot paused={isPaused} />}
-                      </View>
+                {/*
+                  DragHandle must stay at the same position in the View tree throughout the gesture.
+                  If the outer container switches (Animated.View ↔ Link/Pressable) when isDragged
+                  changes, React Native unmounts the DragHandle's native node, which terminates the
+                  active gesture responder and resets latestDyRef to 0 — so the release sees
+                  to===index and never commits the new order. Fix: always use Animated.View as the
+                  outer container; only toggle the text area content.
+                */}
+                <Animated.View
+                  style={[
+                    s.row,
+                    isPlaying && !isDragged && s.rowPlaying,
+                    isDragged && s.rowLifted,
+                    isDragged ? { transform: [{ translateY: dragOffset }] } : undefined,
+                  ]}
+                >
+                  <View style={s.rowInner}>
+                    <View style={s.dotSlot}>
+                      {isPlaying && <PlayingDot paused={isPaused} />}
+                    </View>
+                    {isDragged ? (
                       <View style={s.rowText}>
                         <Text style={type.body}>{displayTitle(m.title)}</Text>
                         <Text style={type.muted}>{itemMeta(m)}</Text>
                       </View>
-                      <DragHandle panHandlers={panResponder.panHandlers} />
-                    </View>
-                  </Animated.View>
-                ) : (
-                  <Link href={`/library/${m.id}`} asChild>
-                    <Pressable
-                      ref={(r) => { rowRefs.current.set(m.id, r); }}
-                      accessibilityRole="link"
-                      accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
-                      accessibilityState={{ selected: isPlaying }}
-                      accessibilityActions={[
-                        { name: "moveUp", label: "Move up" },
-                        { name: "moveDown", label: "Move down" },
-                      ]}
-                      onAccessibilityAction={(e) => {
-                        if (e.nativeEvent.actionName === "moveUp") moveUp();
-                        else if (e.nativeEvent.actionName === "moveDown") moveDown();
-                      }}
-                      style={[s.row, isPlaying && s.rowPlaying]}
-                    >
-                      <View style={s.rowInner}>
-                        <View style={s.dotSlot}>
-                          {isPlaying && <PlayingDot paused={isPaused} />}
-                        </View>
-                        <View style={s.rowText}>
+                    ) : (
+                      <Link href={`/library/${m.id}`} asChild>
+                        <Pressable
+                          ref={(r) => { rowRefs.current.set(m.id, r); }}
+                          style={s.rowText}
+                          accessibilityRole="link"
+                          accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
+                          accessibilityState={{ selected: isPlaying }}
+                          accessibilityActions={[
+                            { name: "moveUp", label: "Move up" },
+                            { name: "moveDown", label: "Move down" },
+                          ]}
+                          onAccessibilityAction={(e) => {
+                            if (e.nativeEvent.actionName === "moveUp") moveUp();
+                            else if (e.nativeEvent.actionName === "moveDown") moveDown();
+                          }}
+                        >
                           <Text style={type.body}>{displayTitle(m.title)}</Text>
                           <Text style={type.muted}>{itemMeta(m)}</Text>
-                        </View>
-                        <DragHandle panHandlers={panResponder.panHandlers} />
-                      </View>
-                    </Pressable>
-                  </Link>
-                )}
+                        </Pressable>
+                      </Link>
+                    )}
+                    <DragHandle panHandlers={panResponder.panHandlers} />
+                  </View>
+                </Animated.View>
               </View>
             );
           })}
