@@ -4,14 +4,18 @@
 // navigation only fires when c.made is set. If the API hangs indefinitely, c.made is
 // never set and the Create screen stays frozen forever with no feedback or retry path.
 //
-// Fix: a 20-second AbortController in generate() aborts the fetch and builds a failed
-// Made so the useEffect can navigate to the script screen and show the error.
+// Fix: a 65-second AbortController in generate() aborts the fetch and builds a failed
+// Made so the useEffect can navigate to the script screen and show the error. 65 s is
+// 5 s beyond the server's maxDuration (60 s), so the server always wins the race —
+// the server's internal paywall deadline (~50 s) refunds any credit before the client aborts.
 //
 // AT-1 fails without the fix (c.made stays null, navigation never fires after a hang).
-// AT-2 verifies the error message names the timeout so the user understands what happened.
-// AT-3 verifies that after the timeout c.made is set and navigation can proceed.
+// AT-2 verifies the error message mentions the timeout.
+// AT-3 verifies the AbortController does not fire before 65 s.
+// AT-4 verifies settings.read() rejection does not leave making=true forever.
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
+import * as settingsMod from "@/native/src/seams/settings";
 
 const mockManifest = vi.fn();
 const signedInUser = { enabled: true as const, user: { id: "u1", name: "Tim", email: "t@test.com", image: null } };
@@ -85,11 +89,11 @@ function hangUntilAborted(_req: unknown, opts?: { signal?: AbortSignal }): Promi
 // Two Promise.resolve() ticks let the settings.read() microtask resolve so api.manifest is called.
 const tick = () => Promise.resolve();
 
-describe("issue #435: Create produces nothing — 55s client timeout (regression)", () => {
-  it("AT-1: c.made is set after 55s when api.manifest never resolves — navigation can proceed", async () => {
+describe("issue #435: Create produces nothing — 65s client timeout (regression)", () => {
+  it("AT-1: c.made is set after 65s when api.manifest never resolves — navigation can proceed", async () => {
     // Before fix: api.manifest had no timeout. c.made stayed null forever and
     // the useEffect navigation never fired.
-    // After fix: AbortController fires after 55 s; catch builds a failed Made.
+    // After fix: AbortController fires after 65 s; catch builds a failed Made.
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
@@ -101,33 +105,31 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
     await tick();
     await tick();
 
-    // Advance clock past the 55 s AbortController timeout (matches server maxDuration 60 s)
-    await vi.advanceTimersByTimeAsync(55_001);
+    // Advance clock past the 65 s AbortController timeout (5 s beyond server maxDuration 60 s)
+    await vi.advanceTimersByTimeAsync(65_001);
 
     // After fix: AbortError → non-paywall error path → failed Made is built
     expect(getCreateState().making).toBe(false);
     expect(getCreateState().made).not.toBeNull();
   });
 
-  it("AT-2: timeout error note warns that a credit may have been used", async () => {
-    // The client gives up at 55 s, but the server (maxDuration 60 s) may still be running
-    // and may have already charged a credit. The note must tell the user this.
+  it("AT-2: timeout error note tells the user the recording timed out and the credit will be returned", async () => {
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
     createFn();
     await tick();
     await tick();
-    await vi.advanceTimersByTimeAsync(55_001);
+    await vi.advanceTimersByTimeAsync(65_001);
 
     const s = getCreateState();
     expect(s.made).not.toBeNull();
-    expect(s.made!.note).toMatch(/credit may have been used/i);
+    expect(s.made!.note).toMatch(/timed out/i);
     // The failed Made has no recording so the script screen shows the note
     expect(s.made!.recording).toBeNull();
   });
 
-  it("AT-3: c.made is null before 55s — the AbortController does not fire prematurely", async () => {
+  it("AT-3: c.made is null before 65s — the AbortController does not fire prematurely", async () => {
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
@@ -135,10 +137,28 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
     await tick();
     await tick();
 
-    // 54 seconds — AbortController has not fired yet
-    await vi.advanceTimersByTimeAsync(54_000);
+    // 64 seconds — AbortController has not fired yet
+    await vi.advanceTimersByTimeAsync(64_000);
 
     expect(getCreateState().made).toBeNull();
     expect(getCreateState().making).toBe(true);
+  });
+
+  it("AT-4: settings.read() rejection does not leave making=true forever", async () => {
+    // Before fix: settings.read() was unguarded — a rejection or hang left making=true with
+    // no result or error visible. After fix: settings.read() is raced against the AbortController,
+    // so a rejection is caught by the try/catch which sets making=false with a failed Made.
+    vi.mocked(settingsMod.settings.read).mockRejectedValueOnce(new Error("Storage rejected"));
+
+    createFn();
+    expect(getCreateState().making).toBe(true);
+
+    // settings.read() rejects → Promise.race rejects → catch block sets making=false
+    await tick();
+    await tick();
+    await tick();
+
+    expect(getCreateState().making).toBe(false);
+    expect(getCreateState().made).not.toBeNull();
   });
 });

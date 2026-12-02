@@ -167,7 +167,9 @@ async function generate(variant: number): Promise<void> {
         reject(Object.assign(new Error("The user aborted a request."), { name: "AbortError" }));
       });
     });
-    const timeoutId = setTimeout(() => controller.abort(), 55_000);
+    // 65 s is 5 s beyond the server's maxDuration (60 s), so the server always wins the race.
+    // The server's internal paywall deadline (~50 s) refunds any credit before the client aborts.
+    const timeoutId = setTimeout(() => controller.abort(), 65_000);
     try {
       // Race settings.read() against the abort so a hanging read cannot leave
       // making=true beyond the watchdog budget.
@@ -198,17 +200,16 @@ async function generate(variant: number): Promise<void> {
         set({ making: false, paywallError: pe });
         return;
       }
-      // Non-paywall error (including AbortError after the 55 s watchdog fires):
+      // Non-paywall error (including AbortError after the 65 s watchdog fires):
       // build a "failed" Made so the useEffect navigates to the script screen.
-      // When the client gives up after 55 s, the server may still be running and
-      // may have already charged a credit — tell the user.
+      // At 65 s the server's own deadline (~50 s) has fired and refunded any credit.
       const isAbort = e instanceof Error && e.name === "AbortError";
       const withReset = (err: ApiError) =>
         err.code === "visitor_full" || err.code === "day_full"
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
       const why = isAbort
-        ? "The recording timed out. A credit may have been used."
+        ? "The recording timed out. If a credit was used, it will be returned automatically."
         : !(e instanceof ApiError) ? "The recording could not be made just now."
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
