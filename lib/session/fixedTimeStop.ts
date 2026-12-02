@@ -40,7 +40,21 @@ export function fixedTimeStop(
   let cumulative = firstDur;
   let count = 1;
 
-  for (let i = 1; i <= 10_000; i++) {
+  // Derive a safe upper bound. Use clamped durations so negatives don't produce
+  // a ≤0 cap. Use the smallest *positive* clamped duration (not absolute minimum)
+  // so zero-duration entries don't shrink the cap below what the loop needs.
+  // Multiply by durations.length to account for cycles that contain zero-duration
+  // recordings. If there are no positive durations and no gap, every step is free
+  // (all-zero / all-gap=0); fall back to durations.length + 1 to bound the run.
+  const clampedDurs = durations.map((d) => Math.max(0, d));
+  const posDurs = clampedDurs.filter((d) => d > 0);
+  const minPosDur = posDurs.length > 0 ? Math.min(...posDurs) : 0;
+  const minStep = minPosDur + Math.max(0, gapSec);
+  const safeCap = minStep > 0
+    ? Math.ceil(limitSec / minStep) * durations.length + 1
+    : durations.length + 1;
+
+  for (let i = 1; i <= safeCap; i++) {
     // The next candidate: gap before it + its own duration
     const next = cumulative + gapSec + dur(i);
     // Strictly less than: equal means "would end exactly at the limit" → do not start.

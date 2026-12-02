@@ -19,7 +19,7 @@ import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
+import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
@@ -207,7 +207,13 @@ export default function LibraryScreen() {
         if (!p) return null;
         const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-        return { clips, loop: false, music: MUSIC_ENABLED, at: p.at };
+        const M = p.at(0).total; // recordings per pass
+        const totalRec = sessionLoops * M;
+        const at = (i: number) => {
+          const k = Math.floor(i / 2); // 0-indexed recording across all loops
+          return { title: p.at(k % M * 2).title, position: k + 1, total: totalRec };
+        };
+        return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
       // time mode (issue 398): stop at the last recording whose cumulative time < limitSec.
       const p = await playAll.jobFixed(sessionTarget * 60).prepare();
@@ -241,6 +247,61 @@ export default function LibraryScreen() {
                 onPress={() => void nowPlaying.play(playJob)}
               />
               {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording in the order shown, and starts again after the last.</Text>}
+              <View>
+                <Text style={type.muted}>Session length</Text>
+                <View style={s.optRow}>
+                  {(["until-stopped", "loops", "time"] as const).map((m) => (
+                    <Pressable
+                      key={m}
+                      accessibilityRole="radio"
+                      accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
+                      accessibilityState={{ selected: sessionMode === m }}
+                      style={[s.chip, sessionMode === m && s.chipOn]}
+                      onPress={() => {
+                        setSessionMode(m);
+                        void sessionStore.writeMode(m);
+                        // Write the new mode's current in-memory target so readTarget(m) on the
+                        // next launch returns a value that is valid for m, not a stale value from
+                        // the previous mode (loops and time share one key).
+                        if (m === "loops") void sessionStore.writeTarget(sessionLoops);
+                        else if (m === "time") void sessionStore.writeTarget(sessionTarget);
+                      }}
+                    >
+                      <Text style={s.chipText}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {sessionMode === "loops" && (
+                  <View style={s.between}>
+                    <Text style={type.muted}>Number of loops</Text>
+                    <View style={s.optRow}>
+                      <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                        <Text style={s.chipText}>−</Text>
+                      </Pressable>
+                      <Text style={type.body}>{sessionLoops}</Text>
+                      <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                        <Text style={s.chipText}>+</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+                {sessionMode === "time" && (
+                  <View style={s.optRow}>
+                    {TIME_OPTIONS.map((t) => (
+                      <Pressable
+                        key={t}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${t} minutes`}
+                        accessibilityState={{ selected: sessionTarget === t }}
+                        style={[s.chip, sessionTarget === t && s.chipOn]}
+                        onPress={() => { setSessionTarget(t); void sessionStore.writeTarget(t); }}
+                      >
+                        <Text style={s.chipText}>{t}m</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
               <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
             </>
           ) : st === "preparing" ? (
@@ -380,4 +441,9 @@ const s = StyleSheet.create({
   dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
   handle: { width: 36, height: 36, alignItems: "center", justifyContent: "center", gap: 4, padding: 8 },
   bar: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.muted },
+  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
+  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
+  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
+  chipOn: { borderColor: colors.accent, backgroundColor: colors.card },
+  chipText: { color: colors.text, fontSize: 14 },
 });

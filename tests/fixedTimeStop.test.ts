@@ -116,6 +116,18 @@ describe("(e) clip assembly ends on a recording (no trailing gap → music fades
   });
 });
 
+// ── (f) short recordings exceeding the old 10 000-iteration cap ──────────────
+describe("(f) short recordings queue more than 10 000 entries", () => {
+  it("0.1 s recordings with 60-min limit queue far more than 10 000 recordings", () => {
+    // 0.1 s recordings, 0 gap, 3600 s limit: the loop runs until the accumulated
+    // sum first reaches 3600 s.  Due to floating-point the exact stop count is 36 000.
+    // The old 10 000-iteration cap would have returned 10 001 (≈ 1 000 s of a 60-min session).
+    const { count } = fixedTimeStop([0.1], 0, 3600);
+    expect(count).toBeGreaterThan(10_001);
+    expect(count).toBeLessThanOrEqual(36_001);
+  });
+});
+
 // ── edge cases ────────────────────────────────────────────────────────────────
 describe("edge cases", () => {
   it("empty durations returns count=0", () => {
@@ -135,5 +147,36 @@ describe("edge cases", () => {
     // rec[0 again]=600+300=900 ≥ 700 → stop.
     const { count } = fixedTimeStop([300], 0, 700);
     expect(count).toBe(2);
+  });
+});
+
+// ── (g) safeCap: negative and zero durations in the input array ───────────────
+describe("(g) safeCap is robust against non-positive durations", () => {
+  it("negative duration in library does not produce a ≤0 safeCap — returns correct count", () => {
+    // [-1, 10, 10]: dur() clamps -1 to 0, so effective durations are [0, 10, 10].
+    // rec[0]=0 < 60 → count=1. rec[1]=10 < 60 → count=2. ... continues until cumulative ≥ 60.
+    // With gap=0: 0+10+10+0+10+10+0+10=50 < 60, count=8; next would be 50+10=60 ≥ 60 → stop.
+    const { count } = fixedTimeStop([-1, 10, 10], 0, 60);
+    expect(count).toBeGreaterThanOrEqual(6); // at least several recs, not 1
+    expect(count).toBeLessThanOrEqual(9);
+  });
+
+  it("all-zero durations with nonzero gap: terminates via gap accumulation", () => {
+    // durations=[0,0], gap=10, limit=60. Each step adds 10 s (gap only).
+    // rec[0]=0 < 60 → count=1. rec[1]=0+10+0=10 < 60 → count=2. ...
+    // After 6 recs cumulative = 50, next = 60 ≥ 60 → stop. count=6.
+    const { count } = fixedTimeStop([0, 0], 10, 60);
+    expect(count).toBe(6);
+  });
+
+  it("all-zero durations with zero gap: plays first recording, does not loop infinitely", () => {
+    // Both minDur and gapSec are 0, so the loop would never advance. The fallback
+    // safeCap = durations.length + 1 = 3, so the loop runs at most 3 times.
+    // First recording has dur=0 < 60, so count starts at 1. Each next = 0 ≥ 60? No,
+    // next = cumulative+0+0 = 0 < 60 → they'd all play. With safeCap=3: count = 1+3 = 4? No.
+    // Actually: i=1,2,3 (safeCap=3), each next=0 < 60 → count=4. That's bounded, not infinite.
+    const { count } = fixedTimeStop([0, 0, 0], 0, 60);
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect(count).toBeLessThanOrEqual(10); // not infinite
   });
 });
