@@ -6,6 +6,7 @@
 //
 import { writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import type { TitleResult } from "@/lib/server/titleWriter";
 
 vi.mock("server-only", () => ({}));
 
@@ -230,7 +231,7 @@ type Run = {
 async function callModel(
   lines: string[],
   model: string,
-): Promise<{ title: string; costUsd: number | undefined; latencyMs: number }> {
+): Promise<TitleResult> {
   const { generateIAmTitle } = await import("@/lib/server/titleWriter");
   return generateIAmTitle({ key: KEY, lines, model, attemptId: `eval-${model}-${Date.now()}` });
 }
