@@ -22,7 +22,7 @@ export type NowPlayingState = {
 };
 const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0 };
 
-export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; at(index: number): { title: string; position: number; total: number } };
+export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number } };
 /** What to play. `title` is the lock screen's; `at` gives the title and place shown for a position. */
 export type PlayJob = { id: string; title: string; route: string; empty: string; prepare(): Promise<Prepared | null> };
 
@@ -53,6 +53,13 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
       end();
       const mine = run;
       const seen = audio.opened();
+      const attemptId = `${job.id}:${mine}`;
+      let failLogged = false;
+      const logFail = (reason: string) => {
+        if (failLogged) return;
+        failLogged = true;
+        console.info("[play_failed]", JSON.stringify({ attemptId, reason }));
+      };
       set({ id: job.id, title: job.title, route: job.route, status: "preparing" });
       try {
         await audio.configure().catch(() => {});
@@ -60,14 +67,20 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (mine !== run) return;
         // Another session opened while this one was preparing: the later request wins.
         if (audio.opened() !== seen) return end();
-        if (!p) return end({ id: job.id, note: job.empty });
+        if (!p) {
+          logFail("no_audio");
+          return end({ id: job.id, note: job.empty });
+        }
         const s = audio.open(p.clips, {
           title: job.title,
           loop: p.loop,
           music: p.music,
           onState: (st) => {
             if (mine !== run) return;
-            if (st.failed) return end({ id: job.id, note: "This recording could not be played." });
+            if (st.failed) {
+              logFail("playback_failed");
+              return end({ id: job.id, note: "This recording could not be played." });
+            }
             if (st.ended) return end(st.replaced ? {} : { id: job.id, note: "Finished." });
             // External pause (lock screen, headphones) → stopped-mid; Resume button appears.
             if (!st.playing) { set({ status: "stopped-mid" }); return; }
@@ -78,7 +91,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
         s.play();
       } catch {
-        if (mine === run) end({ id: job.id, note: "Could not start playing." });
+        if (mine === run) {
+          logFail("prepare_error");
+          end({ id: job.id, note: "Could not start playing." });
+        }
       }
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */

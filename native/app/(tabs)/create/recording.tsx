@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Text, TextInput, View } from "react-native";
+import { CopyCode } from "../../../src/ui/CopyCode";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { LIBRARY_TAB_ROUTE, playlistLabel } from "@/lib/create";
@@ -10,7 +11,6 @@ import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
 import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, save, updateMade, useCreate } from "../../../src/create/session";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { Share } from "react-native";
 import { Button, Gate, s } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../../src/player/musicStore";
@@ -221,10 +221,7 @@ export default function Recording() {
       <Text style={s.muted}>{done ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}</Text>
       {made.note ? <Text style={s.muted}>{made.note}</Text> : null}
       {!made.recording && made.attemptId ? (
-        <View style={s.row}>
-          <Text style={s.muted}>Code: {codeRef(made.attemptId)}</Text>
-          <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(made.attemptId!, made.build ?? "") })} />
-        </View>
+        <CopyCode prefix="Code" code={codeRef(made.attemptId)} text={copyLine(made.attemptId!, made.build ?? "")} />
       ) : null}
       {(playing || paused || done) ? (
         <View style={[s.card, s.stage]} accessibilityLiveRegion="polite">
@@ -278,16 +275,10 @@ export default function Recording() {
             <Text style={[s.muted, { fontSize: 12 }]}>Reason: {rrCode}</Text>
           ) : null}
           {(rrSupportCode ?? rrAttemptId) ? (
-            <View style={s.row}>
-              <Text style={[s.muted, { fontSize: 12 }]}>
-                Support: {rrSupportCode ?? codeRef(rrAttemptId!)}
-              </Text>
-              <Button
-                small
-                label="Copy"
-                onPress={() => void Share.share({ message: copyLine(rrAttemptId ?? rrSupportCode ?? "") })}
-              />
-            </View>
+            <CopyCode
+              code={rrSupportCode ?? codeRef(rrAttemptId!)}
+              text={copyLine(rrAttemptId ?? rrSupportCode ?? "")}
+            />
           ) : null}
         </>
       ) : null}
