@@ -1,15 +1,37 @@
-import { useCallback, useEffect } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { codeRef, copyLine } from "@/lib/attemptId";
+import { lineForProgress } from "@/lib/create";
+import { lineStarts as mkLineStarts } from "@/lib/audio";
+import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
+import { planSession } from "@/lib/session/planSession";
 import { CopyCode } from "../../../src/ui/CopyCode";
 import { library } from "../../../src/seams/library";
+import { audio } from "../../../src/seams/audio";
+import { kv } from "../../../src/seams/kv";
 import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { inOrder } from "../../../src/player/copies";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { DEMO_ID, demoAudioUri } from "../../../src/player/demo";
+import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../../src/player/loop";
+import {
+  DEFAULT_LOOPS,
+  DEFAULT_SESSION_MODE,
+  DEFAULT_TIME,
+  MAX_LOOPS,
+  SESSION_MODES,
+  TIME_OPTIONS,
+  makeSessionStore,
+  type SessionMode,
+} from "../../../src/player/sessionStore";
 import { Button } from "../../../src/ui/Button";
+import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
 import { colors, radius, space, type } from "../../../src/theme";
 import { ImageGallery } from "../../../src/image/Gallery";
@@ -22,10 +44,17 @@ import { editSaved, initSession, startRecording, useRerecordState } from "../../
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
-import { useState, useRef } from "react";
 
 /** Off unless the build sets EXPO_PUBLIC_IMAGES=1. */
 const IMAGES_ENABLED = process.env.EXPO_PUBLIC_IMAGES === "1";
+
+const SESSION_LABEL: Record<SessionMode, string> = {
+  "until-stopped": "Until I stop",
+  loops: "Loops",
+  time: "Time",
+};
+
+const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,6 +72,13 @@ export default function LibraryDetail() {
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
+  // Playback state.
+  const [bellOn, setBellOn] = useState(true);
+  const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
+  const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
+  const picked = useRef(false);
+  const voice = useRef<{ src: string; seconds: number } | null>(null);
+  const lastLineRef = useRef(0);
   const np = useNowPlaying();
   const credits = useCredits();
   const rrState = useRerecordState(id);
@@ -54,6 +90,7 @@ export default function LibraryDetail() {
     }, []),
   );
 
+  // Load manifestation.
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -79,6 +116,35 @@ export default function LibraryDetail() {
     }
   }, [id, m]);
 
+  // Load audio and read stored session preferences once the item is known.
+  useEffect(() => {
+    if (!m?.hasAudio) {
+      voice.current = null;
+      return;
+    }
+    let live = true;
+    voice.current = null;
+    lastLineRef.current = 0;
+    void audio.configure().catch(() => {});
+    picked.current = false;
+    void sessionStore.readMode().then((mode) => {
+      if (!live || picked.current) return;
+      setSessionMode(mode);
+      void sessionStore.readTarget(mode).then((t) => live && !picked.current && setSessionTarget(t));
+    });
+    const demo = m.id === DEMO_ID;
+    const own = (u: string | null) =>
+      inOrder(() => (u && live ? audio.keep("player-voice", u) : Promise.resolve(null)));
+    void (async () => {
+      const src = await (demo ? demoAudioUri() : library.audioUri(m.id).then(own)).catch(() => null);
+      if (src) {
+        const seconds = await audio.duration(src);
+        if (live) voice.current = { src, seconds };
+      }
+    })();
+    return () => void (live = false);
+  }, [m?.id, m?.hasAudio]);
+
   // Open the paywall sheet when the session signals no_credits.
   useEffect(() => {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) {
@@ -95,6 +161,78 @@ export default function LibraryDetail() {
       </Screen>
     );
   }
+
+  // ─── Derived playback values ───────────────────────────────────────────────
+
+  const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
+  const mine = np.id === m.id;
+  const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
+  const active = playPhase !== "idle";
+  const busy = mine && np.status === "preparing";
+
+  if (mine && active) {
+    const l = lineForProgress(np.index, np.progress, starts);
+    if (l !== null) lastLineRef.current = l;
+  }
+  const currentLine: number | null = mine && active ? lastLineRef.current : null;
+
+  const plan = (() => {
+    const v = voice.current;
+    if (!v || sessionMode === "until-stopped") return null;
+    const gapSec = LOOP_GAP_MS / 1000;
+    return planSession([v.seconds + gapSec], sessionMode, sessionTarget, undefined, gapSec);
+  })();
+
+  const at = roundAt(mine ? np.index : 0);
+  const loopsLeft =
+    active && plan?.loops != null ? Math.max(0, plan.loops - at.round + (at.inGap ? 0 : 1)) : null;
+  const shownLoop = sessionMode === "until-stopped";
+
+  const rawNote = mine && np.status === "idle" ? np.note : "";
+  const note = rawNote === "Finished." ? "Session complete." : rawNote;
+
+  // ─── Play function ─────────────────────────────────────────────────────────
+
+  const pickMode = (mode: SessionMode) => {
+    picked.current = true;
+    setSessionMode(mode);
+    void sessionStore.writeMode(mode);
+    const t = mode === "loops" ? DEFAULT_LOOPS : DEFAULT_TIME;
+    setSessionTarget(t);
+    void sessionStore.writeTarget(t);
+  };
+
+  const pickTarget = (t: number) => {
+    setSessionTarget(t);
+    void sessionStore.writeTarget(t);
+  };
+
+  const play = () => {
+    const v = voice.current;
+    if (!v) return;
+    const item = m;
+    const looping = sessionMode === "until-stopped";
+    const repeats = plan?.loops != null ? plan.loops - 1 : 0;
+    void nowPlaying.play({
+      id: item.id,
+      title: item.title || "Neville",
+      route: `/library/${item.id}`,
+      empty: "",
+      prepare: async () => {
+        const hasGap = looping || repeats > 0;
+        const gap = hasGap
+          ? await audio.save(playerGapName(looping, bellOn), gapClip(bellOn, LOOP_GAP_MS), "audio/wav")
+          : "";
+        const clips = looping
+          ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
+          : buildQueue(v.src, gap, repeats);
+        const total = plan?.loops ?? 1;
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+      },
+    });
+  };
+
+  // ─── Edit helpers ──────────────────────────────────────────────────────────
 
   const newLines = linesFromText(script);
   const scriptChanged = editing && !sameLines(newLines, m.lines);
@@ -116,7 +254,7 @@ export default function LibraryDetail() {
       setEditing(false);
       if (scriptChanged) {
         editSaved(id);
-        setMsg(""); // state machine message replaces the save message
+        setMsg("");
       } else {
         setMsg("Saved.");
       }
@@ -238,7 +376,6 @@ export default function LibraryDetail() {
                     text={copyLine(rrState.attemptId ?? rrState.supportCode ?? "")}
                   />
                 ) : null}
-                {/* Edit script: shown when recording was refused for content (issue 252's editor will replace startEdit when it ships). */}
                 {rrState.failCode === "not_recordable" && (
                   <Button label="Edit script" onPress={startEdit} />
                 )}
@@ -249,7 +386,7 @@ export default function LibraryDetail() {
               </Text>
             ) : null}
 
-            {/* Play / Stop / Resume — large widget mirrors player/[id] when this item is active (#262). */}
+            {/* Play / Stop / Resume — in-place: no navigation to player screen (AT-2). */}
             {rrState.status !== "recording" && rrState.status !== "charged" ? (
               np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
                 <View style={s.acts}>
@@ -263,29 +400,134 @@ export default function LibraryDetail() {
                   )}
                 </View>
               ) : (
-                <Button kind="primary" label="Play" onPress={() => router.push(`/player/${m.id}`)} />
+                <Button
+                  kind="primary"
+                  label="Play"
+                  disabled={!voice.current}
+                  onPress={play}
+                />
               )
             ) : null}
 
-            {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
+            {/* Session status while active */}
+            {active ? (
+              <Text style={type.muted} accessibilityLiveRegion="polite">
+                {shownLoop
+                  ? `Repeating${at.inGap ? ", pause" : ""}`
+                  : loopsLeft !== null
+                    ? `${loopsLeft} loop${loopsLeft !== 1 ? "s" : ""} remaining`
+                    : np.total > 1
+                      ? `Play ${at.round} of ${np.total}${at.inGap ? ", pause" : ""}`
+                      : "Playing once"}
+              </Text>
+            ) : note ? (
+              <Text style={type.muted}>{note}</Text>
+            ) : null}
 
-            <View style={s.script}>
-              {m.lines.map((l, i) => (
-                <Text key={i} style={type.body}>{l}</Text>
+            {/* Script focus frame — shown only while playing (AT-6) */}
+            {currentLine !== null ? (
+              <CurrentLinePanel line={m.lines[currentLine] ?? ""} />
+            ) : null}
+
+            {/* Session mode */}
+            <Text style={[type.muted, { marginTop: space.sm }]}>
+              Session length{active ? " (stop to change)" : ""}
+            </Text>
+            <View style={s.row}>
+              {SESSION_MODES.map((mode) => (
+                <Pressable
+                  key={mode}
+                  disabled={active || busy}
+                  style={[s.chip, sessionMode === mode && s.on, (active || busy) && s.off]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: sessionMode === mode, disabled: active || busy }}
+                  accessibilityLabel={SESSION_LABEL[mode]}
+                  onPress={() => pickMode(mode)}
+                >
+                  <Text style={s.chipText}>{SESSION_LABEL[mode]}</Text>
+                </Pressable>
               ))}
             </View>
+
+            {sessionMode === "time" && !active ? (
+              <>
+                <View style={s.row}>
+                  {TIME_OPTIONS.map((t) => (
+                    <Pressable
+                      key={t}
+                      style={[s.chip, sessionTarget === t && s.on]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: sessionTarget === t }}
+                      accessibilityLabel={`${t} minutes`}
+                      onPress={() => pickTarget(t)}
+                    >
+                      <Text style={s.chipText}>{t} min</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={[s.row, s.spread]}>
+                  <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}>
+                    <Text style={s.chipText}>−</Text>
+                  </Pressable>
+                  <TextInput
+                    style={[s.chipText, s.timeInput]}
+                    keyboardType="number-pad"
+                    returnKeyType="done"
+                    maxLength={4}
+                    value={String(sessionTarget)}
+                    onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }}
+                    accessibilityLabel={`${sessionTarget} minutes, tap to edit`}
+                  />
+                  <Text style={type.muted}>min</Text>
+                  <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}>
+                    <Text style={s.chipText}>+</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : sessionMode === "loops" && !active ? (
+              <View style={[s.row, s.spread]}>
+                <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}>
+                  <Text style={s.chipText}>−</Text>
+                </Pressable>
+                <Text style={type.muted}>{sessionTarget} loop{sessionTarget !== 1 ? "s" : ""}</Text>
+                <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => pickTarget(Math.min(MAX_LOOPS, sessionTarget + 1))}>
+                  <Text style={s.chipText}>+</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {!active && plan && voice.current ? (
+              <Text style={type.muted}>
+                About {plan.loops} loop{plan.loops !== 1 ? "s" : ""}
+                {plan.endsAt ? `, ends at ${plan.endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+              </Text>
+            ) : null}
+
+            {/* Sound options */}
+            <PlayOptions disabled={active || busy} />
+            <View style={[s.row, s.spread]}>
+              <Text style={type.muted}>A soft bell between plays</Text>
+              <Switch
+                accessibilityLabel="A soft bell between plays"
+                value={bellOn}
+                onValueChange={setBellOn}
+                disabled={active || (sessionMode === "until-stopped" ? false : (plan?.loops ?? 0) <= 1)}
+              />
+            </View>
+
+            {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 
             <VoiceSection
               voiceId={rrVoiceId ?? m.voiceId}
               voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
               speedStep={rrSpeed}
               cadenceStep={rrCadence}
-              onPickVoice={(id) => setRrVoiceId(id)}
-              onPickSpeed={(id) => setRrSpeed(id)}
-              onPickCadence={(id) => setRrCadence(id)}
+              onPickVoice={(vid) => setRrVoiceId(vid)}
+              onPickSpeed={(sid) => setRrSpeed(sid)}
+              onPickCadence={(cid) => setRrCadence(cid)}
             />
 
-            {/* Record button: shown when no audio is saved, or when re-recording an existing item */}
+            {/* Record button */}
             {(rrState.status === "saved_not_recorded" ||
               rrState.status === "idle" ||
               rrState.status === "failed" ||
@@ -347,14 +589,13 @@ const s = StyleSheet.create({
     backgroundColor: colors.card,
   },
   area: { minHeight: 220, textAlignVertical: "top", lineHeight: 24 },
-  script: {
-    gap: space.md,
-    padding: space.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    backgroundColor: colors.card,
-  },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
   warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
+  spread: { justifyContent: "space-between" },
+  chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
+  chipText: { color: colors.text, fontSize: 16 },
+  timeInput: { minWidth: 56, textAlign: "center" },
+  on: { backgroundColor: colors.card, borderColor: colors.accentText },
+  off: { opacity: 0.5 },
 });
