@@ -156,6 +156,30 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
     emitState(0, { playing: false, currentIndex: 0 }); // wrap: index changed
     expect(bed.pause).not.toHaveBeenCalled();
   });
+
+  // AT-1 / issue-399: playlist-wrap where didJustFinish fires on the same index (the
+  // common expo-audio behaviour on loop wrap: last clip ends, index stays at N-1,
+  // playing goes false with didJustFinish=true, then index resets to 0).
+  it("didJustFinish on the last clip of a looping playlist does not pause the music (issue 399)", async () => {
+    musicPlayer.setTarget(track());
+    const s = openSession(true, true);
+    s.play();
+    await tick();
+    const bed = musicBeds()[0];
+
+    // Voice playing the last clip (index 1 of 2).
+    emitState(0, { playing: true, currentIndex: 1, trackCount: 2 });
+    expect(bed.pause).not.toHaveBeenCalled();
+
+    // Playlist-wrap: same index, playing→false, didJustFinish. This is the event that
+    // caused the gap in build 2.0.0 (191) — music paused here before the fix.
+    emitState(0, { playing: false, currentIndex: 1, trackCount: 2, didJustFinish: true });
+    expect(bed.pause).not.toHaveBeenCalled(); // must NOT pause on wrap
+
+    // Playlist restarts at index 0.
+    emitState(0, { playing: true, currentIndex: 0, trackCount: 2 });
+    expect(bed.pause).not.toHaveBeenCalled();
+  });
 });
 
 // ── AT-2 ─────────────────────────────────────────────────────────────────────
