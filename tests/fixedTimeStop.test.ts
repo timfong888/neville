@@ -116,6 +116,18 @@ describe("(e) clip assembly ends on a recording (no trailing gap → music fades
   });
 });
 
+// ── (f) short recordings exceeding the old 10 000-iteration cap ──────────────
+describe("(f) short recordings queue more than 10 000 entries", () => {
+  it("0.1 s recordings with 60-min limit queue far more than 10 000 recordings", () => {
+    // 0.1 s recordings, 0 gap, 3600 s limit: the loop runs until the accumulated
+    // sum first reaches 3600 s.  Due to floating-point the exact stop count is 36 000.
+    // The old 10 000-iteration cap would have returned 10 001 (≈ 1 000 s of a 60-min session).
+    const { count } = fixedTimeStop([0.1], 0, 3600);
+    expect(count).toBeGreaterThan(10_001);
+    expect(count).toBeLessThanOrEqual(36_001);
+  });
+});
+
 // ── edge cases ────────────────────────────────────────────────────────────────
 describe("edge cases", () => {
   it("empty durations returns count=0", () => {
