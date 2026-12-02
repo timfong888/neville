@@ -6,7 +6,7 @@ import type { AudioSeam } from "../seams/types";
 import { LOOP_GAP_MS, type LoopItem, loopQueue, playlistGapName } from "./loop";
 import type { PlayJob, Prepared } from "./nowPlaying";
 
-export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boolean): Promise<LoopItem<string>[]>; /** Whether the gap carries the bell. Read at each build. */ bell(): Promise<boolean>; /** Measure the duration of a clip in seconds. When provided, the prepared result includes `durationSec`. */ duration?: (src: string) => Promise<number> }) {
+export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boolean): Promise<LoopItem<string>[]>; /** Whether the gap carries the bell. Read at each build. */ bell(): Promise<boolean>; /** Measure the duration of a clip in seconds. When provided, the prepared result includes `durationSec`. */ duration?: (src: string) => Promise<number>; /** Pass through to every prepared result so library-rebuild and watchdog jobs re-attach the music bed. */ music?: boolean }) {
   let ready: Promise<Prepared | null> | null = null;
   // Bumped by `reset`, so a build the Library has outdated stops copying and cannot replace the new build's names.
   let gen = 0;
@@ -44,7 +44,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         itemDurations = durs;
       }
     }
-    return { clips: q.clips, loop: true, at, durationSec, itemDurations };
+    return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
   const prepare = () => {
@@ -106,7 +106,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
             const item = p.at(k % M * 2); // map to pass-local at() result for title
             return { title: item.title, position: k + 1, total: count };
           };
-          return { clips, loop: false, at, warn };
+          return { clips, loop: false, at, warn, music: d.music };
         },
       };
     },

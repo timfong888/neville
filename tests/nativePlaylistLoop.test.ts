@@ -191,7 +191,8 @@ describe("the app-level controller", () => {
 
 describe("Play all on loop, as a job (#157)", () => {
   const saved: string[] = [];
-  const make = (load: () => Promise<typeof items>) => makePlayAll({ save: async (name) => (saved.push(name), `file:${name}`), load, bell: async () => true });
+  const make = (load: () => Promise<typeof items>, opts: { music?: boolean } = {}) =>
+    makePlayAll({ save: async (name) => (saved.push(name), `file:${name}`), load, bell: async () => true, ...opts });
   beforeEach(() => void (saved.length = 0));
 
   it("is every recording once in the Library's order, a gap after each, looping, with its own gap clip name", async () => {
@@ -252,6 +253,40 @@ describe("Play all on loop, as a job (#157)", () => {
     p.reset();
     await p.prepare();
     expect(loads).toBe(3);
+  });
+
+  // Regression test for issue #434: switching music mid-playlist did not work because the
+  // library-subscriber and watchdog rebuild paths used jobFrom/jobFixed, which called buildFrom
+  // without the music field. The fix threads d.music through buildFrom so every job carries it.
+  it("jobFrom prepared result carries music: true so a library rebuild re-attaches the music bed (#434)", async () => {
+    const p = make(async () => items, { music: true });
+    const prepared = await p.jobFrom(null).prepare();
+    expect(prepared?.music).toBe(true);
+  });
+
+  it("job prepared result also carries music when configured (#434)", async () => {
+    const p = make(async () => items, { music: true });
+    const prepared = await p.job.prepare();
+    expect(prepared?.music).toBe(true);
+  });
+
+  it("music is absent (undefined) when not configured — no accidental attachment (#434)", async () => {
+    const p = make(async () => items);
+    const prepared = await p.jobFrom(null).prepare();
+    expect(prepared?.music).toBeUndefined();
+  });
+
+  it("jobFixed fixed-time result also carries music: true (#434 P3)", async () => {
+    // Uses duration so the fixed-time code path is taken (not the loop fallback).
+    const pa = makePlayAll({
+      save: async (name) => `file:${name}`,
+      load: async () => items,
+      bell: async () => false,
+      music: true,
+      duration: async () => 60,
+    });
+    const prepared = await pa.jobFixed(999).prepare();
+    expect(prepared?.music).toBe(true); // FAILS without fix (fixed-time path drops music)
   });
 });
 
