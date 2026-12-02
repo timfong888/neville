@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Share, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -13,7 +13,7 @@ import { CopyCode } from "../../../src/ui/CopyCode";
 import { library } from "../../../src/seams/library";
 import { audio } from "../../../src/seams/audio";
 import { kv } from "../../../src/seams/kv";
-import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { inOrder } from "../../../src/player/copies";
 import { MUSIC_ENABLED } from "../../../src/player/musicStore";
 import { DEMO_ID, demoAudioUri } from "../../../src/player/demo";
@@ -68,11 +68,11 @@ export default function LibraryDetail() {
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
-  // Playback state.
   const [bellOn, setBellOn] = useState(true);
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
@@ -83,14 +83,12 @@ export default function LibraryDetail() {
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
-  // Refresh credits badge when screen focuses (paywall on).
   useFocusEffect(
     useCallback(() => {
       if (PAYWALL_ENABLED) void refreshCredits().catch(() => undefined);
     }, []),
   );
 
-  // Load manifestation.
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -100,13 +98,9 @@ export default function LibraryDetail() {
       );
     load();
     const off = library.subscribe(load);
-    return () => {
-      live = false;
-      off();
-    };
+    return () => { live = false; off(); };
   }, [id]);
 
-  // Initialise (or reconnect to) the rerecord session once we know hasAudio.
   useEffect(() => {
     if (m != null) {
       initSession(id, m.hasAudio);
@@ -116,12 +110,8 @@ export default function LibraryDetail() {
     }
   }, [id, m]);
 
-  // Load audio and read stored session preferences once the item is known.
   useEffect(() => {
-    if (!m?.hasAudio) {
-      voice.current = null;
-      return;
-    }
+    if (!m?.hasAudio) { voice.current = null; return; }
     let live = true;
     voice.current = null;
     lastLineRef.current = 0;
@@ -137,19 +127,13 @@ export default function LibraryDetail() {
       inOrder(() => (u && live ? audio.keep("player-voice", u) : Promise.resolve(null)));
     void (async () => {
       const src = await (demo ? demoAudioUri() : library.audioUri(m.id).then(own)).catch(() => null);
-      if (src) {
-        const seconds = await audio.duration(src);
-        if (live) voice.current = { src, seconds };
-      }
+      if (src) { const seconds = await audio.duration(src); if (live) voice.current = { src, seconds }; }
     })();
     return () => void (live = false);
   }, [m?.id, m?.hasAudio]);
 
-  // Open the paywall sheet when the session signals no_credits.
   useEffect(() => {
-    if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) {
-      setPaywallOpen(true);
-    }
+    if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
   if (m === undefined) return <Screen />;
@@ -166,6 +150,7 @@ export default function LibraryDetail() {
 
   const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
+  const inPlaylist = np.id === "all";
   const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
@@ -184,14 +169,17 @@ export default function LibraryDetail() {
   })();
 
   const at = roundAt(mine ? np.index : 0);
-  const loopsLeft =
-    active && plan?.loops != null ? Math.max(0, plan.loops - at.round + (at.inGap ? 0 : 1)) : null;
+  const loopsLeft = active && plan?.loops != null ? Math.max(0, plan.loops - at.round + (at.inGap ? 0 : 1)) : null;
   const shownLoop = sessionMode === "until-stopped";
-
   const rawNote = mine && np.status === "idle" ? np.note : "";
   const note = rawNote === "Finished." ? "Session complete." : rawNote;
 
-  // ─── Play function ─────────────────────────────────────────────────────────
+  // Queue strip data for playlist context (AT-3).
+  const queuePos = inPlaylist ? np.position : null;
+  const queueTotal = inPlaylist ? np.total : null;
+  const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
+
+  // ─── Playback helpers ──────────────────────────────────────────────────────
 
   const pickMode = (mode: SessionMode) => {
     picked.current = true;
@@ -202,10 +190,7 @@ export default function LibraryDetail() {
     void sessionStore.writeTarget(t);
   };
 
-  const pickTarget = (t: number) => {
-    setSessionTarget(t);
-    void sessionStore.writeTarget(t);
-  };
+  const pickTarget = (t: number) => { setSessionTarget(t); void sessionStore.writeTarget(t); };
 
   const play = () => {
     const v = voice.current;
@@ -220,9 +205,7 @@ export default function LibraryDetail() {
       empty: "",
       prepare: async () => {
         const hasGap = looping || repeats > 0;
-        const gap = hasGap
-          ? await audio.save(playerGapName(looping, bellOn), gapClip(bellOn, LOOP_GAP_MS), "audio/wav")
-          : "";
+        const gap = hasGap ? await audio.save(playerGapName(looping, bellOn), gapClip(bellOn, LOOP_GAP_MS), "audio/wav") : "";
         const clips = looping
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
@@ -232,18 +215,19 @@ export default function LibraryDetail() {
     });
   };
 
+  const skipToNext = () => { if (nextItemId) void nowPlaying.play(playAll.jobFrom(nextItemId)); };
+  const skipToPrev = () => {
+    const beforeId = playAll.idAtClipIndex(Math.max(0, np.index - 2));
+    void nowPlaying.play(playAll.jobFrom(beforeId ?? null));
+  };
+
   // ─── Edit helpers ──────────────────────────────────────────────────────────
 
   const newLines = linesFromText(script);
   const scriptChanged = editing && !sameLines(newLines, m.lines);
   const losesAudio = scriptChanged && m.hasAudio;
 
-  const startEdit = () => {
-    setTitle(m.title);
-    setScript(m.lines.join("\n"));
-    setMsg("");
-    setEditing(true);
-  };
+  const startEdit = () => { setTitle(m.title); setScript(m.lines.join("\n")); setMsg(""); setEditing(true); };
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
@@ -252,345 +236,272 @@ export default function LibraryDetail() {
       await library.save(next, undefined);
       setM(next);
       setEditing(false);
-      if (scriptChanged) {
-        editSaved(id);
-        setMsg("");
-      } else {
-        setMsg("Saved.");
-      }
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Could not save. The device may be full.");
-    }
+      if (scriptChanged) { editSaved(id); setMsg(""); } else { setMsg("Saved."); }
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
   const remove = async () => {
     deleting.current = true;
-    try {
-      await library.remove(m.id);
-      toLibrary();
-    } catch (e) {
-      deleting.current = false;
-      setMsg(e instanceof Error ? e.message : "Could not delete.");
-    }
+    try { await library.remove(m.id); toLibrary(); }
+    catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 
-  const recordLabel = (() => {
-    if (!PAYWALL_ENABLED) return "Record";
-    if (credits?.paywallEnabled && !credits.unlimited) return "Record · 1 credit";
-    return "Record";
-  })();
-
-  const chargeMessage = (() => {
-    const { balance } = rrState;
-    if (balance === "unlimited") return "Unlimited recordings.";
-    if (balance !== null) return `1 credit used. ${balance} left.`;
-    return "1 credit used.";
-  })();
-
-  const failMessage = (() => {
-    const { failReason, creditReturned } = rrState;
-    if (!failReason) return "";
-    return creditReturned ? `${failReason} Your credit was returned.` : failReason;
-  })();
-
-  const noCreditsMessage =
-    !PAYWALL_ENABLED || shouldShowPaywall(credits)
-      ? ""
-      : "You have no recordings left. Get more to keep going.";
-
+  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 credit" : "Record");
+  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
+  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your credit was returned.` : rrState.failReason;
+  const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
+
+  const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
+    <PaywallSheet credits={credits} purchaseClient={mockPurchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => setPaywallOpen(false)} />
+  ) : null;
+
+  // ─── Edit screen (full script visible here only — AT-6) ───────────────────
+
+  if (editing) {
+    return (
+      <>
+        <Screen title="Edit script">
+          <Text style={type.muted}>Title</Text>
+          <TextInput accessibilityLabel="Title" value={title} onChangeText={setTitle} maxLength={MAX_TITLE} style={s.input} placeholderTextColor={colors.muted} />
+          <Text style={type.muted}>Script, one line per row</Text>
+          <TextInput accessibilityLabel="Script" value={script} onChangeText={setScript} multiline style={[s.input, s.area]} placeholderTextColor={colors.muted} />
+          {losesAudio ? <Text style={s.warn}>The existing recording plays until you re-record with the new script.</Text> : null}
+          <View style={s.acts}>
+            <Button kind="primary" label="Save" onPress={save} />
+            <Button label="Cancel" onPress={() => { setEditing(false); setMsg(""); }} />
+          </View>
+          <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>
+        </Screen>
+        {paywallSheet}
+      </>
+    );
+  }
+
+  // ─── Option 2 play hero (pinned) ──────────────────────────────────────────
+
+  const sessInfo = active ? (shownLoop ? `Repeating${at.inGap ? " · pause" : ""}` : loopsLeft !== null ? `${loopsLeft} left` : np.total > 1 ? `${at.round} of ${np.total}` : "Playing") : null;
+
+  const hero = (
+    <View style={s.hero}>
+      <View style={s.titleRow}>
+        {active ? <View style={s.dot} /> : null}
+        <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
+      </View>
+      <Text style={type.muted} numberOfLines={1}>
+        {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : ` · Saved ${new Date(m.createdAt).toLocaleDateString()}`}
+      </Text>
+      <View style={s.progress}>
+        <View style={[s.progressFill, { width: `${Math.round((mine ? np.progress : 0) * 100)}%` as `${number}%` }]} />
+      </View>
+      {/* Script focus frame — only while playing (AT-6) */}
+      {currentLine !== null ? <CurrentLinePanel line={m.lines[currentLine] ?? ""} /> : null}
+      {/* Transport */}
+      {rrState.status !== "recording" && rrState.status !== "charged" ? (
+        inPlaylist && active ? (
+          <View style={s.transport}>
+            <Pressable style={s.skipBtn} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
+              <Text style={s.chipText}>⏮</Text>
+            </Pressable>
+            <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
+            <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+              <Text style={s.chipText}>⏭</Text>
+            </Pressable>
+          </View>
+        ) : np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
+          <View style={s.transport}>
+            {np.status === "stopped-mid" ? (
+              <>
+                <View style={s.transportFlex}><Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} /></View>
+                <Button label="Start over" onPress={() => nowPlaying.stop()} />
+              </>
+            ) : (
+              <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
+            )}
+          </View>
+        ) : (
+          <View style={s.transport}>
+            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current} onPress={play} /></View>
+          </View>
+        )
+      ) : null}
+    </View>
+  );
+
+  // ─── Main scrollable content ───────────────────────────────────────────────
 
   return (
     <>
-      <Screen title={editing ? "Edit" : displayTitle(m.title)}>
-        {editing ? (
+      <Screen hero={hero}>
+        {/* Re-record state messages */}
+        {rrState.status === "saved_not_recorded" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>Script saved. Record it to hear your edit.</Text>
+        ) : rrState.status === "recording" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text>
+        ) : rrState.status === "charged" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
+        ) : rrState.status === "done" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording done.</Text>
+        ) : rrState.status === "failed" ? (
           <>
-            <Text style={type.muted}>Title</Text>
-            <TextInput
-              accessibilityLabel="Title"
-              value={title}
-              onChangeText={setTitle}
-              maxLength={MAX_TITLE}
-              style={s.input}
-              placeholderTextColor={colors.muted}
-            />
-            <Text style={type.muted}>Script, one line per row</Text>
-            <TextInput
-              accessibilityLabel="Script"
-              value={script}
-              onChangeText={setScript}
-              multiline
-              style={[s.input, s.area]}
-              placeholderTextColor={colors.muted}
-            />
-            {losesAudio ? (
-              <Text style={s.warn}>The existing recording plays until you re-record with the new script.</Text>
+            <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>
+            {rrState.failCode ? <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text> : null}
+            {rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}
+            {(rrState.supportCode ?? rrState.attemptId) ? (
+              <CopyCode
+                code={rrState.supportCode ?? codeRef(rrState.attemptId!)}
+                text={copyLine(rrState.attemptId ?? rrState.supportCode ?? "")}
+              />
             ) : null}
-            <View style={s.acts}>
-              <Button kind="primary" label="Save" onPress={save} />
-              <Button label="Cancel" onPress={() => (setEditing(false), setMsg(""))} />
-            </View>
+            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={startEdit} />}
           </>
-        ) : (
-          <>
-            <Text style={type.muted}>
-              {m.hasAudio || rrState.status === "done"
-                ? `Recorded in the voice of ${m.voiceName}.`
-                : `Voice: ${m.voiceName || "none"}. No recording is saved with this script.`}{" "}
-              Saved {new Date(m.createdAt).toLocaleDateString()}.
-            </Text>
+        ) : rrState.status === "no_credits" && noCreditsMessage ? (
+          <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
+        ) : note ? (
+          <Text style={type.muted}>{note}</Text>
+        ) : null}
 
-            {/* Re-record state messages */}
-            {rrState.status === "saved_not_recorded" ? (
-              <Text accessibilityLiveRegion="polite" style={type.muted}>
-                Script saved. Record it to hear your edit.
-              </Text>
-            ) : rrState.status === "recording" ? (
-              <Text accessibilityLiveRegion="polite" style={type.muted}>
-                Recording in progress. This takes up to half a minute.
-              </Text>
-            ) : rrState.status === "charged" ? (
-              <Text accessibilityLiveRegion="polite" style={type.muted}>
-                {chargeMessage}
-              </Text>
-            ) : rrState.status === "done" ? (
-              <Text accessibilityLiveRegion="polite" style={type.muted}>
-                Recording done.
-              </Text>
-            ) : rrState.status === "failed" ? (
-              <>
-                <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>
-                  {failMessage}
-                </Text>
-                {rrState.failCode ? (
-                  <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text>
-                ) : null}
-                {rrState.failHint ? (
-                  <Text accessibilityLiveRegion="polite" style={type.muted}>
-                    {rrState.failHint}
-                  </Text>
-                ) : null}
-                {(rrState.supportCode ?? rrState.attemptId) ? (
-                  <CopyCode
-                    code={rrState.supportCode ?? codeRef(rrState.attemptId!)}
-                    text={copyLine(rrState.attemptId ?? rrState.supportCode ?? "")}
-                  />
-                ) : null}
-                {rrState.failCode === "not_recordable" && (
-                  <Button label="Edit script" onPress={startEdit} />
-                )}
-              </>
-            ) : rrState.status === "no_credits" && noCreditsMessage ? (
-              <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>
-                {noCreditsMessage}
-              </Text>
-            ) : null}
+        {/* Queue strip — playlist context (AT-3) */}
+        {inPlaylist && queuePos !== null && queueTotal !== null ? (
+          <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
+            <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
+            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemId}</Text></> : null}
+          </View>
+        ) : null}
 
-            {/* Play / Stop / Resume — in-place: no navigation to player screen (AT-2). */}
-            {rrState.status !== "recording" && rrState.status !== "charged" ? (
-              np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
-                <View style={s.acts}>
-                  {np.status === "stopped-mid" ? (
-                    <>
-                      <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
-                      <Button label="Start over" onPress={() => nowPlaying.stop()} />
-                    </>
-                  ) : (
-                    <Button label="Stop" onPress={() => nowPlaying.pause()} />
-                  )}
-                </View>
-              ) : (
-                <Button
-                  kind="primary"
-                  label="Play"
-                  disabled={!voice.current}
-                  onPress={play}
-                />
-              )
-            ) : null}
-
-            {/* Session status while active */}
-            {active ? (
-              <Text style={type.muted} accessibilityLiveRegion="polite">
-                {shownLoop
-                  ? `Repeating${at.inGap ? ", pause" : ""}`
-                  : loopsLeft !== null
-                    ? `${loopsLeft} loop${loopsLeft !== 1 ? "s" : ""} remaining`
-                    : np.total > 1
-                      ? `Play ${at.round} of ${np.total}${at.inGap ? ", pause" : ""}`
-                      : "Playing once"}
-              </Text>
-            ) : note ? (
-              <Text style={type.muted}>{note}</Text>
-            ) : null}
-
-            {/* Script focus frame — shown only while playing (AT-6) */}
-            {currentLine !== null ? (
-              <CurrentLinePanel line={m.lines[currentLine] ?? ""} />
-            ) : null}
-
-            {/* Session mode */}
-            <Text style={[type.muted, { marginTop: space.sm }]}>
-              Session length{active ? " (stop to change)" : ""}
-            </Text>
-            <View style={s.row}>
-              {SESSION_MODES.map((mode) => (
-                <Pressable
-                  key={mode}
-                  disabled={active || busy}
-                  style={[s.chip, sessionMode === mode && s.on, (active || busy) && s.off]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: sessionMode === mode, disabled: active || busy }}
-                  accessibilityLabel={SESSION_LABEL[mode]}
-                  onPress={() => pickMode(mode)}
-                >
-                  <Text style={s.chipText}>{SESSION_LABEL[mode]}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {sessionMode === "time" && !active ? (
-              <>
-                <View style={s.row}>
-                  {TIME_OPTIONS.map((t) => (
-                    <Pressable
-                      key={t}
-                      style={[s.chip, sessionTarget === t && s.on]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: sessionTarget === t }}
-                      accessibilityLabel={`${t} minutes`}
-                      onPress={() => pickTarget(t)}
-                    >
-                      <Text style={s.chipText}>{t} min</Text>
-                    </Pressable>
-                  ))}
-                </View>
+        {/* Playback accordion — Session + Sound (AT-1) */}
+        <View style={s.acc}>
+          <TouchableOpacity
+            style={s.accHeader}
+            accessibilityRole="button"
+            accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}
+            onPress={() => setPlaybackOpen(!playbackOpen)}
+          >
+            <Text style={type.body}>Playback</Text>
+            <Text style={[type.muted, s.accTag]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+            <Text style={type.muted}>{playbackOpen ? "▲" : "▼"}</Text>
+          </TouchableOpacity>
+          {playbackOpen && (
+            <View style={[s.accBody, (active || busy) && s.off]}>
+              <Text style={type.muted}>Session</Text>
+              <View style={s.row}>
+                {SESSION_MODES.map((mode) => (
+                  <Pressable key={mode} disabled={active || busy} style={[s.chip, sessionMode === mode && s.on]}
+                    accessibilityRole="radio" accessibilityState={{ selected: sessionMode === mode }} accessibilityLabel={SESSION_LABEL[mode]}
+                    onPress={() => pickMode(mode)}>
+                    <Text style={s.chipText}>{SESSION_LABEL[mode]}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {sessionMode === "time" && !active ? (
+                <>
+                  <View style={s.row}>
+                    {TIME_OPTIONS.map((t) => (
+                      <Pressable key={t} style={[s.chip, sessionTarget === t && s.on]}
+                        accessibilityRole="radio" accessibilityState={{ selected: sessionTarget === t }} accessibilityLabel={`${t} minutes`}
+                        onPress={() => pickTarget(t)}>
+                        <Text style={s.chipText}>{t} min</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={[s.row, s.spread]}>
+                    <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
+                    <TextInput style={[s.chipText, s.timeInput]} keyboardType="number-pad" returnKeyType="done" maxLength={4} value={String(sessionTarget)}
+                      onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
+                    <Text style={type.muted}>min</Text>
+                    <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable>
+                  </View>
+                </>
+              ) : sessionMode === "loops" && !active ? (
                 <View style={[s.row, s.spread]}>
-                  <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}>
-                    <Text style={s.chipText}>−</Text>
-                  </Pressable>
-                  <TextInput
-                    style={[s.chipText, s.timeInput]}
-                    keyboardType="number-pad"
-                    returnKeyType="done"
-                    maxLength={4}
-                    value={String(sessionTarget)}
-                    onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }}
-                    accessibilityLabel={`${sessionTarget} minutes, tap to edit`}
-                  />
-                  <Text style={type.muted}>min</Text>
-                  <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}>
-                    <Text style={s.chipText}>+</Text>
-                  </Pressable>
+                  <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
+                  <Text style={type.muted}>{sessionTarget} loop{sessionTarget !== 1 ? "s" : ""}</Text>
+                  <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => pickTarget(Math.min(MAX_LOOPS, sessionTarget + 1))}><Text style={s.chipText}>+</Text></Pressable>
                 </View>
-              </>
-            ) : sessionMode === "loops" && !active ? (
+              ) : null}
+              {!active && plan && voice.current ? (
+                <Text style={type.muted}>About {plan.loops} loop{plan.loops !== 1 ? "s" : ""}{plan.endsAt ? `, ends at ${plan.endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
+              ) : null}
+              <Text style={[type.muted, { marginTop: space.sm }]}>Sound</Text>
+              <PlayOptions disabled={active || busy} />
               <View style={[s.row, s.spread]}>
-                <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}>
-                  <Text style={s.chipText}>−</Text>
-                </Pressable>
-                <Text style={type.muted}>{sessionTarget} loop{sessionTarget !== 1 ? "s" : ""}</Text>
-                <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => pickTarget(Math.min(MAX_LOOPS, sessionTarget + 1))}>
-                  <Text style={s.chipText}>+</Text>
-                </Pressable>
+                <Text style={type.muted}>A soft bell between plays</Text>
+                <Switch accessibilityLabel="A soft bell between plays" value={bellOn} onValueChange={setBellOn}
+                  disabled={active || (sessionMode === "until-stopped" ? false : (plan?.loops ?? 0) <= 1)} />
               </View>
-            ) : null}
-
-            {!active && plan && voice.current ? (
-              <Text style={type.muted}>
-                About {plan.loops} loop{plan.loops !== 1 ? "s" : ""}
-                {plan.endsAt ? `, ends at ${plan.endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
-              </Text>
-            ) : null}
-
-            {/* Sound options */}
-            <PlayOptions disabled={active || busy} />
-            <View style={[s.row, s.spread]}>
-              <Text style={type.muted}>A soft bell between plays</Text>
-              <Switch
-                accessibilityLabel="A soft bell between plays"
-                value={bellOn}
-                onValueChange={setBellOn}
-                disabled={active || (sessionMode === "until-stopped" ? false : (plan?.loops ?? 0) <= 1)}
-              />
             </View>
+          )}
+        </View>
 
-            {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
+        {/* Deepen (AT-1) */}
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.push(`/library/${vid}`)} />
 
-            <VoiceSection
-              voiceId={rrVoiceId ?? m.voiceId}
-              voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
-              speedStep={rrSpeed}
-              cadenceStep={rrCadence}
-              onPickVoice={(vid) => setRrVoiceId(vid)}
-              onPickSpeed={(sid) => setRrSpeed(sid)}
-              onPickCadence={(cid) => setRrCadence(cid)}
-            />
+        {/* Edit script button — full script lives on edit screen only (AT-6) */}
+        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
 
-            {/* Record button */}
-            {(rrState.status === "saved_not_recorded" ||
-              rrState.status === "idle" ||
-              rrState.status === "failed" ||
-              rrState.status === "no_credits") &&
-            !isRecording ? (
-              <Button
-                kind="primary"
-                label={recordLabel}
-                disabled={isRecording}
-                onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })}
-              />
-            ) : null}
+        {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 
-            {confirming ? (
-              <View style={s.acts}>
-                <Text style={[type.body, { flexBasis: "100%" }]}>
-                  Delete &ldquo;{m.title}&rdquo; from this device? This cannot be undone.
-                </Text>
-                <Button kind="danger" label="Delete for good" onPress={remove} />
-                <Button label="Keep" onPress={() => setConfirming(false)} />
-              </View>
-            ) : (
-              <View style={s.acts}>
-                <Button label="Edit" onPress={startEdit} disabled={isRecording} />
-                <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />
-              </View>
-            )}
-            <DeepenPanel
-              key={m.id}
-              m={m}
-              disabled={isRecording || confirming}
-              onDone={(vid) => router.push(`/library/${vid}`)}
-            />
-          </>
+        {/* Voice accordion (AT-1) */}
+        <VoiceSection
+          voiceId={rrVoiceId ?? m.voiceId}
+          voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
+          speedStep={rrSpeed}
+          cadenceStep={rrCadence}
+          onPickVoice={(vid) => setRrVoiceId(vid)}
+          onPickSpeed={(sid) => setRrSpeed(sid)}
+          onPickCadence={(cid) => setRrCadence(cid)}
+        />
+
+        {/* Re-record button */}
+        {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? (
+          <Button kind="primary" label={recordLabel} disabled={isRecording}
+            onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} />
+        ) : null}
+
+        {/* Delete (AT-1) — destructive, bottom of screen */}
+        {confirming ? (
+          <View style={s.acts}>
+            <Text style={[type.body, { flexBasis: "100%" }]}>Delete &ldquo;{m.title}&rdquo; from this device? This cannot be undone.</Text>
+            <Button kind="danger" label="Delete for good" onPress={remove} />
+            <Button label="Keep" onPress={() => setConfirming(false)} />
+          </View>
+        ) : (
+          <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />
         )}
+
         <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>
       </Screen>
-
-      {PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-        <PaywallSheet
-          credits={credits}
-          purchaseClient={mockPurchaseClient}
-          onClose={() => setPaywallOpen(false)}
-          onPurchased={() => setPaywallOpen(false)}
-        />
-      ) : null}
+      {paywallSheet}
     </>
   );
 }
 
 const s = StyleSheet.create({
-  input: {
-    color: colors.text,
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.sm,
-    padding: space.md,
-    backgroundColor: colors.card,
-  },
+  input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
   area: { minHeight: 220, textAlignVertical: "top", lineHeight: 24 },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
   warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
+  // Hero
+  hero: { padding: space.lg, gap: space.md },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
+  h1: { color: colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
+  progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
+  progressFill: { height: "100%", backgroundColor: colors.accentText, borderRadius: 1 },
+  transport: { flexDirection: "row", gap: space.sm, alignItems: "stretch" },
+  transportFlex: { flex: 1 },
+  skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  // Queue strip
+  queueStrip: { flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
+  queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600", flexShrink: 0 },
+  queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
+  queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
+  // Playback accordion
+  acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" },
+  accHeader: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, backgroundColor: colors.card },
+  accTag: { flex: 1, textAlign: "right" },
+  accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
+  // Shared
   row: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
   spread: { justifyContent: "space-between" },
   chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
