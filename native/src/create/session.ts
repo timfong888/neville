@@ -232,9 +232,9 @@ function spend(): boolean {
   return true;
 }
 
-/** Starts a recording for the typed wish. False when there is no wish or no free creation left. */
+/** Starts a recording for the typed wish. False when there is no wish, no free creation left, or a request is already in flight. */
 export function create(): boolean {
-  if (!state.want.trim() || !spend()) return false;
+  if (state.making || !state.want.trim() || !spend()) return false;
   void generate(0);
   return true;
 }

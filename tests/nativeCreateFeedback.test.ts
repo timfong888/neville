@@ -153,4 +153,29 @@ describe("native create session — PAYWALL_ENABLED=true feedback (issue #429)",
     expect(s.making).toBe(false);
     expect(s.made?.gateBlock).toBe(true);
   });
+
+  it("P1 regression: double-tap before re-render starts only one request and spends one credit", async () => {
+    // Two press events can enter go() in the same render cycle before React commits
+    // the disabled=true prop. The session guard (state.making check in create()) must
+    // reject the second call without spending an extra credit or starting a second request.
+    let resolveFirst!: (v: unknown) => void;
+    mockManifest.mockImplementationOnce(
+      () => new Promise((r) => { resolveFirst = r; }),
+    );
+
+    const first = createFn();   // in-flight after this
+    const second = createFn();  // must be rejected: making is already true
+
+    expect(first).toBe(true);
+    expect(second).toBe(false);  // session guard rejects it
+    expect(mockManifest).not.toHaveBeenCalled(); // manifest not yet called (settings.read pending)
+
+    await tick();
+    await tick();
+    // Now api.manifest has been called — exactly once
+    expect(mockManifest).toHaveBeenCalledTimes(1);
+
+    resolveFirst(rec());
+    await wait();
+  });
 });
