@@ -53,7 +53,11 @@ function makeItem(id: string, hasAudio = true, createdAt = Date.now()): Manifest
 
 function setup(items: { id: string }[]) {
   h.kept.length = 0;
-  h.manifestations = items.map((i) => makeItem(i.id));
+  // Use deterministic timestamps (first item newest) so newestFirst sorting
+  // always produces the same order as the array — prevents flaky CI behaviour
+  // when Date.now() ticks across milliseconds mid-loop.
+  const base = Date.now();
+  h.manifestations = items.map((i, j) => makeItem(i.id, true, base - j));
   h.uris = Object.fromEntries(items.map((i) => [i.id, `uri-${i.id}`]));
   const { audio, opens } = fakeAudio();
   const np = makeNowPlaying(audio);
