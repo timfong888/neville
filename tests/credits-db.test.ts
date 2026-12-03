@@ -233,11 +233,13 @@ describe("the cap on sandbox purchases", () => {
     expect(await creditBalance(db, "alice")).toBe(100);
   });
   it("never caps production grants", async () => {
-    for (let i = 0; i < 12; i++) expect(await buy("pack5", `pr${i}`, "PRODUCTION")).toBe("granted");
-    expect(await creditBalance(db, "alice")).toBe(60);
+    // 21 × 5 = 105, which exceeds sandboxGrantCap (100); proves production is truly uncapped
+    for (let i = 0; i < 21; i++) expect(await buy("pack5", `pr${i}`, "PRODUCTION")).toBe("granted");
+    expect(await creditBalance(db, "alice")).toBe(105);
   });
   it("counts only sandbox grants towards the sandbox cap", async () => {
-    for (let i = 0; i < 12; i++) await buy("pack5", `pr${i}`, "PRODUCTION");
+    // 25 × 5 = 125 production credits; if production counted toward the sandbox cap the sandbox buy below would be capped
+    for (let i = 0; i < 25; i++) await buy("pack5", `pr${i}`, "PRODUCTION");
     expect(await buy("pack5", "sb0", "SANDBOX")).toBe("granted");
   });
 });

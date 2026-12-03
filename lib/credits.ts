@@ -71,7 +71,9 @@ export function availablePacks(boughtFirstRecording: boolean): Pack[] {
 }
 
 export function productOf(id: string): { credits: number; oncePerAccount: boolean } | null {
-  return Object.hasOwn(config.products, id) ? config.products[id as ProductId] : null;
+  if (Object.hasOwn(config.products, id)) return config.products[id as ProductId];
+  type RetiredId = keyof typeof config.retiredProducts;
+  return Object.hasOwn(config.retiredProducts, id) ? config.retiredProducts[id as RetiredId] : null;
 }
 
 export type Action = keyof typeof config.costs;
