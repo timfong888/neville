@@ -8,8 +8,9 @@
 // RT-3: gesture callbacks survive a re-render mid-drag; latestDy is preserved.
 //       Verifies that LibraryRow's internal PanResponder ref is stable across
 //       re-renders — the same handler functions are attached before and after.
+// RT-4: press right after a drag does not fire onPress (justDragged guard).
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, create } from "react-test-renderer";
 
@@ -91,7 +92,6 @@ function makeBaseProps(isDragged: boolean, overrides?: Partial<RowProps>): RowPr
     onDragMove: vi.fn(),
     onDragRelease: vi.fn(),
     onDragTerminate: vi.fn(),
-    href: "/library/m1",
     onPress: vi.fn(),
     onMoveUp: vi.fn(),
     onMoveDown: vi.fn(),
@@ -205,5 +205,45 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     expect(released).toHaveLength(1);
     expect(released[0].dy).toBe(targetDy);
     expect(released[0].index).toBe(0);
+  });
+
+  it("RT-4: press immediately after a drag does not fire onPress (justDragged guard)", () => {
+    // On React Native Web a mouse drag produces a click on the same tick as
+    // onPanResponderRelease. `disabled={isDragged}` is false by then because the parent
+    // clears isDragged in onDragRelease. LibraryRow sets justDraggedRef=true on a move > 4px
+    // and clears it via setTimeout(0) after release; the guard blocks the in-flight press.
+    vi.useFakeTimers();
+
+    const onPress = vi.fn();
+    const ROW_HEIGHT = 72;
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onPress })));
+    });
+
+    const findHandle = () =>
+      renderer.root.findAll((n) => n.props.accessibilityLabel === "Drag to reorder")[0];
+
+    const findPressable = () =>
+      renderer.root.findAll((n) => n.type === "Pressable")[0];
+
+    // Simulate a real drag: grant → move beyond threshold → release.
+    act(() => { (findHandle().props as Record<string, unknown>).onPanResponderGrant?.(); });
+    act(() => {
+      (findHandle().props as Record<string, unknown>).onPanResponderMove?.({}, { dy: ROW_HEIGHT });
+    });
+    act(() => { (findHandle().props as Record<string, unknown>).onPanResponderRelease?.(); });
+
+    // Press arrives on the same tick — justDraggedRef is still true → suppressed.
+    act(() => { (findPressable().props as Record<string, unknown>).onPress?.(); });
+    expect(onPress).not.toHaveBeenCalled();
+
+    // After the setTimeout(0) fires, the guard is cleared and normal press works.
+    act(() => { vi.runAllTimers(); });
+    act(() => { (findPressable().props as Record<string, unknown>).onPress?.(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    vi.useRealTimers();
   });
 });

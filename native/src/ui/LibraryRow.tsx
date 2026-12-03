@@ -73,12 +73,6 @@ export type LibraryRowProps = {
   onDragRelease: (latestDy: number, index: number) => void;
   /** Called when the gesture responder is terminated mid-drag. */
   onDragTerminate: () => void;
-  /**
-   * Navigation href for the row element.
-   * On React Native Web, Pressable with accessibilityRole="link" renders as <a>,
-   * and this href lets the browser expose ctrl-click / copy-link. On native it is ignored.
-   */
-  href: string;
   onPress: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -99,7 +93,6 @@ export function LibraryRow({
   onDragMove,
   onDragRelease,
   onDragTerminate,
-  href,
   onPress,
   onMoveUp,
   onMoveDown,
@@ -110,13 +103,18 @@ export function LibraryRow({
   // fresh values without being recreated (which would disrupt an in-flight gesture).
   const indexRef = useRef(index);
   const latestDyRef = useRef(0);
+  // On web, a mouse drag produces a click event on the same tick as onPanResponderRelease.
+  // `disabled={isDragged}` is already false when the click arrives (the parent cleared
+  // isDragged in onDragRelease), so we need a separate flag to suppress that click.
+  const justDraggedRef = useRef(false);
   const cbRef = useRef({ onDragGrant, onDragMove, onDragRelease, onDragTerminate });
   indexRef.current = index;
   cbRef.current = { onDragGrant, onDragMove, onDragRelease, onDragTerminate };
 
-  // PanResponder created once per row component instance; never recreated on re-render.
-  // The ref approach is the React Native idiomatic pattern for stable gesture responders.
-  const panResponder = useRef(
+  // PanResponder created once per row component instance via useState lazy initializer.
+  // Using useRef(PanResponder.create(...)) would run PanResponder.create on every render
+  // even though only the first result is kept; useState(() => ...) avoids that.
+  const [panResponder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
@@ -125,6 +123,8 @@ export function LibraryRow({
         cbRef.current.onDragGrant(indexRef.current);
       },
       onPanResponderMove: (_, gesture) => {
+        // Mark a real drag once movement exceeds a small threshold.
+        if (Math.abs(gesture.dy) > 4) justDraggedRef.current = true;
         latestDyRef.current = gesture.dy;
         cbRef.current.onDragMove(gesture.dy, indexRef.current);
       },
@@ -132,18 +132,17 @@ export function LibraryRow({
         const dy = latestDyRef.current;
         latestDyRef.current = 0;
         cbRef.current.onDragRelease(dy, indexRef.current);
+        // Clear the flag after a tick — the browser's click event fires on the same
+        // tick as the gesture release, so clearing synchronously would miss it.
+        setTimeout(() => { justDraggedRef.current = false; }, 0);
       },
       onPanResponderTerminate: () => {
         latestDyRef.current = 0;
+        justDraggedRef.current = false;
         cbRef.current.onDragTerminate();
       },
     }),
-  ).current;
-
-  // On RN Web, Pressable with accessibilityRole="link" renders as <a>; passing href
-  // through (cast to bypass TS types) makes ctrl-click / copy-link work without
-  // requiring an expo-router Link wrapper that would change the component tree.
-  const webHref = { href } as object;
+  );
 
   return (
     <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
@@ -162,14 +161,13 @@ export function LibraryRow({
       */}
       <AnimatedPressable
         ref={rowRef}
-        {...webHref}
         style={[
           s.row,
           isPlaying && !isDragged && s.rowPlaying,
           isDragged && s.rowLifted,
           isDragged ? { transform: [{ translateY: dragOffset }] } : undefined,
         ]}
-        onPress={onPress}
+        onPress={() => { if (justDraggedRef.current) return; onPress(); }}
         disabled={isDragged}
         accessibilityRole="link"
         accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
