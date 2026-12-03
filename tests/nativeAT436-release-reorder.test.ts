@@ -6,9 +6,11 @@
 // responder. onPanResponderTerminate resets latestDyRef.current to 0, so the subsequent
 // onPanResponderRelease computes to === index and never calls writeOrder/setSavedOrder.
 //
-// Fix: always render Animated.View as the outer container; only toggle the text area
-// (isDragged ? View : Link > Pressable). DragHandle stays at the same native-node
-// position throughout the gesture.
+// Fix (current): LibraryRow (native/src/ui/LibraryRow.tsx) uses AnimatedPressable as
+// the unconditional outer container, and each row owns its own stable PanResponder
+// (created once via useRef). DragHandle stays mounted; the grant always reads the correct
+// index from indexRef (no onTouchStart timing race). See nativeLibraryRow.test.ts for
+// render and real-handler tests (RT-1 through RT-5).
 //
 // AT-1: full drag commit — grant → moves → release writes the new order to KV.
 // AT-2: gesture-terminate mid-drag (latestDy reset to 0) → no spurious commit.
@@ -141,15 +143,15 @@ describe("AT-436: release-reorder", () => {
     expect(displayed.map((x) => x.id)).toEqual(["item-3", "item-1", "item-2"]);
   });
 
-  it("AT-5: structural — DragHandle is outside the isDragged ternary, Animated.View is the unconditional outer container", () => {
+  it("AT-5: structural — DragHandle is outside the isDragged ternary, AnimatedPressable is the unconditional outer container", () => {
     // Regression guard for the outer-container bug in issue #436.
     // Old code toggled the entire row between Animated.View (dragging) and Link/Pressable
     // (rest) via {isDragged ? ...}. When isDragged changed, React Native unmounted DragHandle's
-    // native node, terminating the gesture responder. The fix always renders Animated.View as
-    // the outer container and only toggles the text area, keeping DragHandle mounted throughout.
+    // native node, terminating the gesture responder. The fix uses AnimatedPressable as the
+    // unconditional outer container; only style/disabled toggles, keeping DragHandle mounted.
     //
     // Guard 1 catches duplicated DragHandle across both branches (old code).
-    // Guard 2 catches Animated.View moved inside the isDragged branch (old code).
+    // Guard 2 catches AnimatedPressable moved inside the isDragged branch (old code).
     // Both guards pass only when DragHandle is a sibling after the closed ternary.
 
     // After the fix, DragHandle rendering lives in LibraryRow.tsx (extracted from library.tsx).

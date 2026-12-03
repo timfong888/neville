@@ -73,6 +73,12 @@ export type LibraryRowProps = {
   onDragRelease: (latestDy: number, index: number) => void;
   /** Called when the gesture responder is terminated mid-drag. */
   onDragTerminate: () => void;
+  /**
+   * Navigation href for the row element.
+   * On React Native Web, Pressable with accessibilityRole="link" renders as <a>,
+   * and this href lets the browser expose ctrl-click / copy-link. On native it is ignored.
+   */
+  href: string;
   onPress: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -93,6 +99,7 @@ export function LibraryRow({
   onDragMove,
   onDragRelease,
   onDragTerminate,
+  href,
   onPress,
   onMoveUp,
   onMoveDown,
@@ -133,6 +140,11 @@ export function LibraryRow({
     }),
   ).current;
 
+  // On RN Web, Pressable with accessibilityRole="link" renders as <a>; passing href
+  // through (cast to bypass TS types) makes ctrl-click / copy-link work without
+  // requiring an expo-router Link wrapper that would change the component tree.
+  const webHref = { href } as object;
+
   return (
     <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
       {/*
@@ -150,6 +162,7 @@ export function LibraryRow({
       */}
       <AnimatedPressable
         ref={rowRef}
+        {...webHref}
         style={[
           s.row,
           isPlaying && !isDragged && s.rowPlaying,

@@ -328,6 +328,7 @@ export default function LibraryScreen() {
                 onDragMove={handleDragMove}
                 onDragRelease={handleDragRelease}
                 onDragTerminate={handleDragTerminate}
+                href={`/library/${m.id}`}
                 onPress={() => router.push(`/library/${m.id}`)}
                 onMoveUp={moveUp}
                 onMoveDown={moveDown}

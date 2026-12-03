@@ -6,9 +6,8 @@
 // RT-1: DragHandle stays mounted when isDragged toggles false → true.
 // RT-2: release math — the simulated gesture commits the new order.
 // RT-3: gesture callbacks survive a re-render mid-drag; latestDy is preserved.
-//       Fails on the parent commit because LibraryRow.tsx used `panHandlers` from
-//       outside (no internal PanResponder), so the PanResponder was recreated every
-//       render and latestDy could be reset by onPanResponderTerminate mid-gesture.
+//       Verifies that LibraryRow's internal PanResponder ref is stable across
+//       re-renders — the same handler functions are attached before and after.
 
 import { describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
@@ -92,11 +91,12 @@ function makeBaseProps(isDragged: boolean, overrides?: Partial<RowProps>): RowPr
     onDragMove: vi.fn(),
     onDragRelease: vi.fn(),
     onDragTerminate: vi.fn(),
+    href: "/library/m1",
     onPress: vi.fn(),
     onMoveUp: vi.fn(),
     onMoveDown: vi.fn(),
     ...overrides,
-  };
+  } satisfies RowProps;
 }
 
 describe("RT-436: LibraryRow render — DragHandle node stability", () => {
@@ -142,9 +142,8 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     const kv = memKv();
     await writeOrder(kv, items.map((m) => m.id));
 
-    // Simulate the release logic from library.tsx handleDragRelease:
     const index = 0;
-    const latestDy = ROW_HEIGHT * 2; // drag 2 rows down
+    const latestDy = ROW_HEIGHT * 2;
     const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDy / ROW_HEIGHT)));
     expect(to).toBe(2);
 
