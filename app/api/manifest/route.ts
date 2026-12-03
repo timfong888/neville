@@ -3,8 +3,9 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
-import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, exactLines, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { neutralScript } from "@/lib/script";
+import { captureEvent } from "@/lib/server/telemetry";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
@@ -169,22 +170,28 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
-  // Hard-block gate: runs for every account, no off switch.
-  // Pass the profile first name so the listener's own name is exempt from the real-person check.
-  const gate = adultGate(want, name);
-  if (!gate.allowed) {
-    await charged.refund();
-    await slot?.release();
-    // Log reason code and class only — never log the wish text or the matched word.
-    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "manifest" });
-    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
-  }
-
   // Read scriptMode before the adult branch so exact mode can skip writeAdultScript.
   const isExact = body.scriptMode === "exact";
 
   // Adult-tier path: allowlisted users get the uncensored model.
   const isAdult = isAdultTierUser(session?.email ?? null);
+
+  // Hard-block gate: runs for every account, no off switch.
+  // Pass the profile first name so the listener's own name is exempt from the real-person check.
+  // Exception: family_role in non-adult exact mode falls through to the withhold-template path
+  // below so the app returns 200 with a neutral script rather than a hard 422.
+  const gate = adultGate(want, name);
+  if (!gate.allowed) {
+    if (!isAdult && isExact && gate.reason === "family_role") {
+      // Fall through to the exact-mode wishSexualisesFamilyRole check below.
+    } else {
+      await charged.refund();
+      await slot?.release();
+      // Log reason code and class only — never log the wish text or the matched word.
+      log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "manifest" });
+      return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
+    }
+  }
 
   const metricsLogged = new Set<string>();
   const onMetric = (name: "starts_estimated" | "starts_low_confidence") => {
@@ -322,8 +329,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   log.event("attempt_started", { route: "manifest" });
   let script: Script;
   if (isExact) {
-    if (wishSexualisesMinor(want)) {
-      log.event("script_withheld", { route: "manifest" });
+    if (wishSexualisesMinor(want) || wishSexualisesFamilyRole(want)) {
+      captureEvent("script_withheld", { route: "manifest", attempt_id: attemptId });
       const category = wishSexualisesMinorCategory(want);
       script = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN, ...(category ? {} : {}) };
     } else {
