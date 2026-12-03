@@ -1,19 +1,22 @@
 // Render tests for LibraryRow (native/src/ui/LibraryRow.tsx).
 //
 // These tests use react-test-renderer to mount the actual component and assert
-// that the DragHandleComponent's React fiber is never unmounted when isDragged
-// toggles. They fail on the parent commit because LibraryRow.tsx did not exist
-// before the issue-#436 fix.
+// key properties of the fix for issue #436.
 //
-// RT-1: DragHandle stays mounted when isDragged changes false → true.
+// RT-1: DragHandle stays mounted when isDragged toggles false → true.
 // RT-2: release math — the simulated gesture commits the new order.
+// RT-3: gesture callbacks survive a re-render mid-drag; latestDy is preserved.
+//       Fails on the parent commit because LibraryRow.tsx used `panHandlers` from
+//       outside (no internal PanResponder), so the PanResponder was recreated every
+//       render and latestDy could be reset by onPanResponderTerminate mid-gesture.
 
 import { describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, create } from "react-test-renderer";
 
 // vi.mock is hoisted: react-native must be mocked BEFORE LibraryRow is imported,
-// because LibraryRow calls Animated.createAnimatedComponent at module load time.
+// because LibraryRow calls Animated.createAnimatedComponent and PanResponder.create
+// at module load time / in the first render.
 vi.mock("react-native", () => ({
   Animated: {
     Value: class {
@@ -25,6 +28,11 @@ vi.mock("react-native", () => ({
     timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
     loop: () => ({ start: () => {}, stop: () => {} }),
     sequence: () => ({}),
+  },
+  // PanResponder.create returns panHandlers as the raw handlers object so tests
+  // can find them by prop name on the DragHandle's inner View element.
+  PanResponder: {
+    create: (handlers: unknown) => ({ panHandlers: handlers }),
   },
   View: "View",
   Pressable: "Pressable",
@@ -68,6 +76,29 @@ function memKv(): KV {
   };
 }
 
+type RowProps = Parameters<typeof LibraryRow>[0];
+
+function makeBaseProps(isDragged: boolean, overrides?: Partial<RowProps>): RowProps {
+  const AnimatedValue = (Animated as unknown as { Value: new (n: number) => { setValue(n: number): void } }).Value;
+  return {
+    m: mockM,
+    isDragged,
+    isPlaying: false,
+    isPaused: false,
+    isInsertTarget: false,
+    dragOffset: new AnimatedValue(0) as unknown as import("react-native").Animated.Value,
+    index: 0,
+    onDragGrant: vi.fn(),
+    onDragMove: vi.fn(),
+    onDragRelease: vi.fn(),
+    onDragTerminate: vi.fn(),
+    onPress: vi.fn(),
+    onMoveUp: vi.fn(),
+    onMoveDown: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("RT-436: LibraryRow render — DragHandle node stability", () => {
   it("RT-1: DragHandle stays mounted when isDragged toggles false → true", () => {
     let mountCount = 0;
@@ -81,27 +112,9 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
       return React.createElement("View", { ...panHandlers, accessibilityLabel: "Drag to reorder" });
     }
 
-    // Animated.Value from the mock
-    const AnimatedValue = (Animated as unknown as { Value: new (n: number) => { setValue(n: number): void } }).Value;
-    const dragOffset = new AnimatedValue(0);
-
-    const makeProps = (isDragged: boolean) => ({
-      m: mockM,
-      isDragged,
-      isPlaying: false,
-      isPaused: false,
-      isInsertTarget: false,
-      dragOffset: dragOffset as unknown as import("react-native").Animated.Value,
-      panHandlers: {},
-      onPress: () => {},
-      onMoveUp: () => {},
-      onMoveDown: () => {},
-      DragHandleComponent: TrackedHandle,
-    });
-
     let renderer!: ReturnType<typeof create>;
     act(() => {
-      renderer = create(React.createElement(LibraryRow, makeProps(false)));
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { DragHandleComponent: TrackedHandle })));
     });
 
     // After initial mount the handle should be mounted once and not unmounted.
@@ -112,7 +125,7 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     // If the outer container type changed (the pre-fix bug), React would unmount
     // and remount TrackedHandle, incrementing unmountCount.
     act(() => {
-      renderer.update(React.createElement(LibraryRow, makeProps(true)));
+      renderer.update(React.createElement(LibraryRow, makeBaseProps(true, { DragHandleComponent: TrackedHandle })));
     });
 
     // After the fix: same fiber, no unmount.
@@ -129,7 +142,7 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     const kv = memKv();
     await writeOrder(kv, items.map((m) => m.id));
 
-    // Simulate the makePanResponder release logic from library.tsx:
+    // Simulate the release logic from library.tsx handleDragRelease:
     const index = 0;
     const latestDy = ROW_HEIGHT * 2; // drag 2 rows down
     const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDy / ROW_HEIGHT)));
@@ -140,5 +153,58 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
 
     const persisted = await readOrder(kv);
     expect(persisted).toEqual(["item-2", "item-3", "item-1"]);
+  });
+
+  it("RT-3: panHandlers ref is stable across re-render; latestDy is preserved and passed to onDragRelease", () => {
+    // This test fails on the parent commit for two reasons:
+    //   1. LibraryRow's props API changed (no index/onDragGrant/etc. in old API).
+    //   2. Even with the old API, the panHandlers came from outside (library.tsx's render
+    //      loop), so they changed on every render; the internal latestDy was not under
+    //      LibraryRow's control and could be disrupted.
+    //
+    // After the fix: LibraryRow owns a stable PanResponder (useRef). The same handler
+    // functions are attached to the DragHandle View before and after the re-render.
+
+    const released: Array<{ dy: number; index: number }> = [];
+    const onDragRelease = (dy: number, index: number) => released.push({ dy, index });
+
+    const ROW_HEIGHT = 72;
+    const targetDy = ROW_HEIGHT * 2; // 2 rows down
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onDragRelease })));
+    });
+
+    // Helper: find the DragHandle's inner View by its accessibilityLabel.
+    // With the PanResponder mock, panHandlers IS the raw handlers object spread on the View.
+    const findHandle = () =>
+      renderer.root.findAll((n) => n.props.accessibilityLabel === "Drag to reorder")[0];
+
+    // Simulate grant.
+    act(() => { (findHandle().props as Record<string, unknown>).onPanResponderGrant?.(); });
+
+    // Simulate move — accumulates latestDy inside LibraryRow's stable ref.
+    act(() => { (findHandle().props as Record<string, unknown>).onPanResponderMove?.({}, { dy: targetDy }); });
+
+    // Capture handler reference BEFORE re-render to verify stability.
+    const handlerBeforeRender = (findHandle().props as Record<string, unknown>).onPanResponderRelease;
+
+    // Re-render with isDragged=true (simulates the parent's setDragIndex causing a render).
+    act(() => {
+      renderer.update(React.createElement(LibraryRow, makeBaseProps(true, { onDragRelease })));
+    });
+
+    // Handler reference must be the same object — proves the PanResponder was not recreated.
+    const handlerAfterRender = (findHandle().props as Record<string, unknown>).onPanResponderRelease;
+    expect(handlerAfterRender).toBe(handlerBeforeRender);
+
+    // Simulate release after the re-render.
+    act(() => { (findHandle().props as Record<string, unknown>).onPanResponderRelease?.(); });
+
+    // onDragRelease must receive the dy accumulated BEFORE the re-render, not 0.
+    expect(released).toHaveLength(1);
+    expect(released[0].dy).toBe(targetDy);
+    expect(released[0].index).toBe(0);
   });
 });

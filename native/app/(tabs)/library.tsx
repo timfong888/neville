@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   Alert,
   Animated,
-  PanResponder,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -62,58 +61,50 @@ export default function LibraryScreen() {
   const [insertIndex, setInsertIndex] = useState<number | null>(null);
   const dragOffset = useRef(new Animated.Value(0)).current;
   const isDraggingRef = useRef(false);
-  const latestDyRef = useRef(0);
-  // activeIndexRef and itemsRef let the single stable PanResponder read the current
-  // row index and item list without being recreated on every render.
-  const activeIndexRef = useRef(0);
+
+  // itemsRef lets gesture callbacks always see the latest items without being recreated.
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  // Single PanResponder instance, created once. Each row's DragHandle sets
-  // activeIndexRef.current via onTouchStart before the grant fires, so the
-  // callbacks always operate on the row that the user is actually touching.
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        isDraggingRef.current = true;
-        setDragIndex(activeIndexRef.current);
-        setInsertIndex(activeIndexRef.current);
-        dragOffset.setValue(0);
-        latestDyRef.current = 0;
-      },
-      onPanResponderMove: (_, gesture) => {
-        const index = activeIndexRef.current;
-        dragOffset.setValue(gesture.dy);
-        latestDyRef.current = gesture.dy;
-        const newInsert = Math.max(0, Math.min(itemsRef.current.length - 1, Math.round(index + gesture.dy / ROW_HEIGHT)));
-        setInsertIndex(newInsert);
-      },
-      onPanResponderRelease: () => {
-        const index = activeIndexRef.current;
-        const to = Math.max(0, Math.min(itemsRef.current.length - 1, Math.round(index + latestDyRef.current / ROW_HEIGHT)));
-        isDraggingRef.current = false;
-        setDragIndex(null);
-        setInsertIndex(null);
-        dragOffset.setValue(0);
-        latestDyRef.current = 0;
-        if (to !== index) {
-          const next = reorder(itemsRef.current, index, to);
-          const ids = next.map((m) => m.id);
-          setSavedOrder(ids);
-          void writeOrder(kv, ids).then(() => playAll.reset());
-        }
-      },
-      onPanResponderTerminate: () => {
-        isDraggingRef.current = false;
-        setDragIndex(null);
-        setInsertIndex(null);
-        dragOffset.setValue(0);
-        latestDyRef.current = 0;
-      },
-    })
-  ).current;
+  // Stable gesture callbacks — created once; use refs to access current values.
+  // LibraryRow creates the PanResponder internally (once per row, via useRef) and
+  // calls these callbacks. Keeping them stable prevents the PanResponder from being
+  // recreated on every render, which would disrupt an in-flight drag gesture.
+  const handleDragGrant = useCallback((index: number) => {
+    isDraggingRef.current = true;
+    setDragIndex(index);
+    setInsertIndex(index);
+    dragOffset.setValue(0);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragMove = useCallback((dy: number, index: number) => {
+    dragOffset.setValue(dy);
+    const len = itemsRef.current.length;
+    const newInsert = Math.max(0, Math.min(len - 1, Math.round(index + dy / ROW_HEIGHT)));
+    setInsertIndex(newInsert);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragRelease = useCallback((latestDy: number, index: number) => {
+    const len = itemsRef.current.length;
+    const to = Math.max(0, Math.min(len - 1, Math.round(index + latestDy / ROW_HEIGHT)));
+    isDraggingRef.current = false;
+    setDragIndex(null);
+    setInsertIndex(null);
+    dragOffset.setValue(0);
+    if (to !== index) {
+      const next = reorder(itemsRef.current, index, to);
+      const ids = next.map((m) => m.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragTerminate = useCallback(() => {
+    isDraggingRef.current = false;
+    setDragIndex(null);
+    setInsertIndex(null);
+    dragOffset.setValue(0);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
@@ -332,8 +323,11 @@ export default function LibraryScreen() {
                 isPaused={isPaused}
                 isInsertTarget={isInsertTarget}
                 dragOffset={dragOffset}
-                panHandlers={panResponder.panHandlers}
-                onDragHandleTouchStart={() => { activeIndexRef.current = index; }}
+                index={index}
+                onDragGrant={handleDragGrant}
+                onDragMove={handleDragMove}
+                onDragRelease={handleDragRelease}
+                onDragTerminate={handleDragTerminate}
                 onPress={() => router.push(`/library/${m.id}`)}
                 onMoveUp={moveUp}
                 onMoveDown={moveDown}

@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -62,9 +63,16 @@ export type LibraryRowProps = {
   isPaused: boolean;
   isInsertTarget: boolean;
   dragOffset: Animated.Value;
-  panHandlers: object;
-  /** Called on touchStart of the DragHandle, before the PanResponder grant fires. */
-  onDragHandleTouchStart?: () => void;
+  /** Row's current position in the list; used by the internal PanResponder. */
+  index: number;
+  /** Called when the user starts dragging this row. */
+  onDragGrant: (index: number) => void;
+  /** Called on each drag move with the current dy offset. */
+  onDragMove: (dy: number, index: number) => void;
+  /** Called when the user releases the drag; latestDy is the final accumulated offset. */
+  onDragRelease: (latestDy: number, index: number) => void;
+  /** Called when the gesture responder is terminated mid-drag. */
+  onDragTerminate: () => void;
   onPress: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -80,14 +88,51 @@ export function LibraryRow({
   isPaused,
   isInsertTarget,
   dragOffset,
-  panHandlers,
-  onDragHandleTouchStart,
+  index,
+  onDragGrant,
+  onDragMove,
+  onDragRelease,
+  onDragTerminate,
   onPress,
   onMoveUp,
   onMoveDown,
   rowRef,
   DragHandleComponent = DefaultDragHandle,
 }: LibraryRowProps) {
+  // Stable refs — updated every render so the PanResponder closures always see
+  // fresh values without being recreated (which would disrupt an in-flight gesture).
+  const indexRef = useRef(index);
+  const latestDyRef = useRef(0);
+  const cbRef = useRef({ onDragGrant, onDragMove, onDragRelease, onDragTerminate });
+  indexRef.current = index;
+  cbRef.current = { onDragGrant, onDragMove, onDragRelease, onDragTerminate };
+
+  // PanResponder created once per row component instance; never recreated on re-render.
+  // The ref approach is the React Native idiomatic pattern for stable gesture responders.
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        latestDyRef.current = 0;
+        cbRef.current.onDragGrant(indexRef.current);
+      },
+      onPanResponderMove: (_, gesture) => {
+        latestDyRef.current = gesture.dy;
+        cbRef.current.onDragMove(gesture.dy, indexRef.current);
+      },
+      onPanResponderRelease: () => {
+        const dy = latestDyRef.current;
+        latestDyRef.current = 0;
+        cbRef.current.onDragRelease(dy, indexRef.current);
+      },
+      onPanResponderTerminate: () => {
+        latestDyRef.current = 0;
+        cbRef.current.onDragTerminate();
+      },
+    }),
+  ).current;
+
   return (
     <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
       {/*
@@ -133,7 +178,7 @@ export function LibraryRow({
             <Text style={typeStyle.body}>{displayTitle(m.title)}</Text>
             <Text style={typeStyle.muted}>{itemMeta(m)}</Text>
           </View>
-          <DragHandleComponent panHandlers={panHandlers} onTouchStart={onDragHandleTouchStart} />
+          <DragHandleComponent panHandlers={panResponder.panHandlers} />
         </View>
       </AnimatedPressable>
     </View>
