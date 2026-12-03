@@ -4,8 +4,7 @@
  * Run: node scripts/gen-onboarding-mockups.mjs
  * Output: store/ios/onboarding/*.png
  */
-import pkg from "/home/user/.nvm/versions/node/v22.14.0/lib/node_modules/playwright/index.js";
-const { chromium } = pkg;
+import { chromium } from "playwright";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import fs from "fs";
@@ -411,6 +410,110 @@ const SCREENS = [
 </div>
 </body>
 </html>`,
+  },
+  {
+    id: "10-welcome",
+    label: "Welcome — first launch",
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${W}">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{width:${W}px;height:${H}px;background:${C.bg};font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;padding:40px 24px}
+  .logo{width:80px;height:80px;border-radius:20px;background:linear-gradient(135deg,${C.accent},#6c9bff);display:flex;align-items:center;justify-content:center}
+  .logo-text{color:#fff;font-size:36px;font-weight:700;line-height:1}
+  .title{color:${C.text};font-size:34px;font-weight:700;line-height:40px;text-align:center}
+  .subtitle{color:${C.muted};font-size:17px;line-height:26px;text-align:center;max-width:280px}
+  .btn{background:${C.accent};border:none;border-radius:14px;padding:16px 32px;color:#fff;font-size:17px;font-weight:600;width:100%;margin-top:8px}
+  .sign-in{color:${C.accentText};font-size:15px;text-align:center;padding:8px}
+</style>
+</head>
+<body>
+  <div class="logo"><span class="logo-text">N</span></div>
+  <div>
+    <p class="title">Hear your wish<br>as already yours.</p>
+  </div>
+  <p class="subtitle">Type what you want. Neville writes your affirmation and records it in a voice you choose.</p>
+  <div style="width:100%;display:flex;flex-direction:column;gap:12px;margin-top:16px">
+    <button class="btn">Get started — it's free</button>
+    <p class="sign-in">Already have an account? Sign in</p>
+  </div>
+</body>
+</html>`,
+  },
+  {
+    id: "11-permission-microphone",
+    label: "Permission — microphone request",
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${W}">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{width:${W}px;height:${H}px;background:rgba(0,0,0,0.55);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;overflow:hidden;position:relative}
+  .behind{position:absolute;inset:0;padding:16px;display:flex;flex-direction:column;gap:12px;background:${C.bg}}
+  .behind-card{background:${C.card};border:1px solid ${C.line};border-radius:12px;padding:16px;opacity:0.4}
+  .behind-muted{color:${C.muted};font-size:14px}
+  .behind-btn{background:${C.accent};border:none;border-radius:8px;padding:14px;color:#fff;font-size:16px;font-weight:600;width:100%;opacity:0.4}
+  .overlay{position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;padding:24px}
+  .dialog{background:#fff;border-radius:14px;overflow:hidden;width:100%;max-width:270px;margin:0 auto}
+  .dialog-body{padding:20px 16px 0;text-align:center;display:flex;flex-direction:column;gap:8px}
+  .dialog-icon{font-size:40px;margin-bottom:4px}
+  .dialog-title{color:#000;font-size:17px;font-weight:600;line-height:22px}
+  .dialog-msg{color:#555;font-size:13px;line-height:18px}
+  .dialog-actions{margin-top:16px;border-top:1px solid #e0e0e0;display:flex}
+  .dialog-btn{flex:1;padding:12px 8px;text-align:center;font-size:17px;color:#007AFF;border:none;background:transparent}
+  .dialog-btn-allow{font-weight:600;border-left:1px solid #e0e0e0}
+</style>
+</head>
+<body>
+  <div class="behind">
+    <div style="height:48px;display:flex;align-items:center;justify-content:space-between;padding:14px 24px 0">
+      <span style="color:${C.text};font-size:15px;font-weight:600">9:41</span>
+    </div>
+    <div style="padding:0 0 8px"><div style="color:${C.text};font-size:28px;font-weight:600;padding:8px 0">Review your script</div></div>
+    <div class="behind-card">
+      <p class="behind-muted">Your affirmation, ready to record. Edit any line or tap Record.</p>
+    </div>
+    <button class="behind-btn">▶ Record this script</button>
+  </div>
+  <div class="overlay">
+    <div class="dialog">
+      <div class="dialog-body">
+        <div class="dialog-icon">🎙️</div>
+        <p class="dialog-title">"Neville" Would Like to Access the Microphone</p>
+        <p class="dialog-msg">Neville uses your microphone to record your affirmation in your own voice.</p>
+      </div>
+      <div class="dialog-actions">
+        <button class="dialog-btn">Don't Allow</button>
+        <button class="dialog-btn dialog-btn-allow">Allow</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`,
+  },
+  {
+    id: "12-error-no-microphone",
+    label: "Error — microphone access denied",
+    html: shell(
+      "Review your script",
+      TABS,
+      `<p class="muted">Your affirmation, ready to record. Edit any line or tap Record.</p>
+      <div class="card">
+        <div class="script-line" style="border-bottom:1px solid ${C.line};padding:4px 0;color:${C.text};font-size:16px;line-height:28px">I am abundantly healthy in every cell of my body.</div>
+        <div class="script-line" style="border-bottom:1px solid ${C.line};padding:4px 0;color:${C.text};font-size:16px;line-height:28px">I wake each morning filled with energy and vitality.</div>
+      </div>
+      <div class="card" style="border-color:${C.warn}">
+        <p style="color:${C.warn};font-size:16px;font-weight:600">Microphone access required</p>
+        <p class="muted">Neville needs your microphone to record your affirmation. Please allow access in Settings and come back.</p>
+        <button class="btn-primary" style="background:transparent;border:1px solid ${C.warn};color:${C.warn}">Open Settings</button>
+      </div>`,
+      "Create",
+    ),
   },
   {
     id: "09-onboarding-walkthrough",
