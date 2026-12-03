@@ -59,6 +59,10 @@ function makeState() {
           listForRepo: async () => ({ data: issues.map(i => ({ ...i })) }),
           create: async ({ title, body }) => issues.push({ title, body, number: nextNumber++ }),
           createComment: async (p) => comments.push(p),
+          update: async ({ issue_number, body }) => {
+            const issue = issues.find(i => i.number === issue_number);
+            if (issue) issue.body = body;
+          },
         },
       },
     };
@@ -103,6 +107,7 @@ function makeGithub2(existingIssues) {
         listForRepo: async () => ({ data: existingIssues.slice(0, 100) }),
         create: async ({ title, body }) => newIssues2.push({ title, body }),
         createComment: async (p) => comments2.push(p),
+        update: async () => {},
       },
     },
   };
@@ -142,7 +147,14 @@ assert.equal(s3.comments.length, 1,
   `Expected 1 comment for new advisory, got ${s3.comments.length}`);
 assert.ok(s3.comments[0].body.includes(newGHSA),
   `Comment should reference the new GHSA ID ${newGHSA}`);
-console.log(`PASS — comment posted for new advisory, issue count stays at 1`);
+
+// Run 3: same 19 GHSAs again — body now contains newGHSA, so no second comment
+await openOsvIssues({ github: s3.makeGithub(), context: mockContext, findings: findings19, today: '2026-12-05' });
+assert.equal(s3.issues.length, 1,
+  `Expected still 1 issue after 3rd run, got ${s3.issues.length}`);
+assert.equal(s3.comments.length, 1,
+  `Expected still 1 comment after 3rd run (no repeat), got ${s3.comments.length}`);
+console.log(`PASS — comment posted for new advisory, issue count stays at 1, no repeat on 3rd scan`);
 
 // --- Test 4: --recursive lockfile dedup (same advisory from multiple lockfiles) ---
 console.log('\nTest 4 — recursive lockfile dedup …');

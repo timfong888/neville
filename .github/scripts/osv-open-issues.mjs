@@ -68,15 +68,25 @@ export async function openOsvIssues({ github, context, findings, today }) {
         continue;
       }
 
-      // New advisories for an already-open issue — comment rather than create a duplicate
+      // New advisories for an already-open issue — comment and update the body so the
+      // next scan sees the IDs in existing.body and does not re-classify them as new.
       const newLines = newVulns
         .map(v => `- [${v.id}](https://osv.dev/vulnerability/${v.id}) **${v.sev}**: ${v.summary}`)
         .join('\n');
+      const commentBody = [`**New advisories found on ${date} (${newVulns.length} new):**`, newLines].join('\n');
       await github.rest.issues.createComment({
         owner: context.repo.owner, repo: context.repo.repo,
         issue_number: existing.number,
-        body: [`**New advisories found on ${date} (${newVulns.length} new):**`, newLines].join('\n'),
+        body: commentBody,
       });
+      const updatedBody = existing.body + '\n\n' + commentBody;
+      await github.rest.issues.update({
+        owner: context.repo.owner, repo: context.repo.repo,
+        issue_number: existing.number,
+        body: updatedBody,
+      });
+      // Keep the in-memory map current so within-run dedup also sees the new IDs
+      openIssuesByTitle.set(title, { number: existing.number, body: updatedBody });
       console.log(`Commented on #${existing.number}: ${newVulns.length} new advisory(ies) for ${title}`);
       continue;
     }
