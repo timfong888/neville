@@ -83,12 +83,12 @@ describe("creditsTotals", () => {
   });
 
   it("totals equal the ledger sum for a seeded database", async () => {
-    // Alice: 1 free + 10 purchased, two spends (one refunded), one tester row
+    // Alice: 1 free + 5 purchased, two spends (one refunded), one tester row
     await tx((d) => ensureFreeCredit(d, "alice", 1));
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e1",
         environment: "PRODUCTION",
       }),
@@ -98,7 +98,7 @@ describe("creditsTotals", () => {
     await tx((d) => spendCredit(d, "alice", R));             // -1
     await logTesterSpend(db, "alice", M);                     // delta 0
 
-    // Bob: 3 purchased (starter), 0 spent
+    // Bob: 1 purchased (starter), 0 spent
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
@@ -110,12 +110,12 @@ describe("creditsTotals", () => {
 
     const t = await creditsTotals(db);
 
-    expect(t.granted).toBe(1 + 10 + 3); // free + pack10 + starter = 14
-    expect(t.bought).toBe(10 + 3);       // pack10 + starter = 13
+    expect(t.granted).toBe(1 + 5 + 1); // free + pack5 + starter = 7
+    expect(t.bought).toBe(5 + 1);       // pack5 + starter = 6
     expect(t.spent).toBe(1 + 1);         // two spend rows (absolute) = 2
     expect(t.spendCount).toBe(2);
     expect(t.refunded).toBe(1);
-    expect(t.outstanding).toBe(14 - 2 + 1); // 13
+    expect(t.outstanding).toBe(7 - 2 + 1); // 6
 
     // Cross-check: outstanding must equal the raw ledger sum
     const { rows } = await db.query(
@@ -131,7 +131,7 @@ describe("creditsPerAccount", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e3",
         environment: "PRODUCTION",
       }),
@@ -158,7 +158,7 @@ describe("creditsPerAccount", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e4",
         environment: "PRODUCTION",
       }),
@@ -251,11 +251,11 @@ describe("creditsSpecialCounts", () => {
 
   it("counts sandbox_capped rows", async () => {
     // Exhaust the sandbox cap (100 credits) then try one more
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 20; i++) {
       await tx((d) =>
         grantPurchase(d, {
           userId: "alice",
-          productId: "pack10",
+          productId: "pack5",
           eventId: `sb${i}`,
           environment: "SANDBOX",
         }),
@@ -265,7 +265,7 @@ describe("creditsSpecialCounts", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "sb_over",
         environment: "SANDBOX",
       }),
