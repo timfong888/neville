@@ -30,14 +30,27 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
     const capturedIndex = index; // clip index of the recording that just started
     pendingJob = null;
 
-    // Build a job whose prepare() slices clips to start from the current recording,
-    // so playback continues from recording N rather than restarting at recording 1.
+    // Build a job whose prepare() starts from the current recording.
+    // - Non-loop mode: slice from safeIndex (plays suffix, then stops).
+    // - Loop mode ("Until stopped"): rotate the full clips array so the loop covers
+    //   all recordings. Without rotation the loop would only replay the suffix,
+    //   omitting recordings that came before the current one.
     const replanJob: PlayJob = {
       ...job,
       prepare: async () => {
         const p = await job.prepare();
         if (!p || capturedIndex <= 0) return p;
         const safeIndex = Math.min(capturedIndex, p.clips.length - 1);
+        if (p.loop) {
+          // Rotate: [safeIndex..end, 0..safeIndex-1] — full library, starting now.
+          const rotatedClips = [...p.clips.slice(safeIndex), ...p.clips.slice(0, safeIndex)];
+          if (!rotatedClips.length) return p;
+          return {
+            ...p,
+            clips: rotatedClips,
+            at: (i: number) => p.at((i + safeIndex) % p.clips.length),
+          };
+        }
         const slicedClips = p.clips.slice(safeIndex);
         if (!slicedClips.length) return p;
         return {

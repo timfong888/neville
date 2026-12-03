@@ -220,4 +220,45 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     expect(openedWith[1]).toEqual(["gap3.wav"]);
     watcher.dispose();
   });
+
+  it("until-stopped replan rotates full queue — not suffix-only (loop mode)", async () => {
+    // Regression: without rotation, a loop replan at index 2 of 5 clips gives only
+    // ["b.wav","gap2.wav","c.wav"] — the suffix. The loop then omits "a.wav" forever.
+    // With rotation the full queue is ["b.wav","gap2.wav","c.wav","a.wav","gap.wav"].
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    const clips = ["a.wav", "gap.wav", "b.wav", "gap2.wav", "c.wav"];
+    const loopPrepared = (c: string[]): Prepared => ({
+      clips: c, loop: true,
+      at: (i) => ({ title: `item-${i}`, position: i + 1, total: c.length }),
+    });
+
+    await np.play({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => loopPrepared(clips) });
+    onStates[0]({ playing: true, index: 0, ended: false }); // first position
+
+    // User switches to "until-stopped" — loop job with same 5 clips
+    watcher.setPending({
+      id: "all", title: "Neville", route: "/library", empty: "",
+      prepare: async () => loopPrepared(clips),
+    });
+
+    // Boundary fires at index 2 ("b.wav", second recording)
+    onStates[0]({ playing: true, index: 2, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onStates.length).toBeGreaterThan(1);
+    expect(openedWith).toHaveLength(2);
+    // Full rotated queue — not just the suffix ["b.wav","gap2.wav","c.wav"]
+    expect(openedWith[1]).toEqual(["b.wav", "gap2.wav", "c.wav", "a.wav", "gap.wav"]);
+    watcher.dispose();
+  });
 });
