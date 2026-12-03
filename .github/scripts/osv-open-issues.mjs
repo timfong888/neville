@@ -40,8 +40,8 @@ export async function openOsvIssues({ github, context, findings, today }) {
     }
   }
 
-  // Fetch open OSV issues once — dedup by deterministic title
-  const { data: open } = await github.rest.issues.listForRepo({
+  // Fetch ALL open OSV issues across pages — dedup by deterministic title
+  const open = await github.paginate(github.rest.issues.listForRepo, {
     owner: context.repo.owner, repo: context.repo.repo,
     state: 'open', labels: 'osv-vulnerability', per_page: 100,
   });

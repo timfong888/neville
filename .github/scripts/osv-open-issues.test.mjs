@@ -1,6 +1,7 @@
 /**
  * Deduplication test for openOsvIssues.
- * Verifies that running with the same input twice creates exactly 1 issue (not 18 or 2).
+ * Test 1: running with the same input twice creates exactly 1 issue (not 18 or 2).
+ * Test 2: matching issue on page 2 (>100 existing issues) is not duplicated.
  *
  * Usage: node .github/scripts/osv-open-issues.test.mjs
  * Exit 0 = pass, exit 1 = fail.
@@ -8,10 +9,13 @@
 import assert from 'node:assert/strict';
 import { openOsvIssues } from './osv-open-issues.mjs';
 
-// --- mock GitHub API ---
+// --- Test 1: two-run dedup ---
 const createdIssues = [];
 function makeGithub() {
   return {
+    paginate: async (_fn, _params) => {
+      return createdIssues.map((t, i) => ({ title: t, number: i + 1 }));
+    },
     rest: {
       issues: {
         getLabel: async () => {},
@@ -43,15 +47,54 @@ const findings = TAR_GHSAS.map(id => ({
 }));
 
 // --- run twice with same input ---
-console.log('Run 1 …');
+console.log('Test 1 — Run 1 …');
 await openOsvIssues({ github: makeGithub(), context: mockContext, findings, today: '2026-12-03' });
 
-console.log('Run 2 (same input, same open-issues state) …');
+console.log('Test 1 — Run 2 (same input, same open-issues state) …');
 await openOsvIssues({ github: makeGithub(), context: mockContext, findings, today: '2026-12-03' });
 
-// --- assert ---
 assert.equal(
   createdIssues.length, 1,
   `Expected exactly 1 issue for 18 findings across 2 runs, got ${createdIssues.length}`,
 );
-console.log(`\nPASS — created ${createdIssues.length} issue: "${createdIssues[0]}"`);
+console.log(`PASS — created ${createdIssues.length} issue: "${createdIssues[0]}"`);
+
+// --- Test 2: matching issue is on page 2 (index 100 in the list) ---
+console.log('\nTest 2 — matching issue on page 2 …');
+const createdIssues2 = [];
+
+// 100 "other" issues fill page 1; tar issue is at index 100 (page 2)
+const fakeExistingIssues = Array.from({ length: 100 }, (_, i) => ({
+  title: `OSV: other-pkg@1.${i}.0 [npm]`,
+  number: i + 1,
+}));
+fakeExistingIssues.push({ title: 'OSV: tar@7.5.24 [npm]', number: 101 });
+
+function makeGithub2(existingIssues) {
+  return {
+    // paginate returns ALL issues across pages
+    paginate: async (_fn, _params) => existingIssues,
+    rest: {
+      issues: {
+        getLabel: async () => {},
+        createLabel: async () => {},
+        // listForRepo (without paginate) returns only page 1 — tar issue missing
+        listForRepo: async () => ({ data: existingIssues.slice(0, 100) }),
+        create: async ({ title }) => { createdIssues2.push(title); },
+      },
+    },
+  };
+}
+
+await openOsvIssues({
+  github: makeGithub2(fakeExistingIssues),
+  context: mockContext,
+  findings,
+  today: '2026-12-03',
+});
+
+assert.equal(
+  createdIssues2.length, 0,
+  `Expected 0 new issues when tar is on page 2, got ${createdIssues2.length}`,
+);
+console.log('PASS — no duplicate created when matching issue is on page 2');
