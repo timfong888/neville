@@ -181,4 +181,43 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     // (which corresponds to "b.wav" at the second recording, not "a.wav")
     watcher.dispose();
   });
+
+  it("replan clamps capturedIndex to new job clip count — no silent restart-from-recording-1", async () => {
+    // Regression: without clamping, capturedIndex=4 on a 2-clip new job gives slice(4)=[] → returns
+    // full p → second session starts from x.wav (recording 1). With fix: safeIndex=min(4,1)=1 →
+    // slice(1)=["gap3.wav"] → second session starts from gap3.wav.
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    // Old job: 5 clips — boundary will fire at index 4 (last clip)
+    await np.play(baseJob(["a.wav", "gap.wav", "b.wav", "gap2.wav", "c.wav"]));
+    onStates[0]({ playing: true, index: 0, ended: false });
+
+    // New job has only 2 clips — capturedIndex 4 is out of range
+    watcher.setPending({
+      id: "all", title: "Neville", route: "/library", empty: "",
+      prepare: async () => prepared(["x.wav", "gap3.wav"]),
+    });
+
+    // Position fires at index 4
+    onStates[0]({ playing: true, index: 4, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    // A second audio session must have started
+    expect(onStates.length).toBeGreaterThan(1);
+    expect(openedWith).toHaveLength(2);
+
+    // With fix:    safeIndex = min(4, 1) = 1 → clips = ["gap3.wav"]
+    // Without fix: slice(4) = []            → returns full p → clips = ["x.wav", "gap3.wav"]
+    expect(openedWith[1]).toEqual(["gap3.wav"]);
+    watcher.dispose();
+  });
 });

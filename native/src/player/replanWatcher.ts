@@ -37,12 +37,13 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
       prepare: async () => {
         const p = await job.prepare();
         if (!p || capturedIndex <= 0) return p;
-        const slicedClips = p.clips.slice(capturedIndex);
+        const safeIndex = Math.min(capturedIndex, p.clips.length - 1);
+        const slicedClips = p.clips.slice(safeIndex);
         if (!slicedClips.length) return p;
         return {
           ...p,
           clips: slicedClips,
-          at: (i: number) => p.at(i + capturedIndex),
+          at: (i: number) => p.at(i + safeIndex),
         };
       },
     };
