@@ -26,8 +26,8 @@ PRs frees branches. Then re-run the deployment.
 
 ## Why it should be rare
 
-- Previews are skipped when a push touches only `native/`, `docs/`, `evals/`, `.github/`
-  or `*.md` (`scripts/vercel-ignore-build.mjs`, set as `ignoreCommand` in `vercel.json`).
-  Production always builds. A skipped preview creates no Neon branch.
+- Previews are skipped when a push touches only `native/`, `ios-shell/`, `docs/`, `evals/`,
+  `.github/` or `*.md` (`scripts/vercel-ignore-build.mjs`, set as `ignoreCommand` in
+  `vercel.json`). Production always builds. A skipped preview creates no Neon branch.
 - The cleanup workflow deletes a PR's branch when the PR closes, sweeps nightly, and
   sweeps when a PR opens, gets a push or reopens and branches are at 80% of the limit.

@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const SKIPPABLE = [/^native\//, /^docs\//, /^evals\//, /^\.github\//, /\.md$/];
+const SKIPPABLE = [/^native\//, /^ios-shell\//, /^docs\//, /^evals\//, /^\.github\//, /\.md$/];
 
 /** Pure decision. Returns { skip, reason }. Only a non-empty, all-skippable preview diff skips. */
 export function decide({ vercelEnv, files }) {
@@ -14,7 +14,7 @@ export function decide({ vercelEnv, files }) {
   if (!Array.isArray(files) || files.length === 0) return { skip: false, reason: "no diff available: build to be safe" };
   const needed = files.filter((f) => !SKIPPABLE.some((re) => re.test(f)));
   if (needed.length > 0) return { skip: false, reason: `needs a build: ${needed[0]}${needed.length > 1 ? ` (+${needed.length - 1} more)` : ""}` };
-  return { skip: true, reason: "only native/, docs/, evals/, .github/ or *.md changed" };
+  return { skip: true, reason: "only native/, ios-shell/, docs/, evals/, .github/ or *.md changed" };
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 }).trim();
