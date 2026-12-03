@@ -19,6 +19,7 @@ import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { makeReplanWatcher } from "../../src/player/replanWatcher";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
@@ -232,29 +233,24 @@ export default function LibraryScreen() {
   const st = now.status;
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
-  // Keep the latest playJob in a ref so the boundary effect always sees current settings.
+  // Keep the latest playJob in a ref so the boundary watcher always sees current settings.
   const playJobRef = useRef(playJob);
   playJobRef.current = playJob;
-  const pendingReplanRef = useRef(false);
-  const prevPositionRef = useRef(-1);
-  // Mark a replan needed when settings change while a session is active.
+  const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
   useEffect(() => {
-    if (st === "playing" || st === "stopped-mid") {
-      pendingReplanRef.current = true;
+    const watcher = makeReplanWatcher(nowPlaying);
+    replanWatcherRef.current = watcher;
+    return watcher.dispose;
+  }, []);
+  // Read st via ref so the settings effect does not re-run on status transitions;
+  // only settings changes (not play/pause/resume) should mark a replan pending.
+  const stRef = useRef(st);
+  stRef.current = st;
+  useEffect(() => {
+    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
+      replanWatcherRef.current?.setPending(playJobRef.current);
     }
-  }, [sessionMode, sessionLoops, sessionTarget, st]);
-  // Execute the pending replan at the next recording boundary.
-  useEffect(() => {
-    if (now.id !== "all") { prevPositionRef.current = -1; pendingReplanRef.current = false; return; }
-    const pos = now.position;
-    if (pos === prevPositionRef.current) return;
-    const prev = prevPositionRef.current;
-    prevPositionRef.current = pos;
-    if (prev === -1) return; // first position set after session start — ignore
-    if (!pendingReplanRef.current || st !== "playing") return;
-    pendingReplanRef.current = false;
-    void nowPlaying.play(playJobRef.current);
-  }, [now.position, now.id, st]);
+  }, [sessionMode, sessionLoops, sessionTarget]);
 
   return (
     <Screen
