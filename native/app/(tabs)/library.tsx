@@ -62,35 +62,44 @@ export default function LibraryScreen() {
   const [insertIndex, setInsertIndex] = useState<number | null>(null);
   const dragOffset = useRef(new Animated.Value(0)).current;
   const isDraggingRef = useRef(false);
-  const startYRef = useRef(0);
   const latestDyRef = useRef(0);
+  // activeIndexRef and itemsRef let the single stable PanResponder read the current
+  // row index and item list without being recreated on every render.
+  const activeIndexRef = useRef(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
-  const makePanResponder = (index: number) =>
+  // Single PanResponder instance, created once. Each row's DragHandle sets
+  // activeIndexRef.current via onTouchStart before the grant fires, so the
+  // callbacks always operate on the row that the user is actually touching.
+  const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         isDraggingRef.current = true;
-        setDragIndex(index);
-        setInsertIndex(index);
+        setDragIndex(activeIndexRef.current);
+        setInsertIndex(activeIndexRef.current);
         dragOffset.setValue(0);
-        startYRef.current = 0;
+        latestDyRef.current = 0;
       },
       onPanResponderMove: (_, gesture) => {
+        const index = activeIndexRef.current;
         dragOffset.setValue(gesture.dy);
         latestDyRef.current = gesture.dy;
-        const newInsert = Math.max(0, Math.min(items.length - 1, Math.round(index + gesture.dy / ROW_HEIGHT)));
+        const newInsert = Math.max(0, Math.min(itemsRef.current.length - 1, Math.round(index + gesture.dy / ROW_HEIGHT)));
         setInsertIndex(newInsert);
       },
       onPanResponderRelease: () => {
-        const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDyRef.current / ROW_HEIGHT)));
+        const index = activeIndexRef.current;
+        const to = Math.max(0, Math.min(itemsRef.current.length - 1, Math.round(index + latestDyRef.current / ROW_HEIGHT)));
         isDraggingRef.current = false;
         setDragIndex(null);
         setInsertIndex(null);
         dragOffset.setValue(0);
         latestDyRef.current = 0;
         if (to !== index) {
-          const next = reorder(items, index, to);
+          const next = reorder(itemsRef.current, index, to);
           const ids = next.map((m) => m.id);
           setSavedOrder(ids);
           void writeOrder(kv, ids).then(() => playAll.reset());
@@ -103,7 +112,8 @@ export default function LibraryScreen() {
         dragOffset.setValue(0);
         latestDyRef.current = 0;
       },
-    });
+    })
+  ).current;
 
   // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
@@ -298,8 +308,6 @@ export default function LibraryScreen() {
             const isDragged = dragIndex === index;
             const isInsertTarget = insertIndex !== null && dragIndex !== null && insertIndex === index && dragIndex !== index;
 
-            const panResponder = makePanResponder(index);
-
             const moveUp = () => {
               if (index === 0) return;
               const next = reorder(items, index, index - 1);
@@ -325,6 +333,7 @@ export default function LibraryScreen() {
                 isInsertTarget={isInsertTarget}
                 dragOffset={dragOffset}
                 panHandlers={panResponder.panHandlers}
+                onDragHandleTouchStart={() => { activeIndexRef.current = index; }}
                 onPress={() => router.push(`/library/${m.id}`)}
                 onMoveUp={moveUp}
                 onMoveDown={moveDown}
@@ -341,6 +350,7 @@ export default function LibraryScreen() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },

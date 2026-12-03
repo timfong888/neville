@@ -3,10 +3,11 @@
 import { StyleSheet, View } from "react-native";
 import { colors } from "../../src/theme";
 
-export function DragHandle({ panHandlers }: { panHandlers: object }) {
+export function DragHandle({ panHandlers, onTouchStart }: { panHandlers: object; onTouchStart?: () => void }) {
   return (
     <View
       {...panHandlers}
+      onTouchStart={onTouchStart}
       style={s.handle}
       accessibilityLabel="Drag to reorder"
       accessible={false}

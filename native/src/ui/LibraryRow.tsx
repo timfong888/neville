@@ -63,6 +63,8 @@ export type LibraryRowProps = {
   isInsertTarget: boolean;
   dragOffset: Animated.Value;
   panHandlers: object;
+  /** Called on touchStart of the DragHandle, before the PanResponder grant fires. */
+  onDragHandleTouchStart?: () => void;
   onPress: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -79,6 +81,7 @@ export function LibraryRow({
   isInsertTarget,
   dragOffset,
   panHandlers,
+  onDragHandleTouchStart,
   onPress,
   onMoveUp,
   onMoveDown,
@@ -130,7 +133,7 @@ export function LibraryRow({
             <Text style={typeStyle.body}>{displayTitle(m.title)}</Text>
             <Text style={typeStyle.muted}>{itemMeta(m)}</Text>
           </View>
-          <DragHandleComponent panHandlers={panHandlers} />
+          <DragHandleComponent panHandlers={panHandlers} onTouchStart={onDragHandleTouchStart} />
         </View>
       </AnimatedPressable>
     </View>
