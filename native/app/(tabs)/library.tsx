@@ -231,7 +231,7 @@ export default function LibraryScreen() {
               {!now.loop && now.total > 0 && now.position === now.total ? (
                 <Text style={type.muted}>Stops after this one</Text>
               ) : null}
-              <View style={s.row}>
+              <View style={s.buttonRow}>
                 {st === "stopped-mid" ? (
                   <>
                     <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
