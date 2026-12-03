@@ -19,6 +19,7 @@ import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessio
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
+import { computeDropTarget, ROW_HEIGHT } from "../../src/player/releaseReorder";
 import { Button } from "../../src/ui/Button";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
@@ -26,9 +27,6 @@ import { colors, radius, space, type } from "../../src/theme";
 import { LibraryRow } from "../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
-
-
-const ROW_HEIGHT = 72; // approximate row height in px; used for insertion-point calculation
 
 // Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
@@ -86,7 +84,7 @@ export default function LibraryScreen() {
 
   const handleDragRelease = useCallback((latestDy: number, index: number) => {
     const len = itemsRef.current.length;
-    const to = Math.max(0, Math.min(len - 1, Math.round(index + latestDy / ROW_HEIGHT)));
+    const to = computeDropTarget(index, latestDy, len);
     isDraggingRef.current = false;
     setDragIndex(null);
     setInsertIndex(null);
@@ -265,7 +263,7 @@ export default function LibraryScreen() {
               {!now.loop && now.total > 0 && now.position === now.total ? (
                 <Text style={type.muted}>Stops after this one</Text>
               ) : null}
-              <View style={s.row}>
+              <View style={s.buttonRow}>
                 {st === "stopped-mid" ? (
                   <>
                     <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
@@ -344,7 +342,7 @@ export default function LibraryScreen() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },

@@ -52,6 +52,7 @@ import { LibraryRow } from "@/native/src/ui/LibraryRow";
 import { Animated } from "react-native";
 import type { Manifestation } from "@/lib/library/model";
 import { reorder, writeOrder, readOrder } from "@/native/src/player/playlistOrder";
+import { computeDropTarget } from "@/native/src/player/releaseReorder";
 import type { KV } from "@/native/src/seams/kv.types";
 
 const mockM: Manifestation = {
@@ -133,7 +134,7 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     expect(unmountCount).toBe(0);
   });
 
-  it("RT-2: simulated release commits the reordered IDs to KV", async () => {
+  it("RT-2: release target uses computeDropTarget from library.tsx and commits the reordered IDs to KV", async () => {
     type Item = { id: string; createdAt: number };
     const id = (n: number): Item => ({ id: `item-${n}`, createdAt: n });
     const ROW_HEIGHT = 72;
@@ -144,7 +145,7 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
 
     const index = 0;
     const latestDy = ROW_HEIGHT * 2;
-    const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDy / ROW_HEIGHT)));
+    const to = computeDropTarget(index, latestDy, items.length);
     expect(to).toBe(2);
 
     const next = reorder(items, index, to);
@@ -210,8 +211,8 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
   it("RT-4: press immediately after a drag does not fire onPress (justDragged guard)", () => {
     // On React Native Web a mouse drag produces a click on the same tick as
     // onPanResponderRelease. `disabled={isDragged}` is false by then because the parent
-    // clears isDragged in onDragRelease. LibraryRow sets justDraggedRef=true on a move > 4px
-    // and clears it via setTimeout(0) after release; the guard blocks the in-flight press.
+    // clears isDragged in onDragRelease. LibraryRow sets justDraggedRef=true on grant (pointer
+    // down) and clears it via setTimeout(0) after release; the guard blocks the in-flight press.
     vi.useFakeTimers();
 
     const onPress = vi.fn();

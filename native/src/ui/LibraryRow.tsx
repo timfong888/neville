@@ -120,11 +120,12 @@ export function LibraryRow({
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         latestDyRef.current = 0;
+        // Set on pointer down so a tap or sideways drag on the handle also suppresses
+        // the web click event that fires on the same tick as the gesture release.
+        justDraggedRef.current = true;
         cbRef.current.onDragGrant(indexRef.current);
       },
       onPanResponderMove: (_, gesture) => {
-        // Mark a real drag once movement exceeds a small threshold.
-        if (Math.abs(gesture.dy) > 4) justDraggedRef.current = true;
         latestDyRef.current = gesture.dy;
         cbRef.current.onDragMove(gesture.dy, indexRef.current);
       },
