@@ -290,6 +290,31 @@ describe("purchases", () => {
     expect(await buy("gold", "evt_z")).toBe("unknown_product");
     expect(await creditBalance(db, "alice")).toBe(0);
   });
+
+  it("grants the correct credit count for a retired product (starter = 3)", async () => {
+    expect(await buy("starter", "evt_ret1")).toBe("granted");
+    expect(await creditBalance(db, "alice")).toBe(3);
+  });
+
+  it("treats starter as once-per-account: a second event adds nothing", async () => {
+    expect(await buy("starter", "evt_ret2")).toBe("granted");
+    expect(await buy("starter", "evt_ret3")).toBe("already_owned");
+    expect(await creditBalance(db, "alice")).toBe(3);
+  });
+
+  it("hasFirstRecording returns true for a legacy starter once_key", async () => {
+    expect(await hasFirstRecording(db, "alice")).toBe(false);
+    await db.query(
+      `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key) values ('alice', 3, 'purchase', 'starter', 'old_evt', 'starter')`,
+    );
+    expect(await hasFirstRecording(db, "alice")).toBe(true);
+  });
+
+  it("grants retired pack10 credits multiple times like a consumable", async () => {
+    expect(await buy("pack10", "pold1")).toBe("granted");
+    expect(await buy("pack10", "pold2")).toBe("granted");
+    expect(await creditBalance(db, "alice")).toBe(20);
+  });
 });
 
 describe("mapping an app user id", () => {
