@@ -35,6 +35,7 @@ export default function Wish() {
   const firstName = useFirstName();
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
+  const [creditsError, setCreditsError] = useState(false);
   // A 402 has no result, so wait for one before leaving this screen. This keeps the
   // paywall visible instead of briefly opening Script and being redirected back.
   // Gate blocks stay on this screen so the user sees the reason inline.
@@ -46,7 +47,8 @@ export default function Wish() {
   // so credits loads and the sheet (or a meaningful message) can render.
   useEffect(() => {
     if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
-      refreshCredits().catch(() => undefined);
+      setCreditsError(false);
+      refreshCredits().catch(() => setCreditsError(true));
     }
   }, [c.paywallError, credits]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
@@ -71,6 +73,8 @@ export default function Wish() {
   // scroll past the error to find the Create button — a local Retry is clearer.
   const retry = () => {
     clearPaywallError();
+    setCreditsError(false);
+    if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
     go();
   };
 
@@ -98,7 +102,7 @@ export default function Wish() {
                 user knows a credit issue blocked the request and can retry once credits load. */}
             {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
               <>
-                <Text style={s.muted}>No credits available. {credits === null ? "Checking your balance…" : "Sign in or purchase credits to continue."}</Text>
+                <Text style={s.muted}>No credits available. {credits === null ? (creditsError ? "Could not check your balance." : "Checking your balance…") : "Sign in or purchase credits to continue."}</Text>
                 <Button small label="Try again" onPress={retry} />
               </>
             ) : null}

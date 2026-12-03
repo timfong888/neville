@@ -151,29 +151,16 @@ async function generate(variant: number): Promise<void> {
 
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
-    //
-    // The AbortController starts BEFORE settings.read() so a hanging or rejecting
-    // read is also guarded: the abort race rejects the await and the catch block
-    // sets making=false rather than leaving it true forever.
-    //
-    // Timeout is 55 s to match the server's ~52 s voice budget (maxDuration 60 s).
-    // A shorter timeout would race the client against a still-running server request
-    // that has already charged a credit.
-    const controller = new AbortController();
-    // Reject with AbortError when the signal fires so Promise.race can cancel
-    // settings.read() — settings does not accept a signal itself.
-    const abortPromise = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener("abort", () => {
-        reject(Object.assign(new Error("The user aborted a request."), { name: "AbortError" }));
-      });
-    });
-    // 65 s is 5 s beyond the server's maxDuration (60 s), so the server always wins the race.
-    // The server's internal paywall deadline (~50 s) refunds any credit before the client aborts.
-    const timeoutId = setTimeout(() => controller.abort(), 65_000);
+    // The watchdog timer covers only the network call, not settings.read(), so
+    // the abort window aligns with the billable work.
+    let controller: AbortController | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Race settings.read() against the abort so a hanging read cannot leave
-      // making=true beyond the watchdog budget.
-      const chosen = await Promise.race([settings.read(), abortPromise]);
+      const chosen = await settings.read();
+      // Start the 55 s watchdog after settings load — the server budget is ~52 s
+      // (maxDuration 60 s), so the client abort aligns with the billable window.
+      controller = new AbortController();
+      timeoutId = setTimeout(() => controller!.abort(), 55_000);
       const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
       const voiceId = capturedPicked ?? resolvedVoiceId;
       const scriptMode = state.scriptMode;
@@ -193,23 +180,20 @@ async function generate(variant: number): Promise<void> {
       };
       set({ making: false, made });
     } catch (e) {
-      clearTimeout(timeoutId);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (run !== mine) return;
       const pe = detectPaywallError(e, true);
       if (pe) {
         set({ making: false, paywallError: pe });
         return;
       }
-      // Non-paywall error (including AbortError after the 65 s watchdog fires):
-      // build a "failed" Made so the useEffect navigates to the script screen.
-      // At 65 s the server's own deadline (~50 s) has fired and refunded any credit.
       const isAbort = e instanceof Error && e.name === "AbortError";
       const withReset = (err: ApiError) =>
         err.code === "visitor_full" || err.code === "day_full"
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
       const why = isAbort
-        ? "The recording timed out. If a credit was used, it will be returned automatically."
+        ? "This is taking too long. A credit may already have been used. Check your balance, then try again."
         : !(e instanceof ApiError) ? "The recording could not be made just now."
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
