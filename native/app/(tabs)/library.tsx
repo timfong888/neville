@@ -230,6 +230,32 @@ export default function LibraryScreen() {
     },
   };
   const st = now.status;
+
+  // AT-4: changing session mode during play takes effect at the next recording boundary.
+  // Keep the latest playJob in a ref so the boundary effect always sees current settings.
+  const playJobRef = useRef(playJob);
+  playJobRef.current = playJob;
+  const pendingReplanRef = useRef(false);
+  const prevPositionRef = useRef(-1);
+  // Mark a replan needed when settings change while a session is active.
+  useEffect(() => {
+    if (st === "playing" || st === "stopped-mid") {
+      pendingReplanRef.current = true;
+    }
+  }, [sessionMode, sessionLoops, sessionTarget, st]);
+  // Execute the pending replan at the next recording boundary.
+  useEffect(() => {
+    if (now.id !== "all") { prevPositionRef.current = -1; pendingReplanRef.current = false; return; }
+    const pos = now.position;
+    if (pos === prevPositionRef.current) return;
+    const prev = prevPositionRef.current;
+    prevPositionRef.current = pos;
+    if (prev === -1) return; // first position set after session start — ignore
+    if (!pendingReplanRef.current || st !== "playing") return;
+    pendingReplanRef.current = false;
+    void nowPlaying.play(playJobRef.current);
+  }, [now.position, now.id, st]);
+
   return (
     <Screen
       title="My manifestations"
