@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 //
 // Repeats: the store transaction id is the idempotency key (credit_ledger.source_id is unique), so a
 // redelivered event and a restored purchase under a new event id never grant twice. An event with no
-// transaction id falls back to its event id. Starter is a non-consumable, so the store allows one
+// transaction id falls back to its event id. first_recording is a non-consumable, so the store allows one
 // purchase per Apple ID; the once-per-account check in grantPurchase is the second guard. A repeated event, an
 // ignored event type and an unknown product answer 200 so RevenueCat stops retrying; a server fault and an unknown
 // user answer 5xx, so RevenueCat retries them.
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
       console.warn("[revenuecat] sandbox grant cap reached, nothing added", JSON.stringify({ eventId, userId: result.userId }));
     }
     if (result.status === "already_owned") {
-      console.warn("[revenuecat] starter bought twice, nothing added", JSON.stringify({ eventId, userId: result.userId }));
+      console.warn("[revenuecat] first_recording bought twice, nothing added", JSON.stringify({ eventId, userId: result.userId }));
     }
     return NextResponse.json({ ok: true, status: result.status });
   } catch (e) {

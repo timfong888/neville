@@ -97,9 +97,9 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) Starter was bought. A sandbox Starter, from a TestFlight test, does not count. */
-export async function hasStarter(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'starter' limit 1`, [userId]);
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
+export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`, [userId]);
   return rows.length > 0;
 }
 

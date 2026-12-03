@@ -63,10 +63,10 @@ export function isFilterRelaxed(
 
 export type Pack = { id: string; credits: number };
 
-/** The packs an account may buy: starter only while it has never bought it. */
-export function availablePacks(boughtStarter: boolean): Pack[] {
+/** The packs an account may buy: first_recording only while it has never bought it. */
+export function availablePacks(boughtFirstRecording: boolean): Pack[] {
   return Object.entries(config.products)
-    .filter(([, p]) => !(p.oncePerAccount && boughtStarter))
+    .filter(([, p]) => !(p.oncePerAccount && boughtFirstRecording))
     .map(([id, p]) => ({ id, credits: p.credits }));
 }
 
