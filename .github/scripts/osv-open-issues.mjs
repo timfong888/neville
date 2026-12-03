@@ -1,7 +1,8 @@
 /**
  * Opens one GitHub issue per package@version for OSV findings >= MEDIUM.
  * - Idempotent: if an issue already exists with no new advisories, skips it.
- * - If new advisories are found for an already-open issue, posts a comment.
+ * - If new advisories are found for an already-open issue, updates the body
+ *   first (to prevent repeat-comment loops on API error) then posts a comment.
  *
  * @param {object} opts
  * @param {object} opts.github   - actions/github-script `github` object
@@ -57,9 +58,12 @@ export async function openOsvIssues({ github, context, findings, today }) {
     const existing = openIssuesByTitle.get(title);
 
     if (existing) {
-      // Extract advisory IDs already listed in the open issue's body
+      // Parse osv.dev URLs to extract listed IDs — catches GHSAs, CVEs, PYSEC IDs, etc.
       const listedIds = new Set(
-        (existing.body.match(/GHSA-[a-z0-9-]+/gi) ?? []).map(id => id.toLowerCase())
+        Array.from(
+          existing.body.matchAll(/osv\.dev\/vulnerability\/([^\s)"]+)/gi),
+          m => m[1].toLowerCase()
+        )
       );
       const newVulns = g.vulns.filter(v => !listedIds.has(v.id.toLowerCase()));
 
@@ -68,26 +72,33 @@ export async function openOsvIssues({ github, context, findings, today }) {
         continue;
       }
 
-      // New advisories for an already-open issue — comment and update the body so the
-      // next scan sees the IDs in existing.body and does not re-classify them as new.
       const newLines = newVulns
         .map(v => `- [${v.id}](https://osv.dev/vulnerability/${v.id}) **${v.sev}**: ${v.summary}`)
         .join('\n');
-      const commentBody = [`**New advisories found on ${date} (${newVulns.length} new):**`, newLines].join('\n');
-      await github.rest.issues.createComment({
-        owner: context.repo.owner, repo: context.repo.repo,
-        issue_number: existing.number,
-        body: commentBody,
-      });
-      const updatedBody = existing.body + '\n\n' + commentBody;
+
+      // Rebuild the stale header fields: severity and count both change when new
+      // advisories arrive. Use g.maxSev (current scan) for severity.
+      const mergedCount = listedIds.size + newVulns.length;
+      let updatedBody = existing.body
+        .replace(/\*\*Highest severity:\*\* \w+/, `**Highest severity:** ${g.maxSev}`)
+        .replace(/\*\*Vulnerabilities \(\d+\):\*\*/, `**Vulnerabilities (${mergedCount}):**`);
+      updatedBody += '\n' + newLines;
+
+      // Update the body BEFORE posting the comment so that if the comment API call
+      // fails, the IDs are already in the body and won't be re-classified as new.
       await github.rest.issues.update({
         owner: context.repo.owner, repo: context.repo.repo,
         issue_number: existing.number,
         body: updatedBody,
       });
+      await github.rest.issues.createComment({
+        owner: context.repo.owner, repo: context.repo.repo,
+        issue_number: existing.number,
+        body: `**New advisories found on ${date} (${newVulns.length} new):**\n${newLines}`,
+      });
       // Keep the in-memory map current so within-run dedup also sees the new IDs
       openIssuesByTitle.set(title, { number: existing.number, body: updatedBody });
-      console.log(`Commented on #${existing.number}: ${newVulns.length} new advisory(ies) for ${title}`);
+      console.log(`Updated #${existing.number}: ${newVulns.length} new advisory(ies) for ${title}`);
       continue;
     }
 

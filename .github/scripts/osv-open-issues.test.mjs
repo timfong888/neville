@@ -148,13 +148,19 @@ assert.equal(s3.comments.length, 1,
 assert.ok(s3.comments[0].body.includes(newGHSA),
   `Comment should reference the new GHSA ID ${newGHSA}`);
 
-// Run 3: same 19 GHSAs again — body now contains newGHSA, so no second comment
+// Header fields should be updated: severity escalated to CRITICAL, count bumped to 19
+assert.ok(s3.issues[0].body.includes('**Highest severity:** CRITICAL'),
+  `Body should show CRITICAL severity after new advisory, got: ${s3.issues[0].body.slice(0, 200)}`);
+assert.ok(s3.issues[0].body.includes('**Vulnerabilities (19):**'),
+  `Body should show count 19 after new advisory, got: ${s3.issues[0].body.slice(0, 200)}`);
+
+// Run 3: same 19 GHSAs again — body now contains newGHSA (via osv.dev URL), so no second comment
 await openOsvIssues({ github: s3.makeGithub(), context: mockContext, findings: findings19, today: '2026-12-05' });
 assert.equal(s3.issues.length, 1,
   `Expected still 1 issue after 3rd run, got ${s3.issues.length}`);
 assert.equal(s3.comments.length, 1,
   `Expected still 1 comment after 3rd run (no repeat), got ${s3.comments.length}`);
-console.log(`PASS — comment posted for new advisory, issue count stays at 1, no repeat on 3rd scan`);
+console.log(`PASS — comment posted for new advisory, header updated, no repeat on 3rd scan`);
 
 // --- Test 4: --recursive lockfile dedup (same advisory from multiple lockfiles) ---
 console.log('\nTest 4 — recursive lockfile dedup …');
@@ -172,3 +178,22 @@ assert.ok(s4.issues[0].body.includes('**Vulnerabilities (18):**'),
 assert.equal(s4.comments.length, 0,
   `Expected no comments for single-run recursive dedup, got ${s4.comments.length}`);
 console.log('PASS — each advisory listed once despite appearing in two lockfiles');
+
+// --- Test 5: CVE-style IDs are recognised by the osv.dev URL parser ---
+console.log('\nTest 5 — CVE-style ID dedup …');
+const s5 = makeState();
+const cveFindings = [{
+  name: 'some-pkg', version: '1.0.0', ecosystem: 'npm',
+  id: 'CVE-2024-12345', sev: 'HIGH', summary: 'CVE vulnerability',
+}];
+
+// Run 1: create issue with CVE ID
+await openOsvIssues({ github: s5.makeGithub(), context: mockContext, findings: cveFindings, today: '2026-12-03' });
+assert.equal(s5.issues.length, 1, `Expected 1 issue for CVE finding, got ${s5.issues.length}`);
+assert.ok(s5.issues[0].body.includes('CVE-2024-12345'), `Body should contain the CVE ID`);
+
+// Run 2: same CVE — the GHSA-only regex would miss it; URL-based parse must catch it
+await openOsvIssues({ github: s5.makeGithub(), context: mockContext, findings: cveFindings, today: '2026-12-03' });
+assert.equal(s5.issues.length, 1, `Expected still 1 issue (no duplicate for CVE), got ${s5.issues.length}`);
+assert.equal(s5.comments.length, 0, `Expected 0 comments for identical CVE across 2 runs, got ${s5.comments.length}`);
+console.log('PASS — CVE-style IDs recognised via osv.dev URL parsing, no duplicate issue');
