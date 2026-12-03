@@ -4,14 +4,15 @@
 // navigation only fires when c.made is set. If the API hangs indefinitely, c.made is
 // never set and the Create screen stays frozen forever with no feedback or retry path.
 //
-// Fix: a 55-second AbortController in generate() wraps only the api.manifest call and
+// Fix: a 90-second AbortController in generate() wraps the api.manifest call and
 // aborts the fetch, building a failed Made so the useEffect can navigate to the script
-// screen and show the error. The timer starts AFTER settings.read() so the billable
-// window (the network call) is what is guarded — not local storage access.
+// screen and show the error. The timer starts AFTER settings.read() so local storage
+// latency is excluded; 90 s gives ~38 s for upload + audio-body download after the
+// server's ~52 s voice budget (maxDuration 60 s).
 //
 // AT-1 fails without the fix (c.made stays null, navigation never fires after a hang).
 // AT-2 verifies the error message tells the user to check their balance.
-// AT-3 verifies the AbortController does not fire before 55 s.
+// AT-3 verifies the AbortController does not fire before 90 s.
 // AT-4 verifies settings.read() rejection does not leave making=true forever.
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
@@ -88,11 +89,11 @@ function hangUntilAborted(_req: unknown, opts?: { signal?: AbortSignal }): Promi
 // Two Promise.resolve() ticks let the settings.read() microtask resolve so api.manifest is called.
 const tick = () => Promise.resolve();
 
-describe("issue #435: Create produces nothing — 55s client timeout (regression)", () => {
-  it("AT-1: c.made is set after 55s when api.manifest never resolves — navigation can proceed", async () => {
+describe("issue #435: Create produces nothing — 90s client timeout (regression)", () => {
+  it("AT-1: c.made is set after 90s when api.manifest never resolves — navigation can proceed", async () => {
     // Before fix: api.manifest had no timeout. c.made stayed null forever and
     // the useEffect navigation never fired.
-    // After fix: AbortController fires after 55 s; catch builds a failed Made.
+    // After fix: AbortController fires after 90 s; catch builds a failed Made.
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
@@ -104,8 +105,8 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
     await tick();
     await tick();
 
-    // Advance clock past the 55 s AbortController timeout
-    await vi.advanceTimersByTimeAsync(55_001);
+    // Advance clock past the 90 s AbortController timeout
+    await vi.advanceTimersByTimeAsync(90_001);
 
     // After fix: AbortError → non-paywall error path → failed Made is built
     expect(getCreateState().making).toBe(false);
@@ -113,17 +114,16 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
   });
 
   it("AT-2: timeout note tells the user to check their balance — no false refund claim", async () => {
-    // The client gives up at 55 s, but the server (maxDuration 60 s) may still be running
-    // and may have already charged a credit. The note must NOT claim the credit is returned
-    // automatically (no server-side refund on client abort) and must direct the user to their
-    // balance.
+    // The client gives up at 90 s, but the server (maxDuration 60 s) may still have
+    // charged a credit. The note must NOT claim the credit is returned automatically
+    // (no server-side refund on client abort) and must direct the user to their balance.
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
     createFn();
     await tick();
     await tick();
-    await vi.advanceTimersByTimeAsync(55_001);
+    await vi.advanceTimersByTimeAsync(90_001);
 
     const s = getCreateState();
     expect(s.made).not.toBeNull();
@@ -132,7 +132,7 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
     expect(s.made!.recording).toBeNull();
   });
 
-  it("AT-3: c.made is null before 55s — the AbortController does not fire prematurely", async () => {
+  it("AT-3: c.made is null before 90s — the AbortController does not fire prematurely", async () => {
     vi.useFakeTimers();
     mockManifest.mockImplementationOnce(hangUntilAborted);
 
@@ -140,8 +140,8 @@ describe("issue #435: Create produces nothing — 55s client timeout (regression
     await tick();
     await tick();
 
-    // 54 seconds — AbortController has not fired yet
-    await vi.advanceTimersByTimeAsync(54_000);
+    // 89 seconds — AbortController has not fired yet
+    await vi.advanceTimersByTimeAsync(89_000);
 
     expect(getCreateState().made).toBeNull();
     expect(getCreateState().making).toBe(true);

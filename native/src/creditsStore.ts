@@ -32,3 +32,9 @@ export async function refreshCredits(): Promise<void> {
     // Keep old value on error.
   }
 }
+
+/** Same as refreshCredits but propagates the error — use when the caller handles it. */
+export async function fetchCredits(): Promise<void> {
+  const credits = await api.credits();
+  setState({ credits });
+}

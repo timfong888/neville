@@ -157,10 +157,12 @@ async function generate(variant: number): Promise<void> {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const chosen = await settings.read();
-      // Start the 55 s watchdog after settings load — the server budget is ~52 s
-      // (maxDuration 60 s), so the client abort aligns with the billable window.
+      // 90 s covers: server budget ~52 s (maxDuration 60 s) + ~38 s for request
+      // upload and audio-body download. The signal governs the full api.manifest
+      // call including response body, so on a very slow link the timer can still
+      // fire after the server has charged but before the body arrives.
       controller = new AbortController();
-      timeoutId = setTimeout(() => controller!.abort(), 55_000);
+      timeoutId = setTimeout(() => controller!.abort(), 90_000);
       const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
       const voiceId = capturedPicked ?? resolvedVoiceId;
       const scriptMode = state.scriptMode;

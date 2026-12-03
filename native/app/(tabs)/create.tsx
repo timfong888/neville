@@ -9,7 +9,7 @@ import { loadProfileName, useFirstName } from "../../src/profileNameStore";
 import { VoiceSection } from "../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { shouldShowPaywall } from "@/lib/paywall";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
+import { fetchCredits, refreshCredits, useCredits } from "../../src/creditsStore";
 import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
 import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { isActive } from "../../src/player/nowPlaying";
@@ -48,7 +48,7 @@ export default function Wish() {
   useEffect(() => {
     if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
       setCreditsError(false);
-      refreshCredits().catch(() => setCreditsError(true));
+      fetchCredits().catch(() => setCreditsError(true));
     }
   }, [c.paywallError, credits]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
