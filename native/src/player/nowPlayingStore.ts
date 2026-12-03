@@ -4,12 +4,13 @@ import { audio } from "../seams/audio";
 import { library } from "../seams/library";
 import { bellNow, onBellChange } from "./bellStore";
 import { libraryRecordings } from "./copies";
+import { MUSIC_ENABLED } from "./musicStore";
 import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
 
 export const nowPlaying = makeNowPlaying(audio);
-export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src) });
+export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).

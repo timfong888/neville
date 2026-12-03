@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
-  AccessibilityInfo,
   Alert,
   Animated,
-  PanResponder,
-  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -15,7 +12,6 @@ import {
 } from "react-native";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
-import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
@@ -24,63 +20,14 @@ import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessio
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
+import { computeDropTarget, ROW_HEIGHT } from "../../src/player/releaseReorder";
 import { Button } from "../../src/ui/Button";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
 import { colors, radius, space, type } from "../../src/theme";
+import { LibraryRow } from "../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
-
-const itemMeta = (m: Manifestation) => `${m.lines.length} lines · ${m.hasAudio ? m.voiceName : "no recording"} · ${new Date(m.createdAt).toLocaleDateString()}`;
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
-    return () => sub.remove();
-  }, []);
-  return reduced;
-}
-
-/** 10 px blue dot in the left gutter of the playing row. Pulses unless reduced motion is on; dims while paused. */
-function PlayingDot({ paused }: { paused: boolean }) {
-  const reducedMotion = useReducedMotion();
-  const opacity = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (paused || reducedMotion) {
-      Animated.timing(opacity, { toValue: paused ? 0.4 : 1, duration: 150, useNativeDriver: Platform.OS !== "web" }).start();
-      return;
-    }
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.35, duration: 900, useNativeDriver: Platform.OS !== "web" }),
-        Animated.timing(opacity, { toValue: 1, duration: 900, useNativeDriver: Platform.OS !== "web" }),
-      ]),
-    );
-    anim.start();
-    return () => anim.stop();
-  }, [paused, reducedMotion, opacity]);
-  return <Animated.View accessible={false} style={[s.dot, !paused && !reducedMotion && s.dotGlow, { opacity }]} />;
-}
-
-/** Three-bar drag handle. Transparent hit area ensures the full handle region responds to touch. */
-function DragHandle({ panHandlers }: { panHandlers: object }) {
-  return (
-    <View
-      {...panHandlers}
-      style={s.handle}
-      accessibilityLabel="Drag to reorder"
-      accessible={false}
-    >
-      <View style={s.bar} />
-      <View style={s.bar} />
-      <View style={s.bar} />
-    </View>
-  );
-}
-
-const ROW_HEIGHT = 72; // approximate row height in px; used for insertion-point calculation
 
 // Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
@@ -115,48 +62,50 @@ export default function LibraryScreen() {
   const [insertIndex, setInsertIndex] = useState<number | null>(null);
   const dragOffset = useRef(new Animated.Value(0)).current;
   const isDraggingRef = useRef(false);
-  const startYRef = useRef(0);
-  const latestDyRef = useRef(0);
 
-  const makePanResponder = (index: number) =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        isDraggingRef.current = true;
-        setDragIndex(index);
-        setInsertIndex(index);
-        dragOffset.setValue(0);
-        startYRef.current = 0;
-      },
-      onPanResponderMove: (_, gesture) => {
-        dragOffset.setValue(gesture.dy);
-        latestDyRef.current = gesture.dy;
-        const newInsert = Math.max(0, Math.min(items.length - 1, Math.round(index + gesture.dy / ROW_HEIGHT)));
-        setInsertIndex(newInsert);
-      },
-      onPanResponderRelease: () => {
-        const to = Math.max(0, Math.min(items.length - 1, Math.round(index + latestDyRef.current / ROW_HEIGHT)));
-        isDraggingRef.current = false;
-        setDragIndex(null);
-        setInsertIndex(null);
-        dragOffset.setValue(0);
-        latestDyRef.current = 0;
-        if (to !== index) {
-          const next = reorder(items, index, to);
-          const ids = next.map((m) => m.id);
-          setSavedOrder(ids);
-          void writeOrder(kv, ids).then(() => playAll.reset());
-        }
-      },
-      onPanResponderTerminate: () => {
-        isDraggingRef.current = false;
-        setDragIndex(null);
-        setInsertIndex(null);
-        dragOffset.setValue(0);
-        latestDyRef.current = 0;
-      },
-    });
+  // itemsRef lets gesture callbacks always see the latest items without being recreated.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  // Stable gesture callbacks — created once; use refs to access current values.
+  // LibraryRow creates the PanResponder internally (once per row, via useRef) and
+  // calls these callbacks. Keeping them stable prevents the PanResponder from being
+  // recreated on every render, which would disrupt an in-flight drag gesture.
+  const handleDragGrant = useCallback((index: number) => {
+    isDraggingRef.current = true;
+    setDragIndex(index);
+    setInsertIndex(index);
+    dragOffset.setValue(0);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragMove = useCallback((dy: number, index: number) => {
+    dragOffset.setValue(dy);
+    const len = itemsRef.current.length;
+    const newInsert = Math.max(0, Math.min(len - 1, Math.round(index + dy / ROW_HEIGHT)));
+    setInsertIndex(newInsert);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragRelease = useCallback((latestDy: number, index: number) => {
+    const len = itemsRef.current.length;
+    const to = computeDropTarget(index, latestDy, len);
+    isDraggingRef.current = false;
+    setDragIndex(null);
+    setInsertIndex(null);
+    dragOffset.setValue(0);
+    if (to !== index) {
+      const next = reorder(itemsRef.current, index, to);
+      const ids = next.map((m) => m.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleDragTerminate = useCallback(() => {
+    isDraggingRef.current = false;
+    setDragIndex(null);
+    setInsertIndex(null);
+    dragOffset.setValue(0);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
@@ -375,8 +324,6 @@ export default function LibraryScreen() {
             const isDragged = dragIndex === index;
             const isInsertTarget = insertIndex !== null && dragIndex !== null && insertIndex === index && dragIndex !== index;
 
-            const panResponder = makePanResponder(index);
-
             const moveUp = () => {
               if (index === 0) return;
               const next = reorder(items, index, index - 1);
@@ -393,57 +340,24 @@ export default function LibraryScreen() {
             };
 
             return (
-              <View key={m.id} style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
-                {isDragged ? (
-                  <Animated.View
-                    style={[
-                      s.row,
-                      s.rowLifted,
-                      { transform: [{ translateY: dragOffset }] },
-                    ]}
-                  >
-                    <View style={s.rowInner}>
-                      <View style={s.dotSlot}>
-                        {isPlaying && <PlayingDot paused={isPaused} />}
-                      </View>
-                      <View style={s.rowText}>
-                        <Text style={type.body}>{displayTitle(m.title)}</Text>
-                        <Text style={type.muted}>{itemMeta(m)}</Text>
-                      </View>
-                      <DragHandle panHandlers={panResponder.panHandlers} />
-                    </View>
-                  </Animated.View>
-                ) : (
-                  <Link href={`/library/${m.id}`} asChild>
-                    <Pressable
-                      ref={(r) => { rowRefs.current.set(m.id, r); }}
-                      accessibilityRole="link"
-                      accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
-                      accessibilityState={{ selected: isPlaying }}
-                      accessibilityActions={[
-                        { name: "moveUp", label: "Move up" },
-                        { name: "moveDown", label: "Move down" },
-                      ]}
-                      onAccessibilityAction={(e) => {
-                        if (e.nativeEvent.actionName === "moveUp") moveUp();
-                        else if (e.nativeEvent.actionName === "moveDown") moveDown();
-                      }}
-                      style={[s.row, isPlaying && s.rowPlaying]}
-                    >
-                      <View style={s.rowInner}>
-                        <View style={s.dotSlot}>
-                          {isPlaying && <PlayingDot paused={isPaused} />}
-                        </View>
-                        <View style={s.rowText}>
-                          <Text style={type.body}>{displayTitle(m.title)}</Text>
-                          <Text style={type.muted}>{itemMeta(m)}</Text>
-                        </View>
-                        <DragHandle panHandlers={panResponder.panHandlers} />
-                      </View>
-                    </Pressable>
-                  </Link>
-                )}
-              </View>
+              <LibraryRow
+                key={m.id}
+                m={m}
+                isDragged={isDragged}
+                isPlaying={isPlaying}
+                isPaused={isPaused}
+                isInsertTarget={isInsertTarget}
+                dragOffset={dragOffset}
+                index={index}
+                onDragGrant={handleDragGrant}
+                onDragMove={handleDragMove}
+                onDragRelease={handleDragRelease}
+                onDragTerminate={handleDragTerminate}
+                onPress={() => router.push(`/library/${m.id}`)}
+                onMoveUp={moveUp}
+                onMoveDown={moveDown}
+                rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+              />
             );
           })}
         </View>
@@ -455,19 +369,7 @@ export default function LibraryScreen() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  rowWrap: { borderRadius: radius.md },
-  row: { padding: space.md, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  // Accent outline + low-alpha tint; white text contrast on this bg is well above 4.5:1 (#204).
-  rowPlaying: { borderColor: colors.accent, backgroundColor: "rgba(16, 93, 251, 0.12)" },
-  rowLifted: { borderColor: colors.accent, opacity: 0.85, elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
-  insertTarget: { borderTopWidth: 2, borderTopColor: colors.accent },
-  rowInner: { flexDirection: "row", alignItems: "center" },
-  dotSlot: { width: 20, paddingTop: 0, alignItems: "center" },
-  rowText: { flex: 1, gap: 2 },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
-  dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
-  handle: { width: 36, height: 36, alignItems: "center", justifyContent: "center", gap: 4, padding: 8 },
-  bar: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.muted },
+  buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },

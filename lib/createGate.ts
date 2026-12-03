@@ -67,3 +67,18 @@ export function nameHintInfo(firstName: string): NameHint {
   }
   return { hint, nameLabel: null, profileLink: true };
 }
+
+/** Visible state for the Create button: label and disabled flag derived from form + session. */
+export type CreateButtonProps = { label: string; disabled: boolean };
+
+/**
+ * Returns the Create button's label and disabled state.
+ * `making` = true while an API call is in flight; the button must disable and
+ * show "Creating…" so the user sees feedback instead of a silent screen.
+ */
+export function createButtonProps(want: string, checking: boolean, making: boolean): CreateButtonProps {
+  return {
+    label: making ? "Creating…" : "Create my manifestation",
+    disabled: !want.trim() || checking || making,
+  };
+}

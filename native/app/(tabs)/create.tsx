@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
-import { createAccess, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
+import { createAccess, createButtonProps, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../src/accountStore";
 import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
 import { loadProfileName, useFirstName } from "../../src/profileNameStore";
 import { VoiceSection } from "../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { shouldShowPaywall } from "@/lib/paywall";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
+import { fetchCredits, refreshCredits, useCredits } from "../../src/creditsStore";
 import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
 import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { isActive } from "../../src/player/nowPlaying";
@@ -35,12 +35,22 @@ export default function Wish() {
   const firstName = useFirstName();
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
+  const [creditsError, setCreditsError] = useState(false);
   // A 402 has no result, so wait for one before leaving this screen. This keeps the
   // paywall visible instead of briefly opening Script and being redirected back.
   // Gate blocks stay on this screen so the user sees the reason inline.
   useEffect(() => {
     if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
   }, [c.made, router]);
+  // When a 402 arrives before refreshCredits() completes, credits is still null and the
+  // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
+  // so credits loads and the sheet (or a meaningful message) can render.
+  useEffect(() => {
+    if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
+      setCreditsError(false);
+      fetchCredits().catch(() => setCreditsError(true));
+    }
+  }, [c.paywallError, credits]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
   useFocusEffect(
     useCallback(() => {
@@ -59,6 +69,14 @@ export default function Wish() {
   const go = () => {
     if (create() && !PAYWALL_ENABLED) router.push("/create/script");
   };
+  // Retry: clear the paywall error state and re-submit. The user should not have to
+  // scroll past the error to find the Create button — a local Retry is clearer.
+  const retry = () => {
+    clearPaywallError();
+    setCreditsError(false);
+    if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
+    go();
+  };
 
   return (
     <>
@@ -72,13 +90,25 @@ export default function Wish() {
               <Text style={s.muted}>Sign in to continue recording.</Text>
             ) : null}
             {PAYWALL_ENABLED && c.paywallError?.type === "timeout" ? (
-              <Text style={s.muted}>
-                {c.paywallError.creditReturned ? "Recording timed out. Your credit was returned." : "Recording timed out."}
-              </Text>
+              <>
+                <Text style={s.muted}>
+                  {c.paywallError.creditReturned ? "Recording timed out. Your credit was returned." : "Recording timed out."}
+                </Text>
+                <Button small label="Try again" onPress={retry} />
+              </>
+            ) : null}
+            {/* When credits haven't loaded yet, the PaywallSheet condition below is false and
+                the screen would appear frozen with no feedback. Show a fallback text so the
+                user knows a credit issue blocked the request and can retry once credits load. */}
+            {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
+              <>
+                <Text style={s.muted}>No credits available. {credits === null ? (creditsError ? "Could not check your balance." : "Checking your balance…") : "Sign in or purchase credits to continue."}</Text>
+                <Button small label="Try again" onPress={retry} />
+              </>
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button label="Create my manifestation" disabled={!c.want.trim() || checking} onPress={go} />
+            <Button {...createButtonProps(c.want, checking, c.making)} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }

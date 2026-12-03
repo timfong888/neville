@@ -85,6 +85,7 @@ vi.mock("expo-file-system", () => ({
 
 import { audio } from "@/native/src/seams/audio.native";
 import { musicPlayer } from "@/native/src/seams/music.native";
+import { makePlayAll } from "@/native/src/player/playAll";
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -369,5 +370,60 @@ describe("AT-6: music_pauses_per_session logged once per session", () => {
     expect(calls).toHaveLength(0);
 
     spy.mockRestore();
+  });
+});
+
+// ── Issue #434 regression ─────────────────────────────────────────────────────
+// When the library subscriber or watchdog fires mid-playlist it calls
+// nowPlaying.play(playAll.jobFrom(currentId)).  Before the fix, buildFrom()
+// returned Prepared WITHOUT `music`, so audio.open received music:undefined,
+// never called musicPlayer.attach(), and any subsequent setTarget() was a no-op.
+describe("playlist music switch — Rise to Night-tide across a clip boundary (#434)", () => {
+  it("switching the track mid-playlist replaces the player: old one removed, new one loaded (#434)", async () => {
+    // Target rise before the session opens (target is set but hasSession is still false).
+    musicPlayer.setTarget(track("rise.mp3"));
+
+    // Build a playlist job the same way nowPlayingStore does: makePlayAll with music: true.
+    // jobFrom() is what the library subscriber calls when it rebuilds.
+    const pa = makePlayAll({
+      save: async (name: string) => `file:${name}`,
+      load: async () => [{ id: "a", src: "a.mp3", title: "Calm" }],
+      bell: async () => false,
+      music: true,
+    });
+    const prepared = await pa.jobFrom(null).prepare();
+    expect(prepared).not.toBeNull();
+
+    // Open via audio.native exactly as nowPlaying.play() would.
+    // prepared.music is `true` with the fix → musicPlayer.attach() is called → hasSession = true.
+    // Without the fix prepared.music is `undefined` → no attach → hasSession stays false.
+    const s = audio.open(prepared!.clips, {
+      title: "Neville", loop: true,
+      music: prepared!.music,
+      onState: () => undefined,
+    });
+    s.play();
+    await tick();
+
+    // Rise is attached and loaded.
+    const riseBed = musicBeds()[0];
+    expect(riseBed.src).toBe("rise.mp3");
+
+    // Cross a clip boundary: gap ends (same-index false) then next recording starts.
+    emitState(0, { playing: false, currentIndex: 1 }); // isClipTransition → skip
+    emitState(0, { playing: true,  currentIndex: 1 }); // gap playing
+    emitState(0, { playing: false, currentIndex: 1 }); // gap ends → bed.voice(false)
+    emitState(0, { playing: true,  currentIndex: 0 }); // next recording → bed.voice(true)
+
+    // User taps Night-tide.
+    musicPlayer.setTarget(track("night-tide.mp3"));
+    await tick();
+
+    // Without fix: hasSession is false (no attach happened) → setTarget is a no-op →
+    //   riseBed.remove is never called and no new bed is created.
+    // With fix: hasSession is true → rise is released and night-tide loads.
+    expect(musicBeds()).toHaveLength(2);               // FAILS without fix (length stays 1)
+    expect(riseBed.remove).toHaveBeenCalledTimes(1);  // FAILS without fix (rise not released)
+    expect(musicBeds()[1].src).toBe("night-tide.mp3");
   });
 });
