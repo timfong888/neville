@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import {
-  AccessibilityInfo,
   Alert,
   Animated,
   PanResponder,
-  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -15,7 +13,6 @@ import {
 } from "react-native";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
-import { displayTitle } from "@/lib/script";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
@@ -27,42 +24,9 @@ import { Button } from "../../src/ui/Button";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
 import { colors, radius, space, type } from "../../src/theme";
-import { DragHandle } from "./DragHandle";
+import { LibraryRow } from "../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
-
-const itemMeta = (m: Manifestation) => `${m.lines.length} lines · ${m.hasAudio ? m.voiceName : "no recording"} · ${new Date(m.createdAt).toLocaleDateString()}`;
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
-    return () => sub.remove();
-  }, []);
-  return reduced;
-}
-
-/** 10 px blue dot in the left gutter of the playing row. Pulses unless reduced motion is on; dims while paused. */
-function PlayingDot({ paused }: { paused: boolean }) {
-  const reducedMotion = useReducedMotion();
-  const opacity = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    if (paused || reducedMotion) {
-      Animated.timing(opacity, { toValue: paused ? 0.4 : 1, duration: 150, useNativeDriver: Platform.OS !== "web" }).start();
-      return;
-    }
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.35, duration: 900, useNativeDriver: Platform.OS !== "web" }),
-        Animated.timing(opacity, { toValue: 1, duration: 900, useNativeDriver: Platform.OS !== "web" }),
-      ]),
-    );
-    anim.start();
-    return () => anim.stop();
-  }, [paused, reducedMotion, opacity]);
-  return <Animated.View accessible={false} style={[s.dot, !paused && !reducedMotion && s.dotGlow, { opacity }]} />;
-}
 
 
 const ROW_HEIGHT = 72; // approximate row height in px; used for insertion-point calculation
@@ -352,65 +316,20 @@ export default function LibraryScreen() {
             };
 
             return (
-              <View key={m.id} style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
-                {/*
-                  DragHandle must stay at the same position in the View tree throughout the gesture.
-                  If the outer container switches (Animated.View ↔ Link/Pressable) when isDragged
-                  changes, React Native unmounts the DragHandle's native node, which terminates the
-                  active gesture responder and resets latestDyRef to 0 — so the release sees
-                  to===index and never commits the new order. Fix: always use Animated.View as the
-                  outer container; only toggle the text area content.
-                */}
-                <Animated.View
-                  style={[
-                    s.row,
-                    isPlaying && !isDragged && s.rowPlaying,
-                    isDragged && s.rowLifted,
-                    isDragged ? { transform: [{ translateY: dragOffset }] } : undefined,
-                  ]}
-                >
-                  <View style={s.rowInner}>
-                    {isDragged ? (
-                      <View style={s.contentArea}>
-                        <View style={s.dotSlot}>
-                          {isPlaying && <PlayingDot paused={isPaused} />}
-                        </View>
-                        <View style={s.rowText}>
-                          <Text style={type.body}>{displayTitle(m.title)}</Text>
-                          <Text style={type.muted}>{itemMeta(m)}</Text>
-                        </View>
-                      </View>
-                    ) : (
-                      <Link href={`/library/${m.id}`} asChild>
-                        <Pressable
-                          ref={(r) => { rowRefs.current.set(m.id, r); }}
-                          style={s.contentArea}
-                          accessibilityRole="link"
-                          accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
-                          accessibilityState={{ selected: isPlaying }}
-                          accessibilityActions={[
-                            { name: "moveUp", label: "Move up" },
-                            { name: "moveDown", label: "Move down" },
-                          ]}
-                          onAccessibilityAction={(e) => {
-                            if (e.nativeEvent.actionName === "moveUp") moveUp();
-                            else if (e.nativeEvent.actionName === "moveDown") moveDown();
-                          }}
-                        >
-                          <View style={s.dotSlot}>
-                            {isPlaying && <PlayingDot paused={isPaused} />}
-                          </View>
-                          <View style={s.rowText}>
-                            <Text style={type.body}>{displayTitle(m.title)}</Text>
-                            <Text style={type.muted}>{itemMeta(m)}</Text>
-                          </View>
-                        </Pressable>
-                      </Link>
-                    )}
-                    <DragHandle panHandlers={panResponder.panHandlers} />
-                  </View>
-                </Animated.View>
-              </View>
+              <LibraryRow
+                key={m.id}
+                m={m}
+                isDragged={isDragged}
+                isPlaying={isPlaying}
+                isPaused={isPaused}
+                isInsertTarget={isInsertTarget}
+                dragOffset={dragOffset}
+                panHandlers={panResponder.panHandlers}
+                onPress={() => router.push(`/library/${m.id}`)}
+                onMoveUp={moveUp}
+                onMoveDown={moveDown}
+                rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+              />
             );
           })}
         </View>
@@ -422,18 +341,6 @@ export default function LibraryScreen() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  rowWrap: { borderRadius: radius.md },
-  row: { padding: space.md, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  // Accent outline + low-alpha tint; white text contrast on this bg is well above 4.5:1 (#204).
-  rowPlaying: { borderColor: colors.accent, backgroundColor: "rgba(16, 93, 251, 0.12)" },
-  rowLifted: { borderColor: colors.accent, opacity: 0.85, elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
-  insertTarget: { borderTopWidth: 2, borderTopColor: colors.accent },
-  rowInner: { flexDirection: "row", alignItems: "center" },
-  contentArea: { flex: 1, flexDirection: "row", alignItems: "center" },
-  dotSlot: { width: 20, paddingTop: 0, alignItems: "center" },
-  rowText: { flex: 1, gap: 2 },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
-  dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },

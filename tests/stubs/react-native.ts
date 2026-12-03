@@ -16,6 +16,7 @@ export const PanResponder = { create: (handlers: unknown) => ({ panHandlers: han
 export const Animated = {
   Value: class { constructor(public _val: number) {} setValue(_n: number) {} },
   View: (p: unknown) => p,
+  createAnimatedComponent: <T>(C: T): T => C,
   timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
   loop: () => ({ start: () => {}, stop: () => {} }),
   sequence: () => ({}),

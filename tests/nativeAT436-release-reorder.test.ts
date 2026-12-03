@@ -49,7 +49,7 @@ vi.mock("react-native", () => ({
 
 // Importing DragHandle from the extracted file is intentional: the file was created as part
 // of the #436 fix. If this import fails (parent commit), all tests in this file fail.
-import { DragHandle } from "@/native/app/(tabs)/DragHandle";
+import { DragHandle } from "@/native/src/ui/DragHandle";
 // vi.mock is hoisted above these imports, so View/Animated/Pressable get the inspectable stubs.
 import { View, Animated, Pressable } from "react-native";
 
@@ -152,25 +152,26 @@ describe("AT-436: release-reorder", () => {
     // Guard 2 catches Animated.View moved inside the isDragged branch (old code).
     // Both guards pass only when DragHandle is a sibling after the closed ternary.
 
+    // After the fix, DragHandle rendering lives in LibraryRow.tsx (extracted from library.tsx).
     const src = readFileSync(
-      fileURLToPath(new URL("../native/app/(tabs)/library.tsx", import.meta.url)),
+      fileURLToPath(new URL("../native/src/ui/LibraryRow.tsx", import.meta.url)),
       "utf-8",
     );
 
-    // Guard 1: exactly one <DragHandle invocation.
+    // Guard 1: exactly one <DragHandleComponent invocation in LibraryRow.
     // The buggy code duplicated it inside each branch of the isDragged ternary.
-    const dragHandleCount = (src.match(/<DragHandle/g) ?? []).length;
+    const dragHandleCount = (src.match(/<DragHandleComponent/g) ?? []).length;
     expect(dragHandleCount).toBe(1);
 
-    // Guard 2: <Animated.View appears as the outer wrapper BEFORE {isDragged ?,
-    // not inside it. In the buggy code, <Animated.View was the first branch of isDragged ?,
-    // so its last occurrence before <DragHandle came AFTER {isDragged ?.
-    const dragIdx = src.indexOf("<DragHandle");
-    const animIdx = src.lastIndexOf("<Animated.View", dragIdx);
-    const condIdx = src.lastIndexOf("{isDragged ?", dragIdx);
-    expect(animIdx).toBeGreaterThan(0); // sanity: outer Animated.View exists
+    // Guard 2: AnimatedPressable (the unconditional outer container) appears before
+    // the isDragged style ternary in the JSX. In the buggy code the outer container
+    // toggled type, so AnimatedPressable would not appear unconditionally before {isDragged.
+    const dragIdx = src.indexOf("<DragHandleComponent");
+    const animIdx = src.lastIndexOf("<AnimatedPressable", dragIdx);
+    const condIdx = src.lastIndexOf("isDragged ?", dragIdx);
+    expect(animIdx).toBeGreaterThan(0); // sanity: AnimatedPressable outer exists
     expect(condIdx).toBeGreaterThan(0); // sanity: isDragged ternary exists
-    // Animated.View must precede the ternary (outer wrapper, not a branch of it).
+    // AnimatedPressable must precede the ternary (outer wrapper, not a branch of it).
     expect(animIdx).toBeLessThan(condIdx);
   });
 });
