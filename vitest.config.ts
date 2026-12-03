@@ -35,6 +35,11 @@ export default defineConfig({
       "expo-clipboard": fileURLToPath(new URL("./tests/stubs/expo-clipboard.ts", import.meta.url)),
       // react-native uses Flow types that Rolldown cannot parse; stub it for tests.
       "react-native": fileURLToPath(new URL("./tests/stubs/react-native.ts", import.meta.url)),
+      // Force a single React instance across the workspace. native/ has its own
+      // node_modules/react (19.3.0) which differs from the root (19.3.1). Without
+      // this alias, react-test-renderer and LibraryRow use different React instances,
+      // causing "Cannot read properties of null (reading 'useRef')" in hook calls.
+      "react": fileURLToPath(new URL("./node_modules/react", import.meta.url)),
     },
   },
   test: {
