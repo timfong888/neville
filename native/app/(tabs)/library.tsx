@@ -27,6 +27,7 @@ import { Button } from "../../src/ui/Button";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Screen } from "../../src/ui/Screen";
 import { colors, radius, space, type } from "../../src/theme";
+import { DragHandle } from "./DragHandle";
 
 const sessionStore = makeSessionStore(kv);
 
@@ -63,21 +64,6 @@ function PlayingDot({ paused }: { paused: boolean }) {
   return <Animated.View accessible={false} style={[s.dot, !paused && !reducedMotion && s.dotGlow, { opacity }]} />;
 }
 
-/** Three-bar drag handle. Transparent hit area ensures the full handle region responds to touch. */
-function DragHandle({ panHandlers }: { panHandlers: object }) {
-  return (
-    <View
-      {...panHandlers}
-      style={s.handle}
-      accessibilityLabel="Drag to reorder"
-      accessible={false}
-    >
-      <View style={s.bar} />
-      <View style={s.bar} />
-      <View style={s.bar} />
-    </View>
-  );
-}
 
 const ROW_HEIGHT = 72; // approximate row height in px; used for insertion-point calculation
 
@@ -384,19 +370,21 @@ export default function LibraryScreen() {
                   ]}
                 >
                   <View style={s.rowInner}>
-                    <View style={s.dotSlot}>
-                      {isPlaying && <PlayingDot paused={isPaused} />}
-                    </View>
                     {isDragged ? (
-                      <View style={s.rowText}>
-                        <Text style={type.body}>{displayTitle(m.title)}</Text>
-                        <Text style={type.muted}>{itemMeta(m)}</Text>
+                      <View style={s.contentArea}>
+                        <View style={s.dotSlot}>
+                          {isPlaying && <PlayingDot paused={isPaused} />}
+                        </View>
+                        <View style={s.rowText}>
+                          <Text style={type.body}>{displayTitle(m.title)}</Text>
+                          <Text style={type.muted}>{itemMeta(m)}</Text>
+                        </View>
                       </View>
                     ) : (
                       <Link href={`/library/${m.id}`} asChild>
                         <Pressable
                           ref={(r) => { rowRefs.current.set(m.id, r); }}
-                          style={s.rowText}
+                          style={s.contentArea}
                           accessibilityRole="link"
                           accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
                           accessibilityState={{ selected: isPlaying }}
@@ -409,8 +397,13 @@ export default function LibraryScreen() {
                             else if (e.nativeEvent.actionName === "moveDown") moveDown();
                           }}
                         >
-                          <Text style={type.body}>{displayTitle(m.title)}</Text>
-                          <Text style={type.muted}>{itemMeta(m)}</Text>
+                          <View style={s.dotSlot}>
+                            {isPlaying && <PlayingDot paused={isPaused} />}
+                          </View>
+                          <View style={s.rowText}>
+                            <Text style={type.body}>{displayTitle(m.title)}</Text>
+                            <Text style={type.muted}>{itemMeta(m)}</Text>
+                          </View>
                         </Pressable>
                       </Link>
                     )}
@@ -436,12 +429,11 @@ const s = StyleSheet.create({
   rowLifted: { borderColor: colors.accent, opacity: 0.85, elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
   insertTarget: { borderTopWidth: 2, borderTopColor: colors.accent },
   rowInner: { flexDirection: "row", alignItems: "center" },
+  contentArea: { flex: 1, flexDirection: "row", alignItems: "center" },
   dotSlot: { width: 20, paddingTop: 0, alignItems: "center" },
   rowText: { flex: 1, gap: 2 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
-  handle: { width: 36, height: 36, alignItems: "center", justifyContent: "center", gap: 4, padding: 8 },
-  bar: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.muted },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
