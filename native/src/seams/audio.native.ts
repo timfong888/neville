@@ -105,7 +105,7 @@ export const audio: AudioSeam = {
             settleTimer = null;
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
             voice = false;
-            bed.softVoice(false, 0.4);
+            bed.voice(false);
           }, 1500);
         }
       }
@@ -134,6 +134,7 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.play();
         if (bed) {
+          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
           // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
           const fadeSec = voice === null ? 2 : 0.4;
           const event = voice === null ? "[music_start]" : "[music_restart]";
@@ -147,6 +148,7 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.pause();
         if (bed) {
+          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
           // AT-2: fade out 400 ms on user Pause.
           console.log("[music_pause]", { sessionId });
           musicPauses++;
