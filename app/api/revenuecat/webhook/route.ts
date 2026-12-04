@@ -93,7 +93,7 @@ export async function POST(req: Request) {
       console.warn("[revenuecat] sandbox grant cap reached, nothing added", JSON.stringify({ eventId, userId: result.userId }));
     }
     if (result.status === "already_owned") {
-      console.warn("[revenuecat] first_recording bought twice, nothing added", JSON.stringify({ eventId, userId: result.userId }));
+      console.warn("[revenuecat] once-per-account product already owned, nothing added", JSON.stringify({ eventId, productId, userId: result.userId }));
     }
     return NextResponse.json({ ok: true, status: result.status });
   } catch (e) {

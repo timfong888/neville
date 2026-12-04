@@ -227,7 +227,7 @@ credit_ledger (
   reason      text not null,   -- free | purchase | spend | refund | tester
   product_id  text,            -- starter | pack10, for a purchase
   source_id   text unique,     -- store transaction id ('txn:…'; the event id when there is none): a repeat or restore can never grant twice
-  once_key    text,            -- 'free', 'first_recording' or 'first_recording:sandbox'; unique with user_id, so each is granted once per account (sandbox and production apart)
+  once_key    text,            -- 'free', 'first_recording', 'first_recording:sandbox', 'starter', or 'starter:sandbox'; unique with user_id, so each is granted once per account (sandbox and production apart); starter and first_recording are treated as aliases in the once-per-account guard
   environment text,            -- SANDBOX | PRODUCTION, from the event
   fulfilled_at timestamptz,    -- a spend whose recording was delivered
   route       text,            -- what a spend, refund or tester row paid for: /api/manifest, /api/rerecord

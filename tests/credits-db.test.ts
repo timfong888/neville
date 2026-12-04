@@ -310,6 +310,13 @@ describe("purchases", () => {
     expect(await hasFirstRecording(db, "alice")).toBe(true);
   });
 
+  it("treats a first_recording purchase as already owning the slot for a later in-flight starter event (reverse alias)", async () => {
+    await buy("first_recording", "new_evt"); // user bought the renamed product
+    // delayed RevenueCat event for the retired product arrives after the rename
+    expect(await tx((d) => grantPurchase(d, { userId: "alice", productId: "starter", eventId: "old_inflight", environment: "PRODUCTION" }))).toBe("already_owned");
+    expect(await creditBalance(db, "alice")).toBe(1); // no second grant
+  });
+
   it("treats a legacy starter purchase as already owning first_recording (same once-per-account slot)", async () => {
     // Seed a row written before the product rename (once_key = 'starter')
     await db.query(
