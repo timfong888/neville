@@ -131,6 +131,7 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.play();
         if (bed) {
+          // Cancel any pending settle timer so it cannot pause the music after play() resumes.
           if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
           // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
           const fadeSec = voice === null ? 2 : 0.4;
