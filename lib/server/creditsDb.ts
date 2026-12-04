@@ -135,7 +135,7 @@ export async function grantPurchase(
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key, environment)
      values ($1, $2, 'purchase', $3, $4, $5, $6)
-     on conflict do nothing returning id`,
+     on conflict (source_id) do nothing returning id`,
     [p.userId, owned || capped ? 0 : product.credits, p.productId, p.eventId, owned || capped ? null : onceKey, p.environment ?? null],
   );
   if (!rows.length) return "duplicate";

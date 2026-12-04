@@ -13,7 +13,7 @@
 --                  real cost per action can be compared later (#181)
 --   fulfilled_at  set on a spend row when the recording was delivered. A spend that is old and has neither this nor a
 --                 refund row was cut off (the function was killed): reconcileUnfulfilledSpends() refunds it.
---   once_key    set on a grant that may happen once per account ('free', 'starter', 'starter:sandbox'); unique per account
+--   once_key    set on a grant that may happen once per account ('free', 'first_recording', 'first_recording:sandbox'); unique per account
 create table if not exists credit_ledger (
   id           bigint generated always as identity primary key,
   user_id      text not null references "user"("id") on delete cascade,
