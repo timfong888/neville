@@ -140,29 +140,37 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
     // 3. Voice resumes at index 1 — cancels the settle timer.
     emitState(0, { playing: true, currentIndex: 1 });
     await vi.advanceTimersByTimeAsync(2000); // settle was cancelled; nothing fires
-    expect(bed.fadePause).not.toHaveBeenCalled(); // still no pause
+    expect(bed.pause).not.toHaveBeenCalled(); // still no pause
+    expect(bed.fadePause).not.toHaveBeenCalled();
 
     // 4. A same-index false (real external pause) starts the settle timer.
     emitState(0, { playing: false, currentIndex: 1 });
-    expect(bed.fadePause).not.toHaveBeenCalled(); // not yet — 1.5 s settle pending
-    await vi.advanceTimersByTimeAsync(1600);     // settle fires
-    expect(bed.fadePause).toHaveBeenCalledWith(0.4); // fades out 0.4 s
+    expect(bed.pause).not.toHaveBeenCalled(); // not yet — 1.5 s settle pending
+    await vi.advanceTimersByTimeAsync(1600);  // settle fires
+    expect(bed.pause).toHaveBeenCalled();     // immediate pause (no fade race)
 
     s.stop();
     vi.useRealTimers();
   });
 
   it("loop wrap (index 1→0) does not pause the music (settle timer absorbs the false)", async () => {
+    vi.useFakeTimers();
     musicPlayer.setTarget(track());
     const s = openSession(true, true);
     s.play();
-    await tick();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
     const bed = musicBeds()[0];
 
     emitState(0, { playing: true, currentIndex: 1 });
-    emitState(0, { playing: false, currentIndex: 0 }); // wrap: index changed
+    emitState(0, { playing: false, currentIndex: 0 }); // wrap: settle timer starts
+    // Playlist resumes at index 0 — settle timer cancelled.
+    emitState(0, { playing: true, currentIndex: 0 });
+    // Advance past settle window; timer was cancelled, nothing should fire.
+    await vi.advanceTimersByTimeAsync(2000);
     expect(bed.pause).not.toHaveBeenCalled();
-    s.stop(); // clear pending settle timer
+    expect(bed.fadePause).not.toHaveBeenCalled();
+    s.stop();
+    vi.useRealTimers();
   });
 
   // Issue 509: in loop:"all" mode expo-audio SDK-58 never sets didJustFinish=true at the wrap.
@@ -193,6 +201,29 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
     // Advance past settle window; timer was already cancelled, nothing fires.
     await vi.advanceTimersByTimeAsync(2000);
 
+    expect(bed.pause).not.toHaveBeenCalled();
+    expect(bed.fadePause).not.toHaveBeenCalled();
+
+    s.stop();
+    vi.useRealTimers();
+  });
+
+  it("play() cancels a pending settle timer — resume before 1.5 s does not fade the music back out", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
+    const bed = musicBeds()[0];
+
+    // Voice starts.
+    emitState(0, { playing: true, currentIndex: 0 });
+    // Lock-screen pause: playing→false starts the settle timer.
+    emitState(0, { playing: false, currentIndex: 0 });
+    // User presses Play before the 1.5 s settle fires — timer must be cleared.
+    s.play();
+    // Advance past the settle window; timer was cleared, nothing should fire.
+    await vi.advanceTimersByTimeAsync(2000);
     expect(bed.pause).not.toHaveBeenCalled();
     expect(bed.fadePause).not.toHaveBeenCalled();
 
