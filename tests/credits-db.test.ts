@@ -1,5 +1,5 @@
 // The credits ledger on PGlite (#168): free once, atomic spend, purchase idempotency,
-// starter once per account, tester rows, and the migration on empty and populated databases.
+// once-per-account packs, tester rows, and the migration on empty and populated databases.
 import { PGlite } from "@electric-sql/pglite";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -299,32 +299,6 @@ describe("purchases", () => {
   it("treats starter as once-per-account: a second event adds nothing", async () => {
     expect(await buy("starter", "evt_ret2")).toBe("granted");
     expect(await buy("starter", "evt_ret3")).toBe("already_owned");
-    expect(await creditBalance(db, "alice")).toBe(3);
-  });
-
-  it("hasFirstRecording returns true for a legacy starter once_key", async () => {
-    expect(await hasFirstRecording(db, "alice")).toBe(false);
-    await db.query(
-      `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key) values ('alice', 3, 'purchase', 'starter', 'old_evt', 'starter')`,
-    );
-    expect(await hasFirstRecording(db, "alice")).toBe(true);
-  });
-
-  it("treats a first_recording purchase as already owning the slot for a later in-flight starter event (reverse alias)", async () => {
-    await buy("first_recording", "new_evt"); // user bought the renamed product
-    // delayed RevenueCat event for the retired product arrives after the rename
-    expect(await tx((d) => grantPurchase(d, { userId: "alice", productId: "starter", eventId: "old_inflight", environment: "PRODUCTION" }))).toBe("already_owned");
-    expect(await creditBalance(db, "alice")).toBe(1); // no second grant
-  });
-
-  it("treats a legacy starter purchase as already owning first_recording (same once-per-account slot)", async () => {
-    // Seed a row written before the product rename (once_key = 'starter')
-    await db.query(
-      `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key) values ('alice', 3, 'purchase', 'starter', 'legacy_evt', 'starter')`,
-    );
-    // Without the fix, grantPurchase only checked once_key = 'first_recording' and would return 'granted' here
-    expect(await tx((d) => grantPurchase(d, { userId: "alice", productId: "first_recording", eventId: "new_evt", environment: "PRODUCTION" }))).toBe("already_owned");
-    // Balance stays at 3 (the original starter grant); no second credit was added
     expect(await creditBalance(db, "alice")).toBe(3);
   });
 

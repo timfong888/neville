@@ -97,10 +97,10 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. Also matches the retired 'starter' once_key for accounts that bought before the product was renamed. */
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
 export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
   const { rows } = await db.query(
-    `select 1 from credit_ledger where user_id = $1 and once_key in ('first_recording', 'starter') limit 1`,
+    `select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`,
     [userId],
   );
   return rows.length > 0;
@@ -110,7 +110,7 @@ export type GrantResult = "granted" | "duplicate" | "already_owned" | "unknown_p
 
 /**
  * Adds a purchased pack's credits. The RevenueCat event id is the idempotency key: a repeated event adds nothing.
- * A starter pack bought a second time (a new event) adds nothing either, but is recorded with delta 0 so it can be refunded by hand.
+ * A pack bought a second time (a new event) adds nothing, but is recorded with delta 0 so it can be refunded by hand.
  * Run inside a transaction.
  */
 export async function grantPurchase(
@@ -123,11 +123,7 @@ export async function grantPurchase(
   if ((await db.query(`select 1 from credit_ledger where source_id = $1`, [p.eventId])).rows.length) return "duplicate";
   // Once-per-account packs are owned per environment: a sandbox purchase (a TestFlight test) must never make the real one grant nothing.
   const onceKey = product.oncePerAccount ? (p.environment === "SANDBOX" ? `${p.productId}:sandbox` : p.productId) : null;
-  // first_recording and the retired starter share the same once-per-account slot. The alias is symmetric: a legacy-starter account must not buy first_recording again, and an account that already holds first_recording must not receive a delayed in-flight starter event.
-  const ONCE_ALIASES: Record<string, string | undefined> = { first_recording: "starter", starter: "first_recording" };
-  const peerKey = onceKey !== null && p.environment !== "SANDBOX" ? ONCE_ALIASES[p.productId] : undefined;
-  const onceKeyAliases = onceKey !== null ? (peerKey ? [onceKey, peerKey] : [onceKey]) : [];
-  const owned = onceKeyAliases.length > 0 && (await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = any($2::text[])`, [p.userId, onceKeyAliases])).rows.length > 0;
+  const owned = onceKey !== null && (await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = $2`, [p.userId, onceKey])).rows.length > 0;
   // Sandbox purchases are free, so what an account can hold from them is capped; production grants never are.
   let capped = false;
   if (!owned && p.environment === "SANDBOX") {
