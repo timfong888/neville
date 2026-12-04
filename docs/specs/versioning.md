@@ -8,7 +8,7 @@ Canonical source: [GitHub issue #393](https://github.com/timfong888/neville/issu
 
 `native/` is the only iOS app built for TestFlight. Its `app.json` `version` field is the single source of truth for the version number (currently `2.0.0`).
 
-The old WebView shell (`ios-shell/`, v1.1.0) was removed; see git history before `372b288`.
+The old WebView shell (v1.1.0) was removed; see git history before `372b288`.
 
 ### 2. Build numbers from EAS remote auto-increment
 
