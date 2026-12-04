@@ -150,15 +150,20 @@ describe("the phone seam: the music is the one shared player, tied to the voice 
   });
 
   it("follows the voice when the lock screen, a call or the bar pauses or resumes it, and when the screen is locked and unlocked", async () => {
+    vi.useFakeTimers();
     musicPlayer.setTarget(track("rise"));
     open();
-    await tick();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
     h.lists[0].emit(state(0, { playing: true }));
     h.lists[0].emit(state(0, { playing: false }));
-    expect(h.beds[0].pause).toHaveBeenCalledTimes(1);
+    // Settle timer (1.5 s) defers the pause to avoid false positives at the wrap.
+    expect(h.beds[0].fadePause).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1600); // settle fires → fades out 0.4 s
+    expect(h.beds[0].fadePause).toHaveBeenCalledWith(0.4);
     h.lists[0].emit(state(0, { playing: true }));
     expect(h.beds[0].play).toHaveBeenCalledTimes(2);
     expect(alive()).toHaveLength(1);
+    vi.useRealTimers();
   });
 
   it("is never the lock screen's player: only the voice puts its controls up", async () => {
