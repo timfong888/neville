@@ -1,0 +1,9 @@
+{
+  "name": "neville-eas-cli-pin",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Pins eas-cli and its whole dependency tree for .github/workflows/ios-build.yml (npm ci --ignore-scripts). Update: run npm install --ignore-scripts --save-exact eas-cli@<version> in this directory.",
+  "dependencies": {
+    "eas-cli": "27.11.0"
+  }
+}

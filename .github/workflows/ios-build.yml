@@ -1,15 +1,16 @@
 name: Neville iOS build
 
-# Dispatch only. Builds the Neville iOS app on EAS (native/ directory, timfong888/neville) and
-# posts the EAS build link to the named GitHub issue. For the production profile it also submits
-# to TestFlight via `eas submit`. The testing profile uses distribution=internal (ad-hoc, EAS
-# download link only); production uses distribution=store (TestFlight-ready).
+# Dispatch only. Builds the Neville iOS app on EAS (native/ directory) and uploads to TestFlight.
+# Both profiles use distribution=store; EAS manages the distribution cert via the ASC API key.
+# testing profile: EXPO_PUBLIC_SHOW_VOICE_MODEL=1 (pre-release features, TestFlight build).
+# production profile: blocked by this workflow (use neville-ios-testflight.yml in would-you-rather).
 #
 # Security:
 # - dispatch only, only by timfong888, only from main (merged workflow code sees the secrets);
 # - sha must be a full 40-char hex sha that is an ancestor of main, checked before any secret;
-# - profile is a strict allowlist (testing | production), re-checked in shell;
-# - secrets reach exactly one step each; ASC key written to 0600 temp file, deleted in trap;
+# - profile is a strict allowlist (testing only), re-checked in shell;
+# - eas-cli pinned via tools/eas-cli/package-lock.json (whole dep tree, npm ci --ignore-scripts);
+# - secrets reach exactly one step; ASC key written to 0600 temp file, deleted in trap;
 # - no secrets printed; third-party actions pinned to commit SHAs;
 # - permissions: contents read, issues write (for the post-build comment only).
 on:
@@ -24,7 +25,6 @@ on:
         type: choice
         options:
           - testing
-          - production
         default: testing
       issue_number:
         description: "GitHub issue number to post the build link on (omit to skip)"
@@ -54,7 +54,6 @@ jobs:
       github.triggering_actor == 'timfong888' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: apple-ops
     timeout-minutes: 120
 
     steps:
@@ -64,14 +63,14 @@ jobs:
           INPUT_PROFILE: ${{ inputs.profile }}
         run: |
           [[ "$INPUT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a full 40-char lowercase hex sha"; exit 1; }
-          case "$INPUT_PROFILE" in testing|production) ;; *) echo "profile must be testing or production"; exit 1 ;; esac
+          case "$INPUT_PROFILE" in testing) ;; *) echo "profile must be testing"; exit 1 ;; esac
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Verify sha is an ancestor of main (must be merged, checked before any secret)
+      - name: Verify sha is an ancestor of main (checked before any secret)
         env:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
@@ -92,18 +91,17 @@ jobs:
           echo "Repo:     timfong888/neville"
           echo "SHA:      $INPUT_SHA  (${INPUT_SHA:0:12})"
           echo "Dir:      native/"
+          echo "eas-cli:  tools/eas-cli/node_modules/.bin/eas  (pinned 27.11.0)"
           echo "Command:  eas build --platform ios --profile $INPUT_PROFILE --non-interactive --wait --json"
-          if [[ "$INPUT_PROFILE" == "production" ]]; then
-            echo "Submit:   eas submit --platform ios --id <build-id> --non-interactive"
-            echo "         (uploads to TestFlight, ASC app 6740147041)"
-          else
-            echo "Submit:   skipped (testing profile = distribution:internal, ad-hoc only)"
-          fi
+          echo "Submit:   eas submit --platform ios --id <build-id> --non-interactive"
+          echo "         (uploads to TestFlight, ASC app 6740147041)"
           if [[ -n "$INPUT_ISSUE" ]]; then
-            echo "Comment:  gh issue comment $INPUT_ISSUE --body '**iOS build** \`${INPUT_SHA:0:12}\` ...'"
+            echo "Comment:  gh issue comment $INPUT_ISSUE --body '**iOS build** ...'"
           else
             echo "Comment:  skipped (no issue_number supplied)"
           fi
+          echo "Secrets needed: EXPO_TOKEN, ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY"
+          echo "         Add to: https://github.com/timfong888/neville/settings/secrets/actions"
           echo "==="
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
@@ -111,8 +109,21 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install eas-cli from committed lockfile (whole tree pinned, no scripts, no secrets)
+        if: ${{ inputs.dry_run == false }}
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          cd tools/eas-cli
+          npm ci --ignore-scripts --no-audit --no-fund
+          test -x node_modules/.bin/eas
+
       - name: Install native dependencies (no scripts, no secrets)
         if: ${{ inputs.dry_run == false }}
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: |
           cd native
           npm ci --ignore-scripts --no-audit --no-fund
@@ -129,6 +140,7 @@ jobs:
           EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
           EXPO_NO_TELEMETRY: "1"
           INPUT_PROFILE: ${{ inputs.profile }}
+          EAS_BIN: ${{ github.workspace }}/tools/eas-cli/node_modules/.bin/eas
         run: |
           KEY_FILE=$(mktemp /tmp/asc-XXXXXX.p8)
           chmod 600 "$KEY_FILE"
@@ -139,7 +151,7 @@ jobs:
           RAW=$(EXPO_ASC_API_KEY_PATH="$KEY_FILE" \
             EXPO_ASC_KEY_ID="$ASC_KEY_ID" \
             EXPO_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
-            eas build --platform ios --profile "$INPUT_PROFILE" \
+            "$EAS_BIN" build --platform ios --profile "$INPUT_PROFILE" \
               --non-interactive --wait --json 2>&1)
 
           BUILD_ID=$(echo "$RAW" | python3 -c "
@@ -164,15 +176,16 @@ jobs:
           echo "build_url=$BUILD_URL" >> "$GITHUB_OUTPUT"
           echo "**EAS build**: [$BUILD_URL]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Submit to TestFlight (production profile only)
-        if: ${{ inputs.dry_run == false && inputs.profile == 'production' }}
+      - name: Submit to TestFlight
+        if: ${{ inputs.dry_run == false }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_NO_TELEMETRY: "1"
           BUILD_ID: ${{ steps.eas.outputs.build_id }}
+          EAS_BIN: ${{ github.workspace }}/tools/eas-cli/node_modules/.bin/eas
         run: |
           cd native
-          eas submit --platform ios --id "$BUILD_ID" --non-interactive
+          "$EAS_BIN" submit --platform ios --id "$BUILD_ID" --non-interactive
 
       - name: Post build link to issue
         if: ${{ inputs.dry_run == false && inputs.issue_number != '' && steps.eas.outputs.build_url != '' }}

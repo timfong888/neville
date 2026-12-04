@@ -7,7 +7,7 @@
       "env": { "EXPO_PUBLIC_MUSIC": "1" }
     },
     "testing": {
-      "distribution": "internal",
+      "distribution": "store",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
@@ -16,6 +16,7 @@
     }
   },
   "submit": {
-    "production": { "ios": { "ascAppId": "6740147041" } }
+    "production": { "ios": { "ascAppId": "6740147041" } },
+    "testing": { "ios": { "ascAppId": "6740147041" } }
   }
 }
