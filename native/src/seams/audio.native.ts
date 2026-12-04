@@ -65,6 +65,11 @@ export const audio: AudioSeam = {
     let lastIndex: number | null = null;
     // Count of explicit user-initiated music pauses this session, for the music_pauses_per_session metric.
     let musicPauses = 0;
+    // Settle timer: defer a playing→false event by 1.5 s before propagating to the music bed.
+    // A playing→true within that window cancels the timer, so transient states at the playlist
+    // wrap (queue teardown + reload) never pause the music.  Only a sustained false (real
+    // external pause) fires the timer.
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
     // Capture session identity at open time (opened already incremented above).
     const sessionId = opened;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
@@ -83,18 +88,25 @@ export const audio: AudioSeam = {
         } catch {}
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
-      if (bed && !ended && s.playing !== voice) {
-        // AT-1: A playing→false that coincides with an index change is a clip join or loop wrap,
-        // not a user action. Skip updating the music bed in that case to keep it continuous.
-        const isClipTransition = !s.playing && lastIndex !== null && lastIndex !== s.currentIndex;
-        // Issue-399: on a looping playlist the native engine emits didJustFinish=true with the
-        // same index when it wraps back to clip 0. The index has NOT changed yet, so
-        // isClipTransition is false, but this is still a wrap event, not a user pause.
-        const isPlaylistWrap = !s.playing && o.loop && Boolean(s.didJustFinish);
-        if (!isClipTransition && !isPlaylistWrap) {
-          if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: s.playing });
-          voice = s.playing;
-          bed.voice(s.playing);
+      if (bed && !ended) {
+        if (s.playing) {
+          // playing→true: cancel any pending settle and resume the bed if it was not playing.
+          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+          if (voice !== true) {
+            if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: true });
+            voice = true;
+            bed.voice(true);
+          }
+        } else if (voice === true && !settleTimer) {
+          // playing→false: don't pause immediately — start a 1.5 s settle timer.
+          // If playing→true arrives before it fires (wrap, clip join) the timer is cancelled above
+          // and the bed keeps playing.  Only a sustained false (real external pause) fires the timer.
+          settleTimer = setTimeout(() => {
+            settleTimer = null;
+            if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
+            voice = false;
+            bed.softVoice(false, 0.4);
+          }, 1500);
         }
       }
       lastIndex = s.currentIndex;
@@ -147,6 +159,7 @@ export const audio: AudioSeam = {
         open = false;
         if (current === end) current = null;
         if (watch) clearTimeout(watch);
+        if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
         sub.remove();
         try {
           list.pause();
