@@ -123,7 +123,9 @@ export async function grantPurchase(
   if ((await db.query(`select 1 from credit_ledger where source_id = $1`, [p.eventId])).rows.length) return "duplicate";
   // Once-per-account packs are owned per environment: a sandbox purchase (a TestFlight test) must never make the real one grant nothing.
   const onceKey = product.oncePerAccount ? (p.environment === "SANDBOX" ? `${p.productId}:sandbox` : p.productId) : null;
-  const owned = onceKey !== null && (await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = $2`, [p.userId, onceKey])).rows.length > 0;
+  // first_recording and the retired starter share the same once-per-account slot: an account that bought starter before the rename must not receive first_recording again.
+  const onceKeyAliases = onceKey !== null && p.productId === "first_recording" && p.environment !== "SANDBOX" ? [onceKey, "starter"] : onceKey !== null ? [onceKey] : [];
+  const owned = onceKeyAliases.length > 0 && (await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = any($2::text[])`, [p.userId, onceKeyAliases])).rows.length > 0;
   // Sandbox purchases are free, so what an account can hold from them is capped; production grants never are.
   let capped = false;
   if (!owned && p.environment === "SANDBOX") {

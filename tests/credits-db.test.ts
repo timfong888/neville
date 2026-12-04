@@ -310,6 +310,17 @@ describe("purchases", () => {
     expect(await hasFirstRecording(db, "alice")).toBe(true);
   });
 
+  it("treats a legacy starter purchase as already owning first_recording (same once-per-account slot)", async () => {
+    // Seed a row written before the product rename (once_key = 'starter')
+    await db.query(
+      `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key) values ('alice', 3, 'purchase', 'starter', 'legacy_evt', 'starter')`,
+    );
+    // Without the fix, grantPurchase only checked once_key = 'first_recording' and would return 'granted' here
+    expect(await tx((d) => grantPurchase(d, { userId: "alice", productId: "first_recording", eventId: "new_evt", environment: "PRODUCTION" }))).toBe("already_owned");
+    // Balance stays at 3 (the original starter grant); no second credit was added
+    expect(await creditBalance(db, "alice")).toBe(3);
+  });
+
   it("grants retired pack10 credits multiple times like a consumable", async () => {
     expect(await buy("pack10", "pold1")).toBe("granted");
     expect(await buy("pack10", "pold2")).toBe("granted");
