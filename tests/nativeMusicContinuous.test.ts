@@ -145,9 +145,10 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
 
     // 4. A same-index false (real external pause) starts the settle timer.
     emitState(0, { playing: false, currentIndex: 1 });
-    expect(bed.pause).not.toHaveBeenCalled(); // not yet — 1.5 s settle pending
-    await vi.advanceTimersByTimeAsync(1600);  // settle fires
-    expect(bed.pause).toHaveBeenCalled();     // immediate pause (no fade race)
+    expect(bed.fadePause).not.toHaveBeenCalled(); // not yet — 1.5 s settle pending
+    await vi.advanceTimersByTimeAsync(1600);       // settle fires
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4); // 0.4 s fade (not an immediate cut)
+    expect(bed.pause).not.toHaveBeenCalled();         // no raw pause
 
     s.stop();
     vi.useRealTimers();
@@ -226,6 +227,33 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(bed.pause).not.toHaveBeenCalled();
     expect(bed.fadePause).not.toHaveBeenCalled();
+
+    s.stop();
+    vi.useRealTimers();
+  });
+
+  it("settle fires → user Play calls fadeResume (not raw play) — no silent-music race", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track("night-tide.mp3", 0.3));
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
+    const bed = musicBeds()[0];
+
+    emitState(0, { playing: true, currentIndex: 0 });
+    // Lock-screen pause: settle timer starts.
+    emitState(0, { playing: false, currentIndex: 0 });
+    // 1.5 s settle fires: music fades out over 0.4 s.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4);
+
+    // User presses Play before the 0.4 s fade completes.
+    s.play();
+    // Must use fadeResume (not raw play) so the volume ramps back up cleanly.
+    expect(bed.fadeResume).toHaveBeenCalledWith(0.3, 0.4);
+    // Advance past the fade window; no raw pause should occur.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bed.pause).not.toHaveBeenCalled();
 
     s.stop();
     vi.useRealTimers();

@@ -32,6 +32,7 @@ const engine: MusicEngine = {
     cur.volume = volume;
 
     let removed = false;
+    let pausing = false;
     let next: ReturnType<typeof createAudioPlayer> | null = null;
     let crossfadeTimer: ReturnType<typeof setInterval> | null = null;
     let currentVolume = volume;
@@ -99,7 +100,7 @@ const engine: MusicEngine = {
     }
 
     return {
-      play: () => { cur.play(); next?.play(); },
+      play: () => { pausing = false; cur.play(); next?.play(); },
       pause: () => { cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
@@ -126,7 +127,10 @@ const engine: MusicEngine = {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadePause === "function") { (cur as any).fadePause(fadeSec); return; }
         const startVol = cur.volume;
+        pausing = true;
         rampSteps(cur, startVol, 0, fadeSec, () => {
+          if (!pausing) return;
+          pausing = false;
           try { cur.volume = startVol; cur.pause(); } catch {}
         });
       },
