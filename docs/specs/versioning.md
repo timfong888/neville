@@ -48,4 +48,4 @@ A version bump (e.g. `2.0.0 → 2.1.0`) is a product decision recorded on a GitH
 
 ## Evidence
 
-Builds 189 and 190 were built from `ios-shell/` (version 1.1.0) because the workflow's `neville_dir` input defaulted to `ios-shell`. TestFlight groups builds by version train and displays only the highest train; the 1.1.0 builds sat invisible under 2.0.0. Build 191 (native, 2.0.0, sha `5399b1d`) is the correct build.
+Builds 189 and 190 landed hidden under 2.0.0 due to the old WebView shell being the workflow default (see git history before `372b288`). Build 191 (native, 2.0.0, sha `5399b1d`) is the correct build.
