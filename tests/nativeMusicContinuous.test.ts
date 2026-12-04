@@ -154,6 +154,9 @@ describe("AT-1: music does not pause on clip-join transitions", () => {
     vi.useRealTimers();
   });
 
+  // PR1 Sinatra P3: old test used real timers and asserted bed.pause (which code never calls;
+  // code calls fadePause), so the test always passed regardless of whether the settle timer
+  // actually cancelled.  Rewritten with fake timers so it can genuinely fail.
   it("loop wrap (index 1→0) does not pause the music (settle timer absorbs the false)", async () => {
     vi.useFakeTimers();
     musicPlayer.setTarget(track());
