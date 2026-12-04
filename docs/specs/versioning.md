@@ -8,7 +8,7 @@ Canonical source: [GitHub issue #393](https://github.com/timfong888/neville/issu
 
 `native/` is the only iOS app built for TestFlight. Its `app.json` `version` field is the single source of truth for the version number (currently `2.0.0`).
 
-`ios-shell/` is **archived** at `archive/ios-shell/` (a WebView shell, version 1.1.0, min iOS 15.1). It must not be built. See [`archive/ios-shell/README.md`](../../archive/ios-shell/README.md).
+The old WebView shell (`ios-shell/`, v1.1.0) was removed; see git history before `372b288`.
 
 ### 2. Build numbers from EAS remote auto-increment
 
@@ -16,7 +16,7 @@ Build numbers come from EAS remote auto-increment (`eas.json` → `cli.appVersio
 
 ### 3. Workflow hardcodes `native`
 
-The `neville-ios-testflight.yml` workflow in `timfong888/would-you-rather` hardcodes `native` as the build target. There is no `neville_dir` input — building the archived `ios-shell` is not possible through the workflow.
+The `neville-ios-testflight.yml` workflow in `timfong888/would-you-rather` hardcodes `native` as the build target. There is no `neville_dir` input.
 
 ### 4. Version preflight before any build
 

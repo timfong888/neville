@@ -14,8 +14,7 @@ One UI codebase. One repo, one API.
   cookies, Origin checks and OAuth redirect URIs stay as they are.
 - The old DOM screens are deleted when the new build reaches parity.
 
-`ios-shell/` is a WebView shell. It is not the end goal and is not submitted
-for App Review. It is removed once the native build is on TestFlight.
+The old WebView shell (`ios-shell/`) was removed; see git history before `372b288`.
 
 ## Why this changed
 
