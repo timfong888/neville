@@ -10,7 +10,7 @@ name: Neville iOS build
 # - sha must be a full 40-char hex sha that is an ancestor of main, checked before any secret;
 # - profile is a strict allowlist (testing only), re-checked in shell;
 # - eas-cli pinned via tools/eas-cli/package-lock.json (whole dep tree, npm ci --ignore-scripts);
-# - secrets reach exactly one step; ASC key written to 0600 temp file, deleted in trap;
+# - build secrets (EXPO_TOKEN, ASC keys) in Build + Submit steps; ASC key written to 0600 temp file, deleted in trap;
 # - no secrets printed; third-party actions pinned to commit SHAs;
 # - permissions: contents read, issues write (for the post-build comment only).
 on:
@@ -152,17 +152,17 @@ jobs:
             EXPO_ASC_KEY_ID="$ASC_KEY_ID" \
             EXPO_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
             "$EAS_BIN" build --platform ios --profile "$INPUT_PROFILE" \
-              --non-interactive --wait --json 2>&1)
+              --non-interactive --wait --json 2>&1) \
+            || { echo "EAS build failed. Output:"; echo "$RAW" | tail -30; exit 1; }
 
           BUILD_ID=$(echo "$RAW" | python3 -c "
           import sys, json
-          for line in sys.stdin:
-              try:
-                  d = json.loads(line.strip())
-                  if isinstance(d, list): d = d[0]
-                  bid = d.get('id','')
-                  if bid: print(bid); break
-              except: pass
+          try:
+              data = json.load(sys.stdin)
+              if isinstance(data, list): data = data[0]
+              print(data.get('id', ''))
+          except Exception as e:
+              sys.stderr.write(str(e) + '\n')
           " 2>/dev/null || echo "")
 
           if [[ -z "$BUILD_ID" ]]; then
@@ -180,12 +180,22 @@ jobs:
         if: ${{ inputs.dry_run == false }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           EXPO_NO_TELEMETRY: "1"
           BUILD_ID: ${{ steps.eas.outputs.build_id }}
           EAS_BIN: ${{ github.workspace }}/tools/eas-cli/node_modules/.bin/eas
         run: |
+          KEY_FILE=$(mktemp /tmp/asc-submit-XXXXXX.p8)
+          chmod 600 "$KEY_FILE"
+          printf '%s' "$ASC_PRIVATE_KEY" | sed 's/\\n/\n/g' > "$KEY_FILE"
+          trap 'rm -f "$KEY_FILE"' EXIT
           cd native
-          "$EAS_BIN" submit --platform ios --id "$BUILD_ID" --non-interactive
+          EXPO_ASC_API_KEY_PATH="$KEY_FILE" \
+            EXPO_ASC_KEY_ID="$ASC_KEY_ID" \
+            EXPO_ASC_ISSUER_ID="$ASC_ISSUER_ID" \
+            "$EAS_BIN" submit --platform ios --id "$BUILD_ID" --non-interactive
 
       - name: Post build link to issue
         if: ${{ inputs.dry_run == false && inputs.issue_number != '' && steps.eas.outputs.build_url != '' }}
