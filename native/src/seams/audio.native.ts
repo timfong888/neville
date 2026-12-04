@@ -61,8 +61,6 @@ export const audio: AudioSeam = {
     const bed = o.music ? musicPlayer.attach() : null;
     // Whether the music has been started (null = not yet, true/false = last intent sent to bed).
     let voice: boolean | null = null;
-    // Last playlist index seen; used to detect clip-join transitions so they don't pause the music.
-    let lastIndex: number | null = null;
     // Count of explicit user-initiated music pauses this session, for the music_pauses_per_session metric.
     let musicPauses = 0;
     // Settle timer: defer a playing→false event by 1.5 s before propagating to the music bed.
@@ -105,11 +103,10 @@ export const audio: AudioSeam = {
             settleTimer = null;
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
             voice = false;
-            bed.voice(false);
+            bed.softVoice(false, 0.4);
           }, 1500);
         }
       }
-      lastIndex = s.currentIndex;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // The recording is over: fade the music over 5 s instead of cutting it off immediately.
       if (ended) bed?.fade(5);

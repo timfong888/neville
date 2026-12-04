@@ -157,9 +157,10 @@ describe("the phone seam: the music is the one shared player, tied to the voice 
     h.lists[0].emit(state(0, { playing: true }));
     h.lists[0].emit(state(0, { playing: false }));
     // Settle timer (1.5 s) defers the pause to avoid false positives at the wrap.
-    expect(h.beds[0].pause).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1600); // settle fires → pauses music immediately
-    expect(h.beds[0].pause).toHaveBeenCalled();
+    expect(h.beds[0].fadePause).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1600); // settle fires → fades music out over 0.4 s
+    expect(h.beds[0].fadePause).toHaveBeenCalledWith(0.4);
+    expect(h.beds[0].pause).not.toHaveBeenCalled(); // no raw cut
     h.lists[0].emit(state(0, { playing: true }));
     expect(h.beds[0].play).toHaveBeenCalledTimes(2);
     expect(alive()).toHaveLength(1);
