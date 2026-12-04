@@ -5,5 +5,14 @@
   "description": "Pins eas-cli and its whole dependency tree for .github/workflows/ios-build.yml (npm ci --ignore-scripts). Update: run npm install --ignore-scripts --save-exact eas-cli@<version> in this directory.",
   "dependencies": {
     "eas-cli": "27.11.0"
+  },
+  "overrides": {
+    "ws": "^8.23.0",
+    "diff": "^8.0.3",
+    "uuid": "^11.1.1",
+    "node-rsa": "^2.0.0",
+    "powershell-utils": "^0.2.1",
+    "tar": "^8.0.2",
+    "minimatch": "^11.0.1"
   }
 }
