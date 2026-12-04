@@ -1,6 +1,7 @@
 // The app-level audio controller (#161): one session, owned here and not by a screen, so playback keeps
 // going while the listener moves between screens. A screen starts a job and reads the state; leaving the
 // screen changes nothing. Framework-free; the audio seam is passed in.
+import type { MusicController } from "./musicPlayer";
 import type { AudioSeam, PlaySession } from "../seams/types";
 
 export type NowPlayingState = {
@@ -31,7 +32,7 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">, mc?: MusicController) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
@@ -68,21 +69,26 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         // Another session opened while this one was preparing: the later request wins.
         if (audio.opened() !== seen) return end();
         if (!p) {
+          mc?.stop(1);
           logFail("no_audio");
           return end({ id: job.id, note: job.empty });
         }
         const s = audio.open(p.clips, {
           title: job.title,
           loop: p.loop,
-          music: p.music,
           onState: (st) => {
             if (mine !== run) return;
             if (st.failed) {
+              mc?.stop(1);
               logFail("playback_failed");
               return end({ id: job.id, note: "This recording could not be played." });
             }
-            if (st.ended) return end(st.replaced ? {} : { id: job.id, note: "Finished." });
+            if (st.ended) {
+              if (!st.replaced) mc?.stop(5);
+              return end(st.replaced ? {} : { id: job.id, note: "Finished." });
+            }
             // External pause (lock screen, headphones) → stopped-mid; Resume button appears.
+            // Music is not driven by voice events here (PR3 will add settle timer at this level).
             if (!st.playing) { set({ status: "stopped-mid" }); return; }
             set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
           },
@@ -90,18 +96,21 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         session = s;
         set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
         s.play();
+        if (p.music) mc?.start(2);
+        else mc?.stop(1);
       } catch {
         if (mine === run) {
+          mc?.stop(1);
           logFail("prepare_error");
           end({ id: job.id, note: "Could not start playing." });
         }
       }
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */
-    pause: () => void (state.status === "playing" && (session?.pause(), set({ status: "stopped-mid" }))),
+    pause: () => void (state.status === "playing" && (session?.pause(), mc?.pause(), set({ status: "stopped-mid" }))),
     /** Resumes from stopped-mid. UI "Resume" action. */
-    resume: () => void (state.status === "stopped-mid" && (session?.play(), set({ status: "playing" }))),
+    resume: () => void (state.status === "stopped-mid" && (session?.play(), mc?.resume(), set({ status: "playing" }))),
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
-    stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && end()),
+    stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
   };
 }

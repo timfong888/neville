@@ -136,10 +136,8 @@ describe("music store: single update on change", () => {
       },
     };
     const player = makeMusicPlayer(engine);
-    const f = player.attach();
-    f.voice(true);
-
     player.setTarget({ id: "rise" as never, src: "rise.mp3", volume: 0.3 });
+    player.start(0);
     await new Promise((r) => setTimeout(r, 0));
     expect(handles).toHaveLength(1);
     expect(handles[0].play).toHaveBeenCalled();
@@ -150,6 +148,6 @@ describe("music store: single update on change", () => {
     expect(handles).toHaveLength(2);
     expect(handles[1].play).toHaveBeenCalled();
 
-    f.close();
+    player.stop(1);
   });
 });
