@@ -326,7 +326,7 @@ export default function LibraryScreen() {
                 onDragMove={handleDragMove}
                 onDragRelease={handleDragRelease}
                 onDragTerminate={handleDragTerminate}
-                onPress={() => router.push(`/library/${m.id}`)}
+                onPress={() => router.navigate(`/library/${m.id}`)}
                 onMoveUp={moveUp}
                 onMoveDown={moveDown}
                 rowRef={(r) => { rowRefs.current.set(m.id, r); }}
