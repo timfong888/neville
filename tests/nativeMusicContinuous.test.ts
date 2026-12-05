@@ -510,3 +510,91 @@ describe("playlist music switch — Rise to Night-tide across a clip boundary (#
     expect(musicBeds()[1].src).toBe("night-tide.mp3");
   });
 });
+
+// ── Issue #519 regression ─────────────────────────────────────────────────────
+// "Click off on background music doesn't stop in Neville. Clicking to a different
+//  type of music doesn't stop the prior version."
+// Root cause: fade() and fadePause() on the music engine did not cancel an
+// in-progress crossfade — the second player kept running after Stop or pause.
+describe("crossfade cancellation on Stop / pause (issue 519)", () => {
+  async function setupCrossfade(DURATION = 30) {
+    const { createAudioPlayer: orig } = await import("expo-audio");
+    const spy = vi.spyOn(await import("expo-audio"), "createAudioPlayer").mockImplementation((src) => {
+      const p = (orig as (s: unknown) => FakePlayer)(src);
+      p.duration = DURATION;
+      p.currentTime = 0;
+      return p as ReturnType<typeof orig>;
+    });
+
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush async load
+
+    // Advance first music player into the crossfade window (< CROSSFADE_SEC=6 s remaining).
+    h.players[0].currentTime = DURATION - 6 + 0.1;
+    await vi.advanceTimersByTimeAsync(600); // poll fires → doCrossfade
+
+    return { s, spy };
+  }
+
+  it("Stop during crossfade cancels the second player immediately (issue 519)", async () => {
+    vi.useFakeTimers();
+    const { s, spy } = await setupCrossfade();
+    try {
+      // Second player must have been created and started by the crossfade.
+      expect(h.players).toHaveLength(2);
+      const second = h.players[1];
+      expect(second.play).toHaveBeenCalledTimes(1);
+
+      s.stop();
+
+      // With fix: second player removed before the native fade hook fires.
+      expect(second.remove).toHaveBeenCalledTimes(1); // FAILS without fix
+      expect(h.players[0].fade).toHaveBeenCalledWith(1); // first player faded out
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("fadePause during crossfade pauses and removes the second player (issue 519)", async () => {
+    vi.useFakeTimers();
+    const { s, spy } = await setupCrossfade();
+    try {
+      expect(h.players).toHaveLength(2);
+      const second = h.players[1];
+
+      s.pause();
+
+      // With fix: second player is paused then removed before the native fadePause hook fires.
+      expect(second.pause).toHaveBeenCalledTimes(1);  // FAILS without fix
+      expect(second.remove).toHaveBeenCalledTimes(1); // FAILS without fix
+      expect(h.players[0].fadePause).toHaveBeenCalledWith(0.4);
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("external status-driven resume uses fadeResume (not raw play) after a lock-screen pause (issue 519)", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track("night-tide.mp3", 0.3));
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Simulate lock-screen pause: playing→false, then 50 ms settle fires.
+    emitState(0, { playing: false, currentIndex: 0 });
+    await vi.advanceTimersByTimeAsync(51);
+    expect(h.players[0].fadePause).toHaveBeenCalledWith(0.4);
+
+    // Lock screen resumes the voice — music must fade back in, not jump.
+    emitState(0, { playing: true, currentIndex: 0 });
+    expect(h.players[0].fadeResume).toHaveBeenLastCalledWith(0.3, 0.4); // FAILS without fix
+    expect(h.players[0].play).not.toHaveBeenCalled();                    // no raw play
+
+    s.stop();
+    vi.useRealTimers();
+  });
+});
