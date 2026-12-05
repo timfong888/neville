@@ -13,8 +13,8 @@ export interface PaywallSheetProps {
 }
 
 function packLabel(id: string): string {
-  if (id === "pack10") return "Pack 10";
-  if (id === "starter") return "Starter";
+  if (id === "pack5") return "Pack of 5";
+  if (id === "first_recording") return "First Recording";
   // Fallback: capitalise first letter
   return id.charAt(0).toUpperCase() + id.slice(1);
 }

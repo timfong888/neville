@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 // App Store prices for each pack. Update here if prices change.
 // Credits per pack come from config/credits.json.
-const PACK_PRICES: { [id: string]: number | undefined } = { starter: 2.99, pack10: 6.99 };
+const PACK_PRICES: { [id: string]: number | undefined } = { first_recording: 2.99, pack5: 9.99 };
 
 // Standard Apple fee tiers: 15% (small business programme) and 30% (standard).
 const APPLE_FEES = [0.15, 0.3] as const;
