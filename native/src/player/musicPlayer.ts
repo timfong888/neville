@@ -1,12 +1,8 @@
 // The one background music player (#184). Framework-free; the platform's engine is passed in.
 //
-// The rule: at most one music player exists. Every change (a new track, Off, the session ending) removes
-// the current player first, then makes the next. A load that finishes after a later change is released
-// without playing: each change takes a new token, and only the newest token may keep what it loaded.
-//
-// The music has no start button of its own. It belongs to the voice session: it plays while the voice
-// plays, pauses with it, and goes when the session ends. What to play comes from the stored choice,
-// which the app feeds in through `setTarget`, so a change takes effect while the session runs.
+// State machine: off → loading → playing ↔ paused → fadingOut → off
+// The music belongs to the listening session, not the voice playlist.  Nothing the native
+// playlist reports can pause or resume the music; only explicit start/pause/resume/stop calls do.
 import type { MusicChoice } from "@/lib/music";
 
 /** What should be playing: a track, at the level it sits under the voice. */
@@ -17,8 +13,8 @@ export type MusicHandle = {
   pause(): void;
   setVolume(v: number): void;
   remove(): void;
-  /** Fade volume to 0 over `durationSec` s, then remove. When present, called instead of `remove` on natural session end. */
-  fade?(durationSec: number): void;
+  /** Fade volume to 0 over `durationSec` s, then remove. `done` fires once the engine removes the handle. */
+  fade?(durationSec: number, done?: () => void): void;
   /** Fade volume to 0 over `fadeSec` s, then pause (keeping the player alive). */
   fadePause?(fadeSec: number): void;
   /** Set volume to 0, play, then fade volume to `targetVolume` over `fadeSec` s. */
@@ -26,35 +22,25 @@ export type MusicHandle = {
 };
 /** Loops the track. May finish late, or fail. */
 export type MusicEngine = { load(src: string | number, volume: number): Promise<MusicHandle> };
-/** A session's hold on the music. Calls from a session that has been replaced do nothing. */
-export type Follower = {
-  voice(playing: boolean): void;
-  /** Like `voice`, but fades over `fadeSec` s — fade out then pause, or play then fade in. Falls back to immediate play/pause when the handle does not support fades. */
-  softVoice(playing: boolean, fadeSec: number): void;
-  close(): void;
-  /** Fade music to silence over `durationSec` seconds instead of an instant cut-off. */
-  fade(durationSec: number): void;
-};
-/** What is really there: the track that is loading or loaded ("none" if none), and whether a session holds the music. */
+/** What is really there: the track that is loading or loaded ("none" if none), and whether the music is active. */
 export type MusicView = { choice: MusicChoice; active: boolean };
+
+/** The subset of `makeMusicPlayer`'s return used by session owners (nowPlaying, playback). */
+export type MusicController = { start(fadeSec?: number): void; pause(): void; resume(): void; stop(fadeSec: number): void };
 
 export function makeMusicPlayer(engine: MusicEngine) {
   let target: Track | undefined;
-  // `session` is a monotonically increasing counter used for follower identity comparisons.
-  // It is never reset to 0, so each attach() yields a unique `mine` value and stale followers
-  // from a previous close+reattach cycle cannot pass the `session !== mine` guard (#208).
-  let session = 0;
-  // True while a follower is live. Separate from `session` so the active-session check
-  // (`session !== 0` in the original code) still works after the counter was never reset.
-  let hasSession = false;
-  let voice = false;
   /** Bumped by every change; a load keeps its result only if no change came after it started. */
   let token = 0;
+  /** True while music is owned by an active session (playing, paused, or loading). */
+  let hasSession = false;
+  /** Whether music should be playing (true) or paused (false) in the active session. */
+  let shouldPlay = false;
   let loaded: { track: Track; h: MusicHandle; playing: boolean } | null = null;
   let loading: Track | null = null;
-  /** Handle that is currently fading to silence after a natural session end. Cleared by release(). */
+  /** Handle that is fading to silence after stop(). Cleared by start() (cancel) or cleanup timer. */
   let fading: MusicHandle | null = null;
-  /** Fade-in duration (s) requested via softVoice(true, …) before the track finished loading. Applied once load completes. */
+  /** Fade-in duration (s) requested via start(fadeSec) before the track finished loading. */
   let pendingFadeSec: number | null = null;
   let snap: MusicView = { choice: "none", active: false };
   const subs = new Set<() => void>();
@@ -66,12 +52,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
     snap = { choice, active };
     subs.forEach((f) => f());
   };
-  const drop = (h: MusicHandle) => {
-    try {
-      h.remove();
-    } catch {}
-  };
-  /** Stops and unloads whatever exists, and voids any load still on its way. Also cancels any in-progress fade. */
+  const drop = (h: MusicHandle) => { try { h.remove(); } catch {} };
+  /** Stops and unloads everything, voids any in-flight load, cancels any fading handle. */
   const release = () => {
     token++;
     loading = null;
@@ -82,22 +64,18 @@ export function makeMusicPlayer(engine: MusicEngine) {
   const follow = () => {
     if (!loaded) return;
     const l = loaded;
-    if (voice === l.playing) return;
-    l.playing = voice;
-    try {
-      voice ? l.h.play() : l.h.pause();
-    } catch {}
+    if (shouldPlay === l.playing) return;
+    l.playing = shouldPlay;
+    try { shouldPlay ? l.h.play() : l.h.pause(); } catch {}
   };
+  /** Ensure the loaded or in-flight track matches the target. */
   const sync = () => {
     const want = hasSession ? target : undefined;
     const have = loaded?.track ?? loading;
     if (want && have && have.id === want.id && have.src === want.src) {
-      // The same track: only its level changes.
       if (loaded) {
         loaded.track = want;
-        try {
-          loaded.h.setVolume(want.volume);
-        } catch {}
+        try { loaded.h.setVolume(want.volume); } catch {}
       } else loading = want;
       return publish();
     }
@@ -106,33 +84,21 @@ export function makeMusicPlayer(engine: MusicEngine) {
       const mine = token;
       loading = want;
       let p: Promise<MusicHandle>;
-      try {
-        p = engine.load(want.src, want.volume);
-      } catch (e) {
-        p = Promise.reject(e);
-      }
+      try { p = engine.load(want.src, want.volume); }
+      catch (e) { p = Promise.reject(e); }
       p.then(
         (h) => {
-          // Another change came first: this one never sounds.
           if (mine !== token || !loading) return drop(h);
           const track = loading;
           loading = null;
           loaded = { track, h, playing: false };
-          if (track.volume !== want.volume) {
-            try {
-              h.setVolume(track.volume);
-            } catch {}
-          }
-          // If softVoice(true, fadeSec) was called before the track loaded, apply the fade-in now.
+          if (track.volume !== want.volume) { try { h.setVolume(track.volume); } catch {} }
           const fs = pendingFadeSec;
           pendingFadeSec = null;
-          if (fs !== null && voice) {
+          if (fs !== null && shouldPlay) {
             loaded.playing = true;
-            if (h.fadeResume) {
-              h.fadeResume(track.volume, fs);
-            } else {
-              try { h.play(); } catch {}
-            }
+            if (h.fadeResume) { h.fadeResume(track.volume, fs); }
+            else { try { h.play(); } catch {} }
           } else {
             follow();
           }
@@ -141,6 +107,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
         () => {
           if (mine !== token) return;
           loading = null;
+          hasSession = false;
+          shouldPlay = false;
           publish();
         },
       );
@@ -150,87 +118,109 @@ export function makeMusicPlayer(engine: MusicEngine) {
 
   return {
     view: () => snap,
-    subscribe(fn: () => void) {
-      subs.add(fn);
-      return () => void subs.delete(fn);
-    },
-    /** What the stored choice says should play, or nothing. Takes effect at once if a session holds the music. */
+    subscribe(fn: () => void) { subs.add(fn); return () => void subs.delete(fn); },
+
+    /** What the stored choice says should play, or nothing.  A track change mid-session loads the
+     *  new track immediately (keeping the playing/paused intent). */
     setTarget(t: Track | undefined) {
       target = t;
       sync();
     },
-    /** A voice session takes the music. The one before it, if any, is let go first. */
-    attach(): Follower {
-      if (loaded || loading) console.warn("[music_double_attach]", { loaded: !!loaded, loading: !!loading });
-      release();
-      pendingFadeSec = null;
-      const mine = ++session;
-      hasSession = true;
-      voice = false;
-      sync();
-      return {
-        voice(playing) {
-          if (session !== mine) return;
-          voice = playing;
-          follow();
-        },
-        softVoice(playing, fadeSec) {
-          if (session !== mine) return;
-          if (voice === playing) return;
-          voice = playing;
-          if (!loaded) {
-            // Track still loading: remember the fade-in so the load callback applies it.
-            if (playing) pendingFadeSec = fadeSec;
-            return;
-          }
+
+    /** Start playing the current target.
+     *  - Off → load and play with `fadeSec` s fade-in.
+     *  - FadingOut (same track, started fading) → cancel the fade, ramp back to volume over 0.4 s.
+     *  - Loading or playing (same track) → no-op.  This is the wrap and the rebuild case.
+     *  - Paused → resume with `fadeSec` s fade-in. */
+    start(fadeSec = 2) {
+      if (!target) return;
+
+      if (!hasSession && fading) {
+        // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
+        const mine = ++token; // invalidate the cleanup timer from stop()
+        const h = fading;
+        fading = null;
+        hasSession = true;
+        shouldPlay = true;
+        loaded = { track: target, h, playing: true };
+        if (h.fadeResume) { h.fadeResume(target.volume, 0.4); }
+        else { try { h.setVolume(target.volume); h.play(); } catch {} }
+        publish();
+        void mine;
+        return;
+      }
+
+      if (hasSession) {
+        // Same track already loading or playing → no-op.
+        // Was paused → resume.
+        if (!shouldPlay) {
+          shouldPlay = true;
+          if (!loaded) { pendingFadeSec = fadeSec; return; }
+          loaded.playing = true;
           const h = loaded.h;
-          const targetVol = loaded.track.volume;
-          if (playing) {
-            if (loaded.playing) return;
-            loaded.playing = true;
-            if (h.fadeResume) {
-              h.fadeResume(targetVol, fadeSec);
-            } else {
-              try { h.play(); } catch {}
-            }
-          } else {
-            if (!loaded.playing) return;
-            loaded.playing = false;
-            if (h.fadePause) {
-              h.fadePause(fadeSec);
-            } else {
-              try { h.pause(); } catch {}
-            }
-          }
-        },
-        close() {
-          if (session !== mine) return;
-          hasSession = false;
-          voice = false;
-          release();
+          const vol = loaded.track.volume;
+          if (h.fadeResume) { h.fadeResume(vol, fadeSec); }
+          else { try { h.play(); } catch {} }
+        }
+        return;
+      }
+
+      // Off → start a new session.
+      release();
+      pendingFadeSec = fadeSec;
+      hasSession = true;
+      shouldPlay = true;
+      sync();
+    },
+
+    /** Fade the music out over 0.4 s and pause it.  No-op when not playing. */
+    pause() {
+      if (!hasSession || !shouldPlay) return;
+      shouldPlay = false;
+      if (!loaded) return;
+      if (!loaded.playing) return;
+      loaded.playing = false;
+      const h = loaded.h;
+      if (h.fadePause) { try { h.fadePause(0.4); } catch {} }
+      else { try { h.pause(); } catch {} }
+    },
+
+    /** Fade the music back in over 0.4 s.  No-op when not paused. */
+    resume() {
+      if (!hasSession || shouldPlay) return;
+      shouldPlay = true;
+      if (!loaded) return;
+      if (loaded.playing) return;
+      loaded.playing = true;
+      const h = loaded.h;
+      const vol = loaded.track.volume;
+      if (h.fadeResume) { try { h.fadeResume(vol, 0.4); } catch {} }
+      else { try { h.play(); } catch {} }
+    },
+
+    /** Fade the music to silence over `fadeSec` s, then remove the player.
+     *  No-op when already off or fading.  `start()` can cancel the fade within the window. */
+    stop(fadeSec: number) {
+      if (!hasSession) return;
+      hasSession = false;
+      shouldPlay = false;
+      const h = loaded?.h ?? null;
+      const mine = ++token;
+      loaded = null;
+      loading = null;
+      pendingFadeSec = null;
+      publish();
+      if (!h) return;
+      if (h.fade) {
+        fading = h;
+        h.fade(fadeSec, () => {
+          if (mine !== token) return; // cancelled by start() or a new stop()
+          fading = null;
           publish();
-        },
-        fade(durationSec) {
-          if (session !== mine) return;
-          hasSession = false;
-          voice = false;
-          // Detach the handle from musicPlayer tracking immediately so observers see
-          // no active session, but keep it in `fading` so release() can cancel it
-          // if a new session starts before the fade completes.
-          const h = loaded?.h ?? null;
-          loaded = null;
-          loading = null;
-          token++;
-          publish();
-          if (!h) return;
-          if (h.fade) {
-            fading = h;
-            h.fade(durationSec);
-          } else {
-            drop(h);
-          }
-        },
-      };
+        });
+      } else {
+        drop(h);
+      }
     },
   };
 }
