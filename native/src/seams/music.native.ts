@@ -16,12 +16,13 @@ function rampSteps(
   to: number,
   durationSec: number,
   done?: () => void,
+  isCancelled?: () => boolean,
 ) {
   const STEPS = 10;
   const stepMs = (durationSec * 1000) / STEPS;
   for (let i = 1; i <= STEPS; i++) {
     const v = from + (to - from) * (i / STEPS);
-    setTimeout(() => { try { h.volume = v; } catch {} }, i * stepMs);
+    setTimeout(() => { if (isCancelled?.()) return; try { h.volume = v; } catch {} }, i * stepMs);
   }
   if (done) setTimeout(done, durationSec * 1000 + stepMs);
 }
@@ -32,6 +33,8 @@ const engine: MusicEngine = {
     cur.volume = volume;
 
     let removed = false;
+    let pausing = false;
+    let fadeGen = 0;
     let next: ReturnType<typeof createAudioPlayer> | null = null;
     let crossfadeTimer: ReturnType<typeof setInterval> | null = null;
     let currentVolume = volume;
@@ -99,7 +102,7 @@ const engine: MusicEngine = {
     }
 
     return {
-      play: () => { cur.play(); next?.play(); },
+      play: () => { pausing = false; fadeGen++; cur.play(); next?.play(); },
       pause: () => { cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
@@ -126,14 +129,20 @@ const engine: MusicEngine = {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadePause === "function") { (cur as any).fadePause(fadeSec); return; }
         const startVol = cur.volume;
+        pausing = true;
+        const gen = ++fadeGen;
         rampSteps(cur, startVol, 0, fadeSec, () => {
+          if (fadeGen !== gen || !pausing) return;
+          pausing = false;
           try { cur.volume = startVol; cur.pause(); } catch {}
-        });
+        }, () => fadeGen !== gen);
       },
       fadeResume(targetVolume, fadeSec) {
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadeResume === "function") { (cur as any).fadeResume(targetVolume, fadeSec); return; }
+        pausing = false;
+        fadeGen++;
         try { cur.volume = 0; cur.play(); } catch {}
         rampSteps(cur, 0, targetVolume, fadeSec);
       },
