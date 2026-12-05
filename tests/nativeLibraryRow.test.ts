@@ -247,4 +247,70 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
 
     vi.useRealTimers();
   });
+
+  it("RT-6: tap with natural finger jitter (dy=2) fires onPress — move-steal guard does not block it", () => {
+    // Root cause of issue #516: onMoveShouldSetPanResponder: () => true unconditionally
+    // steals the responder for ANY touch that moves even 1–2 px (normal iOS tap jitter).
+    // This triggers onPanResponderGrant → justDraggedRef=true → onPress blocked.
+    //
+    // Fix: onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 4
+    //   dy=2 returns false → no steal → no grant → justDraggedRef stays false → onPress fires.
+    // This test FAILS on current main (before the fix) and passes after.
+
+    const onPress = vi.fn();
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onPress })));
+    });
+
+    const findHandle = () =>
+      renderer.root.findAll((n) => n.props.accessibilityLabel === "Drag to reorder")[0];
+    const findPressable = () =>
+      renderer.root.findAll((n) => n.type === "Pressable")[0];
+
+    // Simulate the React Native responder system during a tap on the text area:
+    // 1. AnimatedPressable claims the responder (touch started on text area, not handle)
+    // 2. Finger moves 2 px (normal tap jitter)
+    // 3. DragHandle's onMoveShouldSetPanResponder is asked — returns false after fix (true before)
+    // 4. If true: onPanResponderGrant fires, justDraggedRef=true, then onPress is blocked
+    const jitter = { dy: 2, dx: 1 };
+    const steals = !!(findHandle().props as Record<string, unknown>).onMoveShouldSetPanResponder?.(
+      {},
+      jitter,
+    );
+    if (steals) {
+      act(() => { (findHandle().props as Record<string, unknown>).onPanResponderGrant?.(); });
+    }
+
+    act(() => { (findPressable().props as Record<string, unknown>).onPress?.(); });
+
+    // Before fix: steals=true → justDraggedRef=true → onPress blocked → FAILS here.
+    // After fix:  steals=false → justDraggedRef=false → onPress fires → passes.
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("RT-7: real drag (dy=20) is still claimed — drag functionality unaffected by the fix", () => {
+    // After the fix, onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 4.
+    // A deliberate drag (dy=20) must still trigger the responder so reordering works.
+
+    const onDragGrant = vi.fn();
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onDragGrant })));
+    });
+
+    const findHandle = () =>
+      renderer.root.findAll((n) => n.props.accessibilityLabel === "Drag to reorder")[0];
+
+    const drag = { dy: 20, dx: 0 };
+    const steals = !!(findHandle().props as Record<string, unknown>).onMoveShouldSetPanResponder?.(
+      {},
+      drag,
+    );
+    if (steals) {
+      act(() => { (findHandle().props as Record<string, unknown>).onPanResponderGrant?.(); });
+    }
+
+    expect(onDragGrant).toHaveBeenCalledTimes(1);
+  });
 });

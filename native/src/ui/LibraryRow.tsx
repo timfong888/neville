@@ -117,7 +117,7 @@ export function LibraryRow({
   const [panResponder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 4,
       onPanResponderGrant: () => {
         latestDyRef.current = 0;
         // Set on pointer down so a tap or sideways drag on the handle also suppresses

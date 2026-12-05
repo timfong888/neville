@@ -4,7 +4,7 @@ import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../src/accountStore";
-import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
+import { create, clearPaywallError, edit, leave, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
 import { loadProfileName, useFirstName } from "../../src/profileNameStore";
 import { VoiceSection } from "../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../src/config";
@@ -54,6 +54,10 @@ export default function Wish() {
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
   useFocusEffect(
     useCallback(() => {
+      // Reset any in-progress creation when returning to this tab (e.g. user pressed back
+      // from the script screen mid-generation). Without this, c.making stays true and the
+      // button remains disabled with "Creating…" until the generation eventually completes.
+      leave();
       void load();
       void loadProfileName();
       refreshAccount().catch(() => undefined);
