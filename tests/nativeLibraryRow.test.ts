@@ -313,4 +313,38 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
 
     expect(onDragGrant).toHaveBeenCalledTimes(1);
   });
+
+  it("RT-8: tap that starts on DragHandle (no move) fires onPress — start claim removed", () => {
+    // Root cause: onStartShouldSetPanResponder: () => true unconditionally claimed every
+    // touch that started on the DragHandle, firing onPanResponderGrant → justDraggedRef=true
+    // → AnimatedPressable.onPress blocked. This affected any tap that landed on the
+    // handle area (even if the user intended to navigate, not drag).
+    //
+    // Fix: onStartShouldSetPanResponder: () => false
+    //   touch start on handle → not claimed → no grant → justDraggedRef stays false → onPress fires.
+    // This test FAILS before the fix and passes after.
+
+    const onPress = vi.fn();
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onPress })));
+    });
+
+    const findHandle = () =>
+      renderer.root.findAll((n) => n.props.accessibilityLabel === "Drag to reorder")[0];
+    const findPressable = () =>
+      renderer.root.findAll((n) => n.type === "Pressable")[0];
+
+    // Simulate onStartShouldSetPanResponder — should return false after the fix.
+    const starts = !!(findHandle().props as Record<string, unknown>).onStartShouldSetPanResponder?.();
+    if (starts) {
+      act(() => { (findHandle().props as Record<string, unknown>).onPanResponderGrant?.(); });
+    }
+
+    act(() => { (findPressable().props as Record<string, unknown>).onPress?.(); });
+
+    // Before fix: starts=true → grant → justDraggedRef=true → onPress blocked → FAILS.
+    // After fix:  starts=false → no grant → justDraggedRef=false → onPress fires → passes.
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
 });

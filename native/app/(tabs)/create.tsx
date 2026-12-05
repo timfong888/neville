@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
@@ -51,12 +51,24 @@ export default function Wish() {
       fetchCredits().catch(() => setCreditsError(true));
     }
   }, [c.paywallError, credits]);
+  // Refs so the focus callback always reads the current values without
+  // being recreated on every render (which would re-subscribe useFocusEffect).
+  const makingRef = useRef(c.making);
+  makingRef.current = c.making;
+  const routerRef = useRef(router);
+  routerRef.current = router;
+
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
   useFocusEffect(
     useCallback(() => {
-      // Reset any in-progress creation when returning to this tab (e.g. user pressed back
-      // from the script screen mid-generation). Without this, c.making stays true and the
-      // button remains disabled with "Creating…" until the generation eventually completes.
+      // If a generation is still running (user pressed Back from the script screen
+      // mid-generation), return them to script so the result is not lost.
+      // Calling leave() here would increment `run` and discard the in-flight request,
+      // causing the user to lose a credit or free creation they already spent.
+      if (makingRef.current) {
+        routerRef.current.push("/create/script");
+        return;
+      }
       leave();
       void load();
       void loadProfileName();

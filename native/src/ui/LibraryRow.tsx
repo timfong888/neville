@@ -116,12 +116,12 @@ export function LibraryRow({
   // even though only the first result is kept; useState(() => ...) avoids that.
   const [panResponder] = useState(() =>
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 4,
       onPanResponderGrant: () => {
         latestDyRef.current = 0;
-        // Set on pointer down so a tap or sideways drag on the handle also suppresses
-        // the web click event that fires on the same tick as the gesture release.
+        // Set on drag start so a web mouse-drag suppresses the click that fires
+        // on the same tick as onPanResponderRelease.
         justDraggedRef.current = true;
         cbRef.current.onDragGrant(indexRef.current);
       },

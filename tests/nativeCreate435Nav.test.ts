@@ -25,12 +25,13 @@ import { act, create } from "react-test-renderer";
 globalThis.__DEV__ = false;
 
 // --- Spies hoisted so mock factories can reference them ---
-const { mockLeave, mockLoad, mockNavigate, mockPush, capturedFocusCallback } = vi.hoisted(() => ({
+const { mockLeave, mockLoad, mockNavigate, mockPush, capturedFocusCallback, makingState } = vi.hoisted(() => ({
   mockLeave: vi.fn(),
   mockLoad: vi.fn().mockResolvedValue(undefined),
   mockNavigate: vi.fn(),
   mockPush: vi.fn(),
   capturedFocusCallback: { current: null as (() => void) | null },
+  makingState: { value: false },
 }));
 
 // --- Router mock ---
@@ -84,7 +85,7 @@ vi.mock("@/native/src/create/session", () => ({
     used: 0,
     variant: 0,
     gate: false,
-    making: false,
+    making: makingState.value,
     picked: null,
     voiceId: "alloy",
     voiceName: "Alloy",
@@ -158,6 +159,7 @@ describe("N435: Create button re-enables when returning to Create tab", () => {
     mockNavigate.mockClear();
     mockPush.mockClear();
     capturedFocusCallback.current = null;
+    makingState.value = false;
   });
 
   it("N435-1: useFocusEffect calls leave() so c.making is reset on tab focus", () => {
@@ -194,6 +196,26 @@ describe("N435: Create button re-enables when returning to Create tab", () => {
 
     // Each focus fires leave() exactly once — no extra calls.
     expect(mockLeave).toHaveBeenCalledTimes(2);
+
+    renderer.unmount();
+  });
+
+  it("N435-3: when c.making is true on focus, navigate to create/script instead of calling leave()", () => {
+    // Calling leave() while a generation is in flight increments `run` and discards the
+    // request — the user has already spent a credit or free creation and gets nothing.
+    // Fix: when c.making is true, route back to the script screen so the result is delivered.
+    makingState.value = true;
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(CreateScreen));
+    });
+
+    act(() => { capturedFocusCallback.current?.(); });
+
+    // Should navigate to script, not cancel the generation.
+    expect(mockPush).toHaveBeenCalledWith("/create/script");
+    expect(mockLeave).not.toHaveBeenCalled();
 
     renderer.unmount();
   });
