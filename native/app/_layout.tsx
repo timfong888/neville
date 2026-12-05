@@ -27,6 +27,7 @@ export default function Layout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="library/[id]" options={{ title: "Library" }} />
         <Stack.Screen name="spike" options={{ title: "Audio spike" }} />
       </Stack>
     </>

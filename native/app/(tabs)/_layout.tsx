@@ -51,18 +51,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="library/[id]"
-        options={{
-          href: null,
-          headerShown: true,
-          title: "Library",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
-      <Tabs.Screen
         name="create/script"
         options={{
           href: null,
