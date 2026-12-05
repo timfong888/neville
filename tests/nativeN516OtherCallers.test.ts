@@ -7,8 +7,11 @@
 //
 // Note on navigator-mount tests: mounting the full expo-router context in vitest
 // requires expo-router/testing-library which is not available in this environment.
-// Coverage here — route-tree file placement (nativeN516LibraryRouteTree.test.ts) plus
-// these router.navigate call-site tests — provides strong evidence the fix is correct.
+// RT-5b and RT-5c pin call sites only — they verify the argument passed to a mocked
+// router, not where the route resolves at runtime. Both tests pass on main (before the
+// fix) because keep() and PlaybackBar already used router.navigate before N516.
+// Route-tree verification lives in nativeN516LibraryRouteTree.test.ts; end-to-end
+// resolution is covered by TestFlight / manual testing.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
