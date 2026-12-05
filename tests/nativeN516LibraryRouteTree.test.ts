@@ -1,10 +1,12 @@
 // N516 regression: navigating to library/[id] triggers useVisibleTabsWithRedirect
-// because the route name conflicts with the visible `library` tab — expo-router
-// resolves the `library` segment to that tab, then cannot match `[id]` as a
-// sub-route and redirects to the first visible tab (Create). Other href:null
-// hidden tabs (player/[id], create/*) have no such naming conflict and are
-// unaffected. The fix: move library/[id] to the root Stack navigator, matching
-// the original design intent in _layout.tsx: "Player and Library detail push on top."
+// because the dynamic `[id]` segment conflicts with the visible `library` tab —
+// expo-router matches `library` to the visible tab rather than the hidden
+// `library/[id]` sub-route, then redirects to the first visible tab (Create).
+// Static href:null routes (create/recording, create/script) are unaffected because
+// they resolve by exact path, not by dynamic pattern match. player/[id] is
+// unaffected because there is no visible `player` tab to clash with.
+// The fix: move library/[id] to the root Stack navigator, matching the original
+// design intent in _layout.tsx: "Player and Library detail push on top."
 //
 // Two user flows are broken on main:
 //   1. Library tab → tap a row → router.navigate('/library/:id') → redirect to Create
@@ -12,6 +14,10 @@
 //
 // This test validates the route-tree fix via the real filesystem layout.
 // No router spies — the assertions read the actual app/ directory and layout files.
+// Interaction coverage (router.navigate call sites):
+//   - Library row tap: tests/nativeN516LibraryNav.test.ts
+//   - PlaybackBar now-playing link: tests/nativeN516OtherCallers.test.ts (RT-5b)
+//   - Recording save path: tests/nativeN516OtherCallers.test.ts (RT-5c)
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";

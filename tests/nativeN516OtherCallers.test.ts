@@ -4,6 +4,11 @@
 //
 // RT-5b: PlaybackBar "Now playing" link calls router.navigate(np.route)
 // RT-5c: recording.tsx keep() calls router.navigate('/library/<id>') when savedId exists
+//
+// Note on navigator-mount tests: mounting the full expo-router context in vitest
+// requires expo-router/testing-library which is not available in this environment.
+// Coverage here — route-tree file placement (nativeN516LibraryRouteTree.test.ts) plus
+// these router.navigate call-site tests — provides strong evidence the fix is correct.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -14,6 +19,37 @@ const { mockNavigate, mockPush } = vi.hoisted(() => ({
   mockPush: vi.fn(),
 }));
 
+// RT-5c: create state with savedId set — used by the Recording component mock.
+const { recordingMockCreate } = vi.hoisted(() => ({
+  recordingMockCreate: {
+    want: "Be at peace",
+    used: 0,
+    variant: 0,
+    gate: false,
+    making: false,
+    picked: null as null,
+    voiceId: "v1",
+    voiceName: "Voice",
+    speedStep: "normal",
+    cadenceStep: "natural",
+    made: {
+      lines: ["I am at peace"],
+      title: "My affirmation",
+      note: "",
+      recording: {
+        audio: new ArrayBuffer(0),
+        mime: "audio/mpeg",
+        voiceId: "v1",
+        voiceName: "Voice",
+        starts: [0],
+      },
+    },
+    savedId: "lib-saved-1",
+    paywallError: null as null,
+    scriptMode: "enhance",
+  },
+}));
+
 vi.mock(
   "../native/node_modules/expo-router/build/index.js",
   () => ({
@@ -21,6 +57,7 @@ vi.mock(
     useFocusEffect: (_fn: unknown) => {},
     Redirect: "Redirect",
     Stack: { Screen: "Screen" },
+    Link: "Link",
   }),
 );
 
@@ -49,7 +86,7 @@ vi.mock("react-native", () => ({
   Switch: "Switch",
   TouchableOpacity: "TouchableOpacity",
   Share: { share: vi.fn() },
-  AppState: { addEventListener: () => ({ remove: () => {} }) },
+  AppState: { addEventListener: (_e: string, _h: () => void) => ({ remove: () => {} }) },
 }));
 
 // ─── PlaybackBar ──────────────────────────────────────────────────────────────
@@ -87,7 +124,88 @@ vi.mock("@/native/src/theme", () => ({
   type: { body: {}, muted: {} },
 }));
 
+// ─── RT-5c mocks (Recording component dependencies) ──────────────────────────
+
+vi.mock("@/native/src/create/session", () => ({
+  useCreate: () => recordingMockCreate,
+  canSpeak: () => false,
+  leave: vi.fn(),
+  newVariation: () => false,
+  pickCadence: vi.fn().mockResolvedValue(true),
+  pickSpeed: vi.fn().mockResolvedValue(true),
+  pickVoice: vi.fn().mockResolvedValue(true),
+  save: vi.fn().mockResolvedValue("lib-saved-1"),
+  updateMade: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("@/native/src/accountStore", () => ({
+  useAccount: () => ({ account: { id: "u1", name: "Test" }, checked: true }),
+}));
+
+vi.mock("@/lib/createGate", () => ({
+  isSignedIn: () => true,
+  canCreate: () => true,
+  gateCard: () => null,
+}));
+
+vi.mock("@/native/src/player/bellStore", () => ({
+  useBell: () => false,
+  setBell: vi.fn(),
+}));
+
+vi.mock("@/native/src/create/playback", () => ({
+  play: () => ({ stop: vi.fn(), active: () => false, resume: vi.fn(), foregroundOnly: false }),
+}));
+
+vi.mock("@/native/src/create/pauseWatch", () => ({
+  pauseWatch: () => ({ reset: vi.fn(), appState: vi.fn(), playing: vi.fn() }),
+}));
+
+vi.mock("@/lib/create", () => ({
+  LIBRARY_TAB_ROUTE: "/library",
+  playlistLabel: (id: string) => (id ? "Open playlist" : "Add to playlist"),
+}));
+
+vi.mock("@/lib/scriptEdit", () => ({
+  charOverage: () => 0,
+  editEnablesRerecord: () => false,
+  linesFromText: (t: string) => t.split("\n").filter(Boolean),
+  rrButtonLabel: () => "Re-record",
+  rrErrorMessage: () => "Error",
+}));
+
+vi.mock("@/lib/prompt", () => ({ CLOSING: "And so it is." }));
+
+vi.mock("@/lib/attemptId", () => ({
+  codeRef: (id: string) => id.slice(0, 8),
+  copyLine: (id: string) => `Reference: ${id}`,
+}));
+
+vi.mock("@/lib/voice/options", () => ({
+  resolveSpeed: () => ({ label: "Normal" }),
+  resolveCadence: () => ({ label: "Natural" }),
+}));
+
+vi.mock("@/native/src/api", () => ({
+  api: { rerecord: vi.fn() },
+}));
+
+vi.mock("@/lib/api/client", () => ({
+  ApiError: class ApiError extends Error {
+    code?: string;
+    data?: Record<string, string>;
+    constructor(msg: string, code?: string) { super(msg); this.code = code; }
+  },
+}));
+
+vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
+vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+vi.mock("@/native/src/ui/VoiceSection", () => ({ VoiceSection: "VoiceSection" }));
+vi.mock("@/native/src/create/WaitingPhrases", () => ({ WaitingPhrases: "WaitingPhrases" }));
+vi.mock("@/native/src/ui/CopyCode", () => ({ CopyCode: "CopyCode" }));
+
 import { PlaybackBar } from "@/native/src/ui/PlaybackBar";
+import Recording from "@/native/app/(tabs)/create/recording";
 
 describe("N516: PlaybackBar navigation (RT-5b)", () => {
   beforeEach(() => {
@@ -118,5 +236,40 @@ describe("N516: PlaybackBar navigation (RT-5b)", () => {
 
     expect(mockNavigate).toHaveBeenCalledWith("/library/m1");
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Recording.tsx save path (RT-5c) ─────────────────────────────────────────
+
+describe("N516: recording.tsx — save path (RT-5c)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockPush.mockReset();
+  });
+
+  it("RT-5c: pressing Save/Open with savedId set calls router.navigate('/library/<savedId>')", () => {
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(Recording));
+    });
+
+    // The Save/Open button (Pressable with accessibilityRole="button") has
+    // label "✓ Saved · Open" when c.savedId is set. Find it by its text child.
+    const allButtons = renderer.root.findAll(
+      (n) => n.type === "Pressable" && n.props.accessibilityRole === "button" && typeof n.props.onPress === "function",
+    );
+    const saveBtn = allButtons.find((btn) => {
+      const texts = btn.findAll((n) => n.type === "Text");
+      return texts.some((t) => typeof t.props.children === "string" && t.props.children.includes("Saved"));
+    });
+    expect(saveBtn).toBeDefined();
+
+    act(() => {
+      saveBtn!.props.onPress();
+    });
+
+    // keep() with savedId: calls router.navigate — not router.push.
+    expect(mockNavigate).toHaveBeenCalledWith("/library/lib-saved-1");
+    expect(mockPush).not.toHaveBeenCalledWith("/library/lib-saved-1");
   });
 });

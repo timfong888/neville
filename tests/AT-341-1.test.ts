@@ -10,11 +10,13 @@
 // (href: null). The Tabs navigator renders the tab bar for every child screen.
 // The back arrow comes from headerShown: true on that hidden Tabs.Screen entry.
 //
-// N516 exception for library/[id]: the route name `library/[id]` conflicts with the
-// visible `library` tab — expo-router resolves the `library` segment to that tab,
-// then fails to match `[id]` as a sub-route, triggering useVisibleTabsWithRedirect
-// and redirecting to Create. Other href:null hidden tabs (player/[id], create/*)
-// have no naming conflict with a visible tab and are therefore unaffected.
+// N516 exception for library/[id]: inside the Tabs navigator, navigating to
+// `/library/<id>` triggers useVisibleTabsWithRedirect because the dynamic `[id]`
+// segment conflicts with the visible `library` tab — expo-router matches `library`
+// to the visible tab rather than the hidden `library/[id]` sub-route, then
+// redirects to Create. Static href:null routes (create/recording, create/script)
+// are unaffected because they resolve by exact path, not by dynamic pattern match.
+// player/[id] is unaffected because there is no visible `player` tab to clash with.
 // The fix: library/[id] moves to the root Stack; a Stack push avoids the redirect.
 // The root Stack's back arrow returns to the Library list.
 //
