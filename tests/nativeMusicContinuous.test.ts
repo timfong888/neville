@@ -598,3 +598,89 @@ describe("crossfade cancellation on Stop / pause (issue 519)", () => {
     vi.useRealTimers();
   });
 });
+
+// ── Wrap-detect state machine regression tests ──────────────────────────────
+describe("wrap-detect: wrapping flag suppresses spurious timers after index-change cancel", () => {
+  // P2: after an index-change event cancels the wrap timer, lastKnownIndex is set to the
+  // new index. Any subsequent playing:false at that same index (extra SDK-58 ticks during the
+  // queue rebuild) would see indexChanged===false and start a new 50 ms timer — falsely pausing
+  // the music while the playlist is still rebuilding. The wrapping flag prevents this.
+  it("extra playing:false events at the new index after a wrap do not start a fresh timer", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0);
+    const bed = musicBeds()[0];
+
+    emitState(0, { playing: true, currentIndex: 1, trackCount: 2 });
+    // First event of wrap: same-index false → 50 ms timer starts.
+    emitState(0, { playing: false, currentIndex: 1, trackCount: 2 });
+    // Index-change event cancels the timer and sets wrapping=true.
+    emitState(0, { playing: false, currentIndex: 0, trackCount: 2 });
+    // Extra SDK-58 tick at the new index (idx 0 is still loading).
+    emitState(0, { playing: false, currentIndex: 0, trackCount: 2 });
+    // Advance past 50 ms: wrapping flag must prevent a new timer from firing.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bed.fadePause).not.toHaveBeenCalled(); // FAILS without wrapping flag
+    expect(bed.pause).not.toHaveBeenCalled();
+
+    // Recovery: playing:true clears the wrapping flag.
+    emitState(0, { playing: true, currentIndex: 0, trackCount: 2 });
+    // Now a real external pause should still work.
+    emitState(0, { playing: false, currentIndex: 0 });
+    await vi.advanceTimersByTimeAsync(51);
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4); // normal pause fires after wrap resolved
+
+    s.stop();
+    vi.useRealTimers();
+  });
+});
+
+// ── fadePause crossfade-scheduler regression tests ──────────────────────────
+describe("fadePause does not destroy the crossfade scheduler when no crossfade is in progress", () => {
+  // P1: fadePause was clearing crossfadeTimer unconditionally. When the duration is known,
+  // cur.loop=false, so the crossfade scheduler is the only loop mechanism. Any soft pause
+  // (lock screen, AirPods, user Pause) would permanently disable it, causing the music to
+  // go silent at the end of the track after resuming.
+  it("user Pause + Resume: music still crossfades at the end of the track", async () => {
+    vi.useFakeTimers();
+    const DURATION = 30;
+    const CROSSFADE_SEC = 6;
+    const { createAudioPlayer: orig } = await import("expo-audio");
+    const spy = vi.spyOn(await import("expo-audio"), "createAudioPlayer").mockImplementation((src) => {
+      const p = (orig as (s: unknown) => FakePlayer)(src);
+      p.duration = DURATION;
+      p.currentTime = 0;
+      return p as ReturnType<typeof orig>;
+    });
+
+    try {
+      musicPlayer.setTarget(track());
+      const s = openSession();
+      s.play();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const firstPlayer = h.players[0];
+      // User pauses then resumes before any crossfade begins.
+      s.pause();
+      s.play();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Advance the player to the crossfade window.
+      firstPlayer.currentTime = DURATION - CROSSFADE_SEC + 0.1;
+      // Poll fires → scheduler still running → crossfade starts.
+      await vi.advanceTimersByTimeAsync(600);
+
+      // A second music player must have been created for the crossfade.
+      // Without fix: crossfadeTimer was cleared by fadePause, no second player.
+      expect(h.players.length).toBeGreaterThan(1); // FAILS without fix
+      expect(h.players.some((p) => p.play.mock.calls.length > 0)).toBe(true);
+
+      s.stop();
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});

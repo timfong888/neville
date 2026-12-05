@@ -71,6 +71,10 @@ export const audio: AudioSeam = {
     // If the timer fires with no index change, it was a real external pause (lock screen, AirPods).
     // 50 ms is imperceptible to the listener while covering the full native rebuild time.
     let wrapPending: ReturnType<typeof setTimeout> | null = null;
+    // Set when an index-change event confirms a wrap in progress. Cleared on playing→true.
+    // Prevents subsequent playing:false events at the new index (extra SDK-58 ticks during the
+    // queue rebuild) from starting a fresh 50 ms timer before the wrap resolves.
+    let wrapping = false;
     // Capture session identity at open time (opened already incremented above).
     const sessionId = opened;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
@@ -94,6 +98,7 @@ export const audio: AudioSeam = {
         if (s.playing) {
           // playing→true: confirmed not a pause. Cancel any pending wrap-detect and resume.
           if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+          wrapping = false;
           if (voice !== true) {
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: true });
             voice = true;
@@ -102,11 +107,13 @@ export const audio: AudioSeam = {
         } else if (indexChanged) {
           // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
           if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
-        } else if (voice === true && !wrapPending) {
-          // playing→false with same index: could be a wrap start or a real external pause.
+          wrapping = true;
+        } else if (voice === true && !wrapPending && !wrapping) {
+          // playing→false with same index and not already in a wrap: could be a real external pause.
           // Start a 50 ms window; if the wrap's index-change event arrives, the timer is cancelled.
           wrapPending = setTimeout(() => {
             wrapPending = null;
+            wrapping = false;
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
             voice = false;
             bed.softVoice(false, 0.4);
@@ -167,6 +174,7 @@ export const audio: AudioSeam = {
         if (current === end) current = null;
         if (watch) clearTimeout(watch);
         if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+        wrapping = false;
         sub.remove();
         try {
           list.pause();
