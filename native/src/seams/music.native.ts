@@ -108,7 +108,7 @@ const engine: MusicEngine = {
     }
 
     return {
-      play: () => { pausing = false; fadeGen++; cur.play(); next?.play(); },
+      play: () => { pausing = false; fadeGen++; cur.volume = currentVolume; cur.play(); next?.play(); },
       pause: () => { cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
@@ -136,10 +136,15 @@ const engine: MusicEngine = {
         });
       },
       fadePause(fadeSec) {
-        // Cancel any in-progress crossfade: stop its volume steps, pause and remove next.
-        cancelCrossfade?.(); cancelCrossfade = null;
-        if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-        if (next) { try { next.pause(); next.remove(); } catch {} next = null; }
+        // Only cancel the crossfade when one is actually in progress (next !== null).
+        // Clearing crossfadeTimer when next === null would destroy the loop scheduler,
+        // permanently silencing the track after any soft pause.
+        if (next) {
+          cancelCrossfade?.(); cancelCrossfade = null;
+          if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+          try { next.pause(); next.remove(); } catch {}
+          next = null;
+        }
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadePause === "function") { (cur as any).fadePause(fadeSec); return; }
