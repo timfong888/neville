@@ -158,7 +158,7 @@ export default function Recording() {
       }
       setSaving(false);
     }
-    router.push(LIBRARY_TAB_ROUTE);
+    router.navigate(LIBRARY_TAB_ROUTE);
   };
   const back = () => {
     stop();
