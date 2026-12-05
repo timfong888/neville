@@ -97,7 +97,7 @@ export const audio: AudioSeam = {
           if (voice !== true) {
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: true });
             voice = true;
-            bed.voice(true);
+            bed.softVoice(true, 0.4);
           }
         } else if (indexChanged) {
           // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
