@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   Alert,
   Animated,
@@ -15,6 +15,7 @@ import { playingItemId } from "@/lib/playingItemId";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { makeReplanWatcher } from "../../src/player/replanWatcher";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { kv } from "../../src/seams/kv";
 import { useLibrary } from "../../src/seams/useLibrary";
@@ -38,16 +39,18 @@ export default function LibraryScreen() {
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
-  useEffect(() => {
-    void sessionStore.readMode().then((m) => {
-      setSessionMode(m);
-      void sessionStore.readTarget(m).then((t) => {
-        if (m === "loops") setSessionLoops(t);
-        else if (m === "time") setSessionTarget(t);
+  useFocusEffect(
+    useCallback(() => {
+      void sessionStore.readMode().then((m) => {
+        setSessionMode(m);
+        void sessionStore.readTarget(m).then((t) => {
+          if (m === "loops") setSessionLoops(t);
+          else if (m === "time") setSessionTarget(t);
+        });
       });
-    });
-    void readOrder(kv).then(setSavedOrder);
-  }, []);
+      void readOrder(kv).then(setSavedOrder);
+    }, []),
+  );
 
   // Derive display order from library + persisted order
   const allItems = applyOrder(lib.manifestations, savedOrder);
@@ -177,6 +180,27 @@ export default function LibraryScreen() {
     },
   };
   const st = now.status;
+
+  // AT-4: changing session mode during play takes effect at the next recording boundary.
+  // Keep the latest playJob in a ref so the boundary watcher always sees current settings.
+  const playJobRef = useRef(playJob);
+  playJobRef.current = playJob;
+  const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
+  useEffect(() => {
+    const watcher = makeReplanWatcher(nowPlaying);
+    replanWatcherRef.current = watcher;
+    return watcher.dispose;
+  }, []);
+  // Read st via ref so the settings effect does not re-run on status transitions;
+  // only settings changes (not play/pause/resume) should mark a replan pending.
+  const stRef = useRef(st);
+  stRef.current = st;
+  useEffect(() => {
+    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
+      replanWatcherRef.current?.setPending(playJobRef.current);
+    }
+  }, [sessionMode, sessionLoops, sessionTarget]);
+
   return (
     <Screen
       title="My manifestations"
@@ -196,6 +220,31 @@ export default function LibraryScreen() {
                 onPress={() => void nowPlaying.play(playJob)}
               />
               {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording in the order shown, and starts again after the last.</Text>}
+            </>
+          ) : st === "preparing" ? (
+            <Text style={type.body} accessibilityLiveRegion="polite">Getting your playlist ready…</Text>
+          ) : (
+            <>
+              <Text style={type.body} accessibilityLiveRegion="polite">
+                {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
+              </Text>
+              {!now.loop && now.total > 0 && now.position === now.total ? (
+                <Text style={type.muted}>Stops after this one</Text>
+              ) : null}
+              <View style={s.buttonRow}>
+                {st === "stopped-mid" ? (
+                  <>
+                    <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
+                    <Button label="Start over" onPress={() => nowPlaying.stop()} />
+                  </>
+                ) : (
+                  <Button label="Stop" onPress={() => nowPlaying.pause()} />
+                )}
+              </View>
+            </>
+          )}
+          {st !== "preparing" && (
+            <>
               <View>
                 <Text style={type.muted}>Session length</Text>
                 <View style={s.optRow}>
@@ -249,28 +298,6 @@ export default function LibraryScreen() {
                       </Pressable>
                     ))}
                   </View>
-                )}
-              </View>
-              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
-            </>
-          ) : st === "preparing" ? (
-            <Text style={type.body} accessibilityLiveRegion="polite">Getting your playlist ready…</Text>
-          ) : (
-            <>
-              <Text style={type.body} accessibilityLiveRegion="polite">
-                {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
-              </Text>
-              {!now.loop && now.total > 0 && now.position === now.total ? (
-                <Text style={type.muted}>Stops after this one</Text>
-              ) : null}
-              <View style={s.buttonRow}>
-                {st === "stopped-mid" ? (
-                  <>
-                    <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
-                    <Button label="Start over" onPress={() => nowPlaying.stop()} />
-                  </>
-                ) : (
-                  <Button label="Stop" onPress={() => nowPlaying.pause()} />
                 )}
               </View>
               <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
