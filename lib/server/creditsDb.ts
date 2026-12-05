@@ -97,9 +97,12 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) Starter was bought. A sandbox Starter, from a TestFlight test, does not count. */
-export async function hasStarter(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'starter' limit 1`, [userId]);
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
+export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`,
+    [userId],
+  );
   return rows.length > 0;
 }
 
@@ -107,7 +110,7 @@ export type GrantResult = "granted" | "duplicate" | "already_owned" | "unknown_p
 
 /**
  * Adds a purchased pack's credits. The RevenueCat event id is the idempotency key: a repeated event adds nothing.
- * A starter pack bought a second time (a new event) adds nothing either, but is recorded with delta 0 so it can be refunded by hand.
+ * A pack bought a second time (a new event) adds nothing, but is recorded with delta 0 so it can be refunded by hand.
  * Run inside a transaction.
  */
 export async function grantPurchase(
@@ -132,7 +135,7 @@ export async function grantPurchase(
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key, environment)
      values ($1, $2, 'purchase', $3, $4, $5, $6)
-     on conflict do nothing returning id`,
+     on conflict (source_id) do nothing returning id`,
     [p.userId, owned || capped ? 0 : product.credits, p.productId, p.eventId, owned || capped ? null : onceKey, p.environment ?? null],
   );
   if (!rows.length) return "duplicate";

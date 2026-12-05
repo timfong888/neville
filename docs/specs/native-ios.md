@@ -96,8 +96,10 @@ domain serves the Expo web build and the old DOM screens are deleted.
 
 ### Phase 3: store (5 or more)
 
-In-app purchase on iOS and Stripe on web, App Store submission (#64), share
-page (#28) with links that open the app, Android.
+In-app purchase through RevenueCat on iOS and on web (RevenueCat Web Billing;
+Stripe is not planned, architecture.md correction 11, #444), replacing the
+`mockPurchaseClient` stub in the paywall screens; App Store submission (#64),
+share page (#28) with links that open the app, Android.
 
 ## Tracking
 
