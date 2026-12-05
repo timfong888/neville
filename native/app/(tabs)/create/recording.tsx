@@ -135,7 +135,7 @@ export default function Recording() {
   };
   const keep = async () => {
     if (saving) return;
-    if (c.savedId) return stop(), router.push(`/library/${c.savedId}`);
+    if (c.savedId) return stop(), router.navigate(`/library/${c.savedId}`);
     setSaving(true);
     try {
       await save();
@@ -158,7 +158,7 @@ export default function Recording() {
       }
       setSaving(false);
     }
-    router.push(LIBRARY_TAB_ROUTE);
+    router.navigate(LIBRARY_TAB_ROUTE);
   };
   const back = () => {
     stop();
