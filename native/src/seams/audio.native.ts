@@ -61,10 +61,20 @@ export const audio: AudioSeam = {
     const bed = o.music ? musicPlayer.attach() : null;
     // Whether the music has been started (null = not yet, true/false = last intent sent to bed).
     let voice: boolean | null = null;
-    // Last playlist index seen; used to detect clip-join transitions so they don't pause the music.
-    let lastIndex: number | null = null;
     // Count of explicit user-initiated music pauses this session, for the music_pauses_per_session metric.
     let musicPauses = 0;
+    // Last index seen from the playlist; used to detect wrap transitions (index changes during false).
+    let lastKnownIndex: number | null = null;
+    // Wrap-detect: when playing→false arrives, wait up to 50 ms for the native index-change event
+    // that always accompanies a wrap (queue teardown sets currentIndex→0 within the same dispatch).
+    // If the index changes before the timer fires, it was a wrap — cancel and do nothing.
+    // If the timer fires with no index change, it was a real external pause (lock screen, AirPods).
+    // 50 ms is imperceptible to the listener while covering the full native rebuild time.
+    let wrapPending: ReturnType<typeof setTimeout> | null = null;
+    // Set when an index-change event confirms a wrap in progress. Cleared on playing→true.
+    // Prevents subsequent playing:false events at the new index (extra SDK-58 ticks during the
+    // queue rebuild) from starting a fresh 50 ms timer before the wrap resolves.
+    let wrapping = false;
     // Capture session identity at open time (opened already incremented above).
     const sessionId = opened;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
@@ -83,24 +93,37 @@ export const audio: AudioSeam = {
         } catch {}
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
-      if (bed && !ended && s.playing !== voice) {
-        // AT-1: A playing→false that coincides with an index change is a clip join or loop wrap,
-        // not a user action. Skip updating the music bed in that case to keep it continuous.
-        const isClipTransition = !s.playing && lastIndex !== null && lastIndex !== s.currentIndex;
-        // Issue-399: on a looping playlist the native engine emits didJustFinish=true with the
-        // same index when it wraps back to clip 0. The index has NOT changed yet, so
-        // isClipTransition is false, but this is still a wrap event, not a user pause.
-        const isPlaylistWrap = !s.playing && o.loop && Boolean(s.didJustFinish);
-        if (!isClipTransition && !isPlaylistWrap) {
-          if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: s.playing });
-          voice = s.playing;
-          bed.voice(s.playing);
+      if (bed && !ended) {
+        const indexChanged = lastKnownIndex !== null && lastKnownIndex !== s.currentIndex;
+        if (s.playing) {
+          // playing→true: confirmed not a pause. Cancel any pending wrap-detect and resume.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+          wrapping = false;
+          if (voice !== true) {
+            if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: true });
+            voice = true;
+            bed.softVoice(true, 0.4);
+          }
+        } else if (indexChanged) {
+          // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+          wrapping = true;
+        } else if (voice === true && !wrapPending && !wrapping) {
+          // playing→false with same index and not already in a wrap: could be a real external pause.
+          // Start a 50 ms window; if the wrap's index-change event arrives, the timer is cancelled.
+          wrapPending = setTimeout(() => {
+            wrapPending = null;
+            wrapping = false;
+            if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
+            voice = false;
+            bed.softVoice(false, 0.4);
+          }, 50);
         }
       }
-      lastIndex = s.currentIndex;
+      lastKnownIndex = s.currentIndex;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // The recording is over: fade the music over 5 s instead of cutting it off immediately.
-      if (ended) bed?.fade(5);
+      if (ended) { if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; } bed?.fade(5); }
       o.onState({ playing: s.playing, index: s.currentIndex, ended, progress });
     });
     const guard = () => {
@@ -122,6 +145,8 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.play();
         if (bed) {
+          // Cancel any pending wrap-detect so it cannot pause the music after play() resumes.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
           // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
           const fadeSec = voice === null ? 2 : 0.4;
           const event = voice === null ? "[music_start]" : "[music_restart]";
@@ -135,6 +160,7 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.pause();
         if (bed) {
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
           // AT-2: fade out 400 ms on user Pause.
           console.log("[music_pause]", { sessionId });
           musicPauses++;
@@ -147,6 +173,8 @@ export const audio: AudioSeam = {
         open = false;
         if (current === end) current = null;
         if (watch) clearTimeout(watch);
+        if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+        wrapping = false;
         sub.remove();
         try {
           list.pause();
