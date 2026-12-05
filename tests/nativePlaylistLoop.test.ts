@@ -66,14 +66,17 @@ describe("the app-level controller", () => {
   });
 
   it("keeps playing and following the session with no screen involved (acceptance 1)", async () => {
+    vi.useFakeTimers();
     const f = fake();
     await f.np.play(job("m1"));
     f.opens[0].o.onState(st(2));
     expect(f.np.state()).toMatchObject({ status: "playing", index: 2, title: "Tm12", position: 3 });
-    // External pause (lock screen) → stopped-mid; session stays open.
+    // External pause (lock screen) → stopped-mid after 50 ms wrap-detect confirms real pause.
     f.opens[0].o.onState(st(2, { playing: false }));
+    await vi.advanceTimersByTimeAsync(51);
     expect(f.np.state().status).toBe("stopped-mid");
     expect(f.opens[0].stop).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("calls mc.start(2) when job has music=true (music lifecycle owned by nowPlaying, PR2)", async () => {
@@ -91,6 +94,7 @@ describe("the app-level controller", () => {
   });
 
   it("shows the bar while playing, and not before or after Stop (acceptance 2)", async () => {
+    vi.useFakeTimers();
     const f = fake();
     expect(showsBar(f.np.state())).toBe(false);
     const starting = f.np.play(job("m1"));
@@ -98,12 +102,14 @@ describe("the app-level controller", () => {
     await starting;
     expect(showsBar(f.np.state())).toBe(true);
     f.opens[0].o.onState(st(0, { playing: false }));
-    // External pause → stopped-mid; isActive still true.
+    // External pause → stopped-mid after 50 ms wrap-detect confirms real pause.
+    await vi.advanceTimersByTimeAsync(51);
     expect(f.np.state().status).toBe("stopped-mid");
     expect(showsBar(f.np.state())).toBe(true);
     f.np.stop();
     expect(showsBar(f.np.state())).toBe(false);
     expect(f.opens[0].stop).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it("starting a second job stops the first, so two never play, and ignores the first's late reports (acceptance 3)", async () => {

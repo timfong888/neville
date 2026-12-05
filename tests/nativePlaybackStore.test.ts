@@ -95,14 +95,17 @@ describe("state machine: pause, resume, stop", () => {
   });
 
   it("lock screen / headphone pause → stopped-mid, session not ended", async () => {
+    vi.useFakeTimers();
     const { audio, opens } = fakeAudio();
     const np = makeNowPlaying(audio);
     await np.play(job());
     opens[0].o.onState({ playing: true, index: 0, ended: false });
-    // System pauses audio.
+    // System pauses audio. 50 ms wrap-detect confirms real pause before stopped-mid.
     opens[0].o.onState({ playing: false, index: 0, ended: false });
+    await vi.advanceTimersByTimeAsync(51);
     expect(np.state().status).toBe("stopped-mid");
     expect(opens[0].stop).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("when session finishes naturally → idle", async () => {

@@ -73,24 +73,46 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           logFail("no_audio");
           return end({ id: job.id, note: job.empty });
         }
+        // Last index from onState; used to detect wrap transitions (index changes during false).
+        let lastOnStateIndex: number | null = null;
+        // Wrap-detect: same logic as audio.native — 50 ms window to confirm wrap vs. real pause.
+        // Index changing during false → confirmed wrap (cancel timer). No change → real external
+        // pause → stopped-mid and mc.pause(). `mine !== run` guards stale timers after end().
+        let wrapPending: ReturnType<typeof setTimeout> | null = null;
         const s = audio.open(p.clips, {
           title: job.title,
           loop: p.loop,
           onState: (st) => {
             if (mine !== run) return;
             if (st.failed) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
               mc?.stop(1);
               logFail("playback_failed");
               return end({ id: job.id, note: "This recording could not be played." });
             }
             if (st.ended) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
               if (!st.replaced) mc?.stop(5);
               return end(st.replaced ? {} : { id: job.id, note: "Finished." });
             }
-            // External pause (lock screen, headphones) → stopped-mid; Resume button appears.
-            // Music is not driven by voice events here (PR3 will add settle timer at this level).
-            if (!st.playing) { set({ status: "stopped-mid" }); return; }
-            set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
+            const indexChanged = lastOnStateIndex !== null && lastOnStateIndex !== st.index;
+            if (st.playing) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+              set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
+            } else if (indexChanged) {
+              // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+            } else if (!wrapPending) {
+              // playing→false with same index: real external pause confirmed after 50 ms if no
+              // index-change event arrives. Lock screen, AirPods, phone call.
+              wrapPending = setTimeout(() => {
+                if (mine !== run) return;
+                wrapPending = null;
+                set({ status: "stopped-mid" });
+                mc?.pause();
+              }, 50);
+            }
+            lastOnStateIndex = st.index;
           },
         });
         session = s;

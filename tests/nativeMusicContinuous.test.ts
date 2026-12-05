@@ -192,9 +192,12 @@ describe("AT-1: music is owned by nowPlaying, not driven by voice events (issue 
   });
 
   // Issue 509 PR2 regression: voice wrap events do not pause the music.
-  // Before PR2: onState(playing:false) → settle timer → bed.softVoice(false) — gap audible.
-  // After PR2: nowPlaying does not drive music via voice events (PR3 adds settle timer here).
-  it("real SDK-58 wrap events do not pause music — issue 509 PR2 regression", async () => {
+  // Real SDK-58 wrap sequence (from AudioPlaylist.swift SDK-58):
+  //   {playing:false, index:1} — wrap start, 50 ms timer starts
+  //   {playing:false, index:0} — index changed → timer cancelled immediately
+  //   {playing:true,  index:0} — recovery
+  // The index change is the signal that this is a wrap, not a real external pause.
+  it("real SDK-58 wrap events do not pause music (issue 509 PR2+PR3 regression)", async () => {
     const r = rigMusic();
     const f = fakeAudioSeam();
     const mp = makeMusicPlayer(r.engine);
@@ -205,9 +208,10 @@ describe("AT-1: music is owned by nowPlaying, not driven by voice events (issue 
     await r.finish(0); // music loads and starts playing
     expect(mp.view().active).toBe(true);
 
-    // Real SDK-58 wrap sequence: {playing:false, same index, didJustFinish:false}
-    f.emit({ playing: false, index: 1 }); // voice pauses (wrap event)
-    f.emit({ playing: false, index: 0 }); // index resets
+    // Real SDK-58 wrap: {false, same-index} then {false, index:0} then {true, index:0}.
+    // Events arrive synchronously; index change on the second event cancels the 50 ms timer.
+    f.emit({ playing: false, index: 1 }); // wrap start → 50 ms timer starts
+    f.emit({ playing: false, index: 0 }); // index changed → timer cancelled
     f.emit({ playing: true, index: 0 });  // first clip starts again
 
     // Music must NOT have been paused or stopped through the wrap.
@@ -215,6 +219,58 @@ describe("AT-1: music is owned by nowPlaying, not driven by voice events (issue 
     expect(r.made[0].pause).not.toHaveBeenCalled();
     expect(r.made[0].fade).not.toHaveBeenCalled();
     expect(mp.view().active).toBe(true);
+  });
+
+  // Lock-screen Pause (or AirPods pause) emits {playing:false} with same index and nothing
+  // follows. After 50 ms the wrap-detect timer confirms it was real and calls mc.pause().
+  // 50 ms is well within the 200 ms responsiveness threshold.
+  it("lock-screen Pause fades music out within 50 ms (issue 509 PR3)", async () => {
+    vi.useFakeTimers();
+    const r = rigMusic();
+    const f = fakeAudioSeam();
+    const mp = makeMusicPlayer(r.engine);
+    const np = makeNowPlaying(f.seam, mp);
+    mp.setTarget(track());
+    void np.play(fakeJob(true));
+    await flush();
+    await r.finish(0);
+    expect(mp.view().active).toBe(true);
+
+    f.emit({ playing: true, index: 0 }); // voice playing
+    f.emit({ playing: false, index: 0 }); // lock-screen Pause: same index, no subsequent event
+    expect(r.made[0].fadePause).not.toHaveBeenCalled(); // 50 ms window still open
+
+    await vi.advanceTimersByTimeAsync(51); // wrap-detect fires
+    expect(r.made[0].fadePause).toHaveBeenCalledWith(0.4); // music fades out
+    expect(np.state().status).toBe("stopped-mid"); // Now Playing card shows Paused
+    vi.useRealTimers();
+  });
+
+  // Three consecutive wraps: each {false, same-idx} + {false, idx:0} pair cancels its own
+  // timer. mc.pause() must never be called.
+  it("three wraps in a row never call mc.pause()", async () => {
+    vi.useFakeTimers();
+    const r = rigMusic();
+    const f = fakeAudioSeam();
+    const mp = makeMusicPlayer(r.engine);
+    const np = makeNowPlaying(f.seam, mp);
+    mp.setTarget(track());
+    void np.play(fakeJob(true));
+    await flush();
+    await r.finish(0);
+
+    for (let i = 0; i < 3; i++) {
+      f.emit({ playing: true, index: 1 });  // last clip
+      f.emit({ playing: false, index: 1 }); // wrap start → 50 ms timer
+      f.emit({ playing: false, index: 0 }); // index change → timer cancelled
+      f.emit({ playing: true, index: 0 });  // first clip resumes
+    }
+    await vi.advanceTimersByTimeAsync(200); // well past 50 ms; no timer should fire
+
+    expect(r.made[0].fadePause).not.toHaveBeenCalled();
+    expect(r.made[0].pause).not.toHaveBeenCalled();
+    expect(mp.view().active).toBe(true);
+    vi.useRealTimers();
   });
 
   it("rebuild (play called again, same music=true) reuses the running session — no-op start", async () => {
