@@ -3,12 +3,18 @@
 // Tim (2026-11-29): "I am on the player screen but have no way to go to the
 // playlist. Or to my profile."
 //
-// Root cause: _layout.tsx pushed player/[id] and library/[id] on the root Stack.
+// AT-341 root cause: _layout.tsx pushed player/[id] and library/[id] on the root Stack.
 // A pushed screen covers the tab bar, so there is no way to reach other tabs.
 //
-// Fix: move both files into native/app/(tabs)/ and register them as hidden Tabs
+// AT-341 fix for player/[id]: move into native/app/(tabs)/ as a hidden Tabs.Screen
 // (href: null). The Tabs navigator renders the tab bar for every child screen.
-// The back arrow comes from headerShown: true on those hidden Tabs.Screen entries.
+// The back arrow comes from headerShown: true on that hidden Tabs.Screen entry.
+//
+// N516 exception for library/[id]: expo-router v3 changed href:null → hidden:true.
+// A hidden tab triggers useVisibleTabsWithRedirect, which replaces focus with the
+// first visible tab (Create), so the recording screen never appears. library/[id]
+// must stay in the root Stack (a Stack push does not trigger that redirect).
+// The root Stack's own back arrow handles navigation back to the Library list.
 //
 // AT-1 fails on main: the files live outside (tabs) so the tab bar is absent.
 import { describe, it, expect } from "vitest";
@@ -25,16 +31,21 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
     expect(existsSync(resolve(root, "native/app/(tabs)/player/[id].tsx"))).toBe(true);
   });
 
-  it("AT-1: library/[id] lives inside (tabs) so the tab bar is rendered", () => {
-    expect(existsSync(resolve(root, "native/app/(tabs)/library/[id].tsx"))).toBe(true);
+  // N516: library/[id] must NOT be inside (tabs) — expo-router v3 maps href:null to hidden:true,
+  // which triggers useVisibleTabsWithRedirect → redirects to the first visible tab (Create).
+  // It lives in the root Stack instead, where a Stack push does not trigger that redirect.
+  it("N516: library/[id] must NOT live inside (tabs) (expo-router v3 hidden-tab redirect bug)", () => {
+    expect(existsSync(resolve(root, "native/app/(tabs)/library/[id].tsx"))).toBe(false);
   });
 
   it("AT-1: player/[id] is removed from the root Stack (was covering the tab bar)", () => {
     expect(existsSync(resolve(root, "native/app/player/[id].tsx"))).toBe(false);
   });
 
-  it("AT-1: library/[id] is removed from the root Stack (was covering the tab bar)", () => {
-    expect(existsSync(resolve(root, "native/app/library/[id].tsx"))).toBe(false);
+  // N516: library/[id] IS in the root Stack — a Stack push shows the screen without
+  // the hidden-tab redirect that caused the route to bounce back to Create.
+  it("N516: library/[id] lives in the root Stack (app/library/[id].tsx)", () => {
+    expect(existsSync(resolve(root, "native/app/library/[id].tsx"))).toBe(true);
   });
 
   // AT-4 ── cold deep link still lands inside tabs and Back works
@@ -43,21 +54,28 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
     expect(layout).toContain('initialRouteName: "(tabs)"');
   });
 
-  it("AT-4: root _layout no longer registers player/[id] on the Stack (would break deep link with no tab bar)", () => {
+  it("AT-4: root _layout does not register player/[id] on the Stack (would cover the tab bar)", () => {
     const layout = readFileSync(resolve(root, "native/app/_layout.tsx"), "utf8");
     expect(layout).not.toContain('name="player/[id]"');
-    expect(layout).not.toContain('name="library/[id]"');
+  });
+
+  // N516: root _layout DOES register library/[id] as a Stack.Screen — a Stack push avoids
+  // the useVisibleTabsWithRedirect redirect that sends hidden tabs back to Create.
+  it("N516: root _layout registers library/[id] as a Stack.Screen", () => {
+    const layout = readFileSync(resolve(root, "native/app/_layout.tsx"), "utf8");
+    expect(layout).toContain('name="library/[id]"');
   });
 
   // AT-5 ── back arrow is present (hidden tabs declare headerShown: true)
   it("AT-5: (tabs)/_layout registers player/[id] with headerShown for the back arrow", () => {
     const layout = readFileSync(resolve(root, "native/app/(tabs)/_layout.tsx"), "utf8");
-    // Both hidden tabs must appear
+    // player/[id] is a hidden tab; it must appear in the tabs layout
     expect(layout).toContain('name="player/[id]"');
-    expect(layout).toContain('name="library/[id]"');
-    // headerShown enables the native back arrow
+    // N516: library/[id] must NOT appear in the tabs layout
+    expect(layout).not.toContain('name="library/[id]"');
+    // headerShown enables the native back arrow for player and create sub-screens
     const count = (layout.match(/headerShown: true/g) ?? []).length;
-    expect(count).toBeGreaterThanOrEqual(2);
+    expect(count).toBeGreaterThanOrEqual(1);
   });
 
   // AT-6 ── tab bar does not cover the Stop button (Screen scrolls above the tab bar)
