@@ -10,6 +10,20 @@ const CROSSFADE_SEC = 6;
 /** Poll interval for the crossfade scheduler (ms). */
 const POLL_MS = 500;
 
+type Player = ReturnType<typeof createAudioPlayer>;
+
+/**
+ * Stops a player, then lets it go. Always use this, never `remove()` alone.
+ * On iOS, expo-audio's `remove()` only drops the player from its registry: it does not pause.
+ * The sound carries on until the JS object is garbage collected. That is why Off and a track
+ * change left the old track playing on a phone (#519, #184, #434) while every test passed.
+ */
+function kill(p: Player | null | undefined) {
+  if (!p) return;
+  try { p.pause(); } catch {}
+  try { p.remove(); } catch {}
+}
+
 function rampSteps(
   h: ReturnType<typeof createAudioPlayer>,
   from: number,
@@ -99,7 +113,7 @@ const engine: MusicEngine = {
       setTimeout(() => {
         if (cancelCrossfade === thisCancel) cancelCrossfade = null;
         if (!removed && !xfadeCancelled) {
-          try { cur.pause(); cur.remove(); } catch {}
+          kill(cur);
           cur = next!;
           next = null;
           scheduleCrossfade(cur.duration ?? 0); // reschedule for the new player
@@ -108,8 +122,8 @@ const engine: MusicEngine = {
     }
 
     return {
-      play: () => { pausing = false; fadeGen++; cur.volume = currentVolume; cur.play(); next?.play(); },
-      pause: () => { cur.pause(); next?.pause(); },
+      play: () => { if (removed) return; pausing = false; fadeGen++; cur.volume = currentVolume; cur.play(); next?.play(); },
+      pause: () => { if (removed) return; cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
         cur.volume = v;
@@ -119,20 +133,20 @@ const engine: MusicEngine = {
         removed = true;
         cancelCrossfade?.(); cancelCrossfade = null;
         if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-        try { cur.remove(); } catch {}
-        try { next?.remove(); } catch {}
+        kill(cur);
+        kill(next);
         next = null;
       },
       fade(durationSec) {
         // Cancel any in-progress crossfade: stop its volume steps, clear scheduler, remove next.
         cancelCrossfade?.(); cancelCrossfade = null;
         if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-        if (next) { try { next.remove(); } catch {} next = null; }
+        if (next) { kill(next); next = null; }
         // If the platform player exposes a native fade hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fade === "function") { (cur as any).fade(durationSec); return; }
         rampSteps(cur, cur.volume, 0, durationSec, () => {
-          if (!removed) { try { cur.remove(); } catch {} }
+          if (!removed) { removed = true; kill(cur); }
         });
       },
       fadePause(fadeSec) {
@@ -142,7 +156,7 @@ const engine: MusicEngine = {
         if (next) {
           cancelCrossfade?.(); cancelCrossfade = null;
           if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-          try { next.pause(); next.remove(); } catch {}
+          kill(next);
           next = null;
         }
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
@@ -161,6 +175,7 @@ const engine: MusicEngine = {
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadeResume === "function") { (cur as any).fadeResume(targetVolume, fadeSec); return; }
+        if (removed) return;
         pausing = false;
         fadeGen++;
         try { cur.volume = 0; cur.play(); } catch {}
