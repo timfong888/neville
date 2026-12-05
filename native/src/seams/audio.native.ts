@@ -63,11 +63,14 @@ export const audio: AudioSeam = {
     let voice: boolean | null = null;
     // Count of explicit user-initiated music pauses this session, for the music_pauses_per_session metric.
     let musicPauses = 0;
-    // Settle timer: defer a playing→false event by 1.5 s before propagating to the music bed.
-    // A playing→true within that window cancels the timer, so transient states at the playlist
-    // wrap (queue teardown + reload) never pause the music.  Only a sustained false (real
-    // external pause) fires the timer.
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    // Last index seen from the playlist; used to detect wrap transitions (index changes during false).
+    let lastKnownIndex: number | null = null;
+    // Wrap-detect: when playing→false arrives, wait up to 50 ms for the native index-change event
+    // that always accompanies a wrap (queue teardown sets currentIndex→0 within the same dispatch).
+    // If the index changes before the timer fires, it was a wrap — cancel and do nothing.
+    // If the timer fires with no index change, it was a real external pause (lock screen, AirPods).
+    // 50 ms is imperceptible to the listener while covering the full native rebuild time.
+    let wrapPending: ReturnType<typeof setTimeout> | null = null;
     // Capture session identity at open time (opened already incremented above).
     const sessionId = opened;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
@@ -87,29 +90,33 @@ export const audio: AudioSeam = {
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
       if (bed && !ended) {
+        const indexChanged = lastKnownIndex !== null && lastKnownIndex !== s.currentIndex;
         if (s.playing) {
-          // playing→true: cancel any pending settle and resume the bed if it was not playing.
-          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+          // playing→true: confirmed not a pause. Cancel any pending wrap-detect and resume.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
           if (voice !== true) {
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: true });
             voice = true;
             bed.voice(true);
           }
-        } else if (voice === true && !settleTimer) {
-          // playing→false: don't pause immediately — start a 1.5 s settle timer.
-          // If playing→true arrives before it fires (wrap, clip join) the timer is cancelled above
-          // and the bed keeps playing.  Only a sustained false (real external pause) fires the timer.
-          settleTimer = setTimeout(() => {
-            settleTimer = null;
+        } else if (indexChanged) {
+          // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+        } else if (voice === true && !wrapPending) {
+          // playing→false with same index: could be a wrap start or a real external pause.
+          // Start a 50 ms window; if the wrap's index-change event arrives, the timer is cancelled.
+          wrapPending = setTimeout(() => {
+            wrapPending = null;
             if (voice !== null) console.log("[music_voice_change]", { sessionId, playing: false });
             voice = false;
             bed.softVoice(false, 0.4);
-          }, 1500);
+          }, 50);
         }
       }
+      lastKnownIndex = s.currentIndex;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // The recording is over: fade the music over 5 s instead of cutting it off immediately.
-      if (ended) bed?.fade(5);
+      if (ended) { if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; } bed?.fade(5); }
       o.onState({ playing: s.playing, index: s.currentIndex, ended, progress });
     });
     const guard = () => {
@@ -131,8 +138,8 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.play();
         if (bed) {
-          // Cancel any pending settle timer so it cannot pause the music after play() resumes.
-          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+          // Cancel any pending wrap-detect so it cannot pause the music after play() resumes.
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
           // AT-2: fade in — 2 s on initial start, 400 ms on resume after user Pause.
           const fadeSec = voice === null ? 2 : 0.4;
           const event = voice === null ? "[music_start]" : "[music_restart]";
@@ -146,7 +153,7 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.pause();
         if (bed) {
-          if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+          if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
           // AT-2: fade out 400 ms on user Pause.
           console.log("[music_pause]", { sessionId });
           musicPauses++;
@@ -159,7 +166,7 @@ export const audio: AudioSeam = {
         open = false;
         if (current === end) current = null;
         if (watch) clearTimeout(watch);
-        if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+        if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
         sub.remove();
         try {
           list.pause();
