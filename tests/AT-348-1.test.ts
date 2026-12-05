@@ -6,9 +6,10 @@
 // Root cause: create/script, voice, and recording lived at native/app/create/,
 // outside the (tabs) group. A screen pushed on the root Stack covers the tab bar.
 //
-// Fix: move all three files into native/app/(tabs)/create/ and register them
-// as hidden Tabs.Screen entries (href: null) so the Tabs navigator renders the
-// tab bar on every Create screen. Back still works via headerShown: true.
+// Fix: all three files live in native/app/(tabs)/create/, in a stack inside the Create
+// tab (create/_layout.tsx), so the tab bar shows on every Create screen and Back works.
+// History: #352 registered them as hidden tabs (href: null). The tabs navigator redirects
+// a focused hidden tab to the first visible tab, so Create did nothing (#435).
 //
 // AT-1 fails on main: the files live outside (tabs).
 import { describe, it, expect } from "vitest";
@@ -46,27 +47,18 @@ describe("AT-348: Create steps inside the tabs layout", () => {
     expect(existsSync(resolve(root, "native/app/create/recording.tsx"))).toBe(false);
   });
 
-  // AT-3 ── (tabs)/_layout registers the hidden routes with back-arrow support
-  it("AT-3: (tabs)/_layout registers create/script as a hidden tab", () => {
-    const layout = readFileSync(resolve(root, "native/app/(tabs)/_layout.tsx"), "utf8");
-    expect(layout).toContain('name="create/script"');
-  });
+  // AT-3 ── the Create tab's stack registers the three steps with a header (back arrow)
+  for (const step of ["script", "voice", "recording"]) {
+    it(`AT-3: create/_layout registers ${step} on the Create stack`, () => {
+      const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");
+      expect(layout).toContain("<Stack");
+      expect(layout).toContain(`<Stack.Screen name="${step}"`);
+    });
+  }
 
-  it("AT-3: (tabs)/_layout registers create/voice as a hidden tab", () => {
-    const layout = readFileSync(resolve(root, "native/app/(tabs)/_layout.tsx"), "utf8");
-    expect(layout).toContain('name="create/voice"');
-  });
-
-  it("AT-3: (tabs)/_layout registers create/recording as a hidden tab", () => {
-    const layout = readFileSync(resolve(root, "native/app/(tabs)/_layout.tsx"), "utf8");
-    expect(layout).toContain('name="create/recording"');
-  });
-
-  it("AT-3: each create hidden tab has href: null so it does not appear in the tab bar", () => {
-    const layout = readFileSync(resolve(root, "native/app/(tabs)/_layout.tsx"), "utf8");
-    // Count href: null occurrences — player/[id], library/[id], and all three create routes = 5 minimum
-    const count = (layout.match(/href: null/g) ?? []).length;
-    expect(count).toBeGreaterThanOrEqual(5);
+  it("AT-3: a cold-opened Create step gets Create underneath, so Back works", () => {
+    const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");
+    expect(layout).toContain('initialRouteName: "index"');
   });
 
   // AT-4 ── draft state survives navigating away and back

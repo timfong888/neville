@@ -12,19 +12,19 @@ import {
 } from "react-native";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
-import { setBell, useBell } from "../../src/player/bellStore";
-import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
-import { kv } from "../../src/seams/kv";
-import { useLibrary } from "../../src/seams/useLibrary";
-import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
-import { computeDropTarget, ROW_HEIGHT } from "../../src/player/releaseReorder";
-import { Button } from "../../src/ui/Button";
-import { PlayOptions } from "../../src/ui/PlayOptions";
-import { Screen } from "../../src/ui/Screen";
-import { colors, radius, space, type } from "../../src/theme";
-import { LibraryRow } from "../../src/ui/LibraryRow";
+import { setBell, useBell } from "../../../src/player/bellStore";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../../src/player/sessionStore";
+import { kv } from "../../../src/seams/kv";
+import { useLibrary } from "../../../src/seams/useLibrary";
+import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
+import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorder";
+import { Button } from "../../../src/ui/Button";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
+import { Screen } from "../../../src/ui/Screen";
+import { colors, radius, space, type } from "../../../src/theme";
+import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
 

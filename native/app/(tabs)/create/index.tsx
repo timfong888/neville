@@ -3,21 +3,21 @@ import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
-import { refreshAccount, useAccountView } from "../../src/accountStore";
-import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../src/create/session";
-import { loadProfileName, useFirstName } from "../../src/profileNameStore";
-import { VoiceSection } from "../../src/ui/VoiceSection";
-import { PAYWALL_ENABLED } from "../../src/config";
+import { refreshAccount, useAccountView } from "../../../src/accountStore";
+import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
+import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
+import { VoiceSection } from "../../../src/ui/VoiceSection";
+import { PAYWALL_ENABLED } from "../../../src/config";
 import { shouldShowPaywall } from "@/lib/paywall";
-import { fetchCredits, refreshCredits, useCredits } from "../../src/creditsStore";
-import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
-import { PaywallSheet } from "../../src/paywall/PaywallSheet";
-import { isActive } from "../../src/player/nowPlaying";
-import { useNowPlaying } from "../../src/player/nowPlayingStore";
-import { colors } from "../../src/theme";
-import { Button, Gate, s } from "../../src/create/ui";
-import { PlaybackBar } from "../../src/ui/PlaybackBar";
-import { Screen } from "../../src/ui/Screen";
+import { fetchCredits, refreshCredits, useCredits } from "../../../src/creditsStore";
+import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
+import { isActive } from "../../../src/player/nowPlaying";
+import { useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { colors } from "../../../src/theme";
+import { Button, Gate, s } from "../../../src/create/ui";
+import { PlaybackBar } from "../../../src/ui/PlaybackBar";
+import { Screen } from "../../../src/ui/Screen";
 
 // Create, step 1: the wish. One tap makes the script and the recording (step 2 shows progress).
 export default function Wish() {
