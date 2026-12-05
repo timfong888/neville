@@ -165,6 +165,11 @@ const engine: MusicEngine = {
         fadeGen++;
         try { cur.volume = 0; cur.play(); } catch {}
         rampSteps(cur, 0, targetVolume, fadeSec);
+        // Restart the crossfade scheduler if fadePause cancelled it during an active crossfade.
+        if (!crossfadeTimer && !next) {
+          const d = cur.duration;
+          if (Number.isFinite(d) && d > 0) scheduleCrossfade(d);
+        }
       },
     };
   },
