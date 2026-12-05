@@ -1,8 +1,10 @@
-// N516 regression: in expo-router v3, href:null on a Tabs.Screen becomes
-// hidden:true. When navigation targets a hidden tab, useVisibleTabsWithRedirect
-// fires a TabActions.replace to the first *visible* tab (Create). The fix moves
-// library/[id] out of (tabs) and into the root Stack navigator, matching the
-// original design intent in _layout.tsx: "Player and Library detail push on top."
+// N516 regression: navigating to library/[id] triggers useVisibleTabsWithRedirect
+// because the route name conflicts with the visible `library` tab — expo-router
+// resolves the `library` segment to that tab, then cannot match `[id]` as a
+// sub-route and redirects to the first visible tab (Create). Other href:null
+// hidden tabs (player/[id], create/*) have no such naming conflict and are
+// unaffected. The fix: move library/[id] to the root Stack navigator, matching
+// the original design intent in _layout.tsx: "Player and Library detail push on top."
 //
 // Two user flows are broken on main:
 //   1. Library tab → tap a row → router.navigate('/library/:id') → redirect to Create
@@ -22,8 +24,8 @@ describe("N516: library/[id] must be a Stack screen, not a hidden Tab", () => {
     // On main: (tabs)/library/[id].tsx exists → hidden tab → redirect to Create.
     expect(
       existsSync(resolve(APP_DIR, "(tabs)/library/[id].tsx")),
-      "library/[id].tsx must NOT be inside (tabs) — expo-router v3 maps href:null to " +
-        "hidden:true, and useVisibleTabsWithRedirect redirects any hidden focused tab " +
+      "library/[id].tsx must NOT be inside (tabs) — the route name conflicts with the " +
+        "visible library tab; expo-router's useVisibleTabsWithRedirect then redirects " +
         "to the first visible tab (Create), so the recording screen never appears",
     ).toBe(false);
 
@@ -47,15 +49,16 @@ describe("N516: library/[id] must be a Stack screen, not a hidden Tab", () => {
     const tabsLayout = readFileSync(resolve(APP_DIR, "(tabs)/_layout.tsx"), "utf-8");
     expect(
       tabsLayout.includes('name="library/[id]"'),
-      "(tabs)/_layout.tsx must not declare library/[id] as a Tabs.Screen — that is " +
-        "the root cause of the redirect-to-Create bug",
+      "(tabs)/_layout.tsx must not declare library/[id] as a Tabs.Screen — the route " +
+        "name conflicts with the visible library tab, causing the redirect-to-Create bug",
     ).toBe(false);
   });
 });
 
 // Create flow: open Create → record or submit → save → land on Recording screen.
 // recording.tsx calls router.navigate(`/library/${c.savedId}`) on save (line ~138).
-// That route must be in the root Stack; a hidden tab triggers the same redirect-to-Create bug.
+// That route must be in the root Stack; routing through the tabs navigator triggers
+// the same library-route-conflict redirect-to-Create bug.
 describe("N516: Create flow — save must land on Recording screen", () => {
   it("Create tab is accessible (not href:null in tabs layout)", () => {
     const tabsLayout = readFileSync(resolve(APP_DIR, "(tabs)/_layout.tsx"), "utf-8");
@@ -87,7 +90,7 @@ describe("N516: Create flow — save must land on Recording screen", () => {
     expect(
       existsSync(resolve(APP_DIR, "(tabs)/library/[id].tsx")),
       "library/[id].tsx must NOT be inside (tabs) — the Create save also navigates here, " +
-        "so a hidden tab triggers the same useVisibleTabsWithRedirect redirect to Create",
+        "so the same library-route-conflict triggers the useVisibleTabsWithRedirect redirect",
     ).toBe(false);
 
     expect(

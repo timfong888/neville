@@ -10,11 +10,13 @@
 // (href: null). The Tabs navigator renders the tab bar for every child screen.
 // The back arrow comes from headerShown: true on that hidden Tabs.Screen entry.
 //
-// N516 exception for library/[id]: expo-router v3 changed href:null → hidden:true.
-// A hidden tab triggers useVisibleTabsWithRedirect, which replaces focus with the
-// first visible tab (Create), so the recording screen never appears. library/[id]
-// must stay in the root Stack (a Stack push does not trigger that redirect).
-// The root Stack's own back arrow handles navigation back to the Library list.
+// N516 exception for library/[id]: the route name `library/[id]` conflicts with the
+// visible `library` tab — expo-router resolves the `library` segment to that tab,
+// then fails to match `[id]` as a sub-route, triggering useVisibleTabsWithRedirect
+// and redirecting to Create. Other href:null hidden tabs (player/[id], create/*)
+// have no naming conflict with a visible tab and are therefore unaffected.
+// The fix: library/[id] moves to the root Stack; a Stack push avoids the redirect.
+// The root Stack's back arrow returns to the Library list.
 //
 // AT-1 fails on main: the files live outside (tabs) so the tab bar is absent.
 import { describe, it, expect } from "vitest";
@@ -31,10 +33,10 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
     expect(existsSync(resolve(root, "native/app/(tabs)/player/[id].tsx"))).toBe(true);
   });
 
-  // N516: library/[id] must NOT be inside (tabs) — expo-router v3 maps href:null to hidden:true,
-  // which triggers useVisibleTabsWithRedirect → redirects to the first visible tab (Create).
-  // It lives in the root Stack instead, where a Stack push does not trigger that redirect.
-  it("N516: library/[id] must NOT live inside (tabs) (expo-router v3 hidden-tab redirect bug)", () => {
+  // N516: library/[id] must NOT be inside (tabs) — the route name conflicts with the visible
+  // `library` tab, triggering useVisibleTabsWithRedirect and redirecting to Create.
+  // It lives in the root Stack instead, where a Stack push avoids that redirect.
+  it("N516: library/[id] must NOT live inside (tabs) (route name conflict with library tab)", () => {
     expect(existsSync(resolve(root, "native/app/(tabs)/library/[id].tsx"))).toBe(false);
   });
 
@@ -43,7 +45,7 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
   });
 
   // N516: library/[id] IS in the root Stack — a Stack push shows the screen without
-  // the hidden-tab redirect that caused the route to bounce back to Create.
+  // the route-conflict redirect that caused the route to bounce back to Create.
   it("N516: library/[id] lives in the root Stack (app/library/[id].tsx)", () => {
     expect(existsSync(resolve(root, "native/app/library/[id].tsx"))).toBe(true);
   });
