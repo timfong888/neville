@@ -13,8 +13,8 @@ export type MusicHandle = {
   pause(): void;
   setVolume(v: number): void;
   remove(): void;
-  /** Fade volume to 0 over `durationSec` s, then remove. */
-  fade?(durationSec: number): void;
+  /** Fade volume to 0 over `durationSec` s, then remove. `done` fires once the engine removes the handle. */
+  fade?(durationSec: number, done?: () => void): void;
   /** Fade volume to 0 over `fadeSec` s, then pause (keeping the player alive). */
   fadePause?(fadeSec: number): void;
   /** Set volume to 0, play, then fade volume to `targetVolume` over `fadeSec` s. */
@@ -107,6 +107,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
         () => {
           if (mine !== token) return;
           loading = null;
+          hasSession = false;
+          shouldPlay = false;
           publish();
         },
       );
@@ -211,13 +213,11 @@ export function makeMusicPlayer(engine: MusicEngine) {
       if (!h) return;
       if (h.fade) {
         fading = h;
-        h.fade(fadeSec);
-        // Schedule clean-up slightly after the fade completes.
-        setTimeout(() => {
+        h.fade(fadeSec, () => {
           if (mine !== token) return; // cancelled by start() or a new stop()
           fading = null;
           publish();
-        }, (fadeSec + 0.5) * 1000);
+        });
       } else {
         drop(h);
       }

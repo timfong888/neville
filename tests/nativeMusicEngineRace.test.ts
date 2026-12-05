@@ -104,3 +104,73 @@ describe("rampSteps cancellation — issue 509 PR2 regression", () => {
     expect(p.pause).not.toHaveBeenCalled(); // FAILS without cancelRamp fix
   });
 });
+
+// ── Issue 509 P1: fading handle cleared when engine completes (issue 509 P1) ──
+// ── Issue 509 P1: crossfade next handle stopped on fadePause/fade ─────────────
+describe("fading and crossfade fixes — issue 509 P1 regressions", () => {
+  // ── Regression test for issue 509 P1 (fading cleanup) ────────────────────────
+  // stop(1) → wait past fade completion → start() must load a fresh player.
+  // Before the fix: fading was cleared by a cleanup timer at fadeSec+0.5 s (1500 ms);
+  // between ~1100 ms (fade done, cur.remove() called) and 1500 ms, start() would call
+  // fadeResume() on the already-removed handle — music stuck silent.
+  // After the fix: the done callback clears fading immediately when rampSteps completes,
+  // so start() after 1200 ms finds fading=null and loads a fresh player.
+  it("FAILS without fix: stop(1) → wait past fade → start() loads a fresh player (issue 509 P1)", async () => {
+    const p = await startPlayer();
+    const countBefore = created.length;
+
+    musicPlayer.stop(1); // rampSteps schedules done at ~1100 ms
+
+    // Advance past the rampSteps done (~1100 ms) but before the old cleanup timer (1500 ms).
+    await vi.advanceTimersByTimeAsync(1200);
+
+    // fading must be cleared (done callback fired); start() must load a new player.
+    musicPlayer.start(2);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0); // let async load() promise resolve
+
+    expect(created.length).toBeGreaterThan(countBefore); // new player created
+    expect(musicPlayer.view().active).toBe(true);
+    expect(p.remove).toHaveBeenCalled(); // old player was removed by the fade
+  });
+
+  // ── Regression test for crossfade-in-progress fadePause ──────────────────────
+  // fadePause while a crossfade is active must stop next from playing.
+  // Before the fix: fadePause only faded cur; next kept playing at rising volume.
+  it("FAILS without fix: fadePause during crossfade — next player is stopped (issue 509 P1)", async () => {
+    const p = await startPlayer();
+
+    // Set currentTime near end to trigger the crossfade scheduler poll.
+    // duration=60, CROSSFADE_SEC=6; set currentTime=56 → remaining=4 ≤ 6.
+    p.currentTime = 56;
+    await vi.advanceTimersByTimeAsync(500); // past the 500 ms poll interval
+
+    // A second player (next) should have been created by doCrossfade.
+    expect(created.length).toBe(2);
+    const nextP = created[1];
+    expect(nextP.play).toHaveBeenCalled();
+
+    // fadePause must cancel the crossfade and stop next.
+    musicPlayer.pause();
+    expect(nextP.pause).toHaveBeenCalled();
+    expect(nextP.remove).toHaveBeenCalled();
+  });
+
+  // ── Regression test for crossfade-in-progress fade (stop) ────────────────────
+  // fade (stop) while a crossfade is active must remove next.
+  // Before the fix: fade only faded cur; next kept playing.
+  it("FAILS without fix: fade (stop) during crossfade — next player is removed (issue 509 P1)", async () => {
+    const p = await startPlayer();
+
+    p.currentTime = 56;
+    await vi.advanceTimersByTimeAsync(500); // trigger crossfade
+
+    expect(created.length).toBe(2);
+    const nextP = created[1];
+
+    musicPlayer.stop(1); // calls fade(1, done)
+
+    expect(nextP.remove).toHaveBeenCalled(); // next removed immediately
+    void p; // p.remove() is called by rampSteps done, not synchronously
+  });
+});

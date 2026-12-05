@@ -301,7 +301,7 @@ describe("AT-1: music is owned by nowPlaying, not driven by voice events (issue 
     await flush();
     await r.finish(0);
     np.stop();
-    expect(r.made[0].fade).toHaveBeenCalledWith(1);
+    expect(r.made[0].fade).toHaveBeenCalledWith(1, expect.any(Function));
     expect(mp.view().active).toBe(false);
   });
 
@@ -315,7 +315,7 @@ describe("AT-1: music is owned by nowPlaying, not driven by voice events (issue 
     await flush();
     await r.finish(0);
     f.emit({ playing: false, ended: true }); // natural end
-    expect(r.made[0].fade).toHaveBeenCalledWith(5);
+    expect(r.made[0].fade).toHaveBeenCalledWith(5, expect.any(Function));
   });
 
   it("nowPlaying.pause() fades music 0.4 s", async () => {

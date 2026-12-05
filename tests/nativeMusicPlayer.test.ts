@@ -149,7 +149,7 @@ describe("start / pause / resume / stop — new API (#184, issue 509 PR2)", () =
     p.start(0);
     await r.finish(0);
     p.stop(1);
-    expect(r.made[0].fade).toHaveBeenCalledWith(1);
+    expect(r.made[0].fade).toHaveBeenCalledWith(1, expect.any(Function));
     expect(r.made[0].remove).not.toHaveBeenCalled();
     expect(p.view().active).toBe(false);
   });
@@ -161,7 +161,7 @@ describe("start / pause / resume / stop — new API (#184, issue 509 PR2)", () =
     p.start(0);
     await r.finish(0);
     p.stop(5);
-    expect(r.made[0].fade).toHaveBeenCalledWith(5);
+    expect(r.made[0].fade).toHaveBeenCalledWith(5, expect.any(Function));
   });
 
   // ── Regression test 4 (issue 509 PR2): stop → start within fadeSec cancels the fade.
@@ -174,7 +174,7 @@ describe("start / pause / resume / stop — new API (#184, issue 509 PR2)", () =
     p.start(0);
     await r.finish(0);
     p.stop(1);
-    expect(r.made[0].fade).toHaveBeenCalledWith(1);
+    expect(r.made[0].fade).toHaveBeenCalledWith(1, expect.any(Function));
 
     // start() within the fade window cancels the fade and ramps back up.
     p.start(2);
@@ -274,6 +274,25 @@ describe("start / pause / resume / stop — new API (#184, issue 509 PR2)", () =
     p.start(0);
     await r.finish(1);
     expect(p.view().choice).toBe("rise");
+    expect(r.alive()).toHaveLength(1);
+  });
+
+  // ── Regression test: failed load → start() retries the same target (issue 509 P1).
+  // Before the fix: rejection left hasSession=true, so start() took the no-op branch
+  // and never retried the load — music stayed silent for the rest of the session.
+  it("FAILS without fix: failed load → start() on same target retries the load", async () => {
+    const r = rig();
+    const p = makeMusicPlayer(r.engine);
+    p.setTarget(A);
+    p.start(0);
+    r.waiting[0].fail(); // first load fails
+    await flush();
+    expect(p.view().active).toBe(false);
+
+    // start() on the same target must retry (not take the hasSession no-op branch).
+    p.start(0);
+    await r.finish(1);
+    expect(p.view().choice).toBe("night-tide");
     expect(r.alive()).toHaveLength(1);
   });
 
