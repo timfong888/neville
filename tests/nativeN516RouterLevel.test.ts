@@ -1,14 +1,22 @@
 // RT-6: Router-level regression for N516.
-// Three entry points must call router.navigate (not router.push) for /library/:id.
-// router.push fires a PUSH action; tab navigators ignore PUSH and fall through to Create.
-// router.navigate fires NAVIGATE which tab navigators handle correctly.
+// Four-part proof that the fix is complete:
 //
-// Also includes a routing-config assertion: /library/m1 must resolve to library/[id],
-// not to create or create/recording.
+//   RT-6a (route config):   getStateFromPath('/library/m1') resolves to library/[id], not create.
+//   RT-6b (PlaybackBar):    tapping the mini player calls router.navigate('/library/m1'), not push.
+//   RT-6c (save flow):      tapping Keep calls router.navigate('/library/m1'), not push.
+//   RT-6d (TabRouter):      TabRouter.getStateForAction with NAVIGATE focuses library/[id], not create.
+//
+// Together these cover the two independent failure modes of the original N516 bug:
+//   1. Wrong route — the path /library/m1 no longer resolves to the Create screen (RT-6a + RT-6d).
+//   2. Wrong action — the entry points no longer fire router.push (RT-6b/RT-6c).
+//
+// RT-6d uses the real (un-mocked) TabRouter from native/node_modules to validate the
+// Tab-level state transition directly, without requiring a full component mount.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
+import { createRequire } from "node:module";
 
 // ── Shared router spies ────────────────────────────────────────────────────────
 const { mockNavigate, mockPush, mockBack, mockDismissTo } = vi.hoisted(() => ({
@@ -20,9 +28,10 @@ const { mockNavigate, mockPush, mockBack, mockDismissTo } = vi.hoisted(() => ({
 
 // expo-router from native/app and native/src resolves to native/node_modules/expo-router.
 // Mocking by package name would hit the root node_modules (a different module); we must
-// target the resolved absolute path so the mock applies to all native imports.
+// target the resolved path so the mock applies to all native imports.
+// Use a repo-relative path so this works in any checkout (CI, review sandboxes, etc.)
 vi.mock(
-  "/home/user/workspace/neville/native/node_modules/expo-router/build/index.js",
+  "../native/node_modules/expo-router/build/index.js",
   () => ({
     useRouter: () => ({
       navigate: mockNavigate,
@@ -301,10 +310,13 @@ import RecordingScreen from "@/native/app/(tabs)/create/recording";
 describe("RT-6a: Routing config", () => {
   it("/library/m1 resolves to library/[id], not create", () => {
     // Load the route config builder from native expo-router (no react-native dep).
+    // createRequire(import.meta.url) resolves paths relative to this test file,
+    // so this works in any checkout without hard-coded machine paths.
+    const nativeRequire = createRequire(import.meta.url);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getMockConfig } = require("/home/user/workspace/neville/native/node_modules/expo-router/build/testing-library/mock-config.js");
+    const { getMockConfig } = nativeRequire("../native/node_modules/expo-router/build/testing-library/mock-config.js");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getStateFromPath } = require("/home/user/workspace/neville/native/node_modules/expo-router/build/fork/getStateFromPath.js");
+    const { getStateFromPath } = nativeRequire("../native/node_modules/expo-router/build/fork/getStateFromPath.js");
 
     const routeConfig = getMockConfig({
       "./_layout.tsx": { default: () => null },
@@ -419,5 +431,53 @@ describe("RT-6c: Save flow — tapping Keep navigates to Recording screen", () =
 
     expect(mockNavigate).toHaveBeenCalledWith("/library/m1");
     expect(mockPush).not.toHaveBeenCalledWith("/library/m1");
+  });
+});
+
+// ── RT-6d: TabRouter — NAVIGATE action targets library/[id], not create ───────
+// This test uses the real (un-mocked) TabRouter from native/node_modules to prove
+// that a NAVIGATE action to library/[id] focuses that route in the Tabs navigator.
+// Combined with RT-6a (route config) and RT-6b/RT-6c (action type), this gives
+// full proof that /library/m1 navigation lands on the library detail screen.
+describe("RT-6d: TabRouter — NAVIGATE to library/[id] is handled, not falling through to create", () => {
+  it("TabRouter focuses library/[id] after NAVIGATE action to /library/m1", () => {
+    const nativeRequire = createRequire(import.meta.url);
+    const { TabRouter } = nativeRequire(
+      "../native/node_modules/expo-router/build/react-navigation/routers/TabRouter.js",
+    );
+
+    const tabRouter = TabRouter({ backBehavior: "history", initialRouteName: "library" });
+
+    // Minimal initial Tab state mirroring the (tabs) layout route names.
+    const emptyState = {
+      key: "tab-root",
+      index: 0,
+      routes: [],
+      routeNames: ["library", "library/[id]", "create", "create/recording"],
+      history: [],
+      stale: false,
+      type: "tab",
+    };
+    const initialState = tabRouter.getStateForDeclaredRoutes(emptyState, [
+      "library",
+      "library/[id]",
+      "create",
+      "create/recording",
+    ]);
+
+    // NAVIGATE action — what router.navigate('/library/m1') produces after path resolution.
+    // RT-6a proves that '/library/m1' resolves to route name 'library/[id]'; here we
+    // confirm the Tab router handles the resulting action and focuses the right route.
+    const action = {
+      type: "NAVIGATE",
+      payload: { name: "library/[id]", params: { id: "m1" }, path: "/library/m1" },
+    };
+
+    const result = tabRouter.getStateForAction(initialState, action, { routeGetIdList: {} });
+    const nextState = (result as { state?: typeof initialState }).state ?? result as typeof initialState;
+
+    expect(nextState.routes[nextState.index].name).toBe("library/[id]");
+    expect(nextState.routes[nextState.index].name).not.toBe("create/recording");
+    expect(nextState.routes[nextState.index].name).not.toBe("create");
   });
 });

@@ -18,8 +18,9 @@ const { mockNavigate, mockPush } = vi.hoisted(() => ({
 
 // expo-router from library.tsx resolves to the native package, not the root one.
 // vi.mock("expo-router") would mock the root version; we must target the resolved path.
+// Use a repo-relative path so this works in any checkout (CI, review sandboxes, etc.)
 vi.mock(
-  "/home/user/workspace/neville/native/node_modules/expo-router/build/index.js",
+  "../native/node_modules/expo-router/build/index.js",
   () => ({
     useRouter: () => ({ navigate: mockNavigate, push: mockPush }),
     useFocusEffect: (_fn: unknown) => {},
