@@ -20,10 +20,12 @@ export type NowPlayingState = {
   note: string;
   /** How far through the current clip, 0–1. 0 when idle. */
   progress: number;
+  /** The id of the Library item that is currently audible. Single source of truth for highlight and bar. */
+  itemId: string;
 };
-const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0 };
+const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" };
 
-export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number } };
+export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number; itemId: string } };
 /** What to play. `title` is the lock screen's; `at` gives the title and place shown for a position. */
 export type PlayJob = { id: string; title: string; route: string; empty: string; prepare(): Promise<Prepared | null> };
 
@@ -39,12 +41,16 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   // Counts starts and stops, so a report from a session that was replaced or stopped is ignored.
   let run = 0;
   let wrapPending: ReturnType<typeof setTimeout> | null = null;
+  // The Prepared from the session that is currently playing. Used by atIndex() so callers can
+  // look up prev/next items without touching the prefetch queue (which has a different snapshot).
+  let currentPrepared: Prepared | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
     session = null;
+    currentPrepared = null;
     state = IDLE;
     set(patch);
   };
@@ -118,6 +124,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           },
         });
         session = s;
+        currentPrepared = p;
         set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
         s.play();
         if (p.music) mc?.start(2);
@@ -142,5 +149,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     },
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
     stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
+    /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
+     *  queue — always reflects what is audible right now. Returns null when nothing is playing. */
+    atIndex: (i: number) => currentPrepared?.at(Math.max(0, i)) ?? null,
   };
 }

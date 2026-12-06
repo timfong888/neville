@@ -156,8 +156,8 @@ export default function LibraryDetail() {
 
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
-  // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
-  const playlistActive = inPlaylist && playAll.idAtClipIndex(np.index) === m.id && (np.status === "playing" || np.status === "stopped-mid");
+  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
+  const playlistActive = inPlaylist && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
   const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
@@ -184,7 +184,9 @@ export default function LibraryDetail() {
   // Queue strip data for playlist context (AT-3).
   const queuePos = inPlaylist ? np.position : null;
   const queueTotal = inPlaylist ? np.total : null;
-  const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
+  // Look up next item from the playing session's own Prepared — never from the prefetch queue.
+  const nextAt = inPlaylist ? nowPlaying.atIndex(np.index + 2) : null;
+  const hasNextItem = inPlaylist && (np.loop || (queuePos !== null && queueTotal !== null && queuePos < queueTotal));
 
   // ─── Playback helpers ──────────────────────────────────────────────────────
 
@@ -217,7 +219,7 @@ export default function LibraryDetail() {
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
         const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
       },
     });
   };
@@ -225,8 +227,8 @@ export default function LibraryDetail() {
   // jobFrom(id) starts the queue from the item AFTER id; pass m.id to land on the next item.
   const skipToNext = () => { void nowPlaying.play(playAll.jobFrom(m.id)); };
   const skipToPrev = () => {
-    // Start from the item two positions back so jobFrom lands on the item immediately before this one.
-    const twoBeforeId = np.index >= 4 ? (playAll.idAtClipIndex(np.index - 4) ?? null) : null;
+    // Look up two items back in the playing session's own queue (not the prefetch snapshot).
+    const twoBeforeId = np.index >= 4 ? (nowPlaying.atIndex(np.index - 4)?.itemId ?? null) : null;
     void nowPlaying.play(playAll.jobFrom(twoBeforeId));
   };
 
@@ -317,7 +319,7 @@ export default function LibraryDetail() {
                 <Text style={s.chipText}>⏮</Text>
               </Pressable>
               <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
-              <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+              <Pressable style={[s.skipBtn, !hasNextItem && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!hasNextItem} onPress={skipToNext}>
                 <Text style={s.chipText}>⏭</Text>
               </Pressable>
             </View>
@@ -402,7 +404,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemId}</Text></> : null}
+            {nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
           </View>
         ) : null}
 
