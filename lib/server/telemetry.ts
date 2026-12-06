@@ -10,11 +10,24 @@ export type SafeProps = {
   chunkIndex?: number;
   status?: number;
   elapsedMs?: number;
+  audioElapsedMs?: number;
   requestId?: string;
   build?: string;
   attempt_id?: string;
   step?: string;
   try?: number;
+  /** Estimated voice/speech cost in USD. */
+  estUsd?: number | null;
+  /** Characters synthesized (upper-bound billing estimate). */
+  chars?: number;
+  /** Intended recording duration in minutes. */
+  durationMinutes?: number;
+  /** Output audio file size in bytes. */
+  audioBytes?: number;
+  /** Number of script lines. */
+  lines?: number;
+  /** Whether audio was stored out-of-band rather than inlined in the response. */
+  stored?: boolean;
 };
 
 // Dedup: skip if the same attempt+step+try+event was already sent in this process instance.
