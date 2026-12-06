@@ -1,8 +1,9 @@
 import { type ReactNode, useContext } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { colors, space, type } from "../theme";
+import { colors, gradients, space, type } from "../theme";
 
 /**
  * The page frame every screen uses: safe area, scroll, one column capped for wide browsers.
@@ -25,22 +26,24 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
   // must be added back. It is 0 on the tabs, which show no header.
   const header = useContext(HeaderHeightContext) ?? 0;
   return (
-    <KeyboardAvoidingView style={s.safe} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
-      <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
-        {hero ? <View style={s.heroWrap}>{hero}</View> : null}
-        {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
-        <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
-          <View style={s.col}>
-            {title ? <Text accessibilityRole="header" style={type.h1}>{title}</Text> : null}
-            {children}
-          </View>
-        </ScrollView>
-        {footer ? (
-          <View style={s.footer}>
-            <View style={s.col}>{footer}</View>
-          </View>
-        ) : null}
-      </SafeAreaView>
+    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
+      <LinearGradient colors={gradients.background} style={s.flex}>
+        <SafeAreaView style={s.flex} edges={["top", "left", "right"]}>
+          {hero ? <View style={s.heroWrap}>{hero}</View> : null}
+          {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
+          <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
+            <View style={s.col}>
+              {title ? <Text accessibilityRole="header" style={type.h1}>{title}</Text> : null}
+              {children}
+            </View>
+          </ScrollView>
+          {footer ? (
+            <View style={s.footer}>
+              <View style={s.col}>{footer}</View>
+            </View>
+          ) : null}
+        </SafeAreaView>
+      </LinearGradient>
     </KeyboardAvoidingView>
   );
 }
@@ -55,9 +58,9 @@ export function Placeholder({ title, note }: { title: string; note: string }) {
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  heroWrap: { borderBottomWidth: 1, borderBottomColor: colors.line, backgroundColor: colors.card },
+  flex: { flex: 1 },
+  heroWrap: { borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.nightRaised },
   page: { flexGrow: 1, padding: space.xl },
-  footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.bg },
+  footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.night },
   col: { width: "100%", maxWidth: 640, alignSelf: "center", gap: space.lg },
 });
