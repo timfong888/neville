@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { currentUser, readAudio } from "@/lib/server/accounts";
+import { currentUser, purgeAudio, readAudio } from "@/lib/server/accounts";
 import { paywallEnabled } from "@/lib/credits";
+import { waitUntil } from "@vercel/functions";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +32,17 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
+  // Buffer the full audio before returning so the blob can be safely deleted
+  // after the response is sent. These blobs are single-use temporary delivery;
+  // purgeAudio clears both the blob and its tombstone record.
+  const buffer = await new Response(stream).arrayBuffer();
+
+  // Schedule deletion after the response is sent. waitUntil keeps the function
+  // alive past the return so the cleanup is not cut short on the Vercel edge.
+  waitUntil(purgeAudio([key]).catch(() => {}));
+
   const mime = key.endsWith(".mp3") ? "audio/mpeg" : "audio/wav";
-  return new Response(stream, {
+  return new Response(buffer, {
     headers: {
       "Content-Type": mime,
       "Cache-Control": "private, no-store",
