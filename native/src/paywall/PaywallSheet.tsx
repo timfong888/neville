@@ -60,6 +60,24 @@ export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: 
 
   const busy = buying !== null || restoring;
 
+  if (purchaseClient.platform === "web") {
+    return (
+      <Modal transparent animationType="slide" onRequestClose={onClose}>
+        <View style={s.overlay}>
+          <View style={s.sheet}>
+            <Text style={s.title}>Get recordings in the iOS app</Text>
+            <Text style={s.webMessage}>
+              Recordings are purchased in the Neville iOS app. Open the app on your iPhone to buy recordings — they will appear here automatically.
+            </Text>
+            <Pressable style={s.cancel} onPress={onClose} accessibilityRole="button">
+              <Text style={s.cancelText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
+
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
@@ -76,12 +94,12 @@ export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: 
                 onPress={() => void handlePurchase(pack.id)}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel={`${packLabel(pack.id)}: ${pack.credits} credits for ${displayPrice}${best ? ", best value" : ""}`}
+                accessibilityLabel={`${packLabel(pack.id)}: ${pack.credits} recordings for ${displayPrice}${best ? ", best value" : ""}`}
               >
                 <View style={s.packRow}>
                   <View>
                     <Text style={s.packName}>{packLabel(pack.id)}</Text>
-                    <Text style={s.packDetail}>{pack.credits} credits · {displayPrice}</Text>
+                    <Text style={s.packDetail}>{pack.credits} recordings · {displayPrice}</Text>
                   </View>
                   <View style={s.packRight}>
                     {best ? <Text style={s.badge}>Best value</Text> : null}
@@ -164,6 +182,12 @@ const s = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
     overflow: "hidden",
+  },
+  webMessage: {
+    ...T.body,
+    color: colors.muted,
+    textAlign: "center",
+    paddingVertical: space.sm,
   },
   error: {
     color: colors.warn,

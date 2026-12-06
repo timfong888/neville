@@ -34,8 +34,9 @@ export type Charged = {
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
-/** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
-export async function charge(who: Who, action: Action): Promise<Charged | { response: Response }> {
+/** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402.
+ *  When `attemptId` is provided, a retry with the same id returns the original charged state without charging again. */
+export async function charge(who: Who, action: Action, attemptId?: string): Promise<Charged | { response: Response }> {
   if (!who.enabled || !who.user) return nothing; // paywall off, or signed out where sign-in is not required
   const user = who.user;
   const c = { cost: costOf(action), route: `/api/${action}`, action };
@@ -49,7 +50,7 @@ export async function charge(who: Who, action: Action): Promise<Charged | { resp
       // Heal first: a spend of this account's that a killed function left behind is refunded before the balance is read.
       await reconcileUnfulfilledSpends(db, { userId: user.id });
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
-      return spendCredit(db, user.id, c);
+      return spendCredit(db, user.id, c, attemptId);
     });
     if (!out.ok) {
       return {

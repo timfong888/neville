@@ -23,6 +23,7 @@ async function requireSignedInCustomer(): Promise<void> {
 }
 
 export const purchaseClient: PurchaseClient = {
+  platform: "ios",
   async purchase(productId: string): Promise<PurchaseResult> {
     await requireSignedInCustomer();
     const products = await Purchases.getProducts([productId]);

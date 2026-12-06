@@ -29,15 +29,32 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 /** What a spend, refund or tester row paid for. */
 export type Charge = { cost: number; route: string; action: string };
 
-/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction. */
-export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
+ *  When `attemptId` is given, a retry with the same id returns the original result without charging again. */
+export async function spendCredit(
+  db: Db,
+  userId: string,
+  c: Charge,
+  attemptId?: string,
+): Promise<{ ok: boolean; balance: number; spendId?: string }> {
   await lock(db, userId);
+  if (attemptId) {
+    const sourceId = `spend:${attemptId}`;
+    const { rows: existing } = await db.query(
+      `select id from credit_ledger where source_id = $1`,
+      [sourceId],
+    );
+    if (existing.length) {
+      return { ok: true, balance: await creditBalance(db, userId), spendId: String(existing[0].id) };
+    }
+  }
+  const sourceId = attemptId ? `spend:${attemptId}` : null;
   const { rows } = await db.query(
-    `insert into credit_ledger (user_id, delta, reason, route, action)
-     select $1::text, -($2::int), 'spend', $3::text, $4::text
+    `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
+     select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
       where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
      returning id`,
-    [userId, c.cost, c.route, c.action],
+    [userId, c.cost, c.route, c.action, sourceId],
   );
   return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
 }
