@@ -262,6 +262,37 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
 });
 
 
+// ── AT-10-MIN: duration 10 is rejected before any charge ─────────────────────
+
+describe("AT-10-min: durationMinutes 10 is rejected with 422 (unavailable, no charge)", () => {
+  function req10() {
+    return new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({
+        parentId: "parent-uuid-1",
+        want: "wake up refreshed every morning",
+        focus: "I am a natural early riser",
+        name: "Tim",
+        durationMinutes: 10,
+      }),
+    });
+  }
+
+  it("returns 422 with code duration_unavailable", async () => {
+    const res = await POST(req10());
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { code: string }).code).toBe("duration_unavailable");
+  });
+
+  it("does not charge or refund when duration is 10", async () => {
+    writeVizResult = SCRIPT;
+    await POST(req10());
+    expect(refundCalls).toBe(0);
+    expect(fulfilCalls).toBe(0);
+  });
+});
+
 // ── AT-5: audio over the response cap is stored and named, not sent ──────────
 
 describe("AT-5: audio over the response cap is stored, and the reply says where (issue #540)", () => {
