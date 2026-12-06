@@ -4,8 +4,11 @@
 # Build: cd native && expo export --platform ios
 #        # then open build in Simulator before running maestro
 #
+# Requires: Maestro >= 1.37 (runScript with maestro.context.elements)
+# Requires: at least 2 recordings in the library (order assertion needs 2 rows).
+#
 # Covers: press ☰ handle on first row → drag past second row →
-#         release → library order commits to KV store.
+#         release → library order commits to KV store → survives app restart.
 # AT-4 (unit) proves KV is updated; this flow proves the gesture
 # path works end-to-end on a real binary.
 
@@ -23,8 +26,24 @@ appId: pckg.neville
 - assertVisible:
     text: "My manifestations"
 
-# Capture order before drag for visual comparison
+# Capture order before drag for visual comparison and for assertion
 - takeScreenshot: library-before-reorder
+
+# Capture first and second row accessibility labels before drag.
+# LibraryRow exposes accessibilityLabel = recording title.
+# Elements are sorted by their y-coordinate to determine row order.
+- runScript:
+    inline: |
+      var els = maestro.context.elements;
+      var rows = els.filter(function(e) {
+        return e.accessibilityLabel &&
+               e.accessibilityLabel !== "My manifestations" &&
+               e.accessibilityLabel.indexOf("Library") < 0 &&
+               e.accessibilityLabel.indexOf("Create") < 0 &&
+               e.bounds && e.bounds.y > 100;
+      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+      output.firstRowLabel  = rows.length > 0 ? rows[0].accessibilityLabel : "";
+      output.secondRowLabel = rows.length > 1 ? rows[1].accessibilityLabel : "";
 
 # Drag the ☰ handle of the first row down past the second row.
 # The DragHandle sits at the right edge of each row (~90% x).
@@ -40,9 +59,64 @@ appId: pckg.neville
 
 - waitForAnimationToEnd
 
+# Assert the first row changed — proves the drag committed a reorder.
+- runScript:
+    inline: |
+      var els = maestro.context.elements;
+      var rows = els.filter(function(e) {
+        return e.accessibilityLabel &&
+               e.accessibilityLabel !== "My manifestations" &&
+               e.accessibilityLabel.indexOf("Library") < 0 &&
+               e.accessibilityLabel.indexOf("Create") < 0 &&
+               e.bounds && e.bounds.y > 100;
+      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+      var firstAfter = rows.length > 0 ? rows[0].accessibilityLabel : "";
+      var before = maestro.env.firstRowLabel;
+      var expectedFirst = maestro.env.secondRowLabel;
+      if (firstAfter === before) {
+        throw new Error("REORDER ASSERTION FAILED: first row is still '" + firstAfter + "' after drag. The drag did not commit a reorder.");
+      }
+      if (expectedFirst && firstAfter !== expectedFirst) {
+        throw new Error("REORDER ASSERTION FAILED: expected '" + expectedFirst + "' at position 1 after drag, got '" + firstAfter + "'.");
+      }
+    env:
+      firstRowLabel: ${output.firstRowLabel}
+      secondRowLabel: ${output.secondRowLabel}
+
 # Capture order after drag — post this screenshot in the PR as proof
 - takeScreenshot: library-after-reorder
 
 # Assert the screen is still showing (no crash)
 - assertVisible:
     text: "My manifestations"
+
+# --- Persistence assertion: restart the app and verify order is preserved ---
+- stopApp
+- launchApp
+- waitForAnimationToEnd
+- tapOn:
+    text: "Library"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "My manifestations"
+
+# Verify the first row after restart equals the former second row (what was dragged to top).
+- runScript:
+    inline: |
+      var els = maestro.context.elements;
+      var rows = els.filter(function(e) {
+        return e.accessibilityLabel &&
+               e.accessibilityLabel !== "My manifestations" &&
+               e.accessibilityLabel.indexOf("Library") < 0 &&
+               e.accessibilityLabel.indexOf("Create") < 0 &&
+               e.bounds && e.bounds.y > 100;
+      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+      var firstAfterRestart = rows.length > 0 ? rows[0].accessibilityLabel : "";
+      var expectedFirst = maestro.env.secondRowLabel;
+      if (expectedFirst && firstAfterRestart !== expectedFirst) {
+        throw new Error("PERSISTENCE ASSERTION FAILED: after restart, first row is '" + firstAfterRestart + "', expected '" + expectedFirst + "'. Order was not persisted to KV store.");
+      }
+    env:
+      secondRowLabel: ${output.secondRowLabel}
+
+- takeScreenshot: library-after-restart
