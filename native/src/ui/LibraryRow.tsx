@@ -14,9 +14,10 @@ import {
 } from "react-native";
 import type { Manifestation } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { colors, radius, space } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 import { DragHandle as DefaultDragHandle } from "./DragHandle";
-import { lt, coverColor } from "./libraryTokens";
+import { coverColor } from "./libraryTokens";
 
 // AnimatedPressable covers the full padded row surface.
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -54,21 +55,23 @@ function PlayingWave({ paused }: { paused: boolean }) {
     anim.start();
     return () => anim.stop();
   }, [paused, reducedMotion, opacity]);
+  // Bars sit on top of a coloured tile — white works in both dark and light themes.
   return (
     <Animated.View accessible={false} style={[s.waveRow, { opacity }]}>
-      <View style={[s.waveBar, { height: 8 }]} />
-      <View style={[s.waveBar, { height: 14 }]} />
-      <View style={[s.waveBar, { height: 10 }]} />
+      <View style={{ width: 3, height: 8, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.9)" }} />
+      <View style={{ width: 3, height: 14, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.9)" }} />
+      <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.9)" }} />
     </Animated.View>
   );
 }
 
 /** Colour-coded square tile with a monogram initial and optional wave overlay. */
 function CoverTile({ m, isPlaying }: { m: Manifestation; isPlaying: boolean }) {
+  const { colors } = useTheme();
   const bg = coverColor(m.id);
   const initial = (m.title || "N").charAt(0).toUpperCase();
   return (
-    <View style={[s.tile, { backgroundColor: bg }, isPlaying && s.tilePlaying]} testID="cover-tile">
+    <View style={[s.tile, { backgroundColor: bg }, isPlaying && { shadowColor: colors.violet, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 8, elevation: 4 }]} testID="cover-tile">
       <Text style={s.tileInitial} accessible={false}>{initial}</Text>
       {isPlaying && (
         <View style={s.waveOverlay}>
@@ -128,6 +131,7 @@ export function LibraryRow({
   DragHandleComponent = DefaultDragHandle,
   dragHandle,
 }: LibraryRowProps) {
+  const { colors } = useTheme();
   const indexRef = useRef(index);
   const latestDyRef = useRef(0);
   const justDraggedRef = useRef(false);
@@ -163,13 +167,14 @@ export function LibraryRow({
   );
 
   return (
-    <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
+    <View style={[s.rowWrap, isInsertTarget && { borderTopWidth: 2, borderTopColor: colors.violet }]}>
       <AnimatedPressable
         ref={rowRef}
         style={[
           s.row,
-          isPlaying && !isDragged && s.rowPlaying,
-          isDragged && s.rowLifted,
+          { borderColor: colors.border, backgroundColor: colors.nightRaised },
+          isPlaying && !isDragged && { borderColor: colors.violet, borderWidth: 2 },
+          isDragged && { borderColor: colors.violet, opacity: 0.9, elevation: 8, shadowColor: colors.violet, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 10 },
           isDragged ? { transform: [{ translateY: dragOffset }] } : undefined,
         ]}
         onPress={() => { if (justDraggedRef.current) return; onPress(); }}
@@ -194,11 +199,11 @@ export function LibraryRow({
           </View>
           <CoverTile m={m} isPlaying={isPlaying && !isPaused} />
           <View style={s.rowText}>
-            <Text style={s.title} numberOfLines={1}>{displayTitle(m.title)}</Text>
-            <Text style={s.meta} numberOfLines={1}>{itemMeta(m)}</Text>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: "600", lineHeight: 20 }} numberOfLines={1}>{displayTitle(m.title)}</Text>
+            <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 16 }} numberOfLines={1}>{itemMeta(m)}</Text>
           </View>
           {isPlaying && isPaused && (
-            <View style={s.pausedDot} testID="paused-dot" />
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.violet, opacity: 0.7 }} testID="paused-dot" />
           )}
         </View>
       </AnimatedPressable>
@@ -208,64 +213,12 @@ export function LibraryRow({
 
 const s = StyleSheet.create({
   rowWrap: { borderRadius: radius.md },
-  row: {
-    paddingVertical: space.md,
-    paddingHorizontal: space.sm,
-    borderWidth: 1,
-    borderColor: lt.border,
-    borderRadius: radius.md,
-    backgroundColor: lt.nightRaised,
-  },
-  rowPlaying: { borderColor: lt.violet, borderWidth: 2 },
-  rowLifted: {
-    borderColor: lt.violet,
-    opacity: 0.9,
-    elevation: 8,
-    shadowColor: lt.violet,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-  },
-  insertTarget: { borderTopWidth: 2, borderTopColor: lt.violet },
+  row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderRadius: radius.md },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
   handleSlot: { width: 32, alignItems: "center" },
-  tile: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    flexShrink: 0,
-  },
-  tilePlaying: {
-    shadowColor: lt.violet,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  tileInitial: { color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '700' },
-  waveOverlay: {
-    position: "absolute",
-    bottom: 4,
-    left: 0,
-    right: 0,
-    alignItems: "center",
-  },
+  tile: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 },
+  tileInitial: { color: "rgba(255,255,255,0.9)", fontSize: 20, fontWeight: "700" },
+  waveOverlay: { position: "absolute", bottom: 4, left: 0, right: 0, alignItems: "center" },
   waveRow: { flexDirection: "row", alignItems: "flex-end", gap: 2 },
-  waveBar: { width: 3, borderRadius: 2, backgroundColor: lt.text },
   rowText: { flex: 1, gap: 3 },
-  title: { color: lt.text, fontSize: 15, fontWeight: "600", lineHeight: 20 },
-  meta: { color: lt.muted, fontSize: 12, lineHeight: 16 },
-  pausedDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: lt.violet,
-    opacity: 0.7,
-  },
-  // kept for compatibility with old colors references in tests
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
-  dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
 });
