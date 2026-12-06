@@ -13,6 +13,7 @@ import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
+import { randomUUID } from "node:crypto";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
@@ -242,8 +243,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     try {
       const ext = speech.mime === "audio/mpeg" ? "mp3" : "wav";
       // Key includes ownerId so the serving endpoint can verify ownership.
+      // blobId is server-generated (not client-controlled) to prevent path injection.
       const ownerId = session?.id ?? attemptId;
-      const blobKey = `deepen/${ownerId}/${attemptId}.${ext}`;
+      const blobId = randomUUID();
+      const blobKey = `deepen/${ownerId}/${blobId}.${ext}`;
       // Register for lifecycle cleanup before uploading (mandatory — without this
       // record purgeAudio has no way to find and delete the blob on failure).
       await addTombstones(getPool() as unknown as Db, [blobKey], "upload");
@@ -252,9 +255,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         addRandomSuffix: false,
         contentType: speech.mime,
       });
-      // Return a path the client resolves relative to the same origin so both
-      // web (cookies) and native (call() auth headers) authenticate correctly.
-      audioUrl = `${new URL(req.url).origin}/api/deepen/audio?key=${encodeURIComponent(blobKey)}`;
+      // Return a relative path so the client fetches from the same origin.
+      // Relative paths cannot be used for SSRF; web uses fetch(), native uses call().
+      audioUrl = `/api/deepen/audio?key=${encodeURIComponent(blobKey)}`;
     } catch (e) {
       await charged.refund();
       await slot?.release();
