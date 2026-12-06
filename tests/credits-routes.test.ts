@@ -261,6 +261,7 @@ describe("GET /api/credits", () => {
       unlimited: false,
       paywallEnabled: true,
       signInRequired: true,
+      madeCount: 0,
       packs: [
         { id: "first_recording", credits: 1, price: "$2.99" },
         { id: "pack5", credits: 5, price: "$9.99" },

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { CREDITS, availablePacks, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { creditBalance, ensureFreeCredit, hasFirstRecording, reconcileUnfulfilledSpends } from "@/lib/server/creditsDb";
+import { countMade, creditBalance, ensureFreeCredit, hasFirstRecording, reconcileUnfulfilledSpends } from "@/lib/server/creditsDb";
 import { dbConfigured, withTx } from "@/lib/server/db";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +16,15 @@ export async function GET(req: Request) {
   const user = await currentUser(req);
   if (!user) return NextResponse.json({ code: "sign_in_required", error: "Sign in first." }, { status: 401 });
   try {
-    const { balance, firstRecording } = await withTx(async (db) => {
+    const { balance, firstRecording, madeCount } = await withTx(async (db) => {
       // A spend of this account's that a killed function left behind comes back here, so the balance shown is right.
       await reconcileUnfulfilledSpends(db, { userId: user.id });
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
-      return { balance: await creditBalance(db, user.id), firstRecording: await hasFirstRecording(db, user.id) };
+      return {
+        balance: await creditBalance(db, user.id),
+        firstRecording: await hasFirstRecording(db, user.id),
+        madeCount: await countMade(db, user.id),
+      };
     });
     return NextResponse.json(
       {
@@ -29,6 +33,7 @@ export async function GET(req: Request) {
         paywallEnabled: paywallEnabled(),
         signInRequired: CREDITS.signInRequired,
         packs: availablePacks(firstRecording),
+        madeCount,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

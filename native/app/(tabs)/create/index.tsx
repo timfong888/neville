@@ -8,7 +8,7 @@ import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoic
 import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { shouldShowPaywall } from "@/lib/paywall";
+import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
@@ -36,6 +36,7 @@ export default function Wish() {
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
   const [creditsError, setCreditsError] = useState(false);
+  const [preflightPaywall, setPreflightPaywall] = useState(false);
   // A 402 has no result, so wait for one before leaving this screen. This keeps the
   // paywall visible instead of briefly opening Script and being redirected back.
   // Gate blocks stay on this screen so the user sees the reason inline.
@@ -67,6 +68,11 @@ export default function Wish() {
     setTimeout(() => setGateCopyLabel("Copy"), 2000);
   };
   const go = () => {
+    // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
+    if (PAYWALL_ENABLED && needsRecordingFirst(credits)) {
+      setPreflightPaywall(true);
+      return;
+    }
     if (create() && !PAYWALL_ENABLED) router.push("/create/script");
   };
   // Retry: clear the paywall error state and re-submit. The user should not have to
@@ -92,7 +98,7 @@ export default function Wish() {
             {PAYWALL_ENABLED && c.paywallError?.type === "timeout" ? (
               <>
                 <Text style={s.muted}>
-                  {c.paywallError.creditReturned ? "Recording timed out. Your credit was returned." : "Recording timed out."}
+                  {c.paywallError.creditReturned ? "Recording timed out. Your recording was returned." : "Recording timed out."}
                 </Text>
                 <Button small label="Try again" onPress={retry} />
               </>
@@ -102,7 +108,7 @@ export default function Wish() {
                 user knows a credit issue blocked the request and can retry once credits load. */}
             {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
               <>
-                <Text style={s.muted}>No credits available. {credits === null ? (creditsError ? "Could not check your balance." : "Checking your balance…") : "Sign in or purchase credits to continue."}</Text>
+                <Text style={s.muted}>No recordings available. {credits === null ? (creditsError ? "Could not check your balance." : "Checking your balance…") : "Sign in or get recordings to continue."}</Text>
                 <Button small label="Try again" onPress={retry} />
               </>
             ) : null}
@@ -117,8 +123,8 @@ export default function Wish() {
         <View style={s.card}>
           {PAYWALL_ENABLED && credits?.paywallEnabled ? (
             <View style={s.row}>
-              <Text style={s.muted} accessibilityLabel="credits balance">
-                {credits.unlimited ? "Unlimited" : `${credits.balance} credit${credits.balance !== 1 ? "s" : ""}`}
+              <Text style={s.muted} accessibilityLabel="recordings balance">
+                {credits.unlimited ? "Unlimited" : `${credits.balance} recording${credits.balance !== 1 ? "s" : ""} left`}
               </Text>
             </View>
           ) : null}
@@ -199,6 +205,14 @@ export default function Wish() {
           purchaseClient={purchaseClient}
           onClose={clearPaywallError}
           onPurchased={() => { clearPaywallError(); void settleCreditsAfterPurchase(credits?.balance ?? 0); }}
+        />
+      ) : null}
+      {PAYWALL_ENABLED && preflightPaywall && credits !== null ? (
+        <PaywallSheet
+          credits={credits}
+          purchaseClient={purchaseClient}
+          onClose={() => setPreflightPaywall(false)}
+          onPurchased={() => { setPreflightPaywall(false); void settleCreditsAfterPurchase(credits?.balance ?? 0); }}
         />
       ) : null}
     </>
