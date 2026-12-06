@@ -1,7 +1,7 @@
 // Extracted from library.tsx for independent unit testing (issue #436).
 // The AnimatedPressable is the unconditional outer container so DragHandle's
 // native node stays at a stable position throughout a drag gesture.
-import React, { useEffect, useRef, useState } from "react";
+import React, { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -14,17 +14,18 @@ import {
 } from "react-native";
 import type { Manifestation } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { colors, radius, space, type as typeStyle } from "../theme";
+import { colors, radius, space } from "../theme";
 import { DragHandle as DefaultDragHandle } from "./DragHandle";
+import { lt, coverColor } from "./libraryTokens";
 
 // AnimatedPressable covers the full padded row surface.
-// When isDragged is false the user can tap anywhere (dot slot, text, padding, border)
-// to navigate. When isDragged is true the Pressable is disabled so touch events
-// fall through to the PanResponder on DragHandle.
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const itemMeta = (m: Manifestation) =>
-  `${m.lines.length} lines · ${m.hasAudio ? m.voiceName : "no recording"} · ${new Date(m.createdAt).toLocaleDateString()}`;
+function itemMeta(m: Manifestation): string {
+  const dur = m.durationMinutes ? `${m.durationMinutes} min` : `${m.lines.length} lines`;
+  const date = new Date(m.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
+  return `${m.hasAudio ? m.voiceName : "no audio"} · ${dur} · ${date}`;
+}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -36,7 +37,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-function PlayingDot({ paused }: { paused: boolean }) {
+function PlayingWave({ paused }: { paused: boolean }) {
   const reducedMotion = useReducedMotion();
   const opacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -53,7 +54,29 @@ function PlayingDot({ paused }: { paused: boolean }) {
     anim.start();
     return () => anim.stop();
   }, [paused, reducedMotion, opacity]);
-  return <Animated.View accessible={false} style={[s.dot, !paused && !reducedMotion && s.dotGlow, { opacity }]} />;
+  return (
+    <Animated.View accessible={false} style={[s.waveRow, { opacity }]}>
+      <View style={[s.waveBar, { height: 8 }]} />
+      <View style={[s.waveBar, { height: 14 }]} />
+      <View style={[s.waveBar, { height: 10 }]} />
+    </Animated.View>
+  );
+}
+
+/** Colour-coded square tile with a monogram initial and optional wave overlay. */
+function CoverTile({ m, isPlaying }: { m: Manifestation; isPlaying: boolean }) {
+  const bg = coverColor(m.id);
+  const initial = (m.title || "N").charAt(0).toUpperCase();
+  return (
+    <View style={[s.tile, { backgroundColor: bg }, isPlaying && s.tilePlaying]} testID="cover-tile">
+      <Text style={s.tileInitial} accessible={false}>{initial}</Text>
+      {isPlaying && (
+        <View style={s.waveOverlay}>
+          <PlayingWave paused={false} />
+        </View>
+      )}
+    </View>
+  );
 }
 
 export type LibraryRowProps = {
@@ -79,6 +102,11 @@ export type LibraryRowProps = {
   rowRef?: ((r: React.ComponentRef<typeof Pressable> | null) => void) | null;
   /** Injected in tests to track mount/unmount lifecycle. Defaults to DragHandle. */
   DragHandleComponent?: typeof DefaultDragHandle;
+  /**
+   * Optional external drag handle node (used by react-native-sortables in PR 549).
+   * When provided it replaces the internal PanResponder-based DragHandle.
+   */
+  dragHandle?: ReactNode;
 };
 
 export function LibraryRow({
@@ -98,30 +126,21 @@ export function LibraryRow({
   onMoveDown,
   rowRef,
   DragHandleComponent = DefaultDragHandle,
+  dragHandle,
 }: LibraryRowProps) {
-  // Stable refs — updated every render so the PanResponder closures always see
-  // fresh values without being recreated (which would disrupt an in-flight gesture).
   const indexRef = useRef(index);
   const latestDyRef = useRef(0);
-  // On web, a mouse drag produces a click event on the same tick as onPanResponderRelease.
-  // `disabled={isDragged}` is already false when the click arrives (the parent cleared
-  // isDragged in onDragRelease), so we need a separate flag to suppress that click.
   const justDraggedRef = useRef(false);
   const cbRef = useRef({ onDragGrant, onDragMove, onDragRelease, onDragTerminate });
   indexRef.current = index;
   cbRef.current = { onDragGrant, onDragMove, onDragRelease, onDragTerminate };
 
-  // PanResponder created once per row component instance via useState lazy initializer.
-  // Using useRef(PanResponder.create(...)) would run PanResponder.create on every render
-  // even though only the first result is kept; useState(() => ...) avoids that.
   const [panResponder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         latestDyRef.current = 0;
-        // Set on pointer down so a tap or sideways drag on the handle also suppresses
-        // the web click event that fires on the same tick as the gesture release.
         justDraggedRef.current = true;
         cbRef.current.onDragGrant(indexRef.current);
       },
@@ -133,8 +152,6 @@ export function LibraryRow({
         const dy = latestDyRef.current;
         latestDyRef.current = 0;
         cbRef.current.onDragRelease(dy, indexRef.current);
-        // Clear the flag after a tick — the browser's click event fires on the same
-        // tick as the gesture release, so clearing synchronously would miss it.
         setTimeout(() => { justDraggedRef.current = false; }, 0);
       },
       onPanResponderTerminate: () => {
@@ -147,19 +164,6 @@ export function LibraryRow({
 
   return (
     <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
-      {/*
-        AnimatedPressable is the unconditional outer container for the row.
-        It covers the full padded surface (padding lives here), so every part
-        of the row — dot slot, text, and padding/border area — triggers
-        navigation on tap.
-
-        DragHandle lives at a fixed position inside rowInner. Because the outer
-        container type never changes when isDragged toggles (only `disabled` and
-        `style` change), React Native never unmounts the DragHandle's native node.
-        Before the fix, the outer toggled between AnimatedView and Link > Pressable,
-        causing the node to unmount on every isDragged change, which terminated the
-        active gesture responder and lost the user's intended reorder (issue #436).
-      */}
       <AnimatedPressable
         ref={rowRef}
         style={[
@@ -183,14 +187,19 @@ export function LibraryRow({
         }}
       >
         <View style={s.rowInner}>
-          <View style={s.dotSlot}>
-            {isPlaying && <PlayingDot paused={isPaused} />}
+          <View style={s.handleSlot} testID="drag-handle">
+            {dragHandle !== undefined
+              ? dragHandle
+              : <DragHandleComponent panHandlers={panResponder.panHandlers} />}
           </View>
+          <CoverTile m={m} isPlaying={isPlaying && !isPaused} />
           <View style={s.rowText}>
-            <Text style={typeStyle.body}>{displayTitle(m.title)}</Text>
-            <Text style={typeStyle.muted}>{itemMeta(m)}</Text>
+            <Text style={s.title} numberOfLines={1}>{displayTitle(m.title)}</Text>
+            <Text style={s.meta} numberOfLines={1}>{itemMeta(m)}</Text>
           </View>
-          <DragHandleComponent panHandlers={panResponder.panHandlers} />
+          {isPlaying && isPaused && (
+            <View style={s.pausedDot} testID="paused-dot" />
+          )}
         </View>
       </AnimatedPressable>
     </View>
@@ -199,13 +208,64 @@ export function LibraryRow({
 
 const s = StyleSheet.create({
   rowWrap: { borderRadius: radius.md },
-  row: { padding: space.md, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  rowPlaying: { borderColor: colors.accent, backgroundColor: "rgba(16, 93, 251, 0.12)" },
-  rowLifted: { borderColor: colors.accent, opacity: 0.85, elevation: 8, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
-  insertTarget: { borderTopWidth: 2, borderTopColor: colors.accent },
-  rowInner: { flexDirection: "row", alignItems: "center" },
-  dotSlot: { width: 20, paddingTop: 0, alignItems: "center" },
-  rowText: { flex: 1, gap: 2 },
+  row: {
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    borderWidth: 1,
+    borderColor: lt.border,
+    borderRadius: radius.md,
+    backgroundColor: lt.nightRaised,
+  },
+  rowPlaying: { borderColor: lt.violet, borderWidth: 2 },
+  rowLifted: {
+    borderColor: lt.violet,
+    opacity: 0.9,
+    elevation: 8,
+    shadowColor: lt.violet,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+  },
+  insertTarget: { borderTopWidth: 2, borderTopColor: lt.violet },
+  rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  handleSlot: { width: 32, alignItems: "center" },
+  tile: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    flexShrink: 0,
+  },
+  tilePlaying: {
+    shadowColor: lt.violet,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  tileInitial: { color: 'rgba(255,255,255,0.9)', fontSize: 20, fontWeight: '700' },
+  waveOverlay: {
+    position: "absolute",
+    bottom: 4,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  waveRow: { flexDirection: "row", alignItems: "flex-end", gap: 2 },
+  waveBar: { width: 3, borderRadius: 2, backgroundColor: lt.text },
+  rowText: { flex: 1, gap: 3 },
+  title: { color: lt.text, fontSize: 15, fontWeight: "600", lineHeight: 20 },
+  meta: { color: lt.muted, fontSize: 12, lineHeight: 16 },
+  pausedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: lt.violet,
+    opacity: 0.7,
+  },
+  // kept for compatibility with old colors references in tests
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
 });
