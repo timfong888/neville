@@ -1,0 +1,82 @@
+// Shared mock objects for native tests that render LibraryScreen or LibraryRow.
+// Import via async vi.mock factory: `vi.mock("...", async () => (await import("./helpers/native-screen-mocks")).xMock)`
+// Each test file gets a fresh copy (Vitest isolates modules per file).
+import { vi } from "vitest";
+
+export const reactNativeMock = {
+  Animated: {
+    Value: class { setValue(_n: number) {} },
+    createAnimatedComponent: <T>(C: T): T => C,
+    View: "AnimatedView",
+    timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
+    loop: () => ({ start: () => {}, stop: () => {} }),
+    sequence: () => ({}),
+  },
+  PanResponder: { create: (handlers: unknown) => ({ panHandlers: handlers }) },
+  View: "View",
+  Pressable: "Pressable",
+  Text: "Text",
+  StyleSheet: { create: <T>(s: T): T => s },
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => {} }),
+  },
+  Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
+  Alert: { alert: () => {} },
+  ScrollView: "ScrollView",
+  Modal: "Modal",
+};
+
+export const libScriptMock = {
+  displayTitle: (t: string) => t ?? "Untitled",
+  neutralScript: () => [""],
+  scriptLines: () => [],
+  toYouStatement: (s: string) => s,
+  linesFromText: (t: string) => t.split("\n"),
+};
+
+export const sessionStoreMock = {
+  DEFAULT_SESSION_MODE: "until-stopped" as const,
+  DEFAULT_TIME: 10,
+  MAX_LOOPS: 10,
+  TIME_OPTIONS: [5, 10, 20],
+  makeSessionStore: () => ({
+    readMode: async () => "until-stopped" as const,
+    readTarget: async () => 10 as number,
+    writeMode: vi.fn(),
+    writeTarget: vi.fn(),
+  }),
+};
+
+export const nowPlayingStoreMock = {
+  useNowPlaying: () => ({
+    id: null as null, status: "idle" as const, note: "", title: "",
+    position: 0, total: 0, loop: false, route: "/library",
+  }),
+  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn() },
+  playAll: {
+    job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0 }) },
+    jobFixed: () => ({ prepare: async () => null as null }),
+    prepare: async () => {},
+    subscribe: () => () => {},
+    reset: vi.fn(),
+    idAtClipIndex: () => null as null,
+  },
+};
+
+const _c = { bg: "#000", night: "#000", nightRaised: "#111", text: "#fff", card: "#111", line: "#222", accent: "#00f", accentInk: "#fff", accentText: "#0af", muted: "#888", warn: "#f00", danger: "#f00", good: "#0f0", slate: "#444", border: "#222", violet: "#70f", blue: "#00f", overlay: "rgba(0,0,0,0.6)", accentFaint: "rgba(0,0,255,0.1)", appleBg: "#fff", appleInk: "#000" };
+const _lc = { bg: "#fff", night: "#fff", nightRaised: "#eee", text: "#000", card: "#fff", line: "#ccc", accent: "#00f", accentInk: "#fff", accentText: "#00a", muted: "#888", warn: "#f00", danger: "#f00", good: "#0f0", slate: "#aaa", border: "#ccc", violet: "#70f", blue: "#00f", overlay: "rgba(0,0,0,0.4)", accentFaint: "rgba(108,70,255,0.12)", appleBg: "#fff", appleInk: "#000" };
+const _g = { background: ["#000", "#000"] as [string, string], action: ["#00f", "#00f"] as [string, string], hero: ["#000", "#000"] as [string, string], danger: ["#f00", "#f00"] as [string, string] };
+const _lg = { background: ["#fff", "#fff"] as [string, string], action: ["#00f", "#00f"] as [string, string], hero: ["#fff", "#fff"] as [string, string], danger: ["#fff", "#fff"] as [string, string] };
+const _t = { h1: {}, h2: {}, body: {}, muted: {}, label: {} };
+export const themeMock = {
+  colors: _c,
+  darkColors: _c,
+  lightColors: _lc,
+  gradients: _g,
+  darkGradients: _g,
+  lightGradients: _lg,
+  radius: { md: 8, sm: 4, lg: 16, pill: 999 },
+  space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
+  type: _t,
+};

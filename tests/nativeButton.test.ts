@@ -16,6 +16,17 @@ vi.mock("react-native", () => {
   void mk;
 });
 
+vi.mock("@/native/src/appearanceContext", () => ({
+  useTheme: () => ({
+    colors: { text: "#fff", violet: "#7c5cfc", border: "rgba(255,255,255,0.14)", nightRaised: "#161a30", danger: "#f08a96", accentInk: "#ffffff" },
+    gradients: { action: ["#7c5cfc", "#60a5fa"] },
+  }),
+}));
+
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: (p: unknown) => ({ $$typeof: Symbol.for("react.element"), type: "LinearGradient", props: p }),
+}));
+
 describe("Button — small prop", () => {
   it("component module loads without error after adding small prop", async () => {
     const mod = await import("@/native/src/ui/Button");
