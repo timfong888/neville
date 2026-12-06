@@ -58,7 +58,7 @@ const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
   const { colors, type } = useTheme();
-  const s = makeDetailStyles(colors);
+  const s = useMemo(() => makeDetailStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
@@ -347,9 +347,12 @@ export default function LibraryDetail() {
           <Text style={s.pChipLabel}>Playback</Text>
           <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
+        <View style={s.pChip} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
           <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
+          <Text style={s.pChipVal} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+          {rrVoiceId && rrVoiceId !== m.voiceId ? (
+            <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
+          ) : null}
         </View>
       </View>
     </View>
@@ -545,6 +548,7 @@ function makeDetailStyles(colors: ThemeColors) {
     pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
     pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
     pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
+    pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
     scriptScroll: { maxHeight: 180 },
     scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
     scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
