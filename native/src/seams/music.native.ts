@@ -48,6 +48,9 @@ const engine: MusicEngine = {
 
     let removed = false;
     let pausing = false;
+    // True from pause()/fadePause() until play()/fadeResume(). While it is true nothing may start a
+    // player: the loop scheduler keeps polling but must not begin a crossfade (#519 review).
+    let paused = false;
     let fadeGen = 0;
     let next: ReturnType<typeof createAudioPlayer> | null = null;
     let crossfadeTimer: ReturnType<typeof setInterval> | null = null;
@@ -77,7 +80,7 @@ const engine: MusicEngine = {
       if (crossfadeTimer) clearInterval(crossfadeTimer);
       crossfadeTimer = setInterval(() => {
         if (removed) { clearInterval(crossfadeTimer!); crossfadeTimer = null; return; }
-        if (next) return; // crossfade already in progress
+        if (next || paused) return; // crossfade in progress, or paused: start nothing
         const remaining = duration - cur.currentTime;
         if (remaining > 0 && remaining <= CROSSFADE_SEC) {
           clearInterval(crossfadeTimer!); crossfadeTimer = null;
@@ -87,7 +90,7 @@ const engine: MusicEngine = {
     }
 
     function doCrossfade(fadeSec: number) {
-      if (removed) return;
+      if (removed || paused) return;
       next = createAudioPlayer(src);
       next.volume = 0;
       next.play();
@@ -121,9 +124,17 @@ const engine: MusicEngine = {
       }, fadeSec * 1000 + stepMs);
     }
 
+    // A player paused in the last moments of the track has nothing left to play, and the scheduler
+    // only crossfades while time remains. Rewind it so a resume is never silent.
+    function rewindIfSpent() {
+      const d = cur.duration;
+      if (!Number.isFinite(d) || d <= 0) return;
+      if (d - cur.currentTime <= 0.05) { try { void cur.seekTo(0); } catch {} }
+    }
+
     return {
-      play: () => { if (removed) return; pausing = false; fadeGen++; cur.volume = currentVolume; cur.play(); next?.play(); },
-      pause: () => { if (removed) return; cur.pause(); next?.pause(); },
+      play: () => { if (removed) return; paused = false; pausing = false; fadeGen++; rewindIfSpent(); cur.volume = currentVolume; cur.play(); next?.play(); },
+      pause: () => { if (removed) return; paused = true; cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
         cur.volume = v;
@@ -141,7 +152,11 @@ const engine: MusicEngine = {
         // Cancel any in-progress crossfade: stop its volume steps, clear scheduler, remove next.
         cancelCrossfade?.(); cancelCrossfade = null;
         if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-        if (next) { kill(next); next = null; }
+        // Mid-crossfade, keep whichever player is louder so the fade-out has no hard cut.
+        if (next) {
+          if (next.volume > cur.volume) { kill(cur); cur = next; } else kill(next);
+          next = null;
+        }
         // If the platform player exposes a native fade hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fade === "function") { (cur as any).fade(durationSec); return; }
@@ -150,6 +165,8 @@ const engine: MusicEngine = {
         });
       },
       fadePause(fadeSec) {
+        if (removed) return;
+        paused = true;
         // Only cancel the crossfade when one is actually in progress (next !== null).
         // Clearing crossfadeTimer when next === null would destroy the loop scheduler,
         // permanently silencing the track after any soft pause.
@@ -172,12 +189,14 @@ const engine: MusicEngine = {
         }, () => fadeGen !== gen);
       },
       fadeResume(targetVolume, fadeSec) {
+        if (!removed) paused = false;
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadeResume === "function") { (cur as any).fadeResume(targetVolume, fadeSec); return; }
         if (removed) return;
         pausing = false;
         fadeGen++;
+        rewindIfSpent();
         try { cur.volume = 0; cur.play(); } catch {}
         rampSteps(cur, 0, targetVolume, fadeSec);
         // Restart the crossfade scheduler if fadePause cancelled it during an active crossfade.

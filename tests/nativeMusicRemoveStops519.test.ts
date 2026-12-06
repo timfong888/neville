@@ -12,7 +12,7 @@
 // pause-before-remove in native/src/seams/music.native.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Bed = { src: unknown; loop: boolean; volume: number; duration: number; currentTime: number; sounding: boolean; removed: boolean; play(): void; pause(): void; remove(): void };
+type Bed = { src: unknown; loop: boolean; volume: number; duration: number; currentTime: number; sounding: boolean; removed: boolean; play(): void; pause(): void; remove(): void; seekTo(t: number): Promise<void> };
 const h = vi.hoisted(() => ({ beds: [] as Bed[], duration: 60 }));
 vi.mock("expo-audio", () => ({
   setAudioModeAsync: vi.fn(async () => undefined),
@@ -20,6 +20,7 @@ vi.mock("expo-audio", () => ({
     const bed: Bed = {
       src, loop: false, volume: 1, duration: h.duration, currentTime: 0, sounding: false, removed: false,
       play() { this.sounding = true; },
+      async seekTo(t: number) { this.currentTime = t; },
       pause() { this.sounding = false; },
       // iOS: leaves the registry, keeps playing.
       remove() { this.removed = true; },
@@ -99,5 +100,51 @@ describe("#519: a music player that is let go is silent at once", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(sounding()).toHaveLength(1);
     expect(h.beds[0].sounding).toBe(false);
+  });
+
+  // PR 529 review (Sinatra P2): the loop scheduler stayed armed during a soft pause and could
+  // start a second player, so music played while paused.
+  it("a paused track never starts a loop crossfade", async () => {
+    f.voice(false);
+    h.beds[0].currentTime = 57; // inside the crossfade window while the pause fade runs
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(h.beds).toHaveLength(1);
+    expect(sounding()).toEqual([]);
+  });
+
+  it("after a pause, resume plays one track and the loop crossfade works again", async () => {
+    f.voice(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    f.voice(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sounding()).toHaveLength(1);
+    h.beds[0].currentTime = 57;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(sounding()).toHaveLength(2);
+  });
+
+  // PR 529 review (Codex P2): paused at the very end, the player has nothing left to play.
+  it("resume after pausing at the end of the track rewinds, so it is not silent", async () => {
+    f.voice(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    h.beds[0].currentTime = 60;
+    f.voice(true);
+    await vi.advanceTimersByTimeAsync(100);
+    const live = sounding();
+    expect(live).toHaveLength(1);
+    expect(live[0].currentTime).toBe(0);
+  });
+
+  // PR 529 review (Sinatra P3): a fade-out late in a crossfade must keep the louder player.
+  it("a fade-out late in a crossfade keeps the louder player, then ends silent", async () => {
+    h.beds[0].currentTime = 57;
+    await vi.advanceTimersByTimeAsync(3_000); // near the end of the 3 s crossfade
+    expect(sounding()).toHaveLength(2);
+    expect(h.beds[1].volume).toBeGreaterThan(h.beds[0].volume);
+    f.fade(5);
+    await flush();
+    expect(sounding()).toEqual([h.beds[1]]);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sounding()).toEqual([]);
   });
 });
