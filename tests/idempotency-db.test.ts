@@ -86,33 +86,62 @@ describe("Generate idempotency — spendCredit with attemptId", () => {
   });
 });
 
-// P1 regression — same client attemptId must NOT skip the debit on a different route/action.
-// These tests FAIL on a25fdc8 (source_id = "spend:{attemptId}" with no route binding)
-// and PASS after the fix (source_id = "spend:{userId}:{route}:{action}:{attemptId}").
+// P1 regression — attemptId idempotency only covers in-flight requests.
+// A completed (fulfilled) or failed (refunded) spend on the same route must NOT be replayed;
+// the same client-supplied id on a new request must charge again.
+// These tests FAIL on a25fdc8 (source_id has no binding) and pass after the full fix.
 describe("P1 regression — attemptId cannot skip debit across different routes", () => {
   const MANIFEST = { cost: 1, route: "/api/manifest", action: "manifest" };
   const DEEPEN = { cost: 1, route: "/api/deepen", action: "deepen" };
 
   it("same attemptId on a different route charges again (not a replay)", async () => {
     await grant("alice", 3);
-    // First call: manifest
     const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
     expect(r1.ok).toBe(true);
     expect(r1.balance).toBe(2);
-    // Second call: deepen — same attemptId but a different route/action
-    // This must charge again, not replay the manifest result
     const r2 = await tx((d) => spendCredit(d, "alice", DEEPEN, "attempt-shared"));
     expect(r2.ok).toBe(true);
-    expect(r2.balance).toBe(1); // must be 1, not 2 (would be 2 if the debit was skipped)
+    expect(r2.balance).toBe(1);
     expect(await creditBalance(db, "alice")).toBe(1);
   });
 
-  it("manifest retry with same attemptId still replays (true idempotency unbroken)", async () => {
+  it("in-flight retry with same attemptId on same route replays (idempotency intact)", async () => {
     await grant("alice", 3);
-    await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r1.ok).toBe(true);
+    // No fulfil() called — still in-flight. Retry must replay.
     const retry = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
     expect(retry.ok).toBe(true);
-    expect(retry.balance).toBe(2); // balance unchanged — retry, not a new charge
+    expect(retry.balance).toBe(2); // balance unchanged — replay, not a new charge
+  });
+
+  it("fulfilled spend does not replay — same id on same route charges again after success", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r1.ok).toBe(true);
+    // Mark the spend fulfilled (recording delivered successfully)
+    await pg.query(`update credit_ledger set fulfilled_at = now() where id = $1`, [BigInt(r1.spendId!)]);
+    // Same id on same route — fulfilled spend must NOT replay; charges a new credit
+    const r2 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r2.ok).toBe(true);
+    expect(r2.balance).toBe(1); // new charge, not replay
+    expect(await creditBalance(db, "alice")).toBe(1);
+  });
+
+  it("refunded spend does not replay — same id on same route charges again after failure", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r1.ok).toBe(true);
+    // Insert a refund row (recording failed)
+    await pg.query(
+      `insert into credit_ledger (user_id, delta, reason, route, action, source_id) values ($1, 1, 'refund', $2, $3, $4)`,
+      ["alice", MANIFEST.route, MANIFEST.action, `refund:${r1.spendId!}`],
+    );
+    // Same id on same route — refunded spend must NOT replay; charges a new credit
+    const r2 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r2.ok).toBe(true);
+    expect(r2.balance).toBe(2); // balance after: grant(3) - 1(first) + 1(refund) - 1(retry) = 2
+    expect(await creditBalance(db, "alice")).toBe(2);
   });
 
   it("same attemptId, same route, different user each pay their own charge", async () => {
@@ -120,9 +149,8 @@ describe("P1 regression — attemptId cannot skip debit across different routes"
     await grant("alice", 2);
     await grant("bob", 2);
     await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
-    // Bob uses the same attempt id on the same route — must charge Bob independently
     const bobResult = await tx((d) => spendCredit(d, "bob", MANIFEST, "attempt-shared"));
     expect(bobResult.ok).toBe(true);
-    expect(bobResult.balance).toBe(1); // Bob charged, not replayed from Alice's row
+    expect(bobResult.balance).toBe(1);
   });
 });

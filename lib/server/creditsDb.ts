@@ -30,9 +30,10 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 export type Charge = { cost: number; route: string; action: string };
 
 /** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
- *  When `attemptId` is given, a retry with the same id AND same route+action returns the original result without
- *  charging again. The source_id binds userId+route+action+attemptId so the same client-supplied id cannot be
- *  reused across different endpoints to skip a debit. */
+ *  When `attemptId` is given, a retry on an in-flight request (same user+route+action+id, spend not yet
+ *  fulfilled or refunded) returns the original result without charging again. Once the first attempt either
+ *  succeeds (fulfilled_at set) or fails (refund row inserted), the same client-supplied id on the same route
+ *  charges a new credit — preventing replay of a completed request to skip a debit. */
 export async function spendCredit(
   db: Db,
   userId: string,
@@ -40,17 +41,38 @@ export async function spendCredit(
   attemptId?: string,
 ): Promise<{ ok: boolean; balance: number; spendId?: string }> {
   await lock(db, userId);
-  if (attemptId) {
-    const sourceId = `spend:${userId}:${c.route}:${c.action}:${attemptId}`;
-    const { rows: existing } = await db.query(
-      `select id from credit_ledger where source_id = $1`,
+  let boundAttemptId = attemptId;
+  if (boundAttemptId) {
+    const sourceId = `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}`;
+    // Look for a prior spend with this source_id that is still in-flight:
+    // not yet fulfilled AND not yet refunded.
+    const { rows: inflight } = await db.query(
+      `select s.id from credit_ledger s
+        where s.source_id = $1
+          and s.fulfilled_at is null
+          and not exists (
+            select 1 from credit_ledger r
+            where r.source_id = 'refund:' || s.id::text
+          )
+        limit 1`,
       [sourceId],
     );
-    if (existing.length) {
-      return { ok: true, balance: await creditBalance(db, userId), spendId: String(existing[0].id) };
+    if (inflight.length) {
+      // In-flight retry: replay without charging again
+      return { ok: true, balance: await creditBalance(db, userId), spendId: String(inflight[0].id) };
+    }
+    // Check if the source_id was used by a prior completed attempt (fulfilled or refunded).
+    const { rows: prior } = await db.query(
+      `select 1 from credit_ledger where source_id = $1 limit 1`,
+      [sourceId],
+    );
+    if (prior.length) {
+      // Prior attempt completed. The source_id is taken — clear the binding so the new
+      // charge doesn't hit the unique constraint. The new spend has no idempotency key.
+      boundAttemptId = undefined;
     }
   }
-  const sourceId = attemptId ? `spend:${userId}:${c.route}:${c.action}:${attemptId}` : null;
+  const sourceId = boundAttemptId ? `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}` : null;
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
      select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
