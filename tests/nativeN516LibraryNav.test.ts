@@ -51,6 +51,7 @@ vi.mock("react-native", () => ({
     addEventListener: () => ({ remove: () => {} }),
   },
   Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
+  Modal: () => null,
   ScrollView: "ScrollView",
   Alert: { alert: () => {} },
 }));
@@ -170,7 +171,7 @@ vi.mock("@/native/src/theme", () => ({
     warn: "#f00",
   },
   radius: { md: 8, sm: 4 },
-  space: { sm: 8, md: 12, lg: 16, xs: 4 },
+  space: { sm: 8, md: 12, lg: 16, xs: 4, xl: 20 },
   type: { body: {}, muted: {} },
 }));
 
