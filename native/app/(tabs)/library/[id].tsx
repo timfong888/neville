@@ -37,7 +37,7 @@ import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
 import { refreshCredits, useCredits } from "../../../src/creditsStore";
-import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
@@ -256,7 +256,7 @@ export default function LibraryDetail() {
   const isRecording = rrState.status === "recording";
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={mockPurchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => setPaywallOpen(false)} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void refreshCredits(); }} />
   ) : null;
 
   // ─── Edit screen (full script visible here only — AT-6) ───────────────────

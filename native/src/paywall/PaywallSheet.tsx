@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CreditsResponse } from "@/lib/api/client";
 import { isBestValue } from "@/lib/paywall";
@@ -15,27 +15,50 @@ export interface PaywallSheetProps {
 function packLabel(id: string): string {
   if (id === "pack5") return "Pack of 5";
   if (id === "first_recording") return "First Recording";
-  // Fallback: capitalise first letter
   return id.charAt(0).toUpperCase() + id.slice(1);
 }
 
 export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: PaywallSheetProps) {
   const [buying, setBuying] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rcPrices, setRcPrices] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    purchaseClient.getPrices().then(setRcPrices).catch(() => {});
+  }, [purchaseClient]);
 
   async function handlePurchase(packId: string) {
     setBuying(packId);
     setError(null);
     try {
-      await purchaseClient.purchase(packId);
-      onPurchased();
-      onClose();
+      const result = await purchaseClient.purchase(packId);
+      if (result === "success") {
+        onPurchased();
+        onClose();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Purchase failed. Please try again.");
     } finally {
       setBuying(null);
     }
   }
+
+  async function handleRestore() {
+    setRestoring(true);
+    setError(null);
+    try {
+      await purchaseClient.restore();
+      onPurchased();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not restore purchases.");
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  const busy = buying !== null || restoring;
 
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
@@ -45,19 +68,20 @@ export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: 
           {credits.packs.map((pack) => {
             const best = isBestValue(pack);
             const isLoading = buying === pack.id;
+            const displayPrice = rcPrices[pack.id] ?? pack.price;
             return (
               <Pressable
                 key={pack.id}
                 style={[s.pack, best && s.packBest]}
                 onPress={() => void handlePurchase(pack.id)}
-                disabled={buying !== null}
+                disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel={`${packLabel(pack.id)}: ${pack.credits} credits for ${pack.price}${best ? ", best value" : ""}`}
+                accessibilityLabel={`${packLabel(pack.id)}: ${pack.credits} credits for ${displayPrice}${best ? ", best value" : ""}`}
               >
                 <View style={s.packRow}>
                   <View>
                     <Text style={s.packName}>{packLabel(pack.id)}</Text>
-                    <Text style={s.packDetail}>{pack.credits} credits · {pack.price}</Text>
+                    <Text style={s.packDetail}>{pack.credits} credits · {displayPrice}</Text>
                   </View>
                   <View style={s.packRight}>
                     {best ? <Text style={s.badge}>Best value</Text> : null}
@@ -68,7 +92,18 @@ export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: 
             );
           })}
           {error ? <Text style={s.error}>{error}</Text> : null}
-          <Pressable style={s.cancel} onPress={onClose} disabled={buying !== null} accessibilityRole="button">
+          <Pressable
+            style={s.restore}
+            onPress={() => void handleRestore()}
+            disabled={busy}
+            accessibilityRole="button"
+          >
+            {restoring
+              ? <ActivityIndicator color={colors.muted} />
+              : <Text style={s.restoreText}>Restore Purchases</Text>
+            }
+          </Pressable>
+          <Pressable style={s.cancel} onPress={onClose} disabled={busy} accessibilityRole="button">
             <Text style={s.cancelText}>Not now</Text>
           </Pressable>
         </View>
@@ -135,10 +170,18 @@ const s = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  restore: {
+    alignItems: "center",
+    paddingVertical: space.sm,
+  },
+  restoreText: {
+    ...T.muted,
+    textDecorationLine: "underline",
+  },
   cancel: {
     alignItems: "center",
     paddingVertical: space.md,
-    marginTop: space.sm,
+    marginTop: space.xs,
   },
   cancelText: {
     ...T.muted,

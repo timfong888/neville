@@ -10,7 +10,7 @@ import { VoiceSection } from "../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { fetchCredits, refreshCredits, useCredits } from "../../src/creditsStore";
-import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
+import { purchaseClient } from "../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
@@ -196,9 +196,9 @@ export default function Wish() {
       {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits !== null && shouldShowPaywall(credits) ? (
         <PaywallSheet
           credits={credits}
-          purchaseClient={mockPurchaseClient}
+          purchaseClient={purchaseClient}
           onClose={clearPaywallError}
-          onPurchased={clearPaywallError}
+          onPurchased={() => { clearPaywallError(); void refreshCredits(); }}
         />
       ) : null}
     </>

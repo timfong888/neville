@@ -5,7 +5,7 @@
   "deadlineMs": 50000,
   "sandboxGrantCap": 100,
   "products": {
-    "first_recording": { "credits": 1, "oncePerAccount": true, "storeType": "non-consumable" },
-    "pack5": { "credits": 5, "oncePerAccount": false, "storeType": "consumable" }
+    "first_recording": { "credits": 1, "oncePerAccount": true, "storeType": "non-consumable", "price": "$2.99" },
+    "pack5": { "credits": 5, "oncePerAccount": false, "storeType": "consumable", "price": "$9.99" }
   }
 }

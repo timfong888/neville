@@ -61,13 +61,13 @@ export function isFilterRelaxed(
   return unlimitedEmails(rawEmails).has(user.email.trim().toLowerCase());
 }
 
-export type Pack = { id: string; credits: number };
+export type Pack = { id: string; credits: number; price: string };
 
 /** The packs an account may buy: first_recording only while it has never bought it. */
 export function availablePacks(boughtFirstRecording: boolean): Pack[] {
   return Object.entries(config.products)
     .filter(([, p]) => !(p.oncePerAccount && boughtFirstRecording))
-    .map(([id, p]) => ({ id, credits: p.credits }));
+    .map(([id, p]) => ({ id, credits: p.credits, price: p.price }));
 }
 
 export function productOf(id: string): { credits: number; oncePerAccount: boolean } | null {

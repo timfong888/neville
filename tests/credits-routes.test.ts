@@ -262,8 +262,8 @@ describe("GET /api/credits", () => {
       paywallEnabled: true,
       signInRequired: true,
       packs: [
-        { id: "first_recording", credits: 1 },
-        { id: "pack5", credits: 5 },
+        { id: "first_recording", credits: 1, price: "$2.99" },
+        { id: "pack5", credits: 5, price: "$9.99" },
       ],
     });
     expect((await (await get()).json()).balance).toBe(1); // not given twice
@@ -274,7 +274,7 @@ describe("GET /api/credits", () => {
     await callHook(hook(purchase({ id: "s1", product_id: "first_recording", environment: "PRODUCTION" })));
     const body = await (await get()).json();
     expect(body.balance).toBe(3); // 1 free + 1 sandbox + 1 prod
-    expect(body.packs).toEqual([{ id: "pack5", credits: 5 }]);
+    expect(body.packs).toEqual([{ id: "pack5", credits: 5, price: "$9.99" }]);
   });
   it("says unlimited for a listed, verified email, and never from anything the client sends", async () => {
     vi.stubEnv("UNLIMITED_USER_EMAILS", "alice@x.test");
