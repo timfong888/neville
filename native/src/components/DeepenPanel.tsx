@@ -43,7 +43,7 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     setLoading(true);
     setError("");
-    setMsg("Writing your new script…");
+    setMsg("Creating your visualization…");
     try {
       const { api } = await import("../api");
       const r = await api.deepen({
@@ -55,7 +55,6 @@ export function DeepenPanel({
         durationMinutes: duration,
         variant: 0,
       });
-      setMsg("Recording your visualization…");
       const usedVoice = resolveVoice(r.voiceId);
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
@@ -101,6 +100,7 @@ export function DeepenPanel({
         voiceName={resolveVoice(voiceId || m.voiceId).name}
         speedStep={DEFAULT_SPEED_STEP}
         cadenceStep={DEFAULT_CADENCE_STEP}
+        disabled={loading}
         onPickVoice={(id) => setVoiceId(id)}
         onPickSpeed={() => undefined}
         onPickCadence={() => undefined}
