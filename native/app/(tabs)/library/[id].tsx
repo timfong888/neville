@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { dt } from "../../../src/ui/darkTheme";
+import { useTheme } from "../../../src/appearanceContext";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -57,6 +57,7 @@ const SESSION_LABEL: Record<SessionMode, string> = {
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
+  const { colors: tc, scheme } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
@@ -340,14 +341,14 @@ export default function LibraryDetail() {
       ) : null}
       {/* Chips row — taps into existing accordions */}
       <View style={s.chipsRow}>
-        <Pressable style={s.pChip} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
+        <Pressable style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
           accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
-          <Text style={s.pChipLabel}>Playback</Text>
-          <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Playback</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
-          <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
+        <View style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Voice</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
         </View>
       </View>
     </View>
@@ -358,10 +359,18 @@ export default function LibraryDetail() {
   return (
     <>
       <Screen hero={hero}>
-        {/* Full script — current line highlighted (dark immersive direction a) */}
+        {/* Full script — current line highlighted, full height, serif in light mode */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
-            <Text key={i} style={[s.scriptLine, i === currentLine && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>
+            <Text
+              key={i}
+              style={[
+                s.scriptLine,
+                { color: tc.text, fontFamily: scheme === "light" ? "serif" : undefined },
+                i === currentLine && [s.scriptCurrent, { backgroundColor: tc.nightRaised, borderLeftColor: tc.accent }],
+                currentLine !== null && i < currentLine && { color: tc.muted },
+              ]}
+            >
               {line}
             </Text>
           ))}
@@ -542,13 +551,13 @@ const s = StyleSheet.create({
   timeInput: { minWidth: 56, textAlign: "center" },
   on: { backgroundColor: colors.card, borderColor: colors.accentText },
   off: { opacity: 0.5 },
-  // Dark-immersive player (SAT-554)
+  // Player chips + script (theme-aware via inline overrides in JSX)
   chipsRow: { flexDirection: "row", gap: space.sm },
-  pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
-  pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
-  pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  scriptScroll: { maxHeight: 180 },
-  scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
-  scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
-  scriptPast: { color: dt.mutedText },
+  pChip: { flex: 1, borderWidth: 1, borderRadius: 12, padding: space.sm, alignItems: "center" },
+  pChipLabel: { fontSize: 11, marginBottom: 2 },
+  pChipVal: { fontSize: 13, fontWeight: "600" },
+  scriptScroll: {},
+  scriptLine: { fontSize: 16, lineHeight: 28, paddingVertical: 4, paddingHorizontal: space.sm, borderRadius: 6 },
+  scriptCurrent: { fontWeight: "600", borderLeftWidth: 3 },
+  scriptPast: {},
 });
