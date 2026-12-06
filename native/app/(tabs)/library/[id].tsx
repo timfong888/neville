@@ -184,6 +184,17 @@ export default function LibraryDetail() {
   const queueTotal = inPlaylist ? np.total : null;
   const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
 
+  const [nextItemTitle, setNextItemTitle] = useState<string | null>(null);
+  useEffect(() => {
+    if (!nextItemId) { setNextItemTitle(null); return; }
+    let live = true;
+    void library.get(nextItemId).then(
+      (item) => { if (live) setNextItemTitle(item?.title ?? null); },
+      () => { if (live) setNextItemTitle(null); },
+    );
+    return () => { live = false; };
+  }, [nextItemId]);
+
   // ─── Playback helpers ──────────────────────────────────────────────────────
 
   const pickMode = (mode: SessionMode) => {
@@ -379,7 +390,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemId}</Text></> : null}
+            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemTitle ?? nextItemId}</Text></> : null}
           </View>
         ) : null}
 
