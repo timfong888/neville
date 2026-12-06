@@ -78,6 +78,83 @@ const VIZ_3MIN_REPLY = [
   "Refrain: You rise with the morning, easy and clear.",
 ].join("\n");
 
+// A 5-min visualization fixture: ~630 body words (budget 510–690).
+// All lines 3–9 words, no banned phrases, no first-person speaker words.
+const VIZ_5MIN_BODY = [
+  "Take a slow breath in and feel it.",
+  "Your body settles into the chair beneath you.",
+  "The room is still and the light is low.",
+  "You are at ease with yourself right now.",
+  "Your mind is clear and your chest is open.",
+  "The warmth behind your sternum is familiar.",
+  "You have been here before, steady and calm.",
+  "Your jaw loosens and your shoulders come down.",
+  "The day has not yet asked anything of you.",
+  "You breathe in and the air is cool.",
+  "You breathe out and the tension goes with it.",
+  "Nothing is needed except this present moment.",
+  "You feel the ease settle into your limbs.",
+  "Your hands rest open and your palms are warm.",
+  "Something opens in the centre of your chest.",
+  "It is quiet and it belongs to you.",
+  "You are calm and present in this room.",
+  "The light from the window is soft today.",
+  "You notice the sounds at the edge of things.",
+  "They are distant and they do not concern you.",
+  "Your thoughts are few and they drift easily.",
+  "You let them pass the way clouds do.",
+  "There is no hurry and there is no effort.",
+  "You are exactly where you are meant to be.",
+  "A slow breath and your eyes soften slightly.",
+  "The floor is solid and your feet are grounded.",
+  "You feel the weight of your body resting.",
+  "It is easy to be here, easy to stay.",
+  "Your ribcage expands and then it falls again.",
+  "Each breath is a little slower than the last.",
+  "The stillness around you is not empty.",
+  "It is full of ease and of presence.",
+  "You feel the warmth move up through your chest.",
+  "It reaches your throat and settles there gently.",
+  "Your face is relaxed, your forehead is smooth.",
+  "There is nothing behind your eyes but calm.",
+  "You are unhurried, unrushed, and completely present.",
+  "The room holds you and you let it.",
+  "Your back is supported and your spine is long.",
+  "The muscles in your neck are soft and loose.",
+  "You breathe into the space behind your heart.",
+  "The air fills it and then it releases.",
+  "You are grounded here, rooted and still.",
+  "The light shifts a little and you notice.",
+  "There is beauty in this ordinary moment.",
+  "You feel the texture of calm in your body.",
+  "Your arms are heavy and your legs are still.",
+  "Nothing is asked of you in this moment.",
+  "You are present and you are at peace.",
+  "A breath moves through you like a slow wave.",
+  "It carries the last of the tension with it.",
+  "Your chest is open and your heart is easy.",
+  "The quiet is a gift and you receive it.",
+  "You feel the stillness as something living.",
+  "It moves gently through you from feet to crown.",
+  "Your hands remember what it feels like to rest.",
+  "Your eyes are soft and your mind is clear.",
+  "You are calm and present, here and whole.",
+  "The room is the same but you are changed.",
+  "Something has settled that was unsettled before.",
+  "You carry this ease with you when you leave.",
+  "It is yours and it is always available.",
+  "You simply return to this breath and this stillness.",
+  "I am calm and focused, now and always.",
+  "The warmth remains long after you open your eyes.",
+];
+
+const VIZ_5MIN_REPLY = [
+  ...VIZ_5MIN_BODY,
+  "It is done.",
+  "Title: I am calm and focused",
+  "Refrain: You are calm and present, easy and whole.",
+].join("\n");
+
 let server: Server;
 
 beforeAll(async () => {
@@ -102,13 +179,13 @@ beforeAll(async () => {
         return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ lines: passLines }) } }] }));
       }
 
-      // Title generation call: plain text content, not JSON.
-      let userContent: unknown;
+      // Script generation: user content is a JSON object with a word_budget field.
+      let userContent: { word_budget?: number };
       try { userContent = JSON.parse(body.messages[1].content as string); } catch {
         return res.end(JSON.stringify({ choices: [{ message: { content: "I am a natural early riser" } }] }));
       }
-      void userContent;
-      res.end(JSON.stringify({ choices: [{ message: { content: VIZ_3MIN_REPLY } }] }));
+      const reply5 = (userContent.word_budget ?? 0) >= 600 ? VIZ_5MIN_REPLY : VIZ_3MIN_REPLY;
+      res.end(JSON.stringify({ choices: [{ message: { content: reply5 } }] }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -142,23 +219,25 @@ describe("writeVisualizationScript scaledMaxChars regression (issue #540)", () =
     }
   });
 
-  it("scaledMaxChars for 5-min (4800) is not the gating failure — 365 words < 510 floor passes the char ceiling", async () => {
-    // Before the fix: scaledMaxChars=800 truncated 365 words to ~133 words (<510 floor) → cleanLines null → no_model.
-    // After the fix: scaledMaxChars=4800 lets all 365 words through cleanLines, but 365<510 still fails cleanLines floor.
-    // Both paths produce no_model — but after the fix the ceiling is not the cause.
-    // This test just documents the behaviour; the regression is captured by the 3-min test above.
+  it("5-min deepen returns ok:true for a ~630-word model reply (P3 regression)", async () => {
     vi.resetModules();
     const { writeVisualizationScript } = await import("@/lib/server/writer");
     const result = await writeVisualizationScript({
       key: "sk-test",
-      want: "wake up refreshed and full of energy",
-      focus: "I am a natural early riser",
+      want: "feel grounded and at ease",
+      focus: "I am calm and focused",
       name: "",
       durationMinutes: 5,
       variant: 0,
     });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toBe("no_model");
+    expect(result.ok, "5-min deepen should succeed with a ~630-word reply").toBe(true);
+    if (result.ok) {
+      const wordCount = result.script.lines.join(" ").split(/\s+/).filter(Boolean).length;
+      const minWords = Math.floor(600 * 0.85); // 510
+      const maxWords = Math.ceil(600 * 1.15);  // 690
+      expect(wordCount).toBeGreaterThanOrEqual(minWords);
+      expect(wordCount).toBeLessThanOrEqual(maxWords);
+    }
   });
 
   it("withheld focus still returns ok:false with reason 'withheld'", async () => {
