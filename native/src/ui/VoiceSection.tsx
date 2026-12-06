@@ -81,7 +81,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
                     label={playing === v.id ? "Stop" : "Play"}
                     a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`}
                     onPress={() => toggle(v.id, v.sample)}
-                    disabled={disabled}
+                    disabled={disabled && playing !== v.id}
                   />
                 }
               />

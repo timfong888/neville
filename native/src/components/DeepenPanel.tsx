@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, type ScrollViewInstance, StyleSheet, Text, TextInput, View } from "react-native";
 import type React from "react";
 import {
@@ -41,24 +41,26 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const containerRef = useRef<React.ElementRef<typeof View>>(null);
+  const [pendingState, setPendingState] = useState(false);
+  const errorBoxRef = useRef<React.ElementRef<typeof View>>(null);
   // If the API call succeeds but library.save fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Uint8Array; mime: string } | null>(null);
 
-  const scrollToError = () => {
-    setTimeout(() => {
-      if (!scrollRef?.current || !containerRef.current) return;
-      containerRef.current.measureLayout(
-        scrollRef.current as unknown as React.ElementRef<typeof View>,
-        // Scroll to the top of the panel so the form and error box are in view.
-        // scrollTo({y}) puts that position at the top of the viewport; since the
-        // open panel fits within a typical viewport, this reveals the error box.
-        (_x: number, y: number, _w: number, _h: number) => scrollRef?.current?.scrollTo({ y, animated: true }),
-        () => scrollRef?.current?.scrollToEnd({ animated: true }),
+  useEffect(() => {
+    if (!error || !scrollRef?.current || !errorBoxRef.current) return;
+    const sv = scrollRef.current;
+    const innerView = sv.getInnerViewRef();
+    if (!innerView) return;
+    const timer = setTimeout(() => {
+      errorBoxRef.current?.measureLayout(
+        innerView,
+        (_x: number, y: number) => sv.scrollTo({ y: Math.max(0, y - 80), animated: true }),
+        () => sv.scrollToEnd({ animated: true }),
       );
     }, 100);
-  };
+    return () => clearTimeout(timer);
+  }, [error, scrollRef]);
 
   const submit = async () => {
     if (loading) return;
@@ -73,13 +75,13 @@ export function DeepenPanel({
         setMsg("Saving…");
         await library.save(variation, { bytes: audio, mime });
         pendingRef.current = null;
+        setPendingState(false);
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
       } catch {
         setError("Could not save the recording. Please try again.");
         setMsg("");
-        scrollToError();
       } finally {
         setLoading(false);
       }
@@ -117,8 +119,10 @@ export function DeepenPanel({
       };
       const audio = new Uint8Array(r.audio);
       pendingRef.current = { variation, audio, mime: r.mime };
+      setPendingState(true);
       await library.save(variation, { bytes: audio, mime: r.mime });
       pendingRef.current = null;
+      setPendingState(false);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
@@ -132,7 +136,6 @@ export function DeepenPanel({
         setError(`${reason}${code}`);
       }
       setMsg("");
-      scrollToError();
     } finally {
       setLoading(false);
     }
@@ -143,7 +146,7 @@ export function DeepenPanel({
   }
 
   return (
-    <View ref={containerRef} style={s.container}>
+    <View style={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
       <Text style={ty.muted}>Voice</Text>
@@ -152,7 +155,7 @@ export function DeepenPanel({
         voiceName={resolveVoice(voiceId || m.voiceId).name}
         speedStep={DEFAULT_SPEED_STEP}
         cadenceStep={DEFAULT_CADENCE_STEP}
-        disabled={loading}
+        disabled={loading || pendingState}
         onPickVoice={(id) => setVoiceId(id)}
         onPickSpeed={() => undefined}
         onPickCadence={() => undefined}
@@ -165,7 +168,7 @@ export function DeepenPanel({
             label={`${d} min`}
             kind={duration === d ? "primary" : undefined}
             onPress={() => setDuration(d)}
-            disabled={loading}
+            disabled={loading || pendingState}
           />
         ))}
       </View>
@@ -179,7 +182,7 @@ export function DeepenPanel({
         style={s.input}
         placeholder="I am enough"
         placeholderTextColor={colors.muted}
-        editable={!loading}
+        editable={!loading && !pendingState}
       />
       <Text style={[ty.muted, { fontSize: 12 }]}>Must start with &ldquo;I am&rdquo;. Max 120 characters.</Text>
       {loading && (
@@ -189,7 +192,7 @@ export function DeepenPanel({
         </View>
       )}
       {!!error && (
-        <View style={s.errorBox}>
+        <View ref={errorBoxRef} style={s.errorBox}>
           <Text style={s.errorText}>{error}</Text>
           <View style={{ marginTop: space.sm }}>
             <Button label="Try again" onPress={() => void submit()} disabled={loading} />
@@ -206,7 +209,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { pendingRef.current = null; setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
     </View>
