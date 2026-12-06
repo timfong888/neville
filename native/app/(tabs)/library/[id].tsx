@@ -189,7 +189,7 @@ export default function LibraryDetail() {
   const queueTotal = inPlaylist ? np.total : null;
   // Look up next item from the playing session's own Prepared — never from the prefetch queue.
   const nextAt = inPlaylist ? nowPlaying.atIndex(np.index + 2) : null;
-  const hasNextItem = inPlaylist && (np.loop || (queuePos !== null && queueTotal !== null && queuePos < queueTotal));
+  const hasNextItem = inPlaylist && ((np.loop && np.total > 1) || (queuePos !== null && queueTotal !== null && queuePos < queueTotal));
 
   // ─── Playback helpers ──────────────────────────────────────────────────────
 

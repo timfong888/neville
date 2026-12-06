@@ -150,7 +150,17 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
     stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
     /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
-     *  queue — always reflects what is audible right now. Returns null when nothing is playing. */
-    atIndex: (i: number) => currentPrepared?.at(Math.max(0, i)) ?? null,
+     *  queue — always reflects what is audible right now. Returns null when nothing is playing or
+     *  when the index is past the end of a non-looping session. For looping sessions, wraps. */
+    atIndex(i: number) {
+      if (!currentPrepared) return null;
+      const len = currentPrepared.clips.length;
+      if (len === 0 || i < 0) return null;
+      if (i >= len) {
+        if (!currentPrepared.loop) return null;
+        i = i % len;
+      }
+      return currentPrepared.at(i);
+    },
   };
 }

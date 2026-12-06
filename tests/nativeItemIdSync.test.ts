@@ -135,6 +135,47 @@ describe("np.itemId is the single source of truth for the playing item (#589)", 
     expect(np.atIndex(4)?.itemId).toBe("r");
   });
 
+  it("atIndex() wraps to first item when past end of looping queue (P2 fix)", async () => {
+    // Three items → 6 clips (item+gap each). On the last item, clip index = 4.
+    // np.index + 2 = 6, which equals clips.length. atIndex should wrap to 0 → item A.
+    const { np, pa, opens } = setup([
+      { id: "a", title: "A" },
+      { id: "b", title: "B" },
+      { id: "c", title: "C" },
+    ]);
+    await np.play(pa.job);
+    opens[0].o.onState({ playing: true, index: 4, ended: false }); // at c (last)
+    expect(np.state().itemId).toBe("c");
+    // atIndex(6) is past the end of a 6-clip loop — must wrap to index 0, not clamp to c.
+    const nextItem = np.atIndex(6);
+    expect(nextItem?.itemId).toBe("a");
+    expect(nextItem?.itemId).not.toBe("c");
+  });
+
+  it("atIndex() returns null when past end of non-looping session (P2 fix)", async () => {
+    // Single-recording play (loops=1): at() always returns the same item regardless of i,
+    // but clips.length = 1 (no gap for a single non-looping clip). atIndex(2) should be null.
+    const { audio } = fakeAudio();
+    const np = makeNowPlaying(audio);
+    // Build a minimal non-looping job.
+    let resolvePlay!: (s: { playing?: boolean; ended?: boolean; failed?: boolean; index?: number; progress?: number }) => void;
+    const job = {
+      id: "solo",
+      title: "Solo",
+      route: "/library/solo",
+      empty: "",
+      prepare: async () => ({
+        clips: ["clip-solo"],
+        loop: false,
+        at: (_i: number) => ({ title: "Solo", position: 1, total: 1, itemId: "solo" }),
+      }),
+    };
+    await np.play(job);
+    expect(np.atIndex(0)?.itemId).toBe("solo");
+    // Past end of non-looping session → null, not "solo".
+    expect(np.atIndex(2)).toBeNull();
+  });
+
   it("library-change rebuild continues from np.itemId (not from a stale queue snapshot)", async () => {
     const { np, pa, opens } = setup([
       { id: "a", title: "A" },

@@ -75,4 +75,9 @@ describe("#533 / #589: library detail screen shows next-item title from the play
     // Guard: `nextAt?.title ? ... : null` — falsy when no next item or nothing playing.
     expect(/nextAt\?\.title\s*\?/.test(libraryDetail)).toBe(true);
   });
+
+  it("hasNextItem requires np.total > 1 for loop playlists — prevents one-item loop showing Next (P3 fix)", () => {
+    // Guard added in PR #591: (np.loop && np.total > 1) — must not show Next with a single recording.
+    expect(libraryDetail).toContain("np.total > 1");
+  });
 });
