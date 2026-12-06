@@ -8,10 +8,15 @@ export const dynamic = "force-dynamic";
 /** Serves a private Deepen audio blob. The blob key encodes ownerId so ownership
  *  can be verified without a database lookup. In production (paywallEnabled),
  *  the session must match the owner embedded in the key. */
+// Valid key: "deepen/{ownerId}/{attemptId}.ext" — no dot-segments, no extra slashes.
+const KEY_RE = /^deepen\/[^./][^/]*\/[^./][^/]*\.(mp3|wav)$/;
+
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const key = url.searchParams.get("key");
-  if (!key || !key.startsWith("deepen/")) {
+  // Reject anything that doesn't match the exact expected shape, including
+  // dot-segment traversal like "deepen/uid/../../other/victim.wav".
+  if (!key || !KEY_RE.test(key)) {
     return NextResponse.json({ error: "Invalid key." }, { status: 400 });
   }
 
@@ -32,17 +37,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
-  // Buffer the full audio before returning so the blob can be safely deleted
-  // after the response is sent. These blobs are single-use temporary delivery;
-  // purgeAudio clears both the blob and its tombstone record.
-  const buffer = await new Response(stream).arrayBuffer();
-
+  // Stream the response directly — buffering the full audio would exceed
+  // Vercel's 4.5 MB inline-response cap for long Deepen recordings.
   // Schedule deletion after the response is sent. waitUntil keeps the function
   // alive past the return so the cleanup is not cut short on the Vercel edge.
   waitUntil(purgeAudio([key]).catch(() => {}));
 
   const mime = key.endsWith(".mp3") ? "audio/mpeg" : "audio/wav";
-  return new Response(buffer, {
+  return new Response(stream as unknown as BodyInit, {
     headers: {
       "Content-Type": mime,
       "Cache-Control": "private, no-store",
