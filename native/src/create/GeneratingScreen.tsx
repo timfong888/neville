@@ -1,7 +1,7 @@
 // Generating and Generating Failed full-screen views for the create flow.
 // Local token constants mirror the token contract (foundation child owns theme.ts).
 import { useEffect, useRef, useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 
@@ -30,6 +30,36 @@ export type GeneratingScreenProps = {
   onEditScript: () => void;
 };
 
+function useReduceMotion() {
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => sub.remove();
+  }, []);
+  return reduceMotion;
+}
+
+/** Transparent brand mark — moustache lobes + blue dot, no tile or background. */
+function LogoMark() {
+  return (
+    <View style={sm.mark} testID="logo-mark">
+      <View style={sm.mustacheRow}>
+        <View style={sm.lobe} />
+        <View style={sm.lobe} />
+      </View>
+      <View style={sm.dot} />
+    </View>
+  );
+}
+
+const sm = StyleSheet.create({
+  mark: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  mustacheRow: { flexDirection: 'row', gap: 4, alignItems: 'flex-end' },
+  lobe: { width: 19, height: 12, borderRadius: 10, backgroundColor: T.text },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: T.blue },
+});
+
 export function GeneratingScreen({
   wish,
   making,
@@ -42,7 +72,13 @@ export function GeneratingScreen({
   const startMs = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
   const scale = useRef(new Animated.Value(1)).current;
+  const orbit = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0.3)).current;
+  const sp0 = useRef(new Animated.Value(0)).current;
+  const sp1 = useRef(new Animated.Value(0)).current;
+  const sp2 = useRef(new Animated.Value(0)).current;
   const failed = !making && failedNote !== undefined;
+  const reduceMotion = useReduceMotion();
 
   // Advance elapsed while generating so steps tick forward
   useEffect(() => {
@@ -53,7 +89,7 @@ export function GeneratingScreen({
     return () => clearInterval(id);
   }, [making]);
 
-  // Pulsing orb — stopped immediately on failure
+  // Pulsing orb scale — stopped immediately on failure
   useEffect(() => {
     if (failed) { scale.setValue(1); return; }
     const anim = Animated.loop(
@@ -66,26 +102,88 @@ export function GeneratingScreen({
     return () => anim.stop();
   }, [failed, scale]);
 
+  // Orbiting light — skipped when reduce motion is on or failed
+  useEffect(() => {
+    if (failed || reduceMotion) { orbit.setValue(0); return; }
+    const anim = Animated.loop(
+      Animated.timing(orbit, { toValue: 1, duration: 3200, useNativeDriver: true }),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [failed, reduceMotion, orbit]);
+
+  // Breathing glow — static value when reduce motion is on
+  useEffect(() => {
+    if (reduceMotion) { glow.setValue(0.35); return; }
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 0.65, duration: 1600, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0.22, duration: 1600, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [reduceMotion, glow]);
+
+  // Sparkles — three offset pulses, skipped with reduce motion or failure
+  useEffect(() => {
+    if (reduceMotion || failed) {
+      [sp0, sp1, sp2].forEach((v) => v.setValue(0));
+      return;
+    }
+    const sparkle = (v: Animated.Value, delay: number) =>
+      Animated.loop(Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(v, { toValue: 0.9, duration: 550, useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0, duration: 550, useNativeDriver: true }),
+        Animated.delay(1700),
+      ]));
+    const anims = [sparkle(sp0, 0), sparkle(sp1, 650), sparkle(sp2, 1300)];
+    anims.forEach((a) => a.start());
+    return () => anims.forEach((a) => a.stop());
+  }, [reduceMotion, failed, sp0, sp1, sp2]);
+
+  const orbitAngle = orbit.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
   const orbColor = failed ? T.danger : T.violet;
-  const errorMsg = failedNote ? primaryError(failedNote) : undefined;
 
   return (
     <SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={s.scroll} bounces={false}>
-        {/* Glowing orb */}
-        <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
-          <View style={[s.orb, { backgroundColor: orbColor, shadowColor: orbColor }]}>
-            {failed
-              ? <Text style={s.failIcon}>✕</Text>
-              : <Image
-                  source={require('../../assets/icon.png')}
-                  style={s.orbImg}
-                  accessibilityLabel="Neville"
-                />
-            }
-          </View>
-        </Animated.View>
+        {/* Logo + animation area */}
+        <View style={s.logoArea}>
+          {/* Breathing glow disc */}
+          <Animated.View style={[s.glow, { backgroundColor: orbColor, opacity: glow }]} />
+
+          {/* Orbiting light — hidden with reduce motion */}
+          {!reduceMotion && !failed && (
+            <Animated.View
+              testID="orbit-container"
+              style={[s.orbitContainer, { transform: [{ rotate: orbitAngle }] }]}
+            >
+              <View style={s.orbitDot} />
+            </Animated.View>
+          )}
+
+          {/* Sparkle dots */}
+          {!reduceMotion && !failed && (
+            <>
+              <Animated.View testID="sparkle-0" style={[s.sparkle, s.sp0pos, { opacity: sp0 }]} />
+              <Animated.View testID="sparkle-1" style={[s.sparkle, s.sp1pos, { opacity: sp1 }]} />
+              <Animated.View testID="sparkle-2" style={[s.sparkle, s.sp2pos, { opacity: sp2 }]} />
+            </>
+          )}
+
+          {/* Orb disc */}
+          <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
+            <View style={[s.orb, { backgroundColor: orbColor, shadowColor: orbColor }]}>
+              {failed
+                ? <Text style={s.failIcon}>✕</Text>
+                : <LogoMark />
+              }
+            </View>
+          </Animated.View>
+        </View>
 
         {/* Wish echo */}
         <View style={s.wishCard}>
@@ -101,9 +199,9 @@ export function GeneratingScreen({
         </View>
 
         {/* Error info */}
-        {failed && errorMsg ? (
+        {failed && failedNote ? (
           <View style={s.errorCard}>
-            <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
+            <Text accessibilityRole="alert" style={s.errorText}>{primaryError(failedNote)}</Text>
             {creditReturned ? <Text style={s.creditNote}>Your credit has been returned.</Text> : null}
             {supportCode ? (
               <Text style={s.supportCode} accessibilityLabel={`Support code: ${supportCode}`}>
@@ -161,15 +259,47 @@ function StepRow({ step, failed }: { step: GeneratingStep; failed: boolean }) {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.night },
   scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 48, gap: 24 },
-  orbWrap: { marginBottom: 4 },
+
+  // Logo + animation area
+  logoArea: { width: 200, height: 200, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  glow: {
+    position: 'absolute',
+    top: 15, left: 15,     // (200 - 170) / 2
+    width: 170, height: 170, borderRadius: 85,
+  },
+  orbitContainer: {
+    position: 'absolute',
+    top: 10, left: 10,     // (200 - 180) / 2
+    width: 180, height: 180,
+  },
+  orbitDot: {
+    position: 'absolute',
+    top: 0, left: 85,      // (180 - 10) / 2 → centers dot at top of ring
+    width: 10, height: 10, borderRadius: 5,
+    backgroundColor: T.blue,
+    shadowColor: T.blue, shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.95, shadowRadius: 6, elevation: 4,
+  },
+  sparkle: {
+    position: 'absolute',
+    width: 5, height: 5, borderRadius: 2.5,
+    backgroundColor: T.blue,
+  },
+  sp0pos: { top: 18, right: 24 },
+  sp1pos: { top: 90, left: 8 },
+  sp2pos: { bottom: 20, left: 58 },
+
+  // Orb
+  orbWrap: {},
   orb: {
     width: 120, height: 120, borderRadius: 60,
     alignItems: 'center', justifyContent: 'center',
     shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.65, shadowRadius: 36,
     elevation: 14,
   },
-  orbImg: { width: 68, height: 68, resizeMode: 'contain' },
   failIcon: { color: T.night, fontSize: 36, fontWeight: '700' },
+
+  // Cards
   wishCard: {
     width: '100%', backgroundColor: T.nightRaised,
     borderRadius: 12, padding: 16, gap: 6,
