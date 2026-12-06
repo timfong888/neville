@@ -78,6 +78,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("AT-2: in-flight state — spinner, message, and disabled form inputs", () => {
+  it("shows 'Writing your new script…', a spinner, and disables inputs while the API call is in flight", async () => {
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {})); // never resolves
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    // Initiate Create — setLoading(true) and setMsg happen synchronously before the first await in submit
+    await act(async () => { button(root, "Create").props.onClick(); });
+    const t = text(root);
+    expect(t).toContain("Writing your new script…");
+    // Spinner element is rendered (aria-hidden="true" span inside the status div)
+    expect(root.root.findAll((n) => n.type === "span" && n.props?.["aria-hidden"] === "true")).toHaveLength(1);
+    // Voice select is disabled
+    const selects = root.root.findAll((n) => n.type === "select");
+    expect(selects.length).toBeGreaterThan(0);
+    expect(selects[0].props.disabled).toBe(true);
+    // Focus input is disabled
+    const inputs = root.root.findAll((n) => n.type === "input");
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs[0].props.disabled).toBe(true);
+  });
+});
+
 describe("AT-22: an account library adopts the stored recording by key", () => {
   it("saves {key, url, mime}; the bytes are neither downloaded nor uploaded", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(true));
