@@ -406,6 +406,9 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
+        {/* Deepen — above Playback (issue 540, Tim 2026-12-06) */}
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
           <TouchableOpacity
