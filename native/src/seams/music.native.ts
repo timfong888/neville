@@ -16,12 +16,13 @@ function rampSteps(
   to: number,
   durationSec: number,
   done?: () => void,
+  isCancelled?: () => boolean,
 ) {
   const STEPS = 10;
   const stepMs = (durationSec * 1000) / STEPS;
   for (let i = 1; i <= STEPS; i++) {
     const v = from + (to - from) * (i / STEPS);
-    setTimeout(() => { try { h.volume = v; } catch {} }, i * stepMs);
+    setTimeout(() => { if (isCancelled?.()) return; try { h.volume = v; } catch {} }, i * stepMs);
   }
   if (done) setTimeout(done, durationSec * 1000 + stepMs);
 }
@@ -32,8 +33,11 @@ const engine: MusicEngine = {
     cur.volume = volume;
 
     let removed = false;
+    let pausing = false;
+    let fadeGen = 0;
     let next: ReturnType<typeof createAudioPlayer> | null = null;
     let crossfadeTimer: ReturnType<typeof setInterval> | null = null;
+    let cancelCrossfade: (() => void) | null = null;
     let currentVolume = volume;
 
     // Check duration immediately (available when player is already cached/loaded synchronously).
@@ -74,6 +78,10 @@ const engine: MusicEngine = {
       next.volume = 0;
       next.play();
 
+      let xfadeCancelled = false;
+      const thisCancel = () => { xfadeCancelled = true; };
+      cancelCrossfade = thisCancel;
+
       const STEPS = 20;
       const stepMs = (fadeSec * 1000) / STEPS;
       for (let i = 1; i <= STEPS; i++) {
@@ -82,14 +90,15 @@ const engine: MusicEngine = {
         const v1 = Math.cos((t * Math.PI) / 2) * currentVolume;
         const v2 = Math.sin((t * Math.PI) / 2) * currentVolume;
         setTimeout(() => {
-          if (!removed) {
+          if (!removed && !xfadeCancelled) {
             try { cur.volume = v1; next!.volume = v2; } catch {}
           }
         }, i * stepMs);
       }
 
       setTimeout(() => {
-        if (!removed) {
+        if (cancelCrossfade === thisCancel) cancelCrossfade = null;
+        if (!removed && !xfadeCancelled) {
           try { cur.pause(); cur.remove(); } catch {}
           cur = next!;
           next = null;
@@ -99,7 +108,7 @@ const engine: MusicEngine = {
     }
 
     return {
-      play: () => { cur.play(); next?.play(); },
+      play: () => { pausing = false; fadeGen++; cur.volume = currentVolume; cur.play(); next?.play(); },
       pause: () => { cur.pause(); next?.pause(); },
       setVolume: (v) => {
         currentVolume = v;
@@ -108,12 +117,17 @@ const engine: MusicEngine = {
       },
       remove: () => {
         removed = true;
+        cancelCrossfade?.(); cancelCrossfade = null;
         if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
         try { cur.remove(); } catch {}
         try { next?.remove(); } catch {}
         next = null;
       },
       fade(durationSec) {
+        // Cancel any in-progress crossfade: stop its volume steps, clear scheduler, remove next.
+        cancelCrossfade?.(); cancelCrossfade = null;
+        if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+        if (next) { try { next.remove(); } catch {} next = null; }
         // If the platform player exposes a native fade hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fade === "function") { (cur as any).fade(durationSec); return; }
@@ -122,20 +136,40 @@ const engine: MusicEngine = {
         });
       },
       fadePause(fadeSec) {
+        // Only cancel the crossfade when one is actually in progress (next !== null).
+        // Clearing crossfadeTimer when next === null would destroy the loop scheduler,
+        // permanently silencing the track after any soft pause.
+        if (next) {
+          cancelCrossfade?.(); cancelCrossfade = null;
+          if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
+          try { next.pause(); next.remove(); } catch {}
+          next = null;
+        }
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadePause === "function") { (cur as any).fadePause(fadeSec); return; }
         const startVol = cur.volume;
+        pausing = true;
+        const gen = ++fadeGen;
         rampSteps(cur, startVol, 0, fadeSec, () => {
+          if (fadeGen !== gen || !pausing) return;
+          pausing = false;
           try { cur.volume = startVol; cur.pause(); } catch {}
-        });
+        }, () => fadeGen !== gen);
       },
       fadeResume(targetVolume, fadeSec) {
         // If the platform player exposes a native hook (e.g. in tests), use it directly.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         if (typeof (cur as any).fadeResume === "function") { (cur as any).fadeResume(targetVolume, fadeSec); return; }
+        pausing = false;
+        fadeGen++;
         try { cur.volume = 0; cur.play(); } catch {}
         rampSteps(cur, 0, targetVolume, fadeSec);
+        // Restart the crossfade scheduler if fadePause cancelled it during an active crossfade.
+        if (!crossfadeTimer && !next) {
+          const d = cur.duration;
+          if (Number.isFinite(d) && d > 0) scheduleCrossfade(d);
+        }
       },
     };
   },

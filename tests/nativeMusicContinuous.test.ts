@@ -121,65 +121,148 @@ afterEach(() => {
 });
 
 // ── AT-1 ─────────────────────────────────────────────────────────────────────
-describe("AT-1: music does not pause on clip-join transitions", () => {
-  it("playing→false with an index change is ignored; only same-index false pauses the music", async () => {
+describe("AT-1: music does not pause on wrap transitions", () => {
+  // Index-change events are the signal: a wrap always changes currentIndex (last→0); a real
+  // external pause never does. The 50 ms window lets the native index-change event arrive
+  // before we act. 50 ms is imperceptible (< 200 ms) while covering the queue rebuild time.
+  it("playing→false with an index change is a confirmed wrap — no pause; same-index false pauses within 50 ms", async () => {
+    vi.useFakeTimers();
     musicPlayer.setTarget(track());
     const s = openSession();
     s.play();
-    await tick();
-    // The music bed is now loaded (index 0 = first createAudioPlayer call).
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
     const bed = musicBeds()[0];
 
     // 1. Voice is playing at index 0.
     emitState(0, { playing: true, currentIndex: 0 });
 
     // 2. Clip join: index advances to 1 AND playing becomes false simultaneously.
+    //    Index changed → confirmed wrap/transition, no pause.
     emitState(0, { playing: false, currentIndex: 1 });
-    expect(bed.pause).not.toHaveBeenCalled(); // AT-1: must NOT pause
+    expect(bed.pause).not.toHaveBeenCalled(); // AT-1: index changed → must NOT pause
 
-    // 3. Voice resumes at index 1.
+    // 3. Voice resumes at index 1 — cancels any pending wrap-detect timer.
     emitState(0, { playing: true, currentIndex: 1 });
-    expect(bed.pause).not.toHaveBeenCalled(); // still no pause
-
-    // 4. A same-index false (real external pause) DOES pause the music.
-    emitState(0, { playing: false, currentIndex: 1 });
-    expect(bed.pause).toHaveBeenCalledTimes(1); // external pause should propagate
-  });
-
-  it("loop wrap (index 1→0) is also treated as a clip transition", async () => {
-    musicPlayer.setTarget(track());
-    const s = openSession(true, true);
-    s.play();
-    await tick();
-    const bed = musicBeds()[0];
-
-    emitState(0, { playing: true, currentIndex: 1 });
-    emitState(0, { playing: false, currentIndex: 0 }); // wrap: index changed
+    await vi.advanceTimersByTimeAsync(200); // well past 50 ms; nothing should fire
     expect(bed.pause).not.toHaveBeenCalled();
+    expect(bed.fadePause).not.toHaveBeenCalled();
+
+    // 4. A same-index false (real external pause) starts the 50 ms wrap-detect timer.
+    emitState(0, { playing: false, currentIndex: 1 });
+    expect(bed.fadePause).not.toHaveBeenCalled(); // not yet — 50 ms window open
+    await vi.advanceTimersByTimeAsync(51);         // wrap-detect fires
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4); // 0.4 s fade, within 200 ms of the event
+    expect(bed.pause).not.toHaveBeenCalled();         // no raw pause
+
+    s.stop();
+    vi.useRealTimers();
   });
 
-  // AT-1 / issue-399: playlist-wrap where didJustFinish fires on the same index (the
-  // common expo-audio behaviour on loop wrap: last clip ends, index stays at N-1,
-  // playing goes false with didJustFinish=true, then index resets to 0).
-  it("didJustFinish on the last clip of a looping playlist does not pause the music (issue 399)", async () => {
+  // A direct index-change during false (index 1→0) is immediately recognised as a wrap —
+  // no timer is started, no pause occurs.
+  it("loop wrap (index 1→0 in one event) is recognised immediately as a wrap, no timer needed", async () => {
+    vi.useFakeTimers();
     musicPlayer.setTarget(track());
     const s = openSession(true, true);
     s.play();
-    await tick();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
     const bed = musicBeds()[0];
 
-    // Voice playing the last clip (index 1 of 2).
+    emitState(0, { playing: true, currentIndex: 1 });
+    // Index changed from 1→0 during false → confirmed wrap immediately, no timer started.
+    emitState(0, { playing: false, currentIndex: 0 });
+    emitState(0, { playing: true, currentIndex: 0 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(bed.pause).not.toHaveBeenCalled();
+    expect(bed.fadePause).not.toHaveBeenCalled();
+    s.stop();
+    vi.useRealTimers();
+  });
+
+  // Issue 509: in loop:"all" mode expo-audio SDK-58 never sets didJustFinish=true at the wrap.
+  // The real event shape (recorded from AudioPlaylist.swift SDK-58) is:
+  //   {playing:false, same index, didJustFinish:false}  ← wrap start, 50 ms timer starts
+  //   {playing:false, index:0}                          ← index changed → timer cancelled
+  //   {playing:true, index:0}                           ← recovery
+  // Neither the old isClipTransition guard nor isPlaylistWrap caught the first event.
+  it("real SDK-58 wrap sequence: {false,same-idx} then {false,idx:0} cancels the timer — no pause", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track());
+    const s = openSession(true, true);
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
+    const bed = musicBeds()[0];
+
+    // Voice on last clip.
     emitState(0, { playing: true, currentIndex: 1, trackCount: 2 });
-    expect(bed.pause).not.toHaveBeenCalled();
 
-    // Playlist-wrap: same index, playing→false, didJustFinish. This is the event that
-    // caused the gap in build 2.0.0 (191) — music paused here before the fix.
-    emitState(0, { playing: false, currentIndex: 1, trackCount: 2, didJustFinish: true });
-    expect(bed.pause).not.toHaveBeenCalled(); // must NOT pause on wrap
+    // Real SDK-58 wrap: playing→false, same index, didJustFinish NOT set → 50 ms timer starts.
+    emitState(0, { playing: false, currentIndex: 1, trackCount: 2, didJustFinish: false });
 
-    // Playlist restarts at index 0.
+    // Queue rebuilds: index falls to 0 → index changed → timer cancelled immediately.
+    emitState(0, { playing: false, currentIndex: 0, trackCount: 2 });
+
+    // First clip starts.
     emitState(0, { playing: true, currentIndex: 0, trackCount: 2 });
+
+    // Advance well past 50 ms; timer was cancelled, nothing fires.
+    await vi.advanceTimersByTimeAsync(200);
+
     expect(bed.pause).not.toHaveBeenCalled();
+    expect(bed.fadePause).not.toHaveBeenCalled();
+
+    s.stop();
+    vi.useRealTimers();
+  });
+
+  it("play() cancels a pending wrap-detect timer — quick resume does not fade the music back out", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
+    const bed = musicBeds()[0];
+
+    // Voice starts.
+    emitState(0, { playing: true, currentIndex: 0 });
+    // Lock-screen pause: playing→false starts the 50 ms wrap-detect timer.
+    emitState(0, { playing: false, currentIndex: 0 });
+    // User presses Play before the 50 ms fires — timer must be cleared.
+    s.play();
+    // Advance well past 50 ms; timer was cleared, nothing should fire.
+    await vi.advanceTimersByTimeAsync(200);
+    expect(bed.pause).not.toHaveBeenCalled();
+    expect(bed.fadePause).not.toHaveBeenCalled();
+
+    s.stop();
+    vi.useRealTimers();
+  });
+
+  it("wrap-detect fires → user Play calls fadeResume (not raw play) — no silent-music race", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track("night-tide.mp3", 0.3));
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush load promise
+    const bed = musicBeds()[0];
+
+    emitState(0, { playing: true, currentIndex: 0 });
+    // Lock-screen pause: 50 ms wrap-detect starts.
+    emitState(0, { playing: false, currentIndex: 0 });
+    // 50 ms fires: music fades out over 0.4 s.
+    await vi.advanceTimersByTimeAsync(51);
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4);
+
+    // User presses Play before the 0.4 s fade completes.
+    s.play();
+    // Must use fadeResume (not raw play) so the volume ramps back up cleanly.
+    expect(bed.fadeResume).toHaveBeenCalledWith(0.3, 0.4);
+    // Advance past the fade window; no raw pause should occur.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(bed.pause).not.toHaveBeenCalled();
+
+    s.stop();
+    vi.useRealTimers();
   });
 });
 
@@ -425,5 +508,179 @@ describe("playlist music switch — Rise to Night-tide across a clip boundary (#
     expect(musicBeds()).toHaveLength(2);               // FAILS without fix (length stays 1)
     expect(riseBed.remove).toHaveBeenCalledTimes(1);  // FAILS without fix (rise not released)
     expect(musicBeds()[1].src).toBe("night-tide.mp3");
+  });
+});
+
+// ── Issue #519 regression ─────────────────────────────────────────────────────
+// "Click off on background music doesn't stop in Neville. Clicking to a different
+//  type of music doesn't stop the prior version."
+// Root cause: fade() and fadePause() on the music engine did not cancel an
+// in-progress crossfade — the second player kept running after Stop or pause.
+describe("crossfade cancellation on Stop / pause (issue 519)", () => {
+  async function setupCrossfade(DURATION = 30) {
+    const { createAudioPlayer: orig } = await import("expo-audio");
+    const spy = vi.spyOn(await import("expo-audio"), "createAudioPlayer").mockImplementation((src) => {
+      const p = (orig as (s: unknown) => FakePlayer)(src);
+      p.duration = DURATION;
+      p.currentTime = 0;
+      return p as ReturnType<typeof orig>;
+    });
+
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0); // flush async load
+
+    // Advance first music player into the crossfade window (< CROSSFADE_SEC=6 s remaining).
+    h.players[0].currentTime = DURATION - 6 + 0.1;
+    await vi.advanceTimersByTimeAsync(600); // poll fires → doCrossfade
+
+    return { s, spy };
+  }
+
+  it("Stop during crossfade cancels the second player immediately (issue 519)", async () => {
+    vi.useFakeTimers();
+    const { s, spy } = await setupCrossfade();
+    try {
+      // Second player must have been created and started by the crossfade.
+      expect(h.players).toHaveLength(2);
+      const second = h.players[1];
+      expect(second.play).toHaveBeenCalledTimes(1);
+
+      s.stop();
+
+      // With fix: second player removed before the native fade hook fires.
+      expect(second.remove).toHaveBeenCalledTimes(1); // FAILS without fix
+      expect(h.players[0].fade).toHaveBeenCalledWith(1); // first player faded out
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("fadePause during crossfade pauses and removes the second player (issue 519)", async () => {
+    vi.useFakeTimers();
+    const { s, spy } = await setupCrossfade();
+    try {
+      expect(h.players).toHaveLength(2);
+      const second = h.players[1];
+
+      s.pause();
+
+      // With fix: second player is paused then removed before the native fadePause hook fires.
+      expect(second.pause).toHaveBeenCalledTimes(1);  // FAILS without fix
+      expect(second.remove).toHaveBeenCalledTimes(1); // FAILS without fix
+      expect(h.players[0].fadePause).toHaveBeenCalledWith(0.4);
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("external status-driven resume uses fadeResume (not raw play) after a lock-screen pause (issue 519)", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track("night-tide.mp3", 0.3));
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Simulate lock-screen pause: playing→false, then 50 ms settle fires.
+    emitState(0, { playing: false, currentIndex: 0 });
+    await vi.advanceTimersByTimeAsync(51);
+    expect(h.players[0].fadePause).toHaveBeenCalledWith(0.4);
+
+    // Lock screen resumes the voice — music must fade back in, not jump.
+    emitState(0, { playing: true, currentIndex: 0 });
+    expect(h.players[0].fadeResume).toHaveBeenLastCalledWith(0.3, 0.4); // FAILS without fix
+    expect(h.players[0].play).not.toHaveBeenCalled();                    // no raw play
+
+    s.stop();
+    vi.useRealTimers();
+  });
+});
+
+// ── Wrap-detect state machine regression tests ──────────────────────────────
+describe("wrap-detect: wrapping flag suppresses spurious timers after index-change cancel", () => {
+  // P2: after an index-change event cancels the wrap timer, lastKnownIndex is set to the
+  // new index. Any subsequent playing:false at that same index (extra SDK-58 ticks during the
+  // queue rebuild) would see indexChanged===false and start a new 50 ms timer — falsely pausing
+  // the music while the playlist is still rebuilding. The wrapping flag prevents this.
+  it("extra playing:false events at the new index after a wrap do not start a fresh timer", async () => {
+    vi.useFakeTimers();
+    musicPlayer.setTarget(track());
+    const s = openSession();
+    s.play();
+    await vi.advanceTimersByTimeAsync(0);
+    const bed = musicBeds()[0];
+
+    emitState(0, { playing: true, currentIndex: 1, trackCount: 2 });
+    // First event of wrap: same-index false → 50 ms timer starts.
+    emitState(0, { playing: false, currentIndex: 1, trackCount: 2 });
+    // Index-change event cancels the timer and sets wrapping=true.
+    emitState(0, { playing: false, currentIndex: 0, trackCount: 2 });
+    // Extra SDK-58 tick at the new index (idx 0 is still loading).
+    emitState(0, { playing: false, currentIndex: 0, trackCount: 2 });
+    // Advance past 50 ms: wrapping flag must prevent a new timer from firing.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bed.fadePause).not.toHaveBeenCalled(); // FAILS without wrapping flag
+    expect(bed.pause).not.toHaveBeenCalled();
+
+    // Recovery: playing:true clears the wrapping flag.
+    emitState(0, { playing: true, currentIndex: 0, trackCount: 2 });
+    // Now a real external pause should still work.
+    emitState(0, { playing: false, currentIndex: 0 });
+    await vi.advanceTimersByTimeAsync(51);
+    expect(bed.fadePause).toHaveBeenCalledWith(0.4); // normal pause fires after wrap resolved
+
+    s.stop();
+    vi.useRealTimers();
+  });
+});
+
+// ── fadePause crossfade-scheduler regression tests ──────────────────────────
+describe("fadePause does not destroy the crossfade scheduler when no crossfade is in progress", () => {
+  // P1: fadePause was clearing crossfadeTimer unconditionally. When the duration is known,
+  // cur.loop=false, so the crossfade scheduler is the only loop mechanism. Any soft pause
+  // (lock screen, AirPods, user Pause) would permanently disable it, causing the music to
+  // go silent at the end of the track after resuming.
+  it("user Pause + Resume: music still crossfades at the end of the track", async () => {
+    vi.useFakeTimers();
+    const DURATION = 30;
+    const CROSSFADE_SEC = 6;
+    const { createAudioPlayer: orig } = await import("expo-audio");
+    const spy = vi.spyOn(await import("expo-audio"), "createAudioPlayer").mockImplementation((src) => {
+      const p = (orig as (s: unknown) => FakePlayer)(src);
+      p.duration = DURATION;
+      p.currentTime = 0;
+      return p as ReturnType<typeof orig>;
+    });
+
+    try {
+      musicPlayer.setTarget(track());
+      const s = openSession();
+      s.play();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const firstPlayer = h.players[0];
+      // User pauses then resumes before any crossfade begins.
+      s.pause();
+      s.play();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Advance the player to the crossfade window.
+      firstPlayer.currentTime = DURATION - CROSSFADE_SEC + 0.1;
+      // Poll fires → scheduler still running → crossfade starts.
+      await vi.advanceTimersByTimeAsync(600);
+
+      // A second music player must have been created for the crossfade.
+      // Without fix: crossfadeTimer was cleared by fadePause, no second player.
+      expect(h.players.length).toBeGreaterThan(1); // FAILS without fix
+      expect(h.players.some((p) => p.play.mock.calls.length > 0)).toBe(true);
+
+      s.stop();
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
