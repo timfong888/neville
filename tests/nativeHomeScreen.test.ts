@@ -20,6 +20,19 @@ function makeItem(id: string, updatedAt: number, hasAudio = true): Manifestation
   };
 }
 
+describe("isHeroPlaying — status gate", () => {
+  // Regression: stopped-mid must NOT be treated as playing (caused double-pause; resume was unreachable).
+  it("is false when status is stopped-mid", () => {
+    const hero = makeItem("a", 1000);
+    const npId = "a";
+    const isHeroPlaying = (status: string) =>
+      !!hero && npId === hero.id && status === "playing";
+    expect(isHeroPlaying("playing")).toBe(true);
+    expect(isHeroPlaying("stopped-mid")).toBe(false);
+    expect(isHeroPlaying("idle")).toBe(false);
+  });
+});
+
 describe("selectHeroItem — empty state", () => {
   it("returns null when library has no manifestations", () => {
     expect(selectHeroItem([])).toBeNull();

@@ -30,7 +30,7 @@ export default function HomeScreen() {
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 4);
 
-  const isHeroPlaying = hero && (np.id === hero.id) && (np.status === "playing" || np.status === "stopped-mid");
+  const isHeroPlaying = hero && (np.id === hero.id) && np.status === "playing";
   const progress = isHeroPlaying ? np.progress : 0;
 
   const heroRef = useRef<{ src: string; seconds: number } | null>(null);
@@ -39,6 +39,7 @@ export default function HomeScreen() {
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
 
   // Load audio URI + duration for hero so Play is instant on tap.
+  // Also depends on `lib` so web re-fetches after library.web.ts revokes object URLs on CHANGED events.
   useEffect(() => {
     if (!hero?.id) { heroRef.current = null; setHeroReady(false); return; }
     let live = true;
@@ -52,7 +53,8 @@ export default function HomeScreen() {
       setHeroReady(true);
     });
     return () => { live = false; };
-  }, [hero?.id]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hero?.id, lib]);
 
   // Read saved session preferences so playback matches the recording screen's settings.
   useEffect(() => {
@@ -183,7 +185,7 @@ export default function HomeScreen() {
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  indigoLayer: { ...StyleSheet.absoluteFillObject, backgroundColor: hg.bg1, opacity: 0.55, height: "55%" },
+  indigoLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: hg.bg1, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
   scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
   heading: { color: hc.text, fontSize: 26, fontWeight: "700", letterSpacing: 0.5 },
