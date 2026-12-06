@@ -75,4 +75,14 @@ describe("#533: library detail screen resolves next-item title from library", ()
     // The raw ID must not appear alone as the Next: label.
     expect(/Next:.*nextItemId[^T]/.test(libraryDetail)).toBe(false);
   });
+
+  it("effect clears nextItemTitle before async fetch to avoid stale title on playlist advance", () => {
+    // After the nid guard, setNextItemTitle(null) must appear before library.get() so the
+    // row is hidden during the loading window and can't show the previous item's title.
+    const src = libraryDetail;
+    const nidGuardIdx = src.indexOf("if (!nid) { setNextItemTitle(null); return; }");
+    const clearBeforeFetchIdx = src.indexOf("setNextItemTitle(null);\n    let live = true;");
+    expect(nidGuardIdx, "nid guard must be present").toBeGreaterThan(-1);
+    expect(clearBeforeFetchIdx, "setNextItemTitle(null) must appear before the async fetch").toBeGreaterThan(nidGuardIdx);
+  });
 });

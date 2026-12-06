@@ -145,6 +145,7 @@ export default function LibraryDetail() {
   useEffect(() => {
     const nid = np.id === "all" ? playAll.idAtClipIndex(np.index + 2) : undefined;
     if (!nid) { setNextItemTitle(null); return; }
+    setNextItemTitle(null);
     let live = true;
     void library.get(nid).then(
       (item) => { if (live) setNextItemTitle(item?.title ?? null); },
