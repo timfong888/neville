@@ -249,7 +249,16 @@ export function createApi(opts: ApiOptions) {
     if (ct.includes("application/json")) {
       const j = (await res.json()) as { audioUrl: string; mime: string };
       mime = j.mime;
-      audio = await (await doFetch(j.audioUrl)).arrayBuffer();
+      // Strip the origin so call() can prepend the configured base and add auth
+      // headers. The serving endpoint (/api/deepen/audio) authenticates the user.
+      let audioPath: string;
+      try {
+        const u = new URL(j.audioUrl);
+        audioPath = u.pathname + u.search;
+      } catch {
+        audioPath = j.audioUrl;
+      }
+      audio = await (await call(audioPath)).arrayBuffer();
     } else {
       audio = await res.arrayBuffer();
       mime = ct || "audio/mpeg";
