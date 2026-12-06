@@ -24,6 +24,8 @@ export type GeneratingScreenProps = {
   /** Note from the failed Made result — present when making is false and recording is null. */
   failedNote?: string;
   supportCode?: string;
+  /** True only when the failure path confirmed no credit was consumed. Never set for client timeout. */
+  creditReturned?: boolean;
   onRetry: () => void;
   onEditScript: () => void;
 };
@@ -33,6 +35,7 @@ export function GeneratingScreen({
   making,
   failedNote,
   supportCode,
+  creditReturned,
   onRetry,
   onEditScript,
 }: GeneratingScreenProps) {
@@ -101,7 +104,7 @@ export function GeneratingScreen({
         {failed && errorMsg ? (
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
-            <Text style={s.creditNote}>Your credit has been returned.</Text>
+            {creditReturned ? <Text style={s.creditNote}>Your credit has been returned.</Text> : null}
             {supportCode ? (
               <Text style={s.supportCode} accessibilityLabel={`Support code: ${supportCode}`}>
                 Code: {supportCode}
