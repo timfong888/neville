@@ -30,6 +30,7 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pendingState, setPendingState] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
@@ -110,8 +111,10 @@ export function DeepenPanel({
         durationMinutes: duration,
       };
       pendingRef.current = { variation, blob };
+      setPendingState(true);
       await store.saveManifestation(variation, blob);
       pendingRef.current = null;
+      setPendingState(false);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
@@ -141,7 +144,7 @@ export function DeepenPanel({
       <p className="small muted">Create a guided visualization variation of your belief.</p>
       <div className="field">
         <label htmlFor="deepen-voice">Voice</label>
-        <select id="deepen-voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} disabled={loading}>
+        <select id="deepen-voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} disabled={loading || pendingState}>
           {CURATED_VOICE_IDS.map((vid) => {
             const v = resolveVoice(vid);
             return <option key={vid} value={vid}>{v.name}</option>;
@@ -158,7 +161,7 @@ export function DeepenPanel({
               className={`chip${duration === d ? " active" : ""}`}
               aria-pressed={duration === d}
               onClick={() => setDuration(d)}
-              disabled={loading}
+              disabled={loading || pendingState}
             >
               {d} min
             </button>
@@ -175,7 +178,7 @@ export function DeepenPanel({
           onChange={(e) => setFocus(e.target.value)}
           onBlur={() => setFocus(normaliseFocus(focus))}
           placeholder="I am enough"
-          disabled={loading}
+          disabled={loading || pendingState}
         />
         <p className="small muted">Must start with &ldquo;I am&rdquo;. Max 120 characters.</p>
       </div>
@@ -199,7 +202,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel
