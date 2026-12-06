@@ -9,14 +9,14 @@ import { lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
-import { library } from "../../src/seams/library";
-import { audio } from "../../src/seams/audio";
-import { kv } from "../../src/seams/kv";
-import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { inOrder } from "../../src/player/copies";
-import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { DEMO_ID, demoAudioUri } from "../../src/player/demo";
-import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
+import { library } from "../../../src/seams/library";
+import { audio } from "../../../src/seams/audio";
+import { kv } from "../../../src/seams/kv";
+import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { inOrder } from "../../../src/player/copies";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { DEMO_ID, demoAudioUri } from "../../../src/player/demo";
+import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../../src/player/loop";
 import {
   DEFAULT_LOOPS,
   DEFAULT_SESSION_MODE,
@@ -26,21 +26,21 @@ import {
   TIME_OPTIONS,
   makeSessionStore,
   type SessionMode,
-} from "../../src/player/sessionStore";
-import { Button } from "../../src/ui/Button";
-import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
-import { DeepenPanel } from "../../src/components/DeepenPanel";
-import { PlayOptions } from "../../src/ui/PlayOptions";
-import { Screen } from "../../src/ui/Screen";
-import { colors, radius, space, type } from "../../src/theme";
-import { ImageGallery } from "../../src/image/Gallery";
-import { useAccountView } from "../../src/accountStore";
-import { PAYWALL_ENABLED } from "../../src/config";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
-import { mockPurchaseClient } from "../../src/paywall/mockPurchase";
-import { PaywallSheet } from "../../src/paywall/PaywallSheet";
-import { editSaved, initSession, startRecording, useRerecordState } from "../../src/rerecordSession";
-import { VoiceSection } from "../../src/ui/VoiceSection";
+} from "../../../src/player/sessionStore";
+import { Button } from "../../../src/ui/Button";
+import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
+import { DeepenPanel } from "../../../src/components/DeepenPanel";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
+import { Screen } from "../../../src/ui/Screen";
+import { colors, radius, space, type } from "../../../src/theme";
+import { ImageGallery } from "../../../src/image/Gallery";
+import { useAccountView } from "../../../src/accountStore";
+import { PAYWALL_ENABLED } from "../../../src/config";
+import { refreshCredits, useCredits } from "../../../src/creditsStore";
+import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
+import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
 
@@ -135,6 +135,11 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
+  // Every hook sits above the early returns below. A hook after them runs only once the item
+  // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
+  const lines = m?.lines;
+  const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -147,7 +152,6 @@ export default function LibraryDetail() {
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
-  const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
   // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
