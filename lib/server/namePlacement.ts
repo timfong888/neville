@@ -65,7 +65,13 @@ export function repairWordCount(result: string[], original: string[], name: stri
   });
 }
 
-/** Validate a model reply against verbatim, line-count, word-count, and name-frequency constraints. */
+/** Build a Unicode-aware word-boundary regex for a name (handles accented names like José, Zoë). */
+function nameRegex(name: string): RegExp {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+}
+
+/** Validate a model reply against verbatim, line-count, word-count, name-frequency, upper-bound, and adjacency constraints. */
 export function validatePlacement(original: string[], result: string[], name: string): boolean {
   if (result.length !== original.length) return false;
   for (let i = 0; i < result.length; i++) {
@@ -75,24 +81,29 @@ export function validatePlacement(original: string[], result: string[], name: st
     if (resultWc > Math.max(MAX_PHRASE_WORDS, origWc)) return false;
     if (!verbatimInvariant(original[i], result[i], name)) return false;
   }
-  // Name frequency: at least 35% of lines must carry the name.
-  // For scripts shorter than 5 lines, require at least 1 named line.
-  const nameRe = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-  const withName = result.filter((l) => nameRe.test(l)).length;
-  const minRequired = result.length >= 5 ? Math.ceil(result.length * 0.35) : 1;
+  const nRe = nameRegex(name);
+  const withName = result.filter((l) => nRe.test(l)).length;
+  // Floor is capped at eligible line count so scripts with many long lines
+  // don't always fail (a correct reply following rule 5 would be rejected otherwise).
+  const eligible = original.filter((l) => l.trim().split(/\s+/).filter(Boolean).length <= MAX_PHRASE_WORDS - 1).length;
+  const minRequired = result.length >= 5
+    ? Math.min(Math.ceil(result.length * 0.35), eligible)
+    : Math.min(1, eligible);
   if (withName < minRequired) return false;
+  // Upper bound: no more than 50% of lines.
+  if (withName > Math.floor(result.length * 0.5)) return false;
+  // Adjacency: no two consecutive lines may both carry the name.
+  for (let i = 0; i < result.length - 1; i++) {
+    if (nRe.test(result[i]) && nRe.test(result[i + 1])) return false;
+  }
   return true;
 }
 
 /**
  * Deterministic fallback: add the name to lines at 0-indexed odd positions
  * (line 2, 4, 6 … in 1-indexed terms), cycling through end → start → middle
- * positions so that all three appear across the script.
- *
- * For 9-word lines (adding one word would exceed MAX_PHRASE_WORDS): if the
- * line contains a natural comma that creates a split of ≤8 words on the left
- * and ≥3 words on the right, the name is appended after the first part and the
- * remainder becomes an extra line. Lines with no natural split are skipped.
+ * positions so that all three appear across the script. Lines where adding one
+ * word would exceed MAX_PHRASE_WORDS are skipped — line count is always preserved.
  */
 export function deterministicNameFallback(lines: string[], name: string): string[] {
   const positions = ["end", "start", "middle"] as const;
@@ -105,24 +116,9 @@ export function deterministicNameFallback(lines: string[], name: string): string
 
     const words = line.trim().split(/\s+/).filter(Boolean);
 
-    // 9-word (over-limit) lines: try a natural comma split.
+    // Skip over-limit lines (line count is preserved).
     if (words.length + 1 > MAX_PHRASE_WORDS) {
-      let splitAt = -1;
-      for (let j = 2; j < words.length - 2; j++) {
-        if (words[j].endsWith(",") && j + 1 <= MAX_PHRASE_WORDS - 1 && words.length - j - 1 >= 3) {
-          splitAt = j + 1;
-          break;
-        }
-      }
-      if (splitAt > 0) {
-        const firstStripped = words.slice(0, splitAt).join(" ").replace(/,\s*$/, "");
-        const rest = words.slice(splitAt).join(" ");
-        result.push(`${firstStripped}, ${name}.`);
-        result.push(rest.endsWith(".") || rest.endsWith("!") || rest.endsWith("?") ? rest : `${rest}.`);
-        posIdx++;
-      } else {
-        result.push(line);
-      }
+      result.push(line);
       continue;
     }
 
@@ -134,14 +130,20 @@ export function deterministicNameFallback(lines: string[], name: string): string
     if (pos === "end") {
       result.push(`${stripped}, ${name}.`);
     } else if (pos === "start") {
-      const lower = stripped.charAt(0).toLowerCase() + stripped.slice(1);
-      result.push(`${name}, ${lower}${terminal}`);
+      // Don't lowercase "I" or I-contractions (I'm, I've, I'll, I'd).
+      const isI = stripped[0] === "I" && (stripped.length === 1 || /[\s''’]/.test(stripped[1]));
+      const body = isI ? stripped : stripped.charAt(0).toLowerCase() + stripped.slice(1);
+      result.push(`${name}, ${body}${terminal}`);
     } else {
-      // middle: insert after approximately half the words
-      const mid = Math.ceil(words.length / 2);
-      const left = words.slice(0, mid).join(" ").replace(/,\s*$/, "");
-      const right = words.slice(mid).join(" ").replace(/[.!?]+$/, "");
-      result.push(right ? `${left}, ${name}, ${right}${terminal}` : `${left}, ${name}${terminal}`);
+      // middle: fall back to end for one-word lines to avoid punctuation corruption.
+      if (words.length < 2) {
+        result.push(`${stripped}, ${name}.`);
+      } else {
+        const mid = Math.ceil(words.length / 2);
+        const left = words.slice(0, mid).join(" ").replace(/,\s*$/, "").replace(/[.!?]+$/, "");
+        const right = words.slice(mid).join(" ").replace(/[.!?]+$/, "");
+        result.push(right ? `${left}, ${name}, ${right}${terminal}` : `${left}, ${name}${terminal}`);
+      }
     }
   }
 
@@ -163,7 +165,7 @@ export async function applyNamePass(
 ): Promise<{ lines: string[]; retries: number; fallbackUsed: boolean }> {
   if (!name || lines.length === 0) return { lines, retries: 0, fallbackUsed: false };
 
-  const nameRe = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  const nameRe = nameRegex(name);
   const input = JSON.stringify({ name, lines });
   let retries = 0;
 

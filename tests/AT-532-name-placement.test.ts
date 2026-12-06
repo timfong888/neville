@@ -131,21 +131,18 @@ describe("AT-532-2: deterministicNameFallback uses end, start, and middle positi
   });
 });
 
-// ── AT-532-3: 9-word lines with a comma split ─────────────────────────────────
+// ── AT-532-3: 9-word odd lines are always skipped ────────────────────────────
 
-describe("AT-532-3: 9-word odd lines with a natural comma split accept the name", () => {
-  it("splits a 9-word line at a natural comma, placing the name after the first part", () => {
+describe("AT-532-3: 9-word odd lines are skipped (line count preserved)", () => {
+  it("skips a 9-word odd line even with a natural comma (line count stays at 2)", () => {
     const lines = [
       "Short even line.",
-      "You notice a quiet warmth, and it fills you.",  // 9w, odd index 1, comma after 'warmth,'
+      "You notice a quiet warmth, and it fills you.",  // 9w, odd index 1
     ];
     const result = deterministicNameFallback(lines, "Tim");
-    // Output should have 3 entries: even line + 2 parts of the split
-    expect(result.length).toBe(3);
-    expect(/\bTim\b/i.test(result[1])).toBe(true);  // first part carries name
-    const namedWords = result[1].trim().split(/\s+/).filter(Boolean).length;
-    expect(namedWords).toBeLessThanOrEqual(9);       // ≤9 words ✓
-    expect(/\bTim\b/i.test(result[2])).toBe(false); // remainder has no name
+    expect(result.length).toBe(2);                   // line count unchanged
+    expect(result[1]).toBe("You notice a quiet warmth, and it fills you."); // unchanged
+    expect(/\bTim\b/i.test(result[1])).toBe(false);  // name not placed
   });
 
   it("still skips a 9-word line with no natural comma", () => {
@@ -156,5 +153,101 @@ describe("AT-532-3: 9-word odd lines with a natural comma split accept the name"
     const result = deterministicNameFallback(lines, "Tim");
     expect(result.length).toBe(2); // no split
     expect(/\bTim\b/i.test(result[1])).toBe(false); // skipped
+  });
+});
+
+// ── AT-532-4: validatePlacement upper bound and adjacency ─────────────────────
+
+describe("AT-532-4: validatePlacement enforces upper bound and adjacency", () => {
+  it("rejects result when more than 50% of lines have the name", () => {
+    const sixOrig = TEN_LINES.slice(0, 6);
+    // 4/6 = 67% > 50%
+    const tooMany = [
+      "Tim, you are calm and confident.",
+      "Your voice is clear and steady, Tim.",
+      "Tim, you feel a quiet strength within you.",
+      "Your words flow with ease, Tim.",
+      "You connect easily with others.",
+      "You notice a gentle warmth in your chest.",
+    ];
+    expect(validatePlacement(sixOrig, tooMany, "Tim")).toBe(false);
+  });
+
+  it("rejects result with two consecutive named lines", () => {
+    const fiveLines = TEN_LINES.slice(0, 5);
+    const adjacent = [
+      "Tim, you are calm and confident.",
+      "Your voice is clear and steady, Tim.",  // adjacent to previous
+      "You feel a quiet strength within you.",
+      "Your words flow with ease.",
+      "You connect easily with others.",
+    ];
+    expect(validatePlacement(fiveLines, adjacent, "Tim")).toBe(false);
+  });
+});
+
+// ── AT-532-5: Unicode name handling ──────────────────────────────────────────
+
+describe("AT-532-5: validatePlacement works with accented names", () => {
+  it("accepts a valid result with an accented name (2 of 5 lines named = 40%)", () => {
+    const fiveOrig = [
+      "You feel peace settling in.",
+      "Let go of all tension.",
+      "You are safe here.",
+      "Trust the process.",
+      "You are whole.",
+    ];
+    const result = [
+      "You feel peace settling in, José.",
+      "Let go of all tension.",
+      "José, you are safe here.",
+      "Trust the process.",
+      "You are whole.",
+    ]; // 2/5 = 40%
+    expect(validatePlacement(fiveOrig, result, "José")).toBe(true);
+  });
+
+  it("rejects when accented name appears on only 1 of 5 lines (20%)", () => {
+    const fiveLines = TEN_LINES.slice(0, 5);
+    const lowFreq = [
+      "You are calm and confident, José.",
+      "Your voice is clear and steady.",
+      "You feel a quiet strength within you.",
+      "Your words flow with ease.",
+      "You connect easily with others.",
+    ]; // 1/5 = 20%
+    expect(validatePlacement(fiveLines, lowFreq, "José")).toBe(false);
+  });
+});
+
+// ── AT-532-6: Fallback casing and one-word line handling ─────────────────────
+
+describe("AT-532-6: deterministicNameFallback preserves 'I' and handles one-word lines", () => {
+  it("preserves 'I' at the start of a line in start position", () => {
+    // 4 odd lines needed so position cycles: end (line 1), start (line 3)
+    const lines = [
+      "Even line.",
+      "I trust this process deeply.",  // odd index 1 → end position
+      "Even line.",
+      "I am calm and steady.",         // odd index 3 → start position
+    ];
+    const result = deterministicNameFallback(lines, "Tim");
+    expect(/^Tim,\s/i.test(result[3])).toBe(true);  // start position used
+    expect(result[3]).toMatch(/^Tim, I /);           // "I" not lowercased to "i"
+  });
+
+  it("falls back to end position for a one-word line in the middle slot", () => {
+    // 6 lines, posIdx cycles end (1) → start (3) → middle (5)
+    const lines = [
+      "Even.",
+      "Odd one.",
+      "Even.",
+      "Odd three.",
+      "Even.",
+      "Breathe.",  // odd index 5 → middle slot but only 1 word → falls back to end
+    ];
+    const result = deterministicNameFallback(lines, "Tim");
+    expect(result[5]).toBe("Breathe, Tim.");         // end-style output, no corrupt "Breathe., Tim."
+    expect(/^Tim,\s/i.test(result[5])).toBe(false);  // not start
   });
 });
