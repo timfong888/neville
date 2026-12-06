@@ -75,6 +75,13 @@ describe("Create screen Script row layout (GH-573)", () => {
     expect(segment).toContain("minWidth: 0");
   });
 
+  it("Button chip text uses numberOfLines={1} to prevent wrapping inside the chip", () => {
+    const src = readFileSync(UI_SRC, "utf-8");
+    // The Text inside a small Button must have numberOfLines to prevent multi-line
+    // overflow when chip label text is wider than the available flex space.
+    expect(src).toContain("numberOfLines");
+  });
+
   it("'Script' label (8 pt/char upper bound) fits within SE and 6.1-in available widths", () => {
     const labelW = LABEL.length * CH_UPPER; // 6 × 8 = 48 pt
     expect(labelW).toBeLessThan(availableWidth(SE_WIDTH));     // 48 < 293
@@ -97,5 +104,19 @@ describe("Create screen Script row layout (GH-573)", () => {
     const perChip = (avail - labelW - gaps) / CHIP_LABELS.length;
     // 308 − 48 − 16 = 244 pt → 122 pt per chip ≥ 24 pt
     expect(perChip).toBeGreaterThanOrEqual(CHIP_MIN);
+  });
+
+  it("chip text at SE does not wrap: numberOfLines=1 caps display to one line even if label exceeds content area", () => {
+    // Each chip gets ~114.5 pt at SE; after 24 pt padding, the text area is ~90.5 pt.
+    // "Exactly my words" (16 chars × 8 pt/char upper bound = 128 pt) exceeds this.
+    // numberOfLines={1} ensures React Native truncates rather than wraps.
+    const src = readFileSync(UI_SRC, "utf-8");
+    const longestLabel = CHIP_LABELS.reduce((a, b) => (a.length > b.length ? a : b));
+    const textAreaAtSE = (availableWidth(SE_WIDTH) - LABEL.length * CH_UPPER - ROW_GAP * 2) / CHIP_LABELS.length - CHIP_PADDING_H * 2;
+    const worstCaseTextWidth = longestLabel.length * CH_UPPER;
+    // Confirm the problem exists (worst-case text wider than available area)
+    expect(worstCaseTextWidth).toBeGreaterThan(textAreaAtSE);
+    // Confirm the fix is in place
+    expect(src).toContain("numberOfLines");
   });
 });

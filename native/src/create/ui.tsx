@@ -9,7 +9,7 @@ export function Button(p: { label: string; onPress: () => void; disabled?: boole
   const chipTextStyle = p.active ? s.chipActiveText : s.chipText;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off, p.style]}>
-      <Text style={p.small ? chipTextStyle : s.btnText}>{p.label}</Text>
+      <Text style={p.small ? chipTextStyle : s.btnText} numberOfLines={p.small ? 1 : undefined}>{p.label}</Text>
     </Pressable>
   );
 }
