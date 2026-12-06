@@ -158,7 +158,6 @@ export default function LibraryScreen() {
     };
     return (
       <LibraryRow
-        key={m.id}
         m={m}
         isPlaying={isPlaying}
         isPaused={isPaused}
@@ -330,24 +329,21 @@ export default function LibraryScreen() {
       ) : (
         <View accessibilityRole="list" style={s.list}>
           {IS_WEB ? (
-            items.map((m, index) => renderRow(m, index))
+            items.map((m, index) => (
+              <View key={m.id}>{renderRow(m, index)}</View>
+            ))
           ) : (
             <Sortable.Flex
               customHandle
               showDropIndicator
               dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
-              style={s.sortableList}
+              flexDirection="column"
+              gap={space.sm}
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
             >
               {items.map((m, index) => (
-                <View key={m.id}>
-                  {renderRow(m, index,
-                    <Sortable.Handle>
-                      <DragHandle />
-                    </Sortable.Handle>
-                  )}
-                </View>
+                <View key={m.id}>{renderRow(m, index, <Sortable.Handle><DragHandle /></Sortable.Handle>)}</View>
               ))}
             </Sortable.Flex>
           )}
@@ -359,7 +355,6 @@ export default function LibraryScreen() {
 
 const s = StyleSheet.create({
   list: { gap: space.sm },
-  sortableList: { gap: space.sm },
   // Play-all card
   playCard: {
     borderRadius: radius.md,
