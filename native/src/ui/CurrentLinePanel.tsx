@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
-import { colors, radius, space } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 import type { LinePhase } from "@/lib/focusFrame";
 
 export type { LinePhase };
@@ -18,6 +19,7 @@ type Props = {
 /** Enlarged panel showing the script line currently being spoken, with a 3-state focus frame.
  *  States: speaking (rail fills), done (rail full, text 60%, dot pulses), next (text fades in). */
 export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reducedMotion = false }: Props) {
+  const { colors } = useTheme();
   const textOpacity = useRef(new Animated.Value(1)).current;
   const pulseOpacity = useRef(new Animated.Value(1)).current;
   const pulseAnim = useRef<Animated.CompositeAnimation | null>(null);
@@ -29,23 +31,11 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
         textOpacity.setValue(1);
       } else {
         textOpacity.setValue(0.5);
-        Animated.timing(textOpacity, {
-          toValue: 1,
-          duration: 150,
-          useNativeDriver: true,
-          easing: Easing.out(Easing.ease),
-        }).start();
+        Animated.timing(textOpacity, { toValue: 1, duration: 150, useNativeDriver: true, easing: Easing.out(Easing.ease) }).start();
       }
     } else if (phase === "done") {
-      if (reducedMotion) {
-        textOpacity.setValue(0.6);
-      } else {
-        Animated.timing(textOpacity, {
-          toValue: 0.6,
-          duration: 100,
-          useNativeDriver: true,
-        }).start();
-      }
+      if (reducedMotion) { textOpacity.setValue(0.6); }
+      else { Animated.timing(textOpacity, { toValue: 0.6, duration: 100, useNativeDriver: true }).start(); }
     } else {
       textOpacity.setValue(1);
     }
@@ -54,12 +44,10 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
   // Pulsing dot: runs only in done state without reduced motion.
   useEffect(() => {
     if (phase === "done" && !reducedMotion) {
-      pulseAnim.current = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseOpacity, { toValue: 0.25, duration: 800, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-          Animated.timing(pulseOpacity, { toValue: 1, duration: 800, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
-        ]),
-      );
+      pulseAnim.current = Animated.loop(Animated.sequence([
+        Animated.timing(pulseOpacity, { toValue: 0.25, duration: 800, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
+        Animated.timing(pulseOpacity, { toValue: 1, duration: 800, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
+      ]));
       pulseAnim.current.start();
     } else {
       pulseAnim.current?.stop();
@@ -72,21 +60,17 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
 
   return (
     <View
-      style={s.card}
+      style={[s.card, { borderColor: colors.accentText, backgroundColor: colors.card }]}
       accessibilityLiveRegion={phase === "next" ? "polite" : "none"}
       accessibilityLabel={phase === "next" ? `Now speaking: ${line}` : undefined}
     >
-      <Animated.Text style={[s.line, { opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>
+      <Animated.Text style={[s.line, { color: colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>
         {line}
       </Animated.Text>
-      <View style={s.railContainer}>
-        <View style={[s.railFill, { width: fillPct }]} />
+      <View style={[s.railContainer, { backgroundColor: colors.line }]}>
+        <View style={[s.railFill, { width: fillPct, backgroundColor: colors.accentText }]} />
         {phase === "done" && !reducedMotion ? (
-          <Animated.View
-            style={[s.dot, { opacity: pulseOpacity }]}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
+          <Animated.View style={[s.dot, { backgroundColor: colors.accentText, opacity: pulseOpacity }]} accessibilityElementsHidden importantForAccessibility="no" />
         ) : null}
       </View>
     </View>
@@ -94,38 +78,9 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
 }
 
 const s = StyleSheet.create({
-  card: {
-    padding: space.lg,
-    paddingBottom: space.md,
-    borderWidth: 1,
-    borderColor: colors.accentText,
-    borderRadius: radius.md,
-    backgroundColor: colors.card,
-    gap: space.sm,
-  },
-  line: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: "500", minHeight: 72 },
-  railContainer: {
-    height: 3,
-    backgroundColor: colors.line,
-    borderRadius: 2,
-    overflow: "visible",
-    position: "relative",
-  },
-  railFill: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: colors.accentText,
-    borderRadius: 2,
-  },
-  dot: {
-    position: "absolute",
-    right: 0,
-    top: -3,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: colors.accentText,
-  },
+  card: { padding: space.lg, paddingBottom: space.md, borderWidth: 1, borderRadius: radius.md, gap: space.sm },
+  line: { fontSize: 16, lineHeight: 24, fontWeight: "500", minHeight: 72 },
+  railContainer: { height: 3, borderRadius: 2, overflow: "visible", position: "relative" },
+  railFill: { position: "absolute", left: 0, top: 0, bottom: 0, borderRadius: 2 },
+  dot: { position: "absolute", right: 0, top: -3, width: 9, height: 9, borderRadius: 5 },
 });

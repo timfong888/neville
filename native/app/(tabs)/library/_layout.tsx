@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { colors } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 
 // A cold open of /library/:id still gets the Library list underneath, so Back works.
 export const unstable_settings = { initialRouteName: "index" };
@@ -9,6 +9,7 @@ export const unstable_settings = { initialRouteName: "index" };
 // focused hidden tab back to the first visible tab, so a row tap opened Create (#516).
 // A stack inside the tab keeps the tab bar on the Recording screen (#341).
 export default function LibraryLayout() {
+  const { colors } = useTheme();
   return (
     <Stack
       screenOptions={{

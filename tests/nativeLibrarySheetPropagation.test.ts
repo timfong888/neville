@@ -119,16 +119,7 @@ vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
 
-vi.mock("@/native/src/theme", () => ({
-  colors: {
-    night: "#0e1020", violet: "#7c5cfc", nightRaised: "#161a30",
-    muted: "#8e9bb5", border: "rgba(255,255,255,0.14)", text: "#ffffff",
-    danger: "#f08a96", blue: "#60a5fa",
-  },
-  radius: { sm: 8, md: 12, lg: 16, pill: 999 },
-  space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
-  type: { body: {}, muted: {} },
-}));
+vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
 import LibraryScreen from "@/native/app/(tabs)/library";
 

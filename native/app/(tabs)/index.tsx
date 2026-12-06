@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -13,7 +13,7 @@ import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { space } from "../../src/theme";
-import { hc, hg } from "../../src/homeTokens";
+import { useTheme, type ThemeColors } from "../../src/appearanceContext";
 import { selectHeroItem } from "../../src/homeHero";
 
 const sessionStore = makeSessionStore(kv);
@@ -21,6 +21,8 @@ const sessionStore = makeSessionStore(kv);
 export { selectHeroItem };
 
 export default function HomeScreen() {
+  const { colors } = useTheme();
+  const s = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const { lib, ready } = useLibrary();
   const np = useNowPlaying();
@@ -103,7 +105,7 @@ export default function HomeScreen() {
   return (
     <View style={s.root}>
       {/* gradient layers: deep indigo → night */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: hg.bg0 }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.night }]} />
       <View style={s.indigoLayer} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
@@ -183,28 +185,30 @@ export default function HomeScreen() {
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1 },
-  indigoLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: hg.bg1, opacity: 0.55, height: "55%" },
-  safe: { flex: 1 },
-  scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
-  heading: { color: hc.text, fontSize: 26, fontWeight: "700", letterSpacing: 0.5 },
-  heroWrap: { position: "relative", minHeight: 200 },
-  watermark: { position: "absolute", width: 220, height: 220, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
-  heroCard: { borderRadius: 16, borderWidth: 1, borderColor: hc.border, backgroundColor: hg.hero0, padding: space.xl, gap: space.md, zIndex: 1 },
-  heroTitle: { color: hc.text, fontSize: 20, fontWeight: "700", lineHeight: 26 },
-  heroEmpty: { color: hc.text, fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
-  heroSub: { color: hc.muted, fontSize: 14, textAlign: "center" },
-  progressTrack: { height: 3, borderRadius: 2, backgroundColor: hc.border, overflow: "hidden" },
-  progressFill: { height: 3, borderRadius: 2, backgroundColor: hc.violet },
-  playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: hc.violet, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
-  playBtnDisabled: { opacity: 0.4 },
-  playGlyph: { color: hc.text, fontSize: 22 },
-  section: { gap: space.sm },
-  sectionLabel: { color: hc.muted, fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
-  recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: hc.border },
-  recentDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: hc.violet },
-  recentTitle: { color: hc.text, fontSize: 15, flex: 1 },
-  cta: { borderRadius: 12, borderWidth: 1, borderColor: hc.border, paddingVertical: space.lg, alignItems: "center", backgroundColor: hc.nightRaised },
-  ctaText: { color: hc.muted, fontSize: 15, fontWeight: "600" },
-});
+function makeStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    root: { flex: 1 },
+    indigoLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: c.nightRaised, opacity: 0.55, height: "55%" },
+    safe: { flex: 1 },
+    scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
+    heading: { color: c.text, fontSize: 26, fontWeight: "700", letterSpacing: 0.5 },
+    heroWrap: { position: "relative", minHeight: 200 },
+    watermark: { position: "absolute", width: 220, height: 220, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
+    heroCard: { borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.card, padding: space.xl, gap: space.md, zIndex: 1 },
+    heroTitle: { color: c.text, fontSize: 20, fontWeight: "700", lineHeight: 26 },
+    heroEmpty: { color: c.text, fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
+    heroSub: { color: c.muted, fontSize: 14, textAlign: "center" },
+    progressTrack: { height: 3, borderRadius: 2, backgroundColor: c.border, overflow: "hidden" },
+    progressFill: { height: 3, borderRadius: 2, backgroundColor: c.accent },
+    playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
+    playBtnDisabled: { opacity: 0.4 },
+    playGlyph: { color: c.accentInk, fontSize: 22 },
+    section: { gap: space.sm },
+    sectionLabel: { color: c.muted, fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
+    recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: c.border },
+    recentDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.accent },
+    recentTitle: { color: c.text, fontSize: 15, flex: 1 },
+    cta: { borderRadius: 12, borderWidth: 1, borderColor: c.border, paddingVertical: space.lg, alignItems: "center", backgroundColor: c.nightRaised },
+    ctaText: { color: c.muted, fontSize: 15, fontWeight: "600" },
+  });
+}

@@ -8,7 +8,8 @@ import { resolveVoiceId, useVoices } from "../seams/voiceList";
 import { useSettings } from "../seams/settings";
 import { useSample } from "../create/useSample";
 import { OptionRow, SmallButton } from "./OptionRow";
-import { colors, radius, space, type as ty } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 import { SHOW_VOICE_MODEL } from "../config";
 import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
@@ -24,6 +25,7 @@ type Props = {
 };
 
 export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
+  const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
   const { playing, toggle, stop } = useSample();
   const { voices, defaultId } = useVoices();
@@ -51,13 +53,13 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
   };
 
   return (
-    <View style={s.wrap}>
+    <View style={[s.wrap, { borderColor: colors.line }]}>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`Voice settings: ${summary}. Tap to ${open ? "collapse" : "expand"}.`}
         onPress={() => { if (!disabled) { open ? close() : setOpen(true); } }}
         disabled={disabled}
-        style={s.header}
+        style={[s.header, { backgroundColor: colors.card }]}
       >
         <Text style={ty.muted}>Voice</Text>
         <Text style={[ty.body, s.summary]} numberOfLines={1}>{summary}</Text>
@@ -65,7 +67,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
       </TouchableOpacity>
 
       {open && (
-        <View style={s.panel}>
+        <View style={[s.panel, { backgroundColor: colors.bg }]}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
             {pickableVoices.map((v) => (
@@ -97,10 +99,10 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
                 accessibilityState={{ checked: speedStep === opt.id }}
                 accessibilityLabel={opt.label}
                 disabled={disabled}
-                style={[s.chip, speedStep === opt.id && s.chipOn, disabled && s.chipDim]}
+                style={[s.chip, { borderColor: speedStep === opt.id ? colors.text : colors.line, backgroundColor: speedStep === opt.id ? colors.text : colors.card }, disabled && s.chipDim]}
                 onPress={() => onPickSpeed(opt.id)}
               >
-                <Text style={[s.chipText, speedStep === opt.id && s.chipTextOn]}>{opt.label}</Text>
+                <Text style={{ color: speedStep === opt.id ? colors.bg : colors.text, fontSize: 14 }}>{opt.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -114,10 +116,10 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
                 accessibilityState={{ checked: cadenceStep === opt.id }}
                 accessibilityLabel={opt.label}
                 disabled={disabled}
-                style={[s.chip, cadenceStep === opt.id && s.chipOn, disabled && s.chipDim]}
+                style={[s.chip, { borderColor: cadenceStep === opt.id ? colors.text : colors.line, backgroundColor: cadenceStep === opt.id ? colors.text : colors.card }, disabled && s.chipDim]}
                 onPress={() => onPickCadence(opt.id)}
               >
-                <Text style={[s.chipText, cadenceStep === opt.id && s.chipTextOn]}>{opt.label}</Text>
+                <Text style={{ color: cadenceStep === opt.id ? colors.bg : colors.text, fontSize: 14 }}>{opt.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -128,23 +130,13 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
 }
 
 const s = StyleSheet.create({
-  wrap: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" },
-  header: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, backgroundColor: colors.card },
+  wrap: { borderWidth: 1, borderRadius: radius.md, overflow: "hidden" },
+  header: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md },
   summary: { flex: 1 },
-  panel: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
+  panel: { padding: space.md, gap: space.md },
   list: { gap: space.sm },
   sectionLabel: { marginBottom: -space.sm / 2 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
-  },
-  chipOn: { borderColor: colors.text, backgroundColor: colors.text },
+  chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.sm, borderWidth: 1 },
   chipDim: { opacity: 0.4 },
-  chipText: { color: colors.text, fontSize: 14 },
-  chipTextOn: { color: colors.bg },
 });
