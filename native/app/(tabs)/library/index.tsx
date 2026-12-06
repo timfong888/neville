@@ -24,7 +24,7 @@ import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorde
 import { Button } from "../../../src/ui/Button";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, radius, space, type } from "../../../src/theme";
+import { colors, darkColors, radius, space, type } from "../../../src/theme";
 import { lt } from "../../../src/ui/libraryTokens";
 import { LibraryRow } from "../../../src/ui/LibraryRow";
 
@@ -416,7 +416,7 @@ const s = StyleSheet.create({
   startOverBtn: { paddingVertical: space.xs, alignItems: "center" },
   startOverText: { color: lt.muted, fontSize: 13 },
   // Session sheet
-  sheetOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  sheetOverlay: { flex: 1, backgroundColor: darkColors.overlay, justifyContent: "flex-end" },
   sheet: {
     backgroundColor: lt.nightRaised,
     borderTopLeftRadius: 20,
@@ -441,7 +441,7 @@ const s = StyleSheet.create({
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  chipOn: { borderColor: lt.violet, backgroundColor: "rgba(124,92,252,0.15)" },
+  chipOn: { borderColor: lt.violet, backgroundColor: darkColors.accentFaint },
   chipText: { color: colors.text, fontSize: 14 },
   card: { borderRadius: radius.md, borderWidth: 1, borderColor: lt.border, backgroundColor: lt.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
 });

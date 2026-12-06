@@ -22,7 +22,7 @@ import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
-import { colors, space, type as ty } from "../../../src/theme";
+import { colors, darkColors, space, type as ty } from "../../../src/theme";
 import { dt } from "../../../src/ui/darkTheme";
 
 // Create, step 3: the recording. Plays it and follows the lines. Without a recording the
@@ -434,7 +434,7 @@ const r = StyleSheet.create({
   chipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
   moreBtn: { borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", justifyContent: "center", backgroundColor: dt.nightRaised, minWidth: 44 },
   // Sheet
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  overlay: { flex: 1, backgroundColor: darkColors.overlay, justifyContent: "flex-end" },
   sheet: { backgroundColor: dt.nightRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, paddingBottom: 36 },
   grabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: dt.border, alignSelf: "center", marginBottom: space.sm },
   doneBtn: { paddingVertical: space.md, alignItems: "center", borderTopWidth: 1, borderTopColor: dt.border, marginTop: space.sm },

@@ -5,6 +5,7 @@ import { DEFAULT_PACE_ID, DEFAULT_TONE_ID, PACES, TONES } from "@/lib/delivery";
 import { useVoices } from "../../src/seams/voiceList";
 import { useSample } from "../../src/create/useSample";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
+import type { AppearanceMode } from "../../src/seams/settingsCore";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
@@ -13,6 +14,12 @@ import { Screen } from "../../src/ui/Screen";
 import { space, type } from "../../src/theme";
 import { SHOW_VOICE_MODEL } from "../../src/config";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
+
+const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
+  { id: "system", label: "System", note: "Follows your device setting", isDefault: true },
+  { id: "dark", label: "Dark", note: "Deep space immersive" },
+  { id: "light", label: "Light", note: "Calm lavender air" },
+];
 
 // Voice, pace and tone: the same options, defaults and wording as the website's Settings page.
 export default function SettingsScreen() {
@@ -91,6 +98,20 @@ export default function SettingsScreen() {
       <Text style={type.muted}>
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>
+
+      <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
+        {APPEARANCE_OPTIONS.map((o) => (
+          <OptionRow
+            key={o.id}
+            label={o.label}
+            note={o.note}
+            isDefault={o.isDefault}
+            selected={chosen.appearance === o.id}
+            onPress={() => save({ appearance: o.id }, `${o.label} appearance set`)}
+          />
+        ))}
+      </View>
     </Screen>
   );
 }

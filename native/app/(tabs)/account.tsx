@@ -15,7 +15,7 @@ import { loadProfileName, saveProfileName, useFirstName } from "../../src/profil
 import { PAYWALL_ENABLED } from "../../src/config";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
-import { colors, radius, space, type } from "../../src/theme";
+import { colors, darkColors, radius, space, type } from "../../src/theme";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 
@@ -272,8 +272,8 @@ const s = StyleSheet.create({
   hint: { ...type.muted, fontSize: 12 },
   error: { color: colors.warn, fontSize: 14 },
   apple: { height: 48, width: "100%" },
-  appleWeb: { backgroundColor: "#fff", borderColor: "#fff" },
-  appleWebText: { color: "#000", fontSize: 17, fontWeight: "600" },
+  appleWeb: { backgroundColor: darkColors.appleBg, borderColor: darkColors.appleBg },
+  appleWebText: { color: darkColors.appleInk, fontSize: 17, fontWeight: "600" },
   input: { borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, color: colors.text, fontSize: 16, minHeight: 48 },
   btn: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, alignItems: "center", justifyContent: "center" },
   btnDisabled: { opacity: 0.5 },
