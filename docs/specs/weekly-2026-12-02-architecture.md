@@ -48,7 +48,7 @@ Reviewed against: [`docs/specs/architecture.md`](https://github.com/timfong888/n
 
 | Question | Answer |
 |---|---|
-| Event id | Deterministic: `edit:{renditionId}:{editNumber}` — idempotent, same edit same id. The edit flow is in [`native/app/(tabs)/library/[id].tsx`](https://github.com/timfong888/neville/blob/docs/weekly-2026-12-02-architecture/native/app/(tabs)/library/%5Bid%5D.tsx) (inline edit panel). |
+| Event id | Deterministic: `edit:{renditionId}:{editNumber}` — idempotent, same edit same id. The edit flow is in [`native/app/library/[id].tsx`](https://github.com/timfong888/neville/blob/main/native/app/library/%5Bid%5D.tsx) (inline edit panel; moved to root Stack by N516). |
 | Storage | **No analytics infrastructure exists in `native/`.** No PostHog, no telemetry module, no tracking files. The event needs a destination. Options: (a) PostHog SDK — adds a new dependency and a new service; (b) a simple counter column on the `rendition` table — a schema migration; (c) log line counted from the server. |
 | Where the graph lives | For Tim's admin view: either PostHog (new vendor) or a query on the server's `/admin/usage` page (exists in Next). |
 | Display on new recording | The create flow ([`native/app/(tabs)/create.tsx`](https://github.com/timfong888/neville/blob/docs/weekly-2026-12-02-architecture/native/app/(tabs)/create.tsx)) would show the user's total edit count, fetched from whatever stores it. |
