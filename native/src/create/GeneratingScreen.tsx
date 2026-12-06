@@ -89,9 +89,9 @@ export function GeneratingScreen({
     return () => clearInterval(id);
   }, [making]);
 
-  // Pulsing orb scale — stopped immediately on failure
+  // Pulsing orb scale — stopped on failure or when reduce motion is on
   useEffect(() => {
-    if (failed) { scale.setValue(1); return; }
+    if (failed || reduceMotion) { scale.setValue(1); return; }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(scale, { toValue: 1.08, duration: 1400, useNativeDriver: true }),
@@ -100,7 +100,7 @@ export function GeneratingScreen({
     );
     anim.start();
     return () => anim.stop();
-  }, [failed, scale]);
+  }, [failed, reduceMotion, scale]);
 
   // Orbiting light — skipped when reduce motion is on or failed
   useEffect(() => {
