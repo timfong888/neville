@@ -345,9 +345,12 @@ export default function LibraryDetail() {
           <Text style={s.pChipLabel}>Playback</Text>
           <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
+        <View style={s.pChip} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
           <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
+          <Text style={s.pChipVal} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+          {rrVoiceId && rrVoiceId !== m.voiceId ? (
+            <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
+          ) : null}
         </View>
       </View>
     </View>
@@ -547,6 +550,7 @@ const s = StyleSheet.create({
   pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
   pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
   pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  pChipNext: { color: dt.mutedText, fontSize: 10, marginTop: 2 },
   scriptScroll: { maxHeight: 180 },
   scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
   scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
