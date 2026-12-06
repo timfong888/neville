@@ -30,49 +30,22 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 export type Charge = { cost: number; route: string; action: string };
 
 /** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
- *  When `attemptId` is given, a retry on an in-flight request (same user+route+action+id, spend not yet
- *  fulfilled or refunded) returns the original result without charging again. Once the first attempt either
- *  succeeds (fulfilled_at set) or fails (refund row inserted), the same client-supplied id on the same route
- *  charges a new credit — preventing replay of a completed request to skip a debit. */
+ *  An attempt ID is a one-time reservation: a repeat returns `duplicate` and must not begin paid work again.
+ *  The caller decides how to surface that safe refusal; it never turns a duplicate into a second charge. */
 export async function spendCredit(
   db: Db,
   userId: string,
   c: Charge,
   attemptId?: string,
-): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+): Promise<{ ok: boolean; balance: number; spendId?: string; duplicate?: true }> {
   await lock(db, userId);
-  let boundAttemptId = attemptId;
-  if (boundAttemptId) {
-    const sourceId = `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}`;
-    // Look for a prior spend with this source_id that is still in-flight:
-    // not yet fulfilled AND not yet refunded.
-    const { rows: inflight } = await db.query(
-      `select s.id from credit_ledger s
-        where s.source_id = $1
-          and s.fulfilled_at is null
-          and not exists (
-            select 1 from credit_ledger r
-            where r.source_id = 'refund:' || s.id::text
-          )
-        limit 1`,
-      [sourceId],
-    );
-    if (inflight.length) {
-      // In-flight retry: replay without charging again
-      return { ok: true, balance: await creditBalance(db, userId), spendId: String(inflight[0].id) };
-    }
-    // Check if the source_id was used by a prior completed attempt (fulfilled or refunded).
-    const { rows: prior } = await db.query(
-      `select 1 from credit_ledger where source_id = $1 limit 1`,
-      [sourceId],
-    );
+  const sourceId = attemptId ? `spend:${userId}:${c.route}:${c.action}:${attemptId}` : null;
+  if (sourceId) {
+    const { rows: prior } = await db.query(`select id from credit_ledger where source_id = $1 limit 1`, [sourceId]);
     if (prior.length) {
-      // Prior attempt completed. The source_id is taken — clear the binding so the new
-      // charge doesn't hit the unique constraint. The new spend has no idempotency key.
-      boundAttemptId = undefined;
+      return { ok: true, duplicate: true, balance: await creditBalance(db, userId), spendId: String(prior[0].id) };
     }
   }
-  const sourceId = boundAttemptId ? `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}` : null;
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
      select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
@@ -95,9 +68,18 @@ export async function refundCredit(db: Db, userId: string, c: Charge, spendId: s
   );
 }
 
-/** A recording by an unlimited tester: no change to the balance, but a row, so the cost stays countable. */
-export async function logTesterSpend(db: Db, userId: string, c: Charge): Promise<void> {
-  await db.query(`insert into credit_ledger (user_id, delta, reason, route, action) values ($1, 0, 'tester', $2, $3)`, [userId, c.route, c.action]);
+/** A recording by an unlimited tester: no change to the balance, but a row, so the cost stays countable.
+ *  Returns false when this attempt was already recorded, so duplicate requests do not start paid work. */
+export async function logTesterSpend(db: Db, userId: string, c: Charge, attemptId?: string): Promise<boolean> {
+  const sourceId = attemptId ? `tester:${userId}:${c.route}:${c.action}:${attemptId}` : null;
+  const { rows } = await db.query(
+    `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
+     values ($1, 0, 'tester', $2, $3, $4)
+     on conflict (source_id) do nothing
+     returning id`,
+    [userId, c.route, c.action, sourceId],
+  );
+  return rows.length > 0;
 }
 
 /** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it. */
