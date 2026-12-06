@@ -30,7 +30,9 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
   return (
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
       <LinearGradient colors={theme.gradients.background} style={s.flex}>
-        <SafeAreaView style={s.flex} edges={["top", "left", "right"]}>
+        {/* When a navigation header is above us, it already consumes the top safe-area inset.
+            Adding it again produces ~60 px of dead space (issue #566). */}
+        <SafeAreaView style={s.flex} edges={header > 0 ? ["left", "right"] : ["top", "left", "right"]}>
           {hero ? <View style={[s.heroWrap, { borderBottomColor: theme.colors.border, backgroundColor: theme.colors.nightRaised }]}>{hero}</View> : null}
           {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
           <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
