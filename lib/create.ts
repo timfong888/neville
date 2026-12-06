@@ -178,7 +178,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       ...(support ? { supportCode: support } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
       ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
-      ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
+      ...(e instanceof ApiError && e.data?.creditReturned === true ? { creditReturned: true as const } : {}),
     };
   }
 }

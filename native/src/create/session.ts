@@ -210,7 +210,7 @@ async function generate(variant: number): Promise<void> {
         attemptId,
         ...(support ? { supportCode: support } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
-        ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+        ...(e instanceof ApiError && e.data?.creditReturned === true ? { creditReturned: true as const } : {}),
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
