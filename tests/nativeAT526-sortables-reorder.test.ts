@@ -110,15 +110,23 @@ describe("AT-526: sortables-based library reorder", () => {
     expect(handles).toHaveLength(1);
   });
 
-  it("AT-2: library/index.tsx imports react-native-sortables and exposes onDragEnd", () => {
-    // Source check — fails on main where the file uses PanResponder-based drag instead.
-    const src = readFileSync(
+  it("AT-2: sortables drag is wired — SortableList.native uses react-native-sortables, library/index exposes onDragEnd", () => {
+    // After refactor, react-native-sortables lives in SortableList.native.tsx (not index).
+    // library/index.tsx uses <SortableList> and passes onDragEnd down.
+    // Fails on main where PanResponder was used instead of sortables.
+    const sortableListSrc = readFileSync(
+      fileURLToPath(new URL("../native/src/ui/SortableList.native.tsx", import.meta.url)),
+      "utf-8",
+    );
+    expect(sortableListSrc).toContain("react-native-sortables");
+    expect(sortableListSrc).not.toContain("PanResponder");
+
+    const indexSrc = readFileSync(
       fileURLToPath(new URL("../native/app/(tabs)/library/index.tsx", import.meta.url)),
       "utf-8",
     );
-    expect(src).toContain("react-native-sortables");
-    expect(src).toContain("onDragEnd");
-    expect(src).not.toContain("PanResponder");
+    expect(indexSrc).toContain("onDragEnd");
+    expect(indexSrc).not.toContain("PanResponder");
   });
 
   it("AT-3: drag commits new order to KV and persists on remount", async () => {
