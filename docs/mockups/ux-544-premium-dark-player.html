@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<title>Neville · Player · Dark Premium</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0A0A0F;
+    --surface:  #111118;
+    --line:     #1E1E2A;
+    --text:     #E8E5DF;
+    --muted:    #6B6B80;
+    --dim:      #454558;
+    --accent:   #3D7EFF;
+    --accent-s: rgba(61,126,255,0.12);
+    --accent-g: rgba(61,126,255,0.04);
+    --serif:    'Playfair Display', Georgia, serif;
+    --lora:     'Lora', Georgia, serif;
+    --sans:     'DM Sans', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 390px; height: 844px; overflow: hidden;
+    background: var(--bg); font-family: var(--sans); color: var(--text);
+  }
+  .phone { width: 390px; height: 844px; display: flex; flex-direction: column; }
+
+  /* Status bar */
+  .sb {
+    height: 44px; padding: 14px 20px 0;
+    display: flex; justify-content: space-between; align-items: center;
+    flex-shrink: 0;
+  }
+  .sb-time { font-family: var(--sans); font-size: 15px; font-weight: 500; letter-spacing: -0.2px; }
+  .sb-icons { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+
+  /* Nav */
+  .nav {
+    height: 52px; padding: 0 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .nav-back {
+    color: var(--accent); font-family: var(--sans); font-size: 15px; font-weight: 400;
+    display: flex; align-items: center; gap: 5px; letter-spacing: -0.1px;
+  }
+  .nav-back svg { width: 9px; height: 15px; fill: none; stroke: var(--accent); stroke-width: 1.8; }
+  .nav-more { color: var(--muted); font-size: 20px; letter-spacing: 2px; padding-bottom: 4px; }
+
+  /* Scroll content */
+  .sc {
+    flex: 1; overflow-y: auto; padding: 24px 24px 0;
+    display: flex; flex-direction: column;
+  }
+  .sc::-webkit-scrollbar { display: none; }
+
+  /* Title block */
+  .title-block { margin-bottom: 28px; }
+  .title {
+    font-family: var(--serif); font-size: 28px; font-weight: 400;
+    line-height: 1.25; letter-spacing: -0.3px; color: var(--text);
+    font-style: italic;
+  }
+  .meta {
+    font-family: var(--sans); font-size: 12px; font-weight: 300;
+    color: var(--muted); margin-top: 8px; letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  /* Progress */
+  .prog-wrap { margin-bottom: 32px; }
+  .prog-track {
+    height: 3px; background: var(--line); border-radius: 2px;
+    position: relative; cursor: pointer;
+  }
+  .prog-fill {
+    height: 100%; width: 34%; background: var(--accent);
+    border-radius: 2px; position: relative;
+  }
+  .prog-fill::after {
+    content: ''; position: absolute; right: -5px; top: -4px;
+    width: 11px; height: 11px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 8px rgba(61,126,255,0.6);
+  }
+  .prog-times {
+    display: flex; justify-content: space-between; margin-top: 8px;
+    font-family: var(--sans); font-size: 11px; color: var(--muted); font-weight: 300;
+  }
+
+  /* Script lines */
+  .script-wrap { flex: 1; margin-bottom: 20px; }
+  .script-line {
+    font-family: var(--lora); font-size: 17px; line-height: 1.65;
+    padding: 10px 0; border-bottom: 1px solid var(--line);
+    transition: color 0.3s;
+  }
+  .script-line.past { color: var(--dim); font-style: normal; }
+  .script-line.active {
+    color: var(--text); font-style: italic;
+    border-bottom-color: rgba(61,126,255,0.3);
+    padding: 12px 0;
+    position: relative;
+  }
+  .script-line.active::before {
+    content: ''; position: absolute; left: -24px; top: 0; bottom: 0;
+    width: 2px; background: var(--accent);
+    box-shadow: 0 0 10px rgba(61,126,255,0.5);
+  }
+  .script-line.upcoming { color: var(--muted); font-style: normal; }
+
+  /* Transport controls */
+  .transport {
+    padding: 20px 0 16px; display: flex;
+    align-items: center; justify-content: center; gap: 36px;
+    flex-shrink: 0;
+  }
+  .skip-btn {
+    width: 44px; height: 44px; border: none; background: none;
+    color: var(--muted); display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .skip-btn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .skip-label {
+    font-family: var(--sans); font-size: 9px; color: var(--muted);
+    font-weight: 400; margin-top: 2px; text-align: center; letter-spacing: 0.5px;
+  }
+  .skip-wrap { display: flex; flex-direction: column; align-items: center; }
+  .play-btn {
+    width: 72px; height: 72px; border-radius: 50%;
+    background: var(--accent); border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 32px rgba(61,126,255,0.35), 0 4px 16px rgba(0,0,0,0.5);
+  }
+  .play-btn svg { width: 28px; height: 28px; fill: var(--bg); margin-left: 3px; }
+
+  /* Chips row */
+  .chips {
+    display: flex; gap: 8px; padding: 0 24px 20px;
+    flex-shrink: 0; overflow-x: auto;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    display: flex; align-items: center; gap: 5px; white-space: nowrap;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 20px; padding: 7px 13px;
+    font-family: var(--sans); font-size: 12px; font-weight: 400;
+    color: var(--muted); letter-spacing: 0.1px;
+    cursor: pointer; flex-shrink: 0;
+  }
+  .chip .chip-val { color: var(--text); font-weight: 500; }
+  .chip .chip-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+  /* Tab bar */
+  .tb {
+    height: 83px; background: var(--surface); border-top: 1px solid var(--line);
+    flex-shrink: 0; display: flex; align-items: flex-start; padding-top: 12px;
+  }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .tab-icon { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; }
+  .tab-icon svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .tab-icon svg.active-tab { stroke: var(--accent); }
+  .tab-l { font-family: var(--sans); font-size: 10px; color: var(--muted); font-weight: 400; letter-spacing: 0.3px; }
+  .tab-l.active { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="sb">
+    <span class="sb-time">9:41</span>
+    <div class="sb-icons">
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><rect x="1" y="4" width="2" height="8" rx="1" fill="#6B6B80"/><rect x="5" y="2.5" width="2" height="9.5" rx="1" fill="#6B6B80"/><rect x="9" y="1" width="2" height="11" rx="1" fill="#6B6B80"/><rect x="13" y="0" width="2" height="12" rx="1" fill="rgba(107,107,128,0.3)"/></svg>
+      <svg width="17" height="12" viewBox="0 0 17 12" fill="none"><path d="M8.5 2C11.5 2 14.2 3.3 16 5.5" stroke="#6B6B80" stroke-width="1.5" stroke-linecap="round"/><path d="M8.5 4.5C10.5 4.5 12.3 5.4 13.5 6.9" stroke="#6B6B80" stroke-width="1.5" stroke-linecap="round"/><path d="M8.5 7C9.5 7 10.4 7.5 11 8.2" stroke="#6B6B80" stroke-width="1.5" stroke-linecap="round"/><circle cx="8.5" cy="10.5" r="1" fill="#6B6B80"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x="0.5" y="0.5" width="21" height="11" rx="3.5" stroke="#6B6B80"/><rect x="2" y="2" width="16" height="8" rx="2" fill="#6B6B80"/><path d="M23 4.5V7.5" stroke="#6B6B80" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="nav-back">
+      <svg viewBox="0 0 9 15"><path d="M8 1L1 7.5L8 14" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Library
+    </div>
+    <div class="nav-more">···</div>
+  </div>
+
+  <div class="sc">
+    <div class="title-block">
+      <div class="title">I am calm and confident in every room I enter</div>
+      <div class="meta">Serene Voice &nbsp;·&nbsp; 4 min &nbsp;·&nbsp; Saved Nov 27</div>
+    </div>
+
+    <div class="prog-wrap">
+      <div class="prog-track"><div class="prog-fill"></div></div>
+      <div class="prog-times"><span>1:22</span><span>4:08</span></div>
+    </div>
+
+    <div class="script-wrap">
+      <div class="script-line past">I move through the world with ease and grace.</div>
+      <div class="script-line past">My presence is felt and my voice is heard.</div>
+      <div class="script-line active">I am calm and confident in every room I enter.</div>
+      <div class="script-line upcoming">The energy I carry attracts good things to me.</div>
+      <div class="script-line upcoming">I deserve all the abundance that flows into my life.</div>
+      <div class="script-line upcoming" style="color: rgba(107,107,128,0.4)">I trust the unfolding of my path.</div>
+    </div>
+  </div>
+
+  <div class="transport">
+    <div class="skip-wrap">
+      <button class="skip-btn">
+        <svg viewBox="0 0 28 28"><path d="M18 14A8 8 0 1 0 6.5 20" stroke-linecap="round"/><path d="M5 17l1.5 3L9 18.5" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="16" font-size="6" fill="#6B6B80" font-family="DM Sans" text-anchor="middle">15</text></svg>
+      </button>
+      <span class="skip-label">15s</span>
+    </div>
+    <button class="play-btn">
+      <svg viewBox="0 0 28 28"><rect x="6" y="4" width="5" height="20" rx="2" fill="#0A0A0F"/><rect x="17" y="4" width="5" height="20" rx="2" fill="#0A0A0F"/></svg>
+    </button>
+    <div class="skip-wrap">
+      <button class="skip-btn">
+        <svg viewBox="0 0 28 28"><path d="M10 14A8 8 0 1 1 21.5 20" stroke-linecap="round"/><path d="M23 17l-1.5 3L19 18.5" stroke-linecap="round" stroke-linejoin="round"/><text x="16" y="16" font-size="6" fill="#6B6B80" font-family="DM Sans" text-anchor="middle">15</text></svg>
+      </button>
+      <span class="skip-label">15s</span>
+    </div>
+  </div>
+
+  <div class="chips">
+    <div class="chip"><span class="chip-dot"></span> Playback <span class="chip-val">Loop · Bell</span></div>
+    <div class="chip"><span class="chip-dot"></span> Music <span class="chip-val">Night Tide</span></div>
+    <div class="chip"><span class="chip-dot"></span> Voice <span class="chip-val">Serene</span></div>
+  </div>
+
+  <div class="tb">
+    <div class="tab">
+      <div class="tab-icon">
+        <svg viewBox="0 0 22 22"><path d="M11 2l2.5 5.5H19l-4.5 3.5 1.7 5.5L11 13.5l-5.2 3 1.7-5.5L3 8h5.5z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <span class="tab-l">Create</span>
+    </div>
+    <div class="tab">
+      <div class="tab-icon">
+        <svg viewBox="0 0 22 22" class="active-tab"><path d="M4 5h14M4 9h14M4 13h8" stroke-linecap="round"/><circle cx="16" cy="16" r="4"/><path d="M14.5 16h3M16 14.5v3" stroke-linecap="round"/></svg>
+      </div>
+      <span class="tab-l active">Library</span>
+    </div>
+    <div class="tab">
+      <div class="tab-icon">
+        <svg viewBox="0 0 22 22"><circle cx="11" cy="8" r="3.5"/><path d="M4 19c0-3.9 3.1-7 7-7h0c3.9 0 7 3.1 7 7" stroke-linecap="round"/></svg>
+      </div>
+      <span class="tab-l">Profile</span>
+    </div>
+  </div>
+</div>
+</body>
+</html>
