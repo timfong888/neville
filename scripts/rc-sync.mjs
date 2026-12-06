@@ -256,8 +256,14 @@ async function main() {
       headers: { Authorization: `Bearer ${publicKey}`, "X-Platform": "ios" },
     });
     const d = await res.json();
+    if (!res.ok) {
+      throw new Error(`offerings verify failed: ${res.status}: ${JSON.stringify(d)}`);
+    }
     const pkgCount = d.offerings?.current?.packages?.length ?? 0;
     console.log(`  offerings fetch: ${res.status}, packages in default: ${pkgCount}`);
+    if (pkgCount < PACKAGE_DEFS.length) {
+      throw new Error(`offerings verify: expected ${PACKAGE_DEFS.length} packages, got ${pkgCount}`);
+    }
   } else {
     console.log("  EXPO_PUBLIC_RC_IOS_KEY not set — skipping public-key verify");
   }
