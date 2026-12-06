@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { type RerecordEvent, type RerecordState, INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { ApiError } from "@/lib/api/client";
 import { detectPaywallError } from "@/lib/paywall";
+import { newAttemptId } from "@/lib/attemptId";
 import { resolveVoice } from "@/lib/voices";
 import type { Manifestation } from "@/lib/library/model";
 import { PAYWALL_ENABLED } from "./config";
@@ -58,8 +59,9 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
 
   const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
 
+  const attemptId = newAttemptId();
   try {
-    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined });
+    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

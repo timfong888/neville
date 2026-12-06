@@ -5,6 +5,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { isSignedIn } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
@@ -466,8 +467,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Deepen (AT-1) — gate on paywall when credits = 0 or unknown */}
-        {PAYWALL_ENABLED && (credits === null || needsRecordingFirst(credits)) ? (
+        {/* Deepen (AT-1) — gate on paywall when credits = 0 or unknown (signed-in only; signed-out users can Deepen freely) */}
+        {PAYWALL_ENABLED && ((credits === null && isSignedIn(account)) || needsRecordingFirst(credits)) ? (
           <>
             {credits === null ? <Text style={type.muted}>Checking recordings…</Text> : null}
             <Button label="Deepen" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
@@ -477,8 +478,8 @@ export default function LibraryDetail() {
         )}
 
         {/* Edit script — gated same as Deepen: zero-recording users cannot edit (AT-6) */}
-        {PAYWALL_ENABLED && (credits === null || needsRecordingFirst(credits)) ? (
-          <Button label="Edit script" disabled onPress={() => setPaywallOpen(true)} />
+        {PAYWALL_ENABLED && ((credits === null && isSignedIn(account)) || needsRecordingFirst(credits)) ? (
+          <Button label="Edit script" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
         ) : (
           <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
         )}

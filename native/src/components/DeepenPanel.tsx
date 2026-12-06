@@ -13,6 +13,7 @@ import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
 import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
 import { colors, radius, space, type as ty } from "../theme";
+import { newAttemptId } from "@/lib/attemptId";
 import { library } from "../seams/library";
 
 /**
@@ -39,6 +40,7 @@ export function DeepenPanel({
   const submit = async () => {
     if (loading) return;
     const normFocus = normaliseFocus(focus);
+    const attemptId = newAttemptId();
     setLoading(true);
     setMsg("Creating your visualization…");
     try {
@@ -51,7 +53,7 @@ export function DeepenPanel({
         voiceId: voiceId || m.voiceId,
         durationMinutes: duration,
         variant: 0,
-      });
+      }, { attemptId });
       const usedVoice = resolveVoice(r.voiceId);
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
