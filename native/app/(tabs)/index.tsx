@@ -2,13 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
+import { planSession } from "@/lib/session/planSession";
 import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
+import { kv } from "../../src/seams/kv";
 import { nowPlaying, useNowPlaying } from "../../src/player/nowPlayingStore";
 import { useLibrary } from "../../src/seams/useLibrary";
+import { MUSIC_ENABLED } from "../../src/player/musicStore";
+import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
+import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { space } from "../../src/theme";
 import { hc, hg } from "../../src/homeTokens";
 import { selectHeroItem } from "../../src/homeHero";
+
+const sessionStore = makeSessionStore(kv);
 
 export { selectHeroItem };
 
@@ -25,35 +33,68 @@ export default function HomeScreen() {
   const isHeroPlaying = hero && (np.id === hero.id) && (np.status === "playing" || np.status === "stopped-mid");
   const progress = isHeroPlaying ? np.progress : 0;
 
-  // Load audio URI for hero so Play is instant on tap.
-  const heroAudioRef = useRef<string | null>(null);
+  const heroRef = useRef<{ src: string; seconds: number } | null>(null);
   const [heroReady, setHeroReady] = useState(false);
+  const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
+  const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
+
+  // Load audio URI + duration for hero so Play is instant on tap.
   useEffect(() => {
-    if (!hero?.id) { heroAudioRef.current = null; setHeroReady(false); return; }
+    if (!hero?.id) { heroRef.current = null; setHeroReady(false); return; }
     let live = true;
     setHeroReady(false);
     void audio.configure().catch(() => {});
-    void library.audioUri(hero.id).then((uri) => {
+    void library.audioUri(hero.id).then(async (uri) => {
+      if (!live || !uri) return;
+      const seconds = await audio.duration(uri).catch(() => 0);
       if (!live) return;
-      heroAudioRef.current = uri;
-      setHeroReady(!!uri);
+      heroRef.current = { src: uri, seconds };
+      setHeroReady(true);
     });
     return () => { live = false; };
   }, [hero?.id]);
+
+  // Read saved session preferences so playback matches the recording screen's settings.
+  useEffect(() => {
+    let live = true;
+    void sessionStore.readMode().then((mode) => {
+      if (!live) return;
+      setSessionMode(mode);
+      void sessionStore.readTarget(mode).then((t) => live && setSessionTarget(t));
+    });
+    return () => { live = false; };
+  }, []);
+
+  const plan = (() => {
+    const v = heroRef.current;
+    if (!v || sessionMode === "until-stopped") return null;
+    const gapSec = LOOP_GAP_MS / 1000;
+    return planSession([v.seconds + gapSec], sessionMode, sessionTarget, undefined, gapSec);
+  })();
 
   const handlePlay = () => {
     if (!hero) return;
     if (isHeroPlaying) { nowPlaying.pause(); return; }
     if (np.id === hero.id && np.status === "stopped-mid") { nowPlaying.resume(); return; }
-    const src = heroAudioRef.current;
-    if (!src) return;
+    const v = heroRef.current;
+    if (!v) return;
     const item = hero;
+    const looping = sessionMode === "until-stopped";
+    const repeats = plan?.loops != null ? plan.loops - 1 : 0;
     void nowPlaying.play({
       id: item.id,
       title: item.title || "Neville",
       route: `/library/${item.id}`,
       empty: "No audio for this recording.",
-      prepare: async () => ({ clips: [src], loop: true, at: () => ({ title: item.title, position: 1, total: 1 }) }),
+      prepare: async () => {
+        const hasGap = looping || repeats > 0;
+        const gap = hasGap ? await audio.save(playerGapName(looping, true), gapClip(true, LOOP_GAP_MS), "audio/wav") : "";
+        const clips = looping
+          ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
+          : buildQueue(v.src, gap, repeats);
+        const total = plan?.loops ?? 1;
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+      },
     });
   };
 
