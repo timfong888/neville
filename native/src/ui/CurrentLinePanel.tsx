@@ -103,7 +103,7 @@ const s = StyleSheet.create({
     backgroundColor: colors.card,
     gap: space.sm,
   },
-  line: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  line: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: "500", minHeight: 72 },
   railContainer: {
     height: 3,
     backgroundColor: colors.line,
