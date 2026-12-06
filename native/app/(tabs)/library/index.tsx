@@ -3,7 +3,6 @@ import { useRouter } from "expo-router";
 import {
   Alert,
   Modal,
-  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -11,7 +10,6 @@ import {
   Text,
   View,
 } from "react-native";
-import Sortable from "react-native-sortables";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
 import { setBell, useBell } from "../../../src/player/bellStore";
@@ -22,7 +20,7 @@ import { kv } from "../../../src/seams/kv";
 import { useLibrary } from "../../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
 import { Button } from "../../../src/ui/Button";
-import { DragHandle } from "../../../src/ui/DragHandle";
+import { SortableList } from "../../../src/ui/SortableList";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
 import { colors, radius, space, type } from "../../../src/theme";
@@ -30,7 +28,6 @@ import { lt } from "../../../src/ui/libraryTokens";
 import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
-const IS_WEB = Platform.OS === "web";
 
 export default function LibraryScreen() {
   const { lib, ready, error, reload } = useLibrary();
@@ -330,25 +327,13 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View accessibilityRole="list" style={s.list}>
-          {IS_WEB ? (
-            items.map((m, index) => (
-              <View key={m.id}>{renderRow(m, index)}</View>
-            ))
-          ) : (
-            <Sortable.Flex
-              customHandle
-              showDropIndicator
-              dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
-              flexDirection="column"
-              gap={space.sm}
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-            >
-              {items.map((m, index) => (
-                <View key={m.id} style={{ width: "100%" }}>{renderRow(m, index, <Sortable.Handle><DragHandle /></Sortable.Handle>)}</View>
-              ))}
-            </Sortable.Flex>
-          )}
+          <SortableList
+            items={items}
+            renderRow={renderRow}
+            gap={space.sm}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          />
         </View>
       )}
     </Screen>

@@ -4,7 +4,7 @@
 # Build: cd native && expo export --platform ios
 #        # then open build in Simulator before running maestro
 #
-# Requires: Maestro >= 1.37 (runScript with output variables)
+# Requires: Maestro >= 1.37 (evalScript with output variables)
 # Requires: at least 2 recordings in the library.
 #
 # What this flow covers:
@@ -34,58 +34,62 @@ appId: pckg.neville
 
 # Capture order before drag — first visible row title.
 # Elements use `.text` for visible text in Maestro's element API.
-- runScript:
-    inline: |
-      var rows = maestro.context.elements.filter(function(e) {
-        return e.text &&
-               e.text !== "My manifestations" &&
-               e.text.indexOf("Library") < 0 &&
-               e.text.indexOf("Create") < 0 &&
-               e.bounds && e.bounds.y > 100;
-      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
-      output.firstRowText  = rows.length > 0 ? rows[0].text : "";
-      output.secondRowText = rows.length > 1 ? rows[1].text : "";
+# Filter excludes the Play-all card ("Play", "recordings", "·") and nav items.
+- evalScript: |
+    var rows = maestro.context.elements.filter(function(e) {
+      return e.text &&
+             e.text !== "My manifestations" &&
+             e.text.indexOf("Library") < 0 &&
+             e.text.indexOf("Create") < 0 &&
+             e.text.indexOf("Play") < 0 &&
+             e.text.indexOf("recordings") < 0 &&
+             e.text.indexOf("·") < 0 &&
+             e.bounds && e.bounds.y > 100;
+    }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+    output.firstRowText  = rows.length > 0 ? rows[0].text : "";
+    output.secondRowText = rows.length > 1 ? rows[1].text : "";
 
 - takeScreenshot: library-before-reorder
 
 # Drag the ☰ handle of the first row down past the second row.
-# The DragHandle sits at the right edge of each row (~90% x).
+# The DragHandle sits at the LEFT edge of each row (~10% x, inside handleSlot width:32).
+# The row inner layout is: handleSlot | CoverTile | rowText (flex:1).
 # First row centroid is roughly 35% from top; second row ~47%.
 # A slow swipe (1 200 ms) lets react-native-sortables register
 # the long-press threshold before the drag begins.
 - swipe:
-    startX: "90%"
+    startX: "10%"
     startY: "35%"
-    endX: "90%"
+    endX: "10%"
     endY: "52%"
     duration: 1200
 
 - waitForAnimationToEnd
 
 # Capture state after drag for assertion and visual proof.
-- runScript:
-    inline: |
-      var rows = maestro.context.elements.filter(function(e) {
-        return e.text &&
-               e.text !== "My manifestations" &&
-               e.text.indexOf("Library") < 0 &&
-               e.text.indexOf("Create") < 0 &&
-               e.bounds && e.bounds.y > 100;
-      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
-      var firstAfter = rows.length > 0 ? rows[0].text : "";
-      output.firstRowAfterDrag = firstAfter;
+- evalScript: |
+    var rows = maestro.context.elements.filter(function(e) {
+      return e.text &&
+             e.text !== "My manifestations" &&
+             e.text.indexOf("Library") < 0 &&
+             e.text.indexOf("Create") < 0 &&
+             e.text.indexOf("Play") < 0 &&
+             e.text.indexOf("recordings") < 0 &&
+             e.text.indexOf("·") < 0 &&
+             e.bounds && e.bounds.y > 100;
+    }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+    output.firstRowAfterDrag = rows.length > 0 ? rows[0].text : "";
 
 # Assert the first row changed (drag committed a reorder).
 # Uses ${output.*} interpolation so the value is baked in at run time.
-- runScript:
-    inline: |
-      var before = "${output.firstRowText}";
-      var after  = "${output.firstRowAfterDrag}";
-      if (before && after && after === before) {
-        throw new Error(
-          "REORDER ASSERTION FAILED: first row is still '" + after + "' — drag did not commit a reorder."
-        );
-      }
+- evalScript: |
+    var before = "${output.firstRowText}";
+    var after  = "${output.firstRowAfterDrag}";
+    if (before && after && after === before) {
+      throw new Error(
+        "REORDER ASSERTION FAILED: first row is still '" + after + "' — drag did not commit a reorder."
+      );
+    }
 
 - takeScreenshot: library-after-reorder
 
@@ -104,22 +108,24 @@ appId: pckg.neville
     text: "My manifestations"
 
 # The title that moved to the top after drag must still be first after restart.
-- runScript:
-    inline: |
-      var rows = maestro.context.elements.filter(function(e) {
-        return e.text &&
-               e.text !== "My manifestations" &&
-               e.text.indexOf("Library") < 0 &&
-               e.text.indexOf("Create") < 0 &&
-               e.bounds && e.bounds.y > 100;
-      }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
-      var firstAfterRestart = rows.length > 0 ? rows[0].text : "";
-      var expectedFirst = "${output.firstRowAfterDrag}";
-      if (expectedFirst && firstAfterRestart !== expectedFirst) {
-        throw new Error(
-          "PERSISTENCE ASSERTION FAILED: after restart, first row is '" + firstAfterRestart +
-          "', expected '" + expectedFirst + "'. Order was not persisted to KV store."
-        );
-      }
+- evalScript: |
+    var rows = maestro.context.elements.filter(function(e) {
+      return e.text &&
+             e.text !== "My manifestations" &&
+             e.text.indexOf("Library") < 0 &&
+             e.text.indexOf("Create") < 0 &&
+             e.text.indexOf("Play") < 0 &&
+             e.text.indexOf("recordings") < 0 &&
+             e.text.indexOf("·") < 0 &&
+             e.bounds && e.bounds.y > 100;
+    }).sort(function(a, b) { return a.bounds.y - b.bounds.y; });
+    var firstAfterRestart = rows.length > 0 ? rows[0].text : "";
+    var expectedFirst = "${output.firstRowAfterDrag}";
+    if (expectedFirst && firstAfterRestart !== expectedFirst) {
+      throw new Error(
+        "PERSISTENCE ASSERTION FAILED: after restart, first row is '" + firstAfterRestart +
+        "', expected '" + expectedFirst + "'. Order was not persisted to KV store."
+      );
+    }
 
 - takeScreenshot: library-after-restart
