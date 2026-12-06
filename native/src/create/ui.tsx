@@ -9,7 +9,7 @@ export function Button(p: { label: string; onPress: () => void; disabled?: boole
   const chipTextStyle = p.active ? s.chipActiveText : s.chipText;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off, p.style]}>
-      <Text style={p.small ? chipTextStyle : s.btnText} numberOfLines={p.small ? 1 : undefined}>{p.label}</Text>
+      <Text style={p.small ? chipTextStyle : s.btnText} numberOfLines={p.small ? 1 : undefined} adjustsFontSizeToFit={p.small ? true : undefined} minimumFontScale={p.small ? 0.7 : undefined}>{p.label}</Text>
     </Pressable>
   );
 }
@@ -39,9 +39,9 @@ export const s = StyleSheet.create({
   scriptRow: { flexDirection: "row", flexWrap: "nowrap", gap: space.sm, alignItems: "center" },
   btn: { backgroundColor: C.accent, borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: "center" },
   btnText: { color: C.accentInk, fontSize: 16, fontWeight: "600" },
-  chip: { borderColor: C.line, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
+  chip: { borderColor: C.line, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12, alignItems: "center" },
   chipText: { color: C.text, fontSize: 14 },
-  chipActive: { backgroundColor: C.accent, borderColor: C.accent, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
+  chipActive: { backgroundColor: C.accent, borderColor: C.accent, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12, alignItems: "center" },
   chipActiveText: { color: C.accentInk, fontSize: 14, fontWeight: "600" as const },
   off: { opacity: 0.45 },
   link: { color: C.accentText, fontSize: 16 },

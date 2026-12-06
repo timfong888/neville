@@ -75,10 +75,13 @@ describe("Create screen Script row layout (GH-573)", () => {
     expect(segment).toContain("minWidth: 0");
   });
 
-  it("Button chip text uses numberOfLines={1} to prevent wrapping inside the chip", () => {
+  it("Button chip text uses adjustsFontSizeToFit to show the full label without truncation", () => {
     const src = readFileSync(UI_SRC, "utf-8");
-    // The Text inside a small Button must have numberOfLines to prevent multi-line
-    // overflow when chip label text is wider than the available flex space.
+    // adjustsFontSizeToFit scales the font down when text would overflow, keeping every
+    // character visible (no ellipsis). numberOfLines={1} is required by iOS for the
+    // font-fit calculation to work.
+    expect(src).toContain("adjustsFontSizeToFit");
+    expect(src).toContain("minimumFontScale");
     expect(src).toContain("numberOfLines");
   });
 
@@ -106,17 +109,27 @@ describe("Create screen Script row layout (GH-573)", () => {
     expect(perChip).toBeGreaterThanOrEqual(CHIP_MIN);
   });
 
-  it("chip text at SE does not wrap: numberOfLines=1 caps display to one line even if label exceeds content area", () => {
+  it("chip text at SE stays fully visible: adjustsFontSizeToFit scales font rather than truncating", () => {
     // Each chip gets ~114.5 pt at SE; after 24 pt padding, the text area is ~90.5 pt.
     // "Exactly my words" (16 chars × 8 pt/char upper bound = 128 pt) exceeds this.
-    // numberOfLines={1} ensures React Native truncates rather than wraps.
+    // adjustsFontSizeToFit shrinks the font to fit — every character is visible (no ellipsis).
+    // minimumFontScale={0.7} sets a floor of 9.8 pt so text stays legible.
     const src = readFileSync(UI_SRC, "utf-8");
     const longestLabel = CHIP_LABELS.reduce((a, b) => (a.length > b.length ? a : b));
     const textAreaAtSE = (availableWidth(SE_WIDTH) - LABEL.length * CH_UPPER - ROW_GAP * 2) / CHIP_LABELS.length - CHIP_PADDING_H * 2;
     const worstCaseTextWidth = longestLabel.length * CH_UPPER;
     // Confirm the problem exists (worst-case text wider than available area)
     expect(worstCaseTextWidth).toBeGreaterThan(textAreaAtSE);
-    // Confirm the fix is in place
-    expect(src).toContain("numberOfLines");
+    // Confirm the fix: scale to fit, not truncate
+    expect(src).toContain("adjustsFontSizeToFit");
+    expect(src).toContain("minimumFontScale");
+  });
+
+  it("chip and chipActive styles have alignItems center so labels are centred when flex: 1 widens the pill", () => {
+    const src = readFileSync(UI_SRC, "utf-8");
+    const chipLine = src.split("\n").find((l) => /^\s+chip:/.test(l));
+    const chipActiveLine = src.split("\n").find((l) => /^\s+chipActive:/.test(l));
+    expect(chipLine).toContain("alignItems");
+    expect(chipActiveLine).toContain("alignItems");
   });
 });
