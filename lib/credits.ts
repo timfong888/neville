@@ -63,10 +63,13 @@ export function isFilterRelaxed(
 
 export type Pack = { id: string; credits: number; price: string };
 
-/** The packs an account may buy: first_recording only while it has never bought it. */
-export function availablePacks(boughtFirstRecording: boolean): Pack[] {
+/**
+ * The packs an account may buy. `boughtOncePerAccount` hides every `oncePerAccount` product (today only
+ * `first_recording`), so the flag is about the once-per-account slot, not one product by name.
+ */
+export function availablePacks(boughtOncePerAccount: boolean): Pack[] {
   return Object.entries(config.products)
-    .filter(([, p]) => !(p.oncePerAccount && boughtFirstRecording))
+    .filter(([, p]) => !(p.oncePerAccount && boughtOncePerAccount))
     .map(([id, p]) => ({ id, credits: p.credits, price: p.price }));
 }
 

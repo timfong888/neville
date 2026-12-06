@@ -4,17 +4,11 @@
     "production": {
       "distribution": "store",
       "autoIncrement": true,
-      "hooks": {
-        "eas-build-pre-install": "./scripts/check-rc-keys.mjs"
-      },
       "env": { "EXPO_PUBLIC_MUSIC": "1", "EXPO_PUBLIC_PAYWALL": "1" }
     },
     "testing": {
       "distribution": "internal",
       "autoIncrement": true,
-      "hooks": {
-        "eas-build-pre-install": "./scripts/check-rc-keys.mjs"
-      },
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
         "EXPO_PUBLIC_SHOW_VOICE_MODEL": "1",

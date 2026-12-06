@@ -12,8 +12,7 @@
       "expo-router",
       "expo-audio",
       "expo-secure-store",
-      "expo-apple-authentication",
-      "react-native-purchases"
+      "expo-apple-authentication"
     ],
     "ios": {
       "supportsTablet": true,

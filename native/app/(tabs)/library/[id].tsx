@@ -37,7 +37,7 @@ import { colors, radius, space, type } from "../../../src/theme";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { refreshCredits, useCredits } from "../../../src/creditsStore";
+import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
@@ -261,7 +261,7 @@ export default function LibraryDetail() {
   const isRecording = rrState.status === "recording";
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void refreshCredits(); }} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
   // ─── Edit screen (full script visible here only — AT-6) ───────────────────
@@ -440,7 +440,7 @@ export default function LibraryDetail() {
                   <View style={[s.row, s.spread]}>
                     <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
                     <TextInput style={[s.chipText, s.timeInput]} keyboardType="number-pad" returnKeyType="done" maxLength={4} value={String(sessionTarget)}
-                      onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
+                      onChangeText={(v) => { const n = Number.parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
                     <Text style={type.muted}>min</Text>
                     <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable>
                   </View>

@@ -1,28 +1,38 @@
 #!/usr/bin/env node
-// EAS pre-install hook: validates RevenueCat key format per build profile.
-// Fails production/testing builds that carry a test_ key or a malformed iOS key.
+// EAS pre-install hook (the `eas-build-pre-install` script in package.json): validates the RevenueCat
+// key per build profile. A production or testing iOS build ships with EXPO_PUBLIC_PAYWALL=1, so it must
+// carry a real 'appl_' key; without one every buy would fail at the store call.
 
 const profile = process.env.EAS_BUILD_PROFILE ?? "";
 const platform = process.env.EAS_BUILD_PLATFORM ?? "";
 const iosKey = process.env.EXPO_PUBLIC_RC_IOS_KEY ?? "";
 
 const liveProfiles = ["production", "testing"];
+const live = platform === "ios" && liveProfiles.includes(profile);
 
-if (platform === "ios" && iosKey) {
-  if (liveProfiles.includes(profile) && iosKey.startsWith("test_")) {
-    console.error(`[check-rc-keys] FAIL: EXPO_PUBLIC_RC_IOS_KEY starts with "test_" in a ${profile} build.`);
-    console.error("  Set an 'appl_...' key (from RevenueCat dashboard → Apps → iOS → Public API key).");
-    process.exit(1);
-  }
-  if (liveProfiles.includes(profile) && !iosKey.startsWith("appl_")) {
-    console.error(`[check-rc-keys] FAIL: EXPO_PUBLIC_RC_IOS_KEY format invalid for ${profile} build.`);
-    console.error(`  Got: ${iosKey.slice(0, 8)}... — expected a key starting with 'appl_'.`);
-    process.exit(1);
-  }
+function fail(message, hint) {
+  console.error(`[check-rc-keys] FAIL: ${message}`);
+  console.error(`  ${hint}`);
+  process.exit(1);
 }
 
-if (platform === "ios" && liveProfiles.includes(profile) && !iosKey) {
-  console.warn("[check-rc-keys] WARN: EXPO_PUBLIC_RC_IOS_KEY is not set — paywall will be inert.");
+if (live && !iosKey) {
+  fail(
+    `EXPO_PUBLIC_RC_IOS_KEY is not set for a ${profile} build, but the paywall is on (EXPO_PUBLIC_PAYWALL=1).`,
+    "Set it as an EAS environment variable (RevenueCat dashboard → Apps → iOS → Public API key, 'appl_...').",
+  );
+}
+if (live && iosKey.startsWith("test_")) {
+  fail(
+    `EXPO_PUBLIC_RC_IOS_KEY starts with "test_" in a ${profile} build.`,
+    "Set an 'appl_...' key (from RevenueCat dashboard → Apps → iOS → Public API key).",
+  );
+}
+if (live && !iosKey.startsWith("appl_")) {
+  fail(
+    `EXPO_PUBLIC_RC_IOS_KEY format invalid for ${profile} build.`,
+    `Got: ${iosKey.slice(0, 8)}... — expected a key starting with 'appl_'.`,
+  );
 }
 
 console.log(
