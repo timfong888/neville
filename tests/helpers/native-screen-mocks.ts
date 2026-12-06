@@ -24,6 +24,7 @@ export const reactNativeMock = {
   Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
   Alert: { alert: () => {} },
   ScrollView: "ScrollView",
+  Modal: "Modal",
 };
 
 export const libScriptMock = {
@@ -66,6 +67,6 @@ export const nowPlayingStoreMock = {
 export const themeMock = {
   colors: { bg: "#000", text: "#fff", card: "#111", line: "#222", accent: "#00f", muted: "#888", warn: "#f00" },
   radius: { md: 8, sm: 4 },
-  space: { sm: 8, md: 12, lg: 16, xs: 4 },
+  space: { sm: 8, md: 12, lg: 16, xs: 4, xl: 20 },
   type: { body: {}, muted: {} },
 };
