@@ -288,6 +288,7 @@ export default function Recording() {
           {done ? <Text style={[r.scriptLine, r.pastLine]}>{CLOSING}</Text> : null}
         </ScrollView>
 
+        {rrError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text> : null}
         {toast ? <Text accessibilityRole="alert" style={s.muted}>{toast}</Text> : null}
 
         {/* Transport */}

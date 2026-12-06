@@ -359,7 +359,7 @@ export default function LibraryDetail() {
     <>
       <Screen hero={hero}>
         {/* Full script — current line highlighted (dark immersive direction a) */}
-        <ScrollView style={s.scriptScroll} nestedScrollEnabled scrollEnabled={false}>
+        <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
             <Text key={i} style={[s.scriptLine, i === currentLine && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>
               {line}

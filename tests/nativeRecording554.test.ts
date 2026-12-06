@@ -94,6 +94,21 @@ vi.mock("../native/src/ui/darkTheme", () => ({
   dt: { night: "#0e1020", nightRaised: "#161a30", violet: "#7c5cfc", blue: "#60a5fa", mutedText: "#8e9bb5", danger: "#f08a96", border: "rgba(255,255,255,0.14)" },
 }));
 
+import * as fs from "fs";
+import * as path from "path";
+
+describe("Recording page — re-record error visibility (P1 regression guard)", () => {
+  it("RT-6: rrError is shown in main render path, not only inside editingScript block", () => {
+    const src = fs.readFileSync(path.resolve(__dirname, "../native/app/(tabs)/create/recording.tsx"), "utf-8");
+    // Find the editingScript guard block and what comes after it
+    const editingScriptEnd = src.indexOf("  if (editingScript)");
+    const afterEditBlock = src.indexOf("return (", editingScriptEnd + 1);
+    // The main render path must also show rrError (not just inside editingScript)
+    const mainRenderSection = src.slice(afterEditBlock);
+    expect(mainRenderSection).toContain("rrError");
+  });
+});
+
 describe("Recording page — SAT-554 progressive disclosure", () => {
   it("RT-1: darkTheme token file exists and exports the expected shape", async () => {
     // State 1 (listen): dark tokens drive the chip/sheet styling
