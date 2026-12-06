@@ -51,7 +51,10 @@ export function DeepenPanel({
       if (!scrollRef?.current || !containerRef.current) return;
       containerRef.current.measureLayout(
         scrollRef.current as unknown as React.ElementRef<typeof View>,
-        (_x: number, y: number, _w: number, h: number) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
+        // Scroll to the top of the panel so the form and error box are in view.
+        // scrollTo({y}) puts that position at the top of the viewport; since the
+        // open panel fits within a typical viewport, this reveals the error box.
+        (_x: number, y: number, _w: number, _h: number) => scrollRef?.current?.scrollTo({ y, animated: true }),
         () => scrollRef?.current?.scrollToEnd({ animated: true }),
       );
     }, 100);

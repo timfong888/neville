@@ -45,4 +45,9 @@ describe("native: Deepen appears above Playback in native/app/(tabs)/library/[id
     expect(playbackLine, "Playback accordion must be in the JSX").toBeGreaterThan(0);
     expect(deepenLine, "DeepenPanel must appear before the Playback accordion").toBeLessThan(playbackLine);
   });
+
+  it("DeepenPanel renders exactly once (no accidental duplicate)", () => {
+    const count = src.split("\n").filter((l) => /<DeepenPanel/.test(l)).length;
+    expect(count, "DeepenPanel must appear exactly once").toBe(1);
+  });
 });
