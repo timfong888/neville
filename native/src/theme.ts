@@ -25,33 +25,40 @@ export const darkColors = {
   // overlay tokens
   overlay: "rgba(0,0,0,0.6)" as const,
   accentFaint: "rgba(124,92,252,0.15)" as const,
+  // home screen gradient layers
+  bgTint: "#1a0640",
+  heroBg: "#200a50",
 } as const;
 
 export const lightColors = {
-  night: "#F7F5FF",
-  nightRaised: "#ffffff",
-  violet: "#6C46FF",
-  blue: "#0943FA",
-  muted: "#8A9A87",
-  text: "#001028",
+  // warm ivory — approved "warm serif light" direction (issue #544 player-b)
+  night: "#F2EDE3",        // warm ivory surface
+  nightRaised: "#FDF8F0",  // card surface — slightly lighter ivory
+  violet: "#1A5FE0",       // electric blue = icon's single dot, deepened for warm bg
+  blue: "#1A5FE0",
+  muted: "#8C7055",        // warm muted brown
+  text: "#1C1409",         // warm dark ink
   danger: "#C0392B",
-  border: "rgba(0,16,40,0.14)",
+  border: "rgba(28,20,9,0.14)",
   // aliases
-  bg: "#F7F5FF",
-  card: "#ffffff",
-  line: "rgba(0,16,40,0.14)",
-  accent: "#6C46FF",
+  bg: "#F2EDE3",
+  card: "#FDF8F0",
+  line: "rgba(28,20,9,0.14)",
+  accent: "#1A5FE0",
   accentInk: "#ffffff",
-  accentText: "#6C46FF",
-  slate: "#D6CAFF",
-  good: "#2D7A5A",
+  accentText: "#1A5FE0",
+  slate: "#D4C8B4",        // warm tan
+  good: "#2E6B45",
   warn: "#C0392B",
   // platform tokens
   appleBg: "#ffffff",
   appleInk: "#000000",
   // overlay tokens
-  overlay: "rgba(0,16,40,0.4)" as const,
-  accentFaint: "rgba(108,70,255,0.12)" as const,
+  overlay: "rgba(28,20,9,0.4)" as const,
+  accentFaint: "rgba(26,95,224,0.12)" as const,
+  // home screen gradient layers
+  bgTint: "#E8E0D4",
+  heroBg: "#EAE0D0",
 } as const;
 
 /** Dark tokens re-exported as default; use ThemeContext for dynamic theming. */
@@ -65,9 +72,9 @@ export const darkGradients = {
 } as const;
 
 export const lightGradients = {
-  background: ["#F7F5FF", "#EEF0FF"] as const,
-  action: ["#6C46FF", "#0943FA"] as const,
-  hero: ["#EDE5FF", "#D6CAFF"] as const,
+  background: ["#F2EDE3", "#E8E0D4"] as const,   // warm ivory to slightly deeper
+  action: ["#1A5FE0", "#3D7EFF"] as const,       // blue gradient
+  hero: ["#EAE0D0", "#F2EDE3"] as const,         // warm card surface
   danger: ["#FFF0F0", "#FFD6D6"] as const,
 } as const;
 

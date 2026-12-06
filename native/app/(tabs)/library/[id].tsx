@@ -57,7 +57,8 @@ const SESSION_LABEL: Record<SessionMode, string> = {
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
-  const { colors, type } = useTheme();
+  const { colors, type, scheme } = useTheme();
+  const tc = colors;
   const s = useMemo(() => makeDetailStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -356,14 +357,14 @@ export default function LibraryDetail() {
       ) : null}
       {/* Chips row — taps into existing accordions */}
       <View style={s.chipsRow}>
-        <Pressable style={s.pChip} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
+        <Pressable style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
           accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
-          <Text style={s.pChipLabel}>Playback</Text>
-          <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Playback</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
-          <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+        <View style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Voice</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
           {rrVoiceId && rrVoiceId !== m.voiceId ? (
             <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
           ) : null}
@@ -381,10 +382,18 @@ export default function LibraryDetail() {
         {m.title === FALLBACK_TITLE ? (
           <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
         ) : null}
-        {/* Full script — current line highlighted (dark immersive direction a) */}
+        {/* Full script — current line highlighted, full height, serif in light mode */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
-            <Text key={i} style={[s.scriptLine, i === currentLine && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>
+            <Text
+              key={i}
+              style={[
+                s.scriptLine,
+                { color: tc.text, fontFamily: scheme === "light" ? "serif" : undefined },
+                i === currentLine && [s.scriptCurrent, { backgroundColor: tc.nightRaised, borderLeftColor: tc.accent }],
+                currentLine !== null && i < currentLine && { color: tc.muted },
+              ]}
+            >
               {line}
             </Text>
           ))}
