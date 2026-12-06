@@ -33,6 +33,9 @@ export function useSettings(): { settings: Settings; ready: boolean } {
         if (!live) return;
         setValue(s);
         setReady(true);
+      }).catch(() => {
+        if (!live) return;
+        setReady(true);
       });
     load();
     const off = settings.subscribe(load);

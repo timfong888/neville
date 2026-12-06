@@ -135,6 +135,7 @@ export function DeepenPanel({
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
       pendingRef.current = { variation, audio };
+      setPendingState(true);
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
       setPendingState(false);
