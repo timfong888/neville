@@ -59,6 +59,8 @@ export default function Recording() {
     deleteBtn: { borderWidth: 1, borderColor: colors.warn, borderRadius: 12, paddingVertical: 14, alignItems: "center" as const },
     deleteBtnTxt: { color: colors.warn, fontSize: 16, fontWeight: "600" as const },
     row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
+    titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
+    titlePencil: { color: colors.muted, fontSize: 14, lineHeight: 22 },
   }), [colors]);
   const c = useCreate();
   const signedIn = isSignedIn(useAccount());
