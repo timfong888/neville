@@ -455,8 +455,11 @@ export async function writeVisualizationScript(opts: {
   const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
   const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
   const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
-  // Raise the max-script-chars ceiling proportionally to the word budget.
-  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  // Character ceiling for cleanLines: 8 chars/word gives enough headroom for
+  // speech text (~5-char words + spaces + punctuation). The old formula
+  // (maxScriptChars * wordBudget / 600) produced 480 chars for 3-min, which
+  // only fits ~80 words — well below the 306-word minimum. All durations failed.
+  const scaledMaxChars = wordBudget * 8;
   const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
   const scaledMinWords = minWords;
 
