@@ -143,7 +143,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // Taken before the first paid call (the vet); given back below unless a recording is made.
   state.charging = true;
-  const charged = await charge(who, "rerecord").finally(() => {
+  const charged = await charge(who, "rerecord", attemptId).finally(() => {
     state.charging = false;
   });
   if ("response" in charged) {
