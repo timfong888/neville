@@ -50,7 +50,7 @@ function visitor(req: Request): string {
 }
 
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state));
+  return runPaid((state) => handle(req, state), { deadlineMs: 290_000 });
 }
 
 async function handle(req: Request, state: PaidState): Promise<Response> {
@@ -182,7 +182,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
-  const voiceMs = voiceBudget(state, 280_000);
+  const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(280_000, 295_000 - (Date.now() - started))));
   if (voiceMs === null) {
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
   }

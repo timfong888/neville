@@ -18,7 +18,8 @@ export async function GET(req: Request) {
   try {
     const { balance, starter } = await withTx(async (db) => {
       // A spend of this account's that a killed function left behind comes back here, so the balance shown is right.
-      await reconcileUnfulfilledSpends(db, { userId: user.id });
+      // 350 s threshold: longer than the longest route maxDuration (Deepen, 300 s) so an active run is never refunded.
+      await reconcileUnfulfilledSpends(db, { userId: user.id, olderThanSeconds: 350 });
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return { balance: await creditBalance(db, user.id), starter: await hasStarter(db, user.id) };
     });

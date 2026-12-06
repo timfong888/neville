@@ -74,11 +74,12 @@ export function DeepenPanel({
     }
 
     const normFocus = normaliseFocus(focus);
+    const attemptId = crypto.randomUUID();
     setMsg("Writing your new script…");
     try {
       const res = await fetch("/api/deepen", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
         body: JSON.stringify({
           parentId: m.id,
           want: m.want,
