@@ -31,12 +31,18 @@ if (!PROJECT_ID) {
   console.error("REVENUECAT_PROJECT_ID must be set. Find it in the RC dashboard URL: app.revenuecat.com/projects/<id>/...");
   process.exit(1);
 }
+if (!/^[a-zA-Z0-9_-]+$/.test(PROJECT_ID)) {
+  console.error("REVENUECAT_PROJECT_ID must contain only alphanumeric characters, hyphens, and underscores.");
+  process.exit(1);
+}
 
 const APP_STORE_APP_ID = process.env.REVENUECAT_APP_STORE_APP_ID;
 const TEST_STORE_APP_ID = process.env.REVENUECAT_TEST_STORE_APP_ID;
 
 const BASE = "https://api.revenuecat.com/v2";
 const HEADERS = { Authorization: `Bearer ${SK}`, "Content-Type": "application/json" };
+
+const sanitizeLog = (v) => String(v).replace(/[\r\n]/g, " ");
 
 async function rc(method, path, body) {
   const url = `${BASE}${path}`;
@@ -51,7 +57,7 @@ async function rc(method, path, body) {
 async function listAll(path) {
   let items = [], cursor = "";
   do {
-    const url = `${BASE}${path}${cursor ? `?starting_after=${cursor}` : "?limit=100"}`;
+    const url = `${BASE}${path}${cursor ? `?starting_after=${encodeURIComponent(cursor)}` : "?limit=100"}`;
     const res = await fetch(url, { headers: HEADERS });
     const d = await res.json();
     items = items.concat(d.items ?? []);
@@ -92,10 +98,10 @@ async function ensureProduct(def, appId) {
     const products = await listAll(`/projects/${PROJECT_ID}/products`);
     const existing = products.find((p) => p.store_identifier === def.store_identifier && p.app_id === appId);
     if (!existing) throw new Error(`Product ${def.store_identifier} reported conflict but not found`);
-    console.log(`  product exists: ${def.store_identifier} → ${existing.id}`);
+    console.log(`  product exists: ${def.store_identifier} → ${sanitizeLog(existing.id)}`);
     return existing;
   }
-  console.log(`  created product: ${def.store_identifier} → ${data.id}`);
+  console.log(`  created product: ${def.store_identifier} → ${sanitizeLog(data.id)}`);
   return data;
 }
 
@@ -126,10 +132,10 @@ async function ensureEntitlement(def) {
     const entitlements = await listAll(`/projects/${PROJECT_ID}/entitlements`);
     const existing = entitlements.find((e) => e.lookup_key === def.lookup_key);
     if (!existing) throw new Error(`Entitlement ${def.lookup_key} conflict but not found`);
-    console.log(`  entitlement exists: ${def.lookup_key} → ${existing.id}`);
+    console.log(`  entitlement exists: ${def.lookup_key} → ${sanitizeLog(existing.id)}`);
     return existing;
   }
-  console.log(`  created entitlement: ${def.lookup_key} → ${data.id}`);
+  console.log(`  created entitlement: ${def.lookup_key} → ${sanitizeLog(data.id)}`);
   return data;
 }
 
@@ -137,7 +143,7 @@ async function attachProductsToEntitlement(entitlementId, productIds) {
   await rc("POST", `/projects/${PROJECT_ID}/entitlements/${entitlementId}/actions/attach_products`, {
     product_ids: productIds,
   });
-  console.log(`  attached ${productIds.length} product(s) to entitlement ${entitlementId}`);
+  console.log(`  attached ${productIds.length} product(s) to entitlement ${sanitizeLog(entitlementId)}`);
 }
 
 // --- offering ---
@@ -151,16 +157,16 @@ async function ensureOffering() {
     const offerings = await listAll(`/projects/${PROJECT_ID}/offerings`);
     const existing = offerings.find((o) => o.lookup_key === "default");
     if (!existing) throw new Error("Default offering conflict but not found");
-    console.log(`  offering exists: default → ${existing.id}`);
+    console.log(`  offering exists: default → ${sanitizeLog(existing.id)}`);
     return existing;
   }
-  console.log(`  created offering: default → ${data.id}`);
+  console.log(`  created offering: default → ${sanitizeLog(data.id)}`);
   return data;
 }
 
 async function setOfferingCurrent(offeringId) {
   await rc("POST", `/projects/${PROJECT_ID}/offerings/${offeringId}`, { is_current: true });
-  console.log(`  set offering ${offeringId} as current`);
+  console.log(`  set offering ${sanitizeLog(offeringId)} as current`);
 }
 
 async function ensurePackage(offeringId, def) {
@@ -172,10 +178,10 @@ async function ensurePackage(offeringId, def) {
     const pkgs = await listAll(`/projects/${PROJECT_ID}/offerings/${offeringId}/packages`);
     const existing = pkgs.find((p) => p.lookup_key === def.lookup_key);
     if (!existing) throw new Error(`Package ${def.lookup_key} conflict but not found`);
-    console.log(`  package exists: ${def.lookup_key} → ${existing.id}`);
+    console.log(`  package exists: ${def.lookup_key} → ${sanitizeLog(existing.id)}`);
     return existing;
   }
-  console.log(`  created package: ${def.lookup_key} → ${data.id}`);
+  console.log(`  created package: ${def.lookup_key} → ${sanitizeLog(data.id)}`);
   return data;
 }
 
@@ -183,7 +189,7 @@ async function attachProductToPackage(packageId, productId) {
   await rc("POST", `/projects/${PROJECT_ID}/packages/${packageId}/actions/attach_products`, {
     products: [{ product_id: productId, eligibility_criteria: "all" }],
   });
-  console.log(`  attached product ${productId} to package ${packageId}`);
+  console.log(`  attached product ${sanitizeLog(productId)} to package ${sanitizeLog(packageId)}`);
 }
 
 // --- main ---
@@ -260,7 +266,7 @@ async function main() {
       throw new Error(`offerings verify failed: ${res.status}: ${JSON.stringify(d)}`);
     }
     const pkgCount = d.offerings?.current?.packages?.length ?? 0;
-    console.log(`  offerings fetch: ${res.status}, packages in default: ${pkgCount}`);
+    console.log(`  offerings fetch: ${res.status}, packages in default: ${sanitizeLog(pkgCount)}`);
     if (pkgCount < PACKAGE_DEFS.length) {
       throw new Error(`offerings verify: expected ${PACKAGE_DEFS.length} packages, got ${pkgCount}`);
     }

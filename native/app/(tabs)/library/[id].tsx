@@ -95,7 +95,7 @@ export default function LibraryDetail() {
         (x) => live && !(deleting.current && !x) && setM(x),
         () => live && !deleting.current && setM(null),
       );
-    load();
+    void load();
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
