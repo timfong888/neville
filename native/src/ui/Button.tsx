@@ -46,7 +46,7 @@ export function Button({ label, onPress, kind = "plain", variant, disabled, smal
 }
 
 const s = StyleSheet.create({
-  btn: { minHeight: 44, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  btn: { minHeight: 44, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", overflow: "hidden", paddingHorizontal: space.lg },
   gradient: { width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg },
   secondary: { backgroundColor: colors.nightRaised, borderColor: colors.violet },
   outline: { borderColor: colors.border },
