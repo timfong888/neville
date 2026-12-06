@@ -19,7 +19,7 @@ function LibraryGlyph({ color }: { color: any }) {
     <View>
       <Text style={{ color: c, fontSize: 17, lineHeight: 20 }}>≡</Text>
       {isActive(np) && (
-        <View style={{ position: "absolute", top: -2, right: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent }} />
+        <View style={{ position: "absolute", top: -2, right: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.violet }} />
       )}
     </View>
   );
@@ -33,9 +33,14 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: colors.bg },
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line, ...(Platform.OS === "web" ? { height: 60, paddingBottom: 6 } : null) },
-        tabBarActiveTintColor: colors.accentText,
+        sceneStyle: { backgroundColor: colors.night },
+        tabBarStyle: {
+          backgroundColor: colors.nightRaised,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          ...(Platform.OS === "web" ? { height: 60, paddingBottom: 6 } : null),
+        },
+        tabBarActiveTintColor: colors.violet,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontSize: 11, lineHeight: 14 },
       }}
