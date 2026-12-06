@@ -39,14 +39,15 @@ export function Button({ label, onPress, kind = "plain", variant, disabled, smal
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} aria-disabled={!!disabled} disabled={disabled}
-      onPress={onPress} style={[s.btn, s[v] ?? s.outline, disabled && s.off]}>
+      onPress={onPress} style={[s.btn, s.btnPadded, s[v] ?? s.outline, disabled && s.off]}>
       <Text style={[s.text, v === "danger" && { color: colors.danger }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  btn: { minHeight: 44, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", overflow: "hidden", paddingHorizontal: space.lg },
+  btn: { minHeight: 44, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  btnPadded: { paddingHorizontal: space.lg },
   gradient: { width: "100%", minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg },
   secondary: { backgroundColor: colors.nightRaised, borderColor: colors.violet },
   outline: { borderColor: colors.border },
