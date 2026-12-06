@@ -1,7 +1,7 @@
 // Generating and Generating Failed full-screen views for the create flow.
 // Local token constants mirror the token contract (foundation child owns theme.ts).
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 
@@ -31,7 +31,8 @@ export type GeneratingScreenProps = {
 };
 
 function useReduceMotion() {
-  const [reduceMotion, setReduceMotion] = useState(false);
+  // Conservative default (true) — no animation until AccessibilityInfo resolves, like WaitingPhrases.tsx
+  const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
@@ -43,7 +44,7 @@ function useReduceMotion() {
 /** Transparent brand mark — moustache lobes + blue dot, no tile or background. */
 function LogoMark() {
   return (
-    <View style={sm.mark} testID="logo-mark">
+    <View style={sm.mark} testID="logo-mark" accessible accessibilityLabel="Neville">
       <View style={sm.mustacheRow}>
         <View style={sm.lobe} />
         <View style={sm.lobe} />
@@ -106,15 +107,15 @@ export function GeneratingScreen({
   useEffect(() => {
     if (failed || reduceMotion) { orbit.setValue(0); return; }
     const anim = Animated.loop(
-      Animated.timing(orbit, { toValue: 1, duration: 3200, useNativeDriver: true }),
+      Animated.timing(orbit, { toValue: 1, duration: 3200, easing: Easing.linear, useNativeDriver: true }),
     );
     anim.start();
     return () => anim.stop();
   }, [failed, reduceMotion, orbit]);
 
-  // Breathing glow — static value when reduce motion is on
+  // Breathing glow — stopped on failure or when reduce motion is on
   useEffect(() => {
-    if (reduceMotion) { glow.setValue(0.35); return; }
+    if (reduceMotion || failed) { glow.setValue(0); return; }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(glow, { toValue: 0.65, duration: 1600, useNativeDriver: true }),
@@ -123,7 +124,7 @@ export function GeneratingScreen({
     );
     anim.start();
     return () => anim.stop();
-  }, [reduceMotion, glow]);
+  }, [reduceMotion, failed, glow]);
 
   // Sparkles — three offset pulses, skipped with reduce motion or failure
   useEffect(() => {
@@ -131,13 +132,16 @@ export function GeneratingScreen({
       [sp0, sp1, sp2].forEach((v) => v.setValue(0));
       return;
     }
+    // Delay is applied once outside the loop so all three share the same period.
     const sparkle = (v: Animated.Value, delay: number) =>
-      Animated.loop(Animated.sequence([
+      Animated.sequence([
         Animated.delay(delay),
-        Animated.timing(v, { toValue: 0.9, duration: 550, useNativeDriver: true }),
-        Animated.timing(v, { toValue: 0, duration: 550, useNativeDriver: true }),
-        Animated.delay(1700),
-      ]));
+        Animated.loop(Animated.sequence([
+          Animated.timing(v, { toValue: 0.9, duration: 550, useNativeDriver: true }),
+          Animated.timing(v, { toValue: 0, duration: 550, useNativeDriver: true }),
+          Animated.delay(1700),
+        ])),
+      ]);
     const anims = [sparkle(sp0, 0), sparkle(sp1, 650), sparkle(sp2, 1300)];
     anims.forEach((a) => a.start());
     return () => anims.forEach((a) => a.stop());

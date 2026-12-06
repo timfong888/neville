@@ -2,7 +2,7 @@
 // All four fail on build 199 (uses icon.png tile); they pass after this PR.
 import React from "react";
 import { render, screen, act } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Animated } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -38,19 +38,22 @@ it("starts animation on mount and unmounts without error", async () => {
   jest.useRealTimers();
 });
 
-// 3. Reduce Motion on → static glow only, no orbit, sparkles, or scale animation.
-it("hides orbit and sparkles and keeps scale static when Reduce Motion is enabled", async () => {
+// 3. Reduce Motion on → no Animated.loop calls (scale, orbit, glow, sparkles all skip).
+it("starts no animation loops when Reduce Motion is enabled", async () => {
+  // useReduceMotion defaults to true (conservative), so the first render already has
+  // reduceMotion=true; with isReduceMotionEnabled resolving true, the state never flips
+  // to false, and Animated.loop is never called.
   jest.restoreAllMocks();
+  const loopSpy = jest.spyOn(Animated, "loop");
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
-  const { UNSAFE_root } = await render(<GeneratingScreen {...baseProps} />);
+  await render(<GeneratingScreen {...baseProps} />);
   await act(async () => {});
   expect(screen.queryByTestId("orbit-container")).toBeNull();
   expect(screen.queryByTestId("sparkle-0")).toBeNull();
-  // orb-wrap must still render (logo is visible) but scale must be fixed at 1
   expect(screen.getByTestId("logo-mark")).toBeTruthy();
-  // Verify no scale transform > 1 is present on the orb wrapper by checking the logo is accessible
-  void UNSAFE_root; // orb-wrap renders without throwing; the Animated.Value is 1 (not looping)
+  expect(loopSpy).not.toHaveBeenCalled();
+  loopSpy.mockRestore();
 });
 
 // 4. The four steps and the time line still render in the same positions.
