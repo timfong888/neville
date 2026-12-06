@@ -36,19 +36,17 @@ const sounding = () => h.beds.filter((b) => b.sounding);
 const flush = async () => { await vi.advanceTimersByTimeAsync(0); };
 
 describe("#519: a music player that is let go is silent at once", () => {
-  let f: ReturnType<typeof musicPlayer.attach>;
   beforeEach(async () => {
     vi.useFakeTimers();
     h.beds.length = 0;
     h.duration = 60;
     musicPlayer.setTarget(track("rise"));
-    f = musicPlayer.attach();
+    musicPlayer.start(0);
     await flush();
-    f.voice(true);
     expect(sounding().map((b) => b.src)).toEqual(["rise.mp3"]);
   });
   afterEach(() => {
-    f.close();
+    musicPlayer.stop(0);
     musicPlayer.setTarget(undefined);
     vi.useRealTimers();
   });
@@ -74,7 +72,7 @@ describe("#519: a music player that is let go is silent at once", () => {
   });
 
   it("the session ending stops the track", async () => {
-    f.close();
+    musicPlayer.stop(0);
     await flush();
     expect(sounding()).toEqual([]);
   });
@@ -90,7 +88,7 @@ describe("#519: a music player that is let go is silent at once", () => {
   });
 
   it("a fade-out at the natural end leaves nothing sounding after the fade", async () => {
-    f.fade(5);
+    musicPlayer.stop(5);
     await vi.advanceTimersByTimeAsync(6_000);
     expect(sounding()).toEqual([]);
   });
@@ -105,7 +103,7 @@ describe("#519: a music player that is let go is silent at once", () => {
   // PR 529 review (Sinatra P2): the loop scheduler stayed armed during a soft pause and could
   // start a second player, so music played while paused.
   it("a paused track never starts a loop crossfade", async () => {
-    f.voice(false);
+    musicPlayer.pause();
     h.beds[0].currentTime = 57; // inside the crossfade window while the pause fade runs
     await vi.advanceTimersByTimeAsync(10_000);
     expect(h.beds).toHaveLength(1);
@@ -113,9 +111,9 @@ describe("#519: a music player that is let go is silent at once", () => {
   });
 
   it("after a pause, resume plays one track and the loop crossfade works again", async () => {
-    f.voice(false);
+    musicPlayer.pause();
     await vi.advanceTimersByTimeAsync(5_000);
-    f.voice(true);
+    musicPlayer.resume();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(sounding()).toHaveLength(1);
     h.beds[0].currentTime = 57;
@@ -125,10 +123,10 @@ describe("#519: a music player that is let go is silent at once", () => {
 
   // PR 529 review (Codex P2): paused at the very end, the player has nothing left to play.
   it("resume after pausing at the end of the track rewinds, so it is not silent", async () => {
-    f.voice(false);
+    musicPlayer.pause();
     await vi.advanceTimersByTimeAsync(5_000);
     h.beds[0].currentTime = 60;
-    f.voice(true);
+    musicPlayer.resume();
     await vi.advanceTimersByTimeAsync(100);
     const live = sounding();
     expect(live).toHaveLength(1);
@@ -141,7 +139,7 @@ describe("#519: a music player that is let go is silent at once", () => {
     await vi.advanceTimersByTimeAsync(3_000); // near the end of the 3 s crossfade
     expect(sounding()).toHaveLength(2);
     expect(h.beds[1].volume).toBeGreaterThan(h.beds[0].volume);
-    f.fade(5);
+    musicPlayer.stop(5);
     await flush();
     expect(sounding()).toEqual([h.beds[1]]);
     await vi.advanceTimersByTimeAsync(6_000);
