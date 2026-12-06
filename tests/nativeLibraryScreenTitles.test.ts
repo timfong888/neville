@@ -67,9 +67,12 @@ describe("#533: library detail screen resolves next-item title from library", ()
            /nextItemTitle.*useState/.test(libraryDetail)).toBe(true);
   });
 
-  it("Next: row uses nextItemTitle not just nextItemId", () => {
+  it("Next: row shows title and hides while loading (no raw UUID)", () => {
+    // Row uses nextItemTitle directly — never shows the raw UUID nextItemId.
     expect(/Next:.*nextItemTitle/.test(libraryDetail)).toBe(true);
-    // Falls back to nextItemId when title not yet loaded.
-    expect(/nextItemTitle.*\?\?.*nextItemId/.test(libraryDetail)).toBe(true);
+    // Guard requires both nextItemId (exists) and nextItemTitle (loaded) before rendering.
+    expect(/nextItemId && nextItemTitle/.test(libraryDetail)).toBe(true);
+    // The raw ID must not appear alone as the Next: label.
+    expect(/Next:.*nextItemId[^T]/.test(libraryDetail)).toBe(false);
   });
 });
