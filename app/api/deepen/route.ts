@@ -236,20 +236,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
-  // Web signed-in users re-upload audio through AccountStore.put (PUT /api/library/…),
-  // which Vercel caps at ~4.5 MB. Native clients and guest web clients (IndexedDB)
-  // have no such limit. If the audio is too large for web upload, refuse BEFORE
-  // calling charged.fulfil() so the credit is never consumed on a doomed request.
-  const isNativeClient = (req.headers.get("authorization") ?? "").startsWith("Bearer ");
-  if (session && !isNativeClient && speech.audio.byteLength > MAX_AUDIO_BYTES) {
-    await charged.refund();
-    await slot?.release();
-    return reply(attemptId, 422, {
-      code: "audio_too_large",
-      error: "This duration is not yet supported for web delivery. Please use the mobile app or choose a shorter duration.",
-    });
-  }
-
   // Upload audio to blob when it exceeds the Vercel response body limit (~4.5 MB).
   // Audio is stored privately; client fetches it via /api/deepen/audio (authenticated).
   let audioUrl: string | undefined;
