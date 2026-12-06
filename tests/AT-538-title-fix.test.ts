@@ -47,8 +47,8 @@ describe("AT-538-2: writer.ts standard path preserves titleParts.title", () => {
   it("the fix appears at least twice — standard path and adult path are both covered", () => {
     const src = readFileSync(join(root, "lib/server/writer.ts"), "utf8");
     const matches = [...src.matchAll(/titleParts\?\.title \? \{ title: titleParts\.title \}/g)];
-    // The standard path (line ~264) and the adult path (line ~552) should both have it.
-    expect(matches.length, "titleParts?.title spread should appear in both script paths").toBeGreaterThanOrEqual(1);
+    // The standard vividness path (~line 260), adult path (~line 408), and long-script path (~line 552) should all have it.
+    expect(matches.length, "titleParts?.title spread should appear in all script paths").toBeGreaterThanOrEqual(2);
   });
 });
 

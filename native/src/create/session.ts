@@ -313,7 +313,7 @@ export async function renameRecording(title: string): Promise<void> {
   set({ made: { ...made, title } });
   if (state.savedId) {
     const existing = await library.get(state.savedId);
-    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() }, null);
+    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
   }
 }
 
@@ -331,7 +331,7 @@ export async function save(): Promise<string> {
   const currentTitle = state.made?.title;
   if (currentTitle && currentTitle !== made.title) {
     const saved = await library.get(id);
-    if (saved) await library.save({ ...saved, title: currentTitle, updatedAt: Date.now() }, null);
+    if (saved) await library.save({ ...saved, title: currentTitle, updatedAt: Date.now() });
   }
   return id;
 }
