@@ -140,6 +140,18 @@ export default function LibraryDetail() {
   const lines = m?.lines;
   const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
 
+  const [nextItemTitle, setNextItemTitle] = useState<string | null>(null);
+  useEffect(() => {
+    const nid = np.id === "all" ? playAll.idAtClipIndex(np.index + 2) : undefined;
+    if (!nid) { setNextItemTitle(null); return; }
+    let live = true;
+    void library.get(nid).then(
+      (item) => { if (live) setNextItemTitle(item?.title ?? null); },
+      () => { if (live) setNextItemTitle(null); },
+    );
+    return () => { live = false; };
+  }, [np.id, np.index]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -183,17 +195,6 @@ export default function LibraryDetail() {
   const queuePos = inPlaylist ? np.position : null;
   const queueTotal = inPlaylist ? np.total : null;
   const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
-
-  const [nextItemTitle, setNextItemTitle] = useState<string | null>(null);
-  useEffect(() => {
-    if (!nextItemId) { setNextItemTitle(null); return; }
-    let live = true;
-    void library.get(nextItemId).then(
-      (item) => { if (live) setNextItemTitle(item?.title ?? null); },
-      () => { if (live) setNextItemTitle(null); },
-    );
-    return () => { live = false; };
-  }, [nextItemId]);
 
   // ─── Playback helpers ──────────────────────────────────────────────────────
 
@@ -390,7 +391,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemTitle ?? nextItemId}</Text></> : null}
+            {nextItemId && nextItemTitle ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemTitle}</Text></> : null}
           </View>
         ) : null}
 
