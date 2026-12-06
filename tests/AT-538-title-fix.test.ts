@@ -119,4 +119,14 @@ describe("AT-538-4: save() race condition uses attemptId not object identity", (
     expect(guardIdx).toBeGreaterThan(-1);
     expect(savedIdIdx).toBeGreaterThan(guardIdx);
   });
+
+  it("title patch writes currentMade.title (pre-await snapshot), never live state.made.title", () => {
+    const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
+    // The title written to the library entry must come from the pre-await snapshot (currentMade).
+    // If it read state.made.title after the async library.get call, a new variation completing
+    // during that await could have its title overwritten into the previous recording's library entry.
+    expect(src).toContain("title: currentMade.title");
+    expect(src).not.toContain("title: state.made.title");
+    expect(src).not.toContain("title: state.made?.title");
+  });
 });
