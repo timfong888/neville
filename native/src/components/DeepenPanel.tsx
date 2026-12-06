@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, type ScrollViewInstance, StyleSheet, Text, TextInput, View } from "react-native";
+import type React from "react";
 import {
   type Manifestation,
   type VariationDuration,
@@ -8,6 +9,7 @@ import {
   defaultFocus,
   normaliseFocus,
 } from "@/lib/library/model";
+import { ApiError } from "@/lib/api/client";
 import { resolveVoice } from "@/lib/voices";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
 import { Button } from "../ui/Button";
@@ -23,10 +25,13 @@ import { library } from "../seams/library";
 export function DeepenPanel({
   m,
   disabled = false,
+  scrollRef,
   onDone,
 }: {
   m: Manifestation;
   disabled?: boolean;
+  /** Ref to the parent screen's ScrollView; used to scroll the error into view. */
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onDone?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,7 +41,6 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
 
   const submit = async () => {
     if (loading) return;
@@ -77,10 +81,12 @@ export function DeepenPanel({
       onDone?.(variation.id);
     } catch (e) {
       const reason = e instanceof Error ? e.message : "Could not create the variation.";
-      setError(reason);
+      const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+      const code = supportCode ? ` (${supportCode})` : "";
+      setError(`${reason}${code}`);
       setMsg("");
-      // Scroll the error into view.
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+      // Scroll the parent screen's ScrollView to reveal the error box.
+      setTimeout(() => scrollRef?.current?.scrollToEnd({ animated: true }), 100);
     } finally {
       setLoading(false);
     }
@@ -91,7 +97,7 @@ export function DeepenPanel({
   }
 
   return (
-    <ScrollView ref={scrollRef} contentContainerStyle={s.container}>
+    <View style={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
       <Text style={ty.muted}>Voice</Text>
@@ -157,7 +163,7 @@ export function DeepenPanel({
           onPress={() => { setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
