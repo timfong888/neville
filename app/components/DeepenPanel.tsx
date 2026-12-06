@@ -31,6 +31,9 @@ export function DeepenPanel({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  // If the API call succeeds but saveManifestation fails, cache the result here
+  // so retry reuses the audio instead of making a new generation (and charge).
+  const pendingRef = useRef<{ variation: Manifestation; blob: Blob } | null>(null);
 
   useEffect(() => {
     if (error && errorRef.current) {
@@ -40,9 +43,30 @@ export function DeepenPanel({
 
   const submit = async () => {
     if (loading) return;
-    const normFocus = normaliseFocus(focus);
     setLoading(true);
     setError("");
+
+    // If a previous API call already returned audio but the local save failed,
+    // retry the save only — do not hit the API again.
+    if (pendingRef.current) {
+      const { variation, blob } = pendingRef.current;
+      try {
+        setMsg("Saving…");
+        await store.saveManifestation(variation, blob);
+        pendingRef.current = null;
+        setOpen(false);
+        setMsg("");
+        onDone?.(variation.id);
+      } catch {
+        setError("Could not save the recording. Please try again.");
+        setMsg("");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const normFocus = normaliseFocus(focus);
     setMsg("Writing your new script…");
     try {
       const res = await fetch("/api/deepen", {
@@ -85,12 +109,18 @@ export function DeepenPanel({
         focus: normFocus,
         durationMinutes: duration,
       };
+      pendingRef.current = { variation, blob };
       await store.saveManifestation(variation, blob);
+      pendingRef.current = null;
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
     } catch {
-      setError("Could not create the variation. Please try again.");
+      setError(
+        pendingRef.current
+          ? "Could not save the recording. Please try again."
+          : "Could not create the variation. Please try again.",
+      );
       setMsg("");
     } finally {
       setLoading(false);
@@ -169,7 +199,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel

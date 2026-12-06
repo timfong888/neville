@@ -42,12 +42,48 @@ export function DeepenPanel({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const containerRef = useRef<React.ElementRef<typeof View>>(null);
+  // If the API call succeeds but library.save fails, cache the result here
+  // so retry reuses the audio instead of making a new generation (and charge).
+  const pendingRef = useRef<{ variation: Manifestation; audio: Uint8Array; mime: string } | null>(null);
+
+  const scrollToError = () => {
+    setTimeout(() => {
+      if (!scrollRef?.current || !containerRef.current) return;
+      containerRef.current.measureLayout(
+        scrollRef.current as unknown as React.ElementRef<typeof View>,
+        (_x: number, y: number, _w: number, h: number) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
+        () => scrollRef?.current?.scrollToEnd({ animated: true }),
+      );
+    }, 100);
+  };
 
   const submit = async () => {
     if (loading) return;
-    const normFocus = normaliseFocus(focus);
     setLoading(true);
     setError("");
+
+    // If a previous API call already returned audio but the local save failed,
+    // retry the save only — do not hit the API again.
+    if (pendingRef.current) {
+      const { variation, audio, mime } = pendingRef.current;
+      try {
+        setMsg("Saving…");
+        await library.save(variation, { bytes: audio, mime });
+        pendingRef.current = null;
+        setOpen(false);
+        setMsg("");
+        onDone?.(variation.id);
+      } catch {
+        setError("Could not save the recording. Please try again.");
+        setMsg("");
+        scrollToError();
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const normFocus = normaliseFocus(focus);
     setMsg("Writing your new script…");
     try {
       const { api } = await import("../api");
@@ -76,27 +112,24 @@ export function DeepenPanel({
         focus: normFocus,
         durationMinutes: duration,
       };
-      await library.save(variation, { bytes: new Uint8Array(r.audio), mime: r.mime });
+      const audio = new Uint8Array(r.audio);
+      pendingRef.current = { variation, audio, mime: r.mime };
+      await library.save(variation, { bytes: audio, mime: r.mime });
+      pendingRef.current = null;
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
     } catch (e) {
-      const reason = e instanceof Error ? e.message : "Could not create the variation.";
-      const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
-      const code = supportCode ? ` (${supportCode})` : "";
-      setError(`${reason}${code}`);
+      if (pendingRef.current) {
+        setError("Could not save the recording. Please try again.");
+      } else {
+        const reason = e instanceof Error ? e.message : "Could not create the variation.";
+        const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+        const code = supportCode ? ` (${supportCode})` : "";
+        setError(`${reason}${code}`);
+      }
       setMsg("");
-      // Scroll the parent ScrollView to reveal the error box, using the
-      // container's layout position rather than scrollToEnd (which goes to the
-      // absolute page bottom, not necessarily where the error is).
-      setTimeout(() => {
-        if (!scrollRef?.current || !containerRef.current) return;
-        containerRef.current.measureLayout(
-          scrollRef.current as unknown as React.ElementRef<typeof View>,
-          (_x: number, y: number, _w: number, h: number) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
-          () => scrollRef?.current?.scrollToEnd({ animated: true }),
-        );
-      }, 100);
+      scrollToError();
     } finally {
       setLoading(false);
     }
@@ -170,7 +203,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
     </View>
