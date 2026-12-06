@@ -8,26 +8,29 @@ export const dynamic = "force-dynamic";
 /** Serves a private Deepen audio blob. The blob key encodes ownerId so ownership
  *  can be verified without a database lookup. In production (paywallEnabled),
  *  the session must match the owner embedded in the key. */
-// Valid key: "deepen/{ownerId}/{attemptId}.ext" — no dot-segments, no extra slashes.
-const KEY_RE = /^deepen\/[^./][^/]*\/[^./][^/]*\.(mp3|wav)$/;
+// Capture groups: [1]=ownerId, [2]=attemptId, [3]=ext.
+// No dot-segments, no extra slashes. Traversal paths like
+// "deepen/uid/../../other/victim.wav" do not match.
+const KEY_RE = /^deepen\/([^./][^/]*)\/([^./][^/]*)\.(mp3|wav)$/;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const key = url.searchParams.get("key");
-  // Reject anything that doesn't match the exact expected shape, including
-  // dot-segment traversal like "deepen/uid/../../other/victim.wav".
-  if (!key || !KEY_RE.test(key)) {
+  const raw = url.searchParams.get("key") ?? "";
+  // Execute regex so the validated sub-strings come from match groups, not raw input.
+  const match = KEY_RE.exec(raw);
+  if (!match) {
     return NextResponse.json({ error: "Invalid key." }, { status: 400 });
   }
+  // key is the fully-matched string — no extra chars can slip through.
+  const key = match[0];
+  const ownerId = match[1];
 
   if (paywallEnabled()) {
     const session = await currentUser(req).catch(() => null);
     if (!session) {
       return NextResponse.json({ error: "Sign in to access this audio." }, { status: 401 });
     }
-    // Key format: deepen/{ownerId}/{attemptId}.ext — verify the caller owns it.
-    const ownerId = key.split("/")[1];
-    if (!ownerId || ownerId !== session.id) {
+    if (ownerId !== session.id) {
       return NextResponse.json({ error: "Not found." }, { status: 404 });
     }
   }
