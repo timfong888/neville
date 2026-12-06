@@ -13,7 +13,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -26,6 +26,30 @@ let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
 vi.mock("@/lib/server/writer", () => ({
   writeVisualizationScript: async () => writeVizResult,
+}));
+
+// ── synthesize mock — controlled per-test via synthesizeResult ──
+type SynthResult =
+  | { ok: true; audio: ArrayBuffer; mime: string; sentChars: number; starts: null }
+  | { ok: false; status: number; message: string };
+
+let synthesizeResult: SynthResult = { ok: false, status: 500, message: "not_called" };
+
+vi.mock("@/lib/server/tts", () => ({
+  synthesize: async () => synthesizeResult,
+}));
+
+// ── currentUser mock — controlled per-test via currentUserResult ──
+let currentUserResult: { id: string; email: string } | null = null;
+
+vi.mock("@vercel/blob", () => ({
+  put: async () => ({ url: "https://blob.test/key.wav" }),
+}));
+vi.mock("@/lib/server/libraryDb", () => ({
+  addTombstones: async () => undefined,
+}));
+vi.mock("@/lib/server/db", () => ({
+  getPool: () => ({}),
 }));
 
 // ── refund spy — reset per test ──
@@ -62,7 +86,7 @@ vi.mock("@/lib/credits", () => ({
 }));
 
 vi.mock("@/lib/server/accounts", () => ({
-  currentUser: async () => null,
+  currentUser: async () => currentUserResult,
 }));
 
 vi.mock("@/lib/server/ledger", () => ({
@@ -106,6 +130,9 @@ afterAll(() => {
 
 afterEach(() => {
   refundCalls = 0;
+  currentUserResult = null;
+  synthesizeResult = { ok: false, status: 500, message: "not_called" };
+  writeVizResult = { ok: false, reason: "no_model" };
 });
 
 function deepenRequest(attemptId?: string): Request {
@@ -192,5 +219,75 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
     writeVizResult = { ok: false, reason: "withheld" };
     await POST(deepenRequest("attempt-4-d"));
     expect(refundCalls).toBe(1);
+  });
+});
+
+// ── AT-5: web signed-in + large audio → 422 audio_too_large + one refund ─────
+//
+// Before this fix, a signed-in web client requesting a long Deepen would have
+// their credit charged (fulfil() called) even though the audio always fails to
+// save (Vercel's 4.5 MB body cap). The route now checks byteLength BEFORE
+// fulfil() and returns 422 so the credit is never consumed.
+
+describe("AT-5: web signed-in with oversized audio returns 422 (issue #540)", () => {
+  beforeEach(() => {
+    writeVizResult = {
+      ok: true,
+      script: {
+        lines: ["I am a natural early riser who wakes up refreshed"],
+        refrain: "I am a natural early riser",
+        title: "Morning Energy",
+        source: "model",
+        model: "openai/gpt-4o",
+        costUsd: 0.001,
+      },
+    };
+    synthesizeResult = {
+      ok: true,
+      audio: new ArrayBuffer(5_000_001),
+      mime: "audio/wav",
+      sentChars: 50,
+      starts: null,
+    };
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+  });
+
+  it("returns 422 for a signed-in web client when audio exceeds MAX_AUDIO_BYTES", async () => {
+    const res = await POST(deepenRequest("attempt-5-a"));
+    expect(res.status).toBe(422);
+  });
+
+  it("response code is audio_too_large", async () => {
+    const res = await POST(deepenRequest("attempt-5-b"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("audio_too_large");
+  });
+
+  it("exactly one refund is issued — credit not consumed", async () => {
+    await POST(deepenRequest("attempt-5-c"));
+    expect(refundCalls).toBe(1);
+  });
+
+  it("native client (Bearer token) bypasses the audio_too_large guard", async () => {
+    const req = new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-real-ip": "1.2.3.4",
+        "Authorization": "Bearer native-token",
+        "X-Attempt-Id": "attempt-5-d",
+      },
+      body: JSON.stringify({
+        parentId: "parent-uuid-1",
+        want: "wake up refreshed every morning",
+        focus: "I am a natural early riser",
+        name: "Tim",
+        voiceId: "bram",
+        durationMinutes: 3,
+      }),
+    });
+    const res = await POST(req);
+    // Native client bypasses audio_too_large guard — route uploads to blob and returns 200 JSON.
+    expect(res.status).not.toBe(422);
   });
 });
