@@ -4,6 +4,9 @@
 // and calls createVariationRequest from lib/server/variation.ts.
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
+import { addTombstones } from "@/lib/server/libraryDb";
+import { getPool } from "@/lib/server/db";
+import type { Db } from "@/lib/server/libraryDb";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
@@ -233,17 +236,28 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   // Upload audio to blob when it exceeds the Vercel response body limit (~4.5 MB).
-  // Client detects the JSON content-type and fetches the audio from the blob URL.
+  // Audio is stored privately; client fetches it via /api/deepen/audio (authenticated).
   let audioUrl: string | undefined;
   if (speech.audio.byteLength > MAX_AUDIO_BYTES) {
     try {
       const ext = speech.mime === "audio/mpeg" ? "mp3" : "wav";
-      const { url } = await put(`deepen/${attemptId}.${ext}`, speech.audio, {
-        access: "public",
+      // Key includes ownerId so the serving endpoint can verify ownership.
+      const ownerId = session?.id ?? attemptId;
+      const blobKey = `deepen/${ownerId}/${attemptId}.${ext}`;
+      // Register for lifecycle cleanup before uploading.
+      try {
+        await addTombstones(getPool() as unknown as Db, [blobKey], "upload");
+      } catch {
+        // Tombstone is best-effort; cleanup is never lost because the key is in the URL.
+      }
+      await put(blobKey, speech.audio, {
+        access: "private",
         addRandomSuffix: false,
         contentType: speech.mime,
       });
-      audioUrl = url;
+      // Return a path the client resolves relative to the same origin so both
+      // web (cookies) and native (call() auth headers) authenticate correctly.
+      audioUrl = `${new URL(req.url).origin}/api/deepen/audio?key=${encodeURIComponent(blobKey)}`;
     } catch (e) {
       await charged.refund();
       await slot?.release();
