@@ -252,7 +252,7 @@ export default function LibraryScreen() {
         onRequestClose={() => setShowSheet(false)}
       >
         <Pressable style={s.sheetOverlay} onPress={() => setShowSheet(false)}>
-          <Pressable style={s.sheet} onPress={() => {/* absorb taps */}}>
+          <Pressable style={s.sheet} onPress={(e) => e.stopPropagation()}>
             <View style={s.sheetGrabber} />
             <Text style={s.sheetTitle}>Playback options</Text>
             <Text style={[type.muted, { marginBottom: space.xs }]}>Session length</Text>
