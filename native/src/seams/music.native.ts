@@ -131,7 +131,8 @@ const engine: MusicEngine = {
     function rewindIfSpent() {
       const d = cur.duration;
       if (!Number.isFinite(d) || d <= 0) return;
-      if (d - cur.currentTime <= 0.05) { try { void cur.seekTo(0); } catch {} }
+      // Under one scheduler poll left: it would end before the next poll could crossfade.
+      if (d - cur.currentTime <= (POLL_MS + 100) / 1000) { try { void cur.seekTo(0); } catch {} }
     }
 
     return {
@@ -186,7 +187,8 @@ const engine: MusicEngine = {
         if (next) {
           cancelCrossfade?.(); cancelCrossfade = null;
           if (crossfadeTimer) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
-          kill(next);
+          // Keep the louder player (as fade() does): no hard cut, and it has the most track left.
+          if (next.volume > cur.volume) { kill(cur); cur = next; } else kill(next);
           next = null;
         }
         cancelRamp?.();

@@ -10,7 +10,7 @@
 // RT-5b and RT-5c pin call sites only — they verify the argument passed to a mocked
 // router, not where the route resolves at runtime. Both tests pass on main (before the
 // fix) because keep() and PlaybackBar already used router.navigate before N516.
-// Route-tree verification lives in nativeN516LibraryRouteTree.test.ts; end-to-end
+// Route-tree verification lives in nativeHiddenTabRoutes.test.ts and AT-341-1.test.ts; end-to-end
 // resolution is covered by TestFlight / manual testing.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -273,6 +273,6 @@ describe("N516: recording.tsx — save path (RT-5c)", () => {
 
     // keep() with savedId: calls router.navigate — not router.push.
     expect(mockNavigate).toHaveBeenCalledWith("/library/lib-saved-1", { withAnchor: true });
-    expect(mockPush).not.toHaveBeenCalledWith("/library/lib-saved-1", { withAnchor: true });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

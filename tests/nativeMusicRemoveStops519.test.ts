@@ -145,4 +145,27 @@ describe("#519: a music player that is let go is silent at once", () => {
     await vi.advanceTimersByTimeAsync(6_000);
     expect(sounding()).toEqual([]);
   });
+
+  // PR 529 review (Sinatra P2): a pause late in a crossfade kept the quiet, nearly spent player.
+  it("a pause late in a crossfade keeps the louder player and resumes on it", async () => {
+    h.beds[0].currentTime = 57;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(h.beds[1].volume).toBeGreaterThan(h.beds[0].volume);
+    musicPlayer.pause();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sounding()).toEqual([]);
+    musicPlayer.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sounding()).toEqual([h.beds[1]]);
+  });
+
+  it("resume with less than one poll of track left rewinds, so the loop cannot fall silent", async () => {
+    musicPlayer.pause();
+    await vi.advanceTimersByTimeAsync(1_000);
+    h.beds[0].currentTime = 59.7;
+    musicPlayer.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sounding()).toHaveLength(1);
+    expect(sounding()[0].currentTime).toBe(0);
+  });
 });
