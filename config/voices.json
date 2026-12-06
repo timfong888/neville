@@ -423,7 +423,7 @@
       "name": "Zoe",
       "label": "Orpheus",
       "sample": "/voice-samples/pick/orpheus-zoe.mp3",
-      "enabled": true,
+      "enabled": false,
       "tier": "low",
       "generate": false,
       "desc": "Orpheus — female voice",
