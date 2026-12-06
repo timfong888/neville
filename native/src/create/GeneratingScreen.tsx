@@ -1,21 +1,9 @@
 // Generating and Generating Failed full-screen views for the create flow.
-// Local token constants mirror the token contract (foundation child owns theme.ts).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
-
-// Mirrors token contract — do not duplicate in theme.ts; foundation child owns that file
-const T = {
-  night: '#0e1020',
-  nightRaised: '#161a30',
-  violet: '#7c5cfc',
-  blue: '#60a5fa',
-  muted: '#8e9bb5',
-  danger: '#f08a96',
-  border: 'rgba(255,255,255,0.14)',
-  text: '#ffffff',
-} as const;
+import { useTheme, type ThemeColors } from "../appearanceContext";
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -39,6 +27,8 @@ export function GeneratingScreen({
   onRetry,
   onEditScript,
 }: GeneratingScreenProps) {
+  const { colors } = useTheme();
+  const s = useMemo(() => makeStyles(colors), [colors]);
   const startMs = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
   const scale = useRef(new Animated.Value(1)).current;
@@ -67,7 +57,7 @@ export function GeneratingScreen({
   }, [failed, scale]);
 
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
-  const orbColor = failed ? T.danger : T.violet;
+  const orbColor = failed ? colors.danger : colors.accent;
   const errorMsg = failedNote ? primaryError(failedNote) : undefined;
 
   return (
@@ -96,7 +86,7 @@ export function GeneratingScreen({
         {/* Step list */}
         <View style={s.stepsCard} accessibilityLabel="Generation progress">
           {steps.map((step) => (
-            <StepRow key={step.name} step={step} failed={failed} />
+            <StepRow key={step.name} step={step} failed={failed} colors={colors} s={s} />
           ))}
         </View>
 
@@ -139,7 +129,9 @@ export function GeneratingScreen({
   );
 }
 
-function StepRow({ step, failed }: { step: GeneratingStep; failed: boolean }) {
+type StepStyles = ReturnType<typeof makeStyles>;
+
+function StepRow({ step, failed, colors: _colors, s }: { step: GeneratingStep; failed: boolean; colors: ThemeColors; s: StepStyles }) {
   const isDone = step.status === 'done';
   const isActive = step.status === 'active';
   const dotStyle = isDone ? s.dotDone : isActive ? (failed ? s.dotFailed : s.dotActive) : s.dotPending;
@@ -158,55 +150,57 @@ function StepRow({ step, failed }: { step: GeneratingStep; failed: boolean }) {
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: T.night },
-  scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 48, gap: 24 },
-  orbWrap: { marginBottom: 4 },
-  orb: {
-    width: 120, height: 120, borderRadius: 60,
-    alignItems: 'center', justifyContent: 'center',
-    shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.65, shadowRadius: 36,
-    elevation: 14,
-  },
-  orbImg: { width: 68, height: 68, resizeMode: 'contain' },
-  failIcon: { color: T.night, fontSize: 36, fontWeight: '700' },
-  wishCard: {
-    width: '100%', backgroundColor: T.nightRaised,
-    borderRadius: 12, padding: 16, gap: 6,
-    borderWidth: 1, borderColor: T.border,
-  },
-  label: { color: T.muted, fontSize: 12, letterSpacing: 0.4 },
-  wishText: { color: T.text, fontSize: 16, fontWeight: '500', lineHeight: 22 },
-  stepsCard: {
-    width: '100%', backgroundColor: T.nightRaised,
-    borderRadius: 12, padding: 16, gap: 14,
-    borderWidth: 1, borderColor: T.border,
-  },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  dotPending: { backgroundColor: T.border },
-  dotDone: { backgroundColor: T.violet },
-  dotActive: { backgroundColor: T.blue },
-  dotFailed: { backgroundColor: T.danger },
-  stepName: { flex: 1, fontSize: 15 },
-  stepPending: { color: T.muted },
-  stepDone: { color: T.text },
-  stepActive: { color: T.blue, fontWeight: '600' },
-  stepFailed: { color: T.danger, fontWeight: '600' },
-  checkmark: { color: T.violet, fontSize: 14 },
-  errorCard: {
-    width: '100%', backgroundColor: '#1a0e14',
-    borderRadius: 12, padding: 16, gap: 8,
-    borderWidth: 1, borderColor: T.danger + '44',
-  },
-  errorText: { color: T.text, fontSize: 15, lineHeight: 22 },
-  creditNote: { color: T.muted, fontSize: 13 },
-  supportCode: { color: T.muted, fontSize: 12, marginTop: 4 },
-  actions: { width: '100%', gap: 12 },
-  btn: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
-  btnPrimary: { backgroundColor: T.violet },
-  btnSecondary: { borderWidth: 1, borderColor: T.border },
-  btnPrimaryText: { color: T.text, fontSize: 16, fontWeight: '600' },
-  btnSecondaryText: { color: T.muted, fontSize: 16 },
-  hint: { color: T.muted, fontSize: 13, textAlign: 'center', paddingHorizontal: 8 },
-});
+function makeStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.night },
+    scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 48, gap: 24 },
+    orbWrap: { marginBottom: 4 },
+    orb: {
+      width: 120, height: 120, borderRadius: 60,
+      alignItems: 'center', justifyContent: 'center',
+      shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.65, shadowRadius: 36,
+      elevation: 14,
+    },
+    orbImg: { width: 68, height: 68, resizeMode: 'contain' },
+    failIcon: { color: c.night, fontSize: 36, fontWeight: '700' },
+    wishCard: {
+      width: '100%', backgroundColor: c.nightRaised,
+      borderRadius: 12, padding: 16, gap: 6,
+      borderWidth: 1, borderColor: c.border,
+    },
+    label: { color: c.muted, fontSize: 12, letterSpacing: 0.4 },
+    wishText: { color: c.text, fontSize: 16, fontWeight: '500', lineHeight: 22 },
+    stepsCard: {
+      width: '100%', backgroundColor: c.nightRaised,
+      borderRadius: 12, padding: 16, gap: 14,
+      borderWidth: 1, borderColor: c.border,
+    },
+    stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    dotPending: { backgroundColor: c.border },
+    dotDone: { backgroundColor: c.accent },
+    dotActive: { backgroundColor: c.blue },
+    dotFailed: { backgroundColor: c.danger },
+    stepName: { flex: 1, fontSize: 15 },
+    stepPending: { color: c.muted },
+    stepDone: { color: c.text },
+    stepActive: { color: c.blue, fontWeight: '600' },
+    stepFailed: { color: c.danger, fontWeight: '600' },
+    checkmark: { color: c.accent, fontSize: 14 },
+    errorCard: {
+      width: '100%', backgroundColor: c.card,
+      borderRadius: 12, padding: 16, gap: 8,
+      borderWidth: 1, borderColor: c.danger + '44',
+    },
+    errorText: { color: c.text, fontSize: 15, lineHeight: 22 },
+    creditNote: { color: c.muted, fontSize: 13 },
+    supportCode: { color: c.muted, fontSize: 12, marginTop: 4 },
+    actions: { width: '100%', gap: 12 },
+    btn: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
+    btnPrimary: { backgroundColor: c.accent },
+    btnSecondary: { borderWidth: 1, borderColor: c.border },
+    btnPrimaryText: { color: c.accentInk, fontSize: 16, fontWeight: '600' },
+    btnSecondaryText: { color: c.muted, fontSize: 16 },
+    hint: { color: c.muted, fontSize: 13, textAlign: 'center', paddingHorizontal: 8 },
+  });
+}

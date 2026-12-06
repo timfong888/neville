@@ -13,22 +13,26 @@ export const SETTINGS_KEYS = {
   speedStep: "nv_speed_step",
   cadenceStep: "nv_cadence_step",
   language: "nv_language",
+  appearance: "nv_appearance",
 } as const;
 
-export type Settings = { voiceId: string; pace: PaceId; tone: ToneId; speedStep: SpeedStep; cadenceStep: CadenceStep; language: string };
+export type AppearanceMode = "system" | "dark" | "light";
+
+export type Settings = { voiceId: string; pace: PaceId; tone: ToneId; speedStep: SpeedStep; cadenceStep: CadenceStep; language: string; appearance: AppearanceMode };
 
 export function makeSettingsStore(kv: KV) {
   const listeners = new Set<() => void>();
   return {
     /** Stored choices; the default for anything missing, unknown or no longer offered. */
     async read(defaults: { language?: string } = {}): Promise<Settings> {
-      const [v, p, t, sp, ca, lang] = await Promise.all([
+      const [v, p, t, sp, ca, lang, app] = await Promise.all([
         kv.get(SETTINGS_KEYS.voiceId),
         kv.get(SETTINGS_KEYS.pace),
         kv.get(SETTINGS_KEYS.tone),
         kv.get(SETTINGS_KEYS.speedStep),
         kv.get(SETTINGS_KEYS.cadenceStep),
         kv.get(SETTINGS_KEYS.language),
+        kv.get(SETTINGS_KEYS.appearance),
       ]);
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,
@@ -37,6 +41,7 @@ export function makeSettingsStore(kv: KV) {
         speedStep: resolveSpeed(sp).id,
         cadenceStep: resolveCadence(ca).id,
         language: lang ?? defaults.language ?? "en",
+        appearance: (app === "dark" || app === "light" ? app : "system") as AppearanceMode,
       };
     },
     /** Saves the given choices. False when the device refused any of them. */

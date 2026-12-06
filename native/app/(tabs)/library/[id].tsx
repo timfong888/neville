@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
-import { dt } from "../../../src/ui/darkTheme";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { lineForProgress } from "@/lib/create";
+import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
@@ -33,7 +32,8 @@ import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, radius, space, type } from "../../../src/theme";
+import { radius, space } from "../../../src/theme";
+import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
@@ -57,6 +57,9 @@ const SESSION_LABEL: Record<SessionMode, string> = {
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
+  const { colors, type, scheme } = useTheme();
+  const tc = colors;
+  const s = useMemo(() => makeDetailStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
@@ -343,14 +346,14 @@ export default function LibraryDetail() {
       ) : null}
       {/* Chips row — taps into existing accordions */}
       <View style={s.chipsRow}>
-        <Pressable style={s.pChip} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
+        <Pressable style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
           accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
-          <Text style={s.pChipLabel}>Playback</Text>
-          <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Playback</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
-          <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+        <View style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Voice</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
           {rrVoiceId && rrVoiceId !== m.voiceId ? (
             <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
           ) : null}
@@ -363,11 +366,23 @@ export default function LibraryDetail() {
 
   return (
     <>
+      <Stack.Screen options={{ title: m.title ?? "Recording" }} />
       <Screen hero={hero} scrollRef={pageScrollRef}>
-        {/* Full script — current line highlighted (dark immersive direction a) */}
+        {m.title === FALLBACK_TITLE ? (
+          <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
+        ) : null}
+        {/* Full script — current line highlighted, full height, serif in light mode */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
-            <Text key={i} style={[s.scriptLine, i === currentLine && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>
+            <Text
+              key={i}
+              style={[
+                s.scriptLine,
+                { color: tc.text, fontFamily: scheme === "light" ? "serif" : undefined },
+                i === currentLine && [s.scriptCurrent, { backgroundColor: tc.nightRaised, borderLeftColor: tc.accent }],
+                currentLine !== null && i < currentLine && { color: tc.muted },
+              ]}
+            >
               {line}
             </Text>
           ))}
@@ -407,6 +422,9 @@ export default function LibraryDetail() {
             {nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
           </View>
         ) : null}
+
+        {/* Deepen — above Playback (issue 540, Tim 2026-12-06) */}
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
 
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
@@ -472,9 +490,6 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Deepen (AT-1) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
-
         {/* Edit script button — full script lives on edit screen only (AT-6) */}
         <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
 
@@ -515,47 +530,44 @@ export default function LibraryDetail() {
   );
 }
 
-const s = StyleSheet.create({
-  input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
-  area: { minHeight: 220, textAlignVertical: "top", lineHeight: 24 },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
-  // Hero
-  hero: { padding: space.lg, gap: space.md },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
-  h1: { color: colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
-  progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
-  progressFill: { height: "100%", backgroundColor: colors.accentText, borderRadius: 1 },
-  transport: { flexDirection: "row", gap: space.sm, alignItems: "stretch" },
-  transportFlex: { flex: 1 },
-  skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  // Queue strip
-  queueStrip: { flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
-  queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600", flexShrink: 0 },
-  queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
-  queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
-  // Playback accordion
-  acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" },
-  accHeader: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, backgroundColor: colors.card },
-  accTag: { flex: 1, textAlign: "right" },
-  accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
-  // Shared
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
-  spread: { justifyContent: "space-between" },
-  chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
-  chipText: { color: colors.text, fontSize: 16 },
-  timeInput: { minWidth: 56, textAlign: "center" },
-  on: { backgroundColor: colors.card, borderColor: colors.accentText },
-  off: { opacity: 0.5 },
-  // Dark-immersive player (SAT-554)
-  chipsRow: { flexDirection: "row", gap: space.sm },
-  pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
-  pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
-  pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  pChipNext: { color: dt.mutedText, fontSize: 10, marginTop: 2 },
-  scriptScroll: { maxHeight: 180 },
-  scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
-  scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
-  scriptPast: { color: dt.mutedText },
-});
+function makeDetailStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
+    area: { minHeight: 220, textAlignVertical: "top" as const, lineHeight: 24 },
+    acts: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.md },
+    warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
+    hero: { padding: space.lg, gap: space.md },
+    titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
+    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
+    h1: { color: colors.text, fontSize: 20, fontWeight: "700" as const, flex: 1 },
+    progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
+    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 1 },
+    transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
+    transportFlex: { flex: 1 },
+    skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
+    queueStrip: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
+    queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600" as const, flexShrink: 0 },
+    queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
+    queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
+    acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
+    accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
+    accTag: { flex: 1, textAlign: "right" as const },
+    accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 10, alignItems: "center" as const },
+    spread: { justifyContent: "space-between" as const },
+    chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" as const },
+    chipText: { color: colors.text, fontSize: 16 },
+    timeInput: { minWidth: 56, textAlign: "center" as const },
+    on: { backgroundColor: colors.card, borderColor: colors.accentText },
+    off: { opacity: 0.5 },
+    chipsRow: { flexDirection: "row" as const, gap: space.sm },
+    pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
+    pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
+    pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
+    pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
+    scriptScroll: { maxHeight: 180 },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    scriptPast: { color: colors.muted },
+  });
+}

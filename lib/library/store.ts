@@ -6,6 +6,8 @@ import {
   type Library,
   type Manifestation,
   type Playlist,
+  type StoredAudio,
+  isStoredAudio,
   parseLibrary,
   withoutManifestation,
 } from "@/lib/library/model";
@@ -15,7 +17,8 @@ export interface LibraryStore {
   /** Where the data lives, for the copy shown to people. */
   readonly kind: "device" | "account";
   load(): Promise<Library>;
-  saveManifestation(m: Manifestation, audio?: Blob | null): Promise<void>;
+  /** `audio` is the recording's bytes, or one already in the account's storage (StoredAudio). */
+  saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null): Promise<void>;
   /** Replaces the record. `audio: null` removes the stored recording. */
   updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void>;
   deleteManifestation(id: string): Promise<void>;
@@ -87,8 +90,14 @@ export class DeviceStore implements LibraryStore {
     return this.read();
   }
 
-  async saveManifestation(m: Manifestation, audio?: Blob | null): Promise<void> {
+  async saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null): Promise<void> {
     let hasAudio = false;
+    if (isStoredAudio(audio)) {
+      // The device keeps its own copy; the server streams it, so its size is no concern here.
+      const res = await fetch(audio.url);
+      if (!res.ok) throw new Error("The recording could not be fetched.");
+      audio = await res.blob();
+    }
     if (audio) {
       try {
         await audioOp("readwrite", (s) => s.put(audio, m.id));

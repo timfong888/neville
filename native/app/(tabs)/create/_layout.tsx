@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { colors } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 
 // A cold open of /create/script still gets Create underneath, so Back works.
 export const unstable_settings = { initialRouteName: "index" };
@@ -9,6 +9,7 @@ export const unstable_settings = { initialRouteName: "index" };
 // hidden tab back to the first visible tab, so Create did nothing (#435). A stack inside
 // the tab keeps the tab bar on every step (#348).
 export default function CreateLayout() {
+  const { colors } = useTheme();
   return (
     <Stack
       screenOptions={{
