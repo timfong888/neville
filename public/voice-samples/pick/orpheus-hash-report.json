@@ -1,0 +1,56 @@
+{
+  "text": "Every step you take today moves you forward.",
+  "model": "canopylabs/orpheus-3b-0.1-ft",
+  "results": [
+    {
+      "voice": "tara",
+      "file": "public/voice-samples/pick/orpheus-tara.mp3",
+      "status": 200,
+      "hash": "aac5ed1223a714ec"
+    },
+    {
+      "voice": "leah",
+      "file": "public/voice-samples/pick/orpheus-leah.mp3",
+      "status": 200,
+      "hash": "f3f7737a5c48dea2"
+    },
+    {
+      "voice": "jess",
+      "file": "public/voice-samples/pick/orpheus-jess.mp3",
+      "status": 200,
+      "hash": "ba3804964c55349a"
+    },
+    {
+      "voice": "leo",
+      "file": "public/voice-samples/pick/orpheus-leo.mp3",
+      "status": 200,
+      "hash": "0efa947115cc361a"
+    },
+    {
+      "voice": "dan",
+      "file": "public/voice-samples/pick/orpheus-dan.mp3",
+      "status": 200,
+      "hash": "51f768a73897d888"
+    },
+    {
+      "voice": "mia",
+      "file": "public/voice-samples/pick/orpheus-mia.mp3",
+      "status": 200,
+      "hash": "9f310a254a500b32"
+    },
+    {
+      "voice": "zac",
+      "file": "public/voice-samples/pick/orpheus-zac.mp3",
+      "status": 200,
+      "hash": "37c345b7f3828bce"
+    },
+    {
+      "voice": "zoe",
+      "file": "public/voice-samples/pick/orpheus-zoe.mp3",
+      "status": 400,
+      "error": "{\"error\":{\"message\":\"Unknown voice \\\"zoe\\\". Supported voices: tara, leah, jess, leo, dan, mia, zac.\",\"code\":400}}",
+      "hash": null
+    }
+  ],
+  "uniqueHashCount": 7
+}
