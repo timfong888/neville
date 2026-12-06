@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, St
 import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { space, type } from "../theme";
+import { space } from "../theme";
 import { useTheme } from "../appearanceContext";
 
 /**
@@ -52,6 +52,7 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
 
 /** An empty screen that names its route. Each Phase 1 screen replaces one of these. */
 export function Placeholder({ title, note }: { title: string; note: string }) {
+  const { type } = useTheme();
   return (
     <Screen title={title}>
       <Text style={type.muted}>{note}</Text>

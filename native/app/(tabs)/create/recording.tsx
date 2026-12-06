@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { CopyCode } from "../../../src/ui/CopyCode";
 import { Redirect, Stack, useRouter } from "expo-router";
@@ -11,7 +11,7 @@ import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
 import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, renameRecording, save, updateMade, useCreate } from "../../../src/create/session";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { Button, Gate, s } from "../../../src/create/ui";
+import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED, useMusic } from "../../../src/player/musicStore";
 import { MUSIC_TRACKS } from "@/lib/music";
@@ -22,12 +22,43 @@ import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
-import { colors, darkColors, space, type as ty } from "../../../src/theme";
-import { dt } from "../../../src/ui/darkTheme";
+import { space } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 
 // Create, step 3: the recording. Plays it and follows the lines. Without a recording the
 // device reads the script, or shows the lines in time.
 export default function Recording() {
+  const { colors, type: ty } = useTheme();
+  const s = useCreateStyles();
+  const r = useMemo(() => StyleSheet.create({
+    rail: { height: 2, backgroundColor: colors.border, borderRadius: 1 },
+    railFill: { height: "100%", backgroundColor: colors.violet, borderRadius: 1 },
+    scriptScroll: { maxHeight: 220 },
+    scriptLine: { color: colors.text, fontSize: 16, lineHeight: 26, paddingVertical: 4, paddingHorizontal: space.sm, borderRadius: 6 },
+    currentLine: { color: colors.text, fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    pastLine: { color: colors.muted },
+    transport: { alignItems: "center" as const, paddingVertical: space.sm },
+    playBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.violet, alignItems: "center" as const, justifyContent: "center" as const, shadowColor: colors.violet, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.5, shadowRadius: 16, elevation: 8 },
+    playIcon: { color: colors.text, fontSize: 28 },
+    chipsRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
+    chip: { flex: 1, minWidth: 80, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
+    chipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
+    chipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
+    moreBtn: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: colors.nightRaised, minWidth: 44 },
+    overlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" as const },
+    sheet: { backgroundColor: colors.nightRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, paddingBottom: 36 },
+    grabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center" as const, marginBottom: space.sm },
+    doneBtn: { paddingVertical: space.md, alignItems: "center" as const, borderTopWidth: 1, borderTopColor: colors.border, marginTop: space.sm },
+    doneTxt: { color: colors.violet, fontSize: 16, fontWeight: "600" as const },
+    recordBtn: { backgroundColor: colors.violet, borderRadius: 12, paddingVertical: 14, alignItems: "center" as const },
+    recordBtnTxt: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
+    menuItem: { paddingVertical: 14 },
+    menuTxt: { color: colors.text, fontSize: 17 },
+    menuSep: { height: 1, backgroundColor: colors.border, marginVertical: space.sm },
+    deleteBtn: { borderWidth: 1, borderColor: colors.warn, borderRadius: 12, paddingVertical: 14, alignItems: "center" as const },
+    deleteBtnTxt: { color: colors.warn, fontSize: 16, fontWeight: "600" as const },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
+  }), [colors]);
   const c = useCreate();
   const signedIn = isSignedIn(useAccount());
   const router = useRouter();
@@ -418,33 +449,3 @@ export default function Recording() {
   );
 }
 
-const r = StyleSheet.create({
-  rail: { height: 2, backgroundColor: dt.border, borderRadius: 1 },
-  railFill: { height: "100%", backgroundColor: dt.violet, borderRadius: 1 },
-  scriptScroll: { maxHeight: 220 },
-  scriptLine: { color: colors.text, fontSize: 16, lineHeight: 26, paddingVertical: 4, paddingHorizontal: space.sm, borderRadius: 6 },
-  currentLine: { color: colors.text, fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
-  pastLine: { color: colors.muted },
-  transport: { alignItems: "center", paddingVertical: space.sm },
-  playBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: dt.violet, alignItems: "center", justifyContent: "center", shadowColor: dt.violet, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.5, shadowRadius: 16, elevation: 8 },
-  playIcon: { color: colors.text, fontSize: 28 },
-  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  chip: { flex: 1, minWidth: 80, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
-  chipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
-  chipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  moreBtn: { borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", justifyContent: "center", backgroundColor: dt.nightRaised, minWidth: 44 },
-  // Sheet
-  overlay: { flex: 1, backgroundColor: darkColors.overlay, justifyContent: "flex-end" },
-  sheet: { backgroundColor: dt.nightRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, paddingBottom: 36 },
-  grabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: dt.border, alignSelf: "center", marginBottom: space.sm },
-  doneBtn: { paddingVertical: space.md, alignItems: "center", borderTopWidth: 1, borderTopColor: dt.border, marginTop: space.sm },
-  doneTxt: { color: dt.violet, fontSize: 16, fontWeight: "600" },
-  recordBtn: { backgroundColor: dt.violet, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  recordBtnTxt: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  menuItem: { paddingVertical: 14 },
-  menuTxt: { color: colors.text, fontSize: 17 },
-  menuSep: { height: 1, backgroundColor: dt.border, marginVertical: space.sm },
-  deleteBtn: { borderWidth: 1, borderColor: colors.warn, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  deleteBtnTxt: { color: colors.warn, fontSize: 16, fontWeight: "600" },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-});

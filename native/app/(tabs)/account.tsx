@@ -15,13 +15,16 @@ import { loadProfileName, saveProfileName, useFirstName } from "../../src/profil
 import { PAYWALL_ENABLED } from "../../src/config";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
-import { colors, darkColors, radius, space, type } from "../../src/theme";
+import { radius, space } from "../../src/theme";
+import { useTheme, type ThemeColors, type ThemeType } from "../../src/appearanceContext";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 
 const WEB = Platform.OS === "web";
 
 export default function Profile() {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   const account = useAccount();
   const firstName = useFirstName();
   const credits = useCredits();
@@ -219,6 +222,8 @@ type PlanCardProps = {
 };
 
 function PlanCard({ signedIn, credits }: PlanCardProps) {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   const freeCreations = FREE_ANON_GENERATIONS;
 
   if (!signedIn) {
@@ -255,6 +260,8 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
 }
 
 function EntitlementRow({ label, value }: { label: string; value: string }) {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   return (
     <View style={s.row}>
       <Text style={s.entLabel}>{label}</Text>
@@ -263,26 +270,28 @@ function EntitlementRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  card: { gap: space.md, padding: space.lg, borderRadius: radius.md, backgroundColor: colors.card, borderColor: colors.line, borderWidth: 1 },
-  h2: type.h2,
-  p: type.body,
-  b: { fontWeight: "600" },
-  muted: type.muted,
-  hint: { ...type.muted, fontSize: 12 },
-  error: { color: colors.warn, fontSize: 14 },
-  apple: { height: 48, width: "100%" },
-  appleWeb: { backgroundColor: darkColors.appleBg, borderColor: darkColors.appleBg },
-  appleWebText: { color: darkColors.appleInk, fontSize: 17, fontWeight: "600" },
-  input: { borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, color: colors.text, fontSize: 16, minHeight: 48 },
-  btn: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, alignItems: "center", justifyContent: "center" },
-  btnDisabled: { opacity: 0.5 },
-  btnText: { color: colors.text, fontSize: 16 },
-  danger: { backgroundColor: colors.warn, borderColor: colors.warn },
-  dangerText: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  dangerOutline: { borderColor: colors.warn },
-  dangerOutlineText: { color: colors.warn, fontSize: 16 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
-  entLabel: { ...type.muted, flex: 1 },
-  entValue: { ...type.body, flex: 1, textAlign: "right" },
-});
+function makeProfileStyles(colors: ThemeColors, type: ThemeType, radius: { sm: number; md: number; lg: number; pill: number }, space: { xs: number; sm: number; md: number; lg: number; xl: number }) {
+  return StyleSheet.create({
+    card: { gap: space.md, padding: space.lg, borderRadius: radius.md, backgroundColor: colors.card, borderColor: colors.line, borderWidth: 1 },
+    h2: type.h2,
+    p: type.body,
+    b: { fontWeight: "600" as const },
+    muted: type.muted,
+    hint: { ...type.muted, fontSize: 12 },
+    error: { color: colors.warn, fontSize: 14 },
+    apple: { height: 48, width: "100%" as const },
+    appleWeb: { backgroundColor: colors.appleBg, borderColor: colors.appleBg },
+    appleWebText: { color: colors.appleInk, fontSize: 17, fontWeight: "600" as const },
+    input: { borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, color: colors.text, fontSize: 16, minHeight: 48 },
+    btn: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, alignItems: "center" as const, justifyContent: "center" as const },
+    btnDisabled: { opacity: 0.5 },
+    btnText: { color: colors.text, fontSize: 16 },
+    danger: { backgroundColor: colors.warn, borderColor: colors.warn },
+    dangerText: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
+    dangerOutline: { borderColor: colors.warn },
+    dangerOutlineText: { color: colors.warn, fontSize: 16 },
+    row: { flexDirection: "row" as const, justifyContent: "space-between" as const, alignItems: "center" as const, gap: space.sm },
+    entLabel: { ...type.muted, flex: 1 },
+    entValue: { ...type.body, flex: 1, textAlign: "right" as const },
+  });
+}

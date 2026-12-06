@@ -2,9 +2,11 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Link } from "expo-router";
 import { gateCard } from "@/lib/createGate";
-import { colors as C, radius, space, type } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 export function Button(p: { label: string; onPress: () => void; disabled?: boolean; small?: boolean; active?: boolean }) {
+  const s = useCreateStyles();
   const chipStyle = p.active ? s.chipActive : s.chip;
   const chipTextStyle = p.active ? s.chipActiveText : s.chipText;
   return (
@@ -16,6 +18,7 @@ export function Button(p: { label: string; onPress: () => void; disabled?: boole
 
 /** Shown when the free creations are used up. No prices: purchases come in Phase 3. A signed-in user is not asked to sign up (#164). */
 export function Gate({ signedIn }: { signedIn: boolean }) {
+  const s = useCreateStyles();
   const card = gateCard(signedIn);
   if (!card) return null;
   return (
@@ -27,25 +30,28 @@ export function Gate({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export const s = StyleSheet.create({
-  h1: type.h1,
-  h3: type.h2,
-  p: type.body,
-  muted: type.muted,
-  card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: radius.md, padding: space.lg, gap: space.md },
-  input: { color: C.text, fontSize: 16, borderColor: C.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, backgroundColor: C.bg },
-  area: { minHeight: 96, textAlignVertical: "top" },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, alignItems: "center" },
-  btn: { backgroundColor: C.accent, borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: "center" },
-  btnText: { color: C.accentInk, fontSize: 16, fontWeight: "600" },
-  chip: { borderColor: C.line, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
-  chipText: { color: C.text, fontSize: 14 },
-  chipActive: { backgroundColor: C.accent, borderColor: C.accent, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
-  chipActiveText: { color: C.accentInk, fontSize: 14, fontWeight: "600" as const },
-  off: { opacity: 0.45 },
-  link: { color: C.accentText, fontSize: 16 },
-  line: { color: C.muted, fontSize: 14, lineHeight: 20 },
-  now: { color: C.text, fontWeight: "600" },
-  stage: { minHeight: 100, justifyContent: "center", alignItems: "center" },
-  spoken: { color: C.text, fontSize: 16, lineHeight: 24, textAlign: "center" },
-});
+export function useCreateStyles() {
+  const { colors: C, type } = useTheme();
+  return StyleSheet.create({
+    h1: type.h1,
+    h3: type.h2,
+    p: type.body,
+    muted: type.muted,
+    card: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: radius.md, padding: space.lg, gap: space.md },
+    input: { color: C.text, fontSize: 16, borderColor: C.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, backgroundColor: C.bg },
+    area: { minHeight: 96, textAlignVertical: "top" as const },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm, alignItems: "center" as const },
+    btn: { backgroundColor: C.accent, borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: "center" as const },
+    btnText: { color: C.accentInk, fontSize: 16, fontWeight: "600" as const },
+    chip: { borderColor: C.line, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
+    chipText: { color: C.text, fontSize: 14 },
+    chipActive: { backgroundColor: C.accent, borderColor: C.accent, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
+    chipActiveText: { color: C.accentInk, fontSize: 14, fontWeight: "600" as const },
+    off: { opacity: 0.45 },
+    link: { color: C.accentText, fontSize: 16 },
+    line: { color: C.muted, fontSize: 14, lineHeight: 20 },
+    now: { color: C.text, fontWeight: "600" as const },
+    stage: { minHeight: 100, justifyContent: "center" as const, alignItems: "center" as const },
+    spoken: { color: C.text, fontSize: 16, lineHeight: 24, textAlign: "center" as const },
+  });
+}

@@ -12,7 +12,8 @@ import { resolveVoice } from "@/lib/voices";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
 import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
-import { colors, radius, space, type as ty } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 import { library } from "../seams/library";
 
 /**
@@ -29,6 +30,7 @@ export function DeepenPanel({
   disabled?: boolean;
   onDone?: (id: string) => void;
 }) {
+  const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
@@ -115,7 +117,7 @@ export function DeepenPanel({
         onChangeText={setFocus}
         onBlur={() => setFocus(normaliseFocus(focus))}
         maxLength={MAX_FOCUS}
-        style={s.input}
+        style={{ color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card }}
         placeholder="I am enough"
         placeholderTextColor={colors.muted}
       />
@@ -140,13 +142,4 @@ export function DeepenPanel({
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  input: {
-    color: colors.text,
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.sm,
-    padding: space.md,
-    backgroundColor: colors.card,
-  },
 });

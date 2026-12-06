@@ -14,8 +14,8 @@ import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
-import { colors } from "../../../src/theme";
-import { Button, Gate, s } from "../../../src/create/ui";
+import { useTheme } from "../../../src/appearanceContext";
+import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
 
@@ -32,6 +32,8 @@ export default function Wish() {
   const note = freeNoteFor(access, signedIn, c.used);
   // Always call hook unconditionally; ignore result when paywall is off.
   const credits = useCredits();
+  const { colors } = useTheme();
+  const s = useCreateStyles();
   const firstName = useFirstName();
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");

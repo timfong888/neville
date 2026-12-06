@@ -24,14 +24,16 @@ import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorde
 import { Button } from "../../../src/ui/Button";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, darkColors, radius, space, type } from "../../../src/theme";
-import { lt } from "../../../src/ui/libraryTokens";
+import { radius, space } from "../../../src/theme";
+import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
 
 // Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
+  const { colors, type } = useTheme();
+  const s = makeLibraryStyles(colors);
   const { lib, ready, error, reload } = useLibrary();
   const router = useRouter();
   const np = useNowPlaying();
@@ -385,63 +387,63 @@ export default function LibraryScreen() {
   );
 }
 
-const s = StyleSheet.create({
-  list: { gap: space.sm },
-  // Play-all card
-  playCard: {
-    borderRadius: radius.md,
-    backgroundColor: lt.nightRaised,
-    borderWidth: 1,
-    borderColor: lt.violet,
-    padding: space.md,
-    gap: space.sm,
-  },
-  playCardRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  playMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.md },
-  playBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: lt.violet,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stopBtn: { backgroundColor: lt.nightRaised, borderWidth: 1, borderColor: lt.violet },
-  playGlyph: { color: lt.text, fontSize: 16 },
-  playInfo: { flex: 1 },
-  playTitle: { color: lt.text, fontSize: 15, fontWeight: "600" },
-  playMeta: { color: lt.muted, fontSize: 12 },
-  slidersBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  slidersGlyph: { color: lt.muted, fontSize: 20 },
-  startOverBtn: { paddingVertical: space.xs, alignItems: "center" },
-  startOverText: { color: lt.muted, fontSize: 13 },
-  // Session sheet
-  sheetOverlay: { flex: 1, backgroundColor: darkColors.overlay, justifyContent: "flex-end" },
-  sheet: {
-    backgroundColor: lt.nightRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: space.xl,
-    paddingBottom: 40,
-    gap: space.md,
-    borderTopWidth: 1,
-    borderColor: lt.border,
-  },
-  sheetGrabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: lt.border, alignSelf: "center", marginBottom: space.sm },
-  sheetTitle: { color: lt.text, fontSize: 17, fontWeight: "600" },
-  doneBtn: {
-    marginTop: space.sm,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: lt.border,
-    alignItems: "center",
-  },
-  doneBtnText: { color: lt.text, fontSize: 15 },
-  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
-  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  chipOn: { borderColor: lt.violet, backgroundColor: darkColors.accentFaint },
-  chipText: { color: colors.text, fontSize: 14 },
-  card: { borderRadius: radius.md, borderWidth: 1, borderColor: lt.border, backgroundColor: lt.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
-});
+function makeLibraryStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    list: { gap: space.sm },
+    playCard: {
+      borderRadius: radius.md,
+      backgroundColor: colors.nightRaised,
+      borderWidth: 1,
+      borderColor: colors.violet,
+      padding: space.md,
+      gap: space.sm,
+    },
+    playCardRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
+    playMain: { flex: 1, flexDirection: "row" as const, alignItems: "center" as const, gap: space.md },
+    playBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: colors.violet,
+      alignItems: "center" as const,
+      justifyContent: "center" as const,
+    },
+    stopBtn: { backgroundColor: colors.nightRaised, borderWidth: 1, borderColor: colors.violet },
+    playGlyph: { color: colors.text, fontSize: 16 },
+    playInfo: { flex: 1 },
+    playTitle: { color: colors.text, fontSize: 15, fontWeight: "600" as const },
+    playMeta: { color: colors.muted, fontSize: 12 },
+    slidersBtn: { width: 36, height: 36, alignItems: "center" as const, justifyContent: "center" as const },
+    slidersGlyph: { color: colors.muted, fontSize: 20 },
+    startOverBtn: { paddingVertical: space.xs, alignItems: "center" as const },
+    startOverText: { color: colors.muted, fontSize: 13 },
+    sheetOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" as const },
+    sheet: {
+      backgroundColor: colors.nightRaised,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      padding: space.xl,
+      paddingBottom: 40,
+      gap: space.md,
+      borderTopWidth: 1,
+      borderColor: colors.border,
+    },
+    sheetGrabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center" as const, marginBottom: space.sm },
+    sheetTitle: { color: colors.text, fontSize: 17, fontWeight: "600" as const },
+    doneBtn: {
+      marginTop: space.sm,
+      paddingVertical: space.sm,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center" as const,
+    },
+    doneBtnText: { color: colors.text, fontSize: 15 },
+    optRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
+    between: { flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: space.md },
+    chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
+    chipOn: { borderColor: colors.violet, backgroundColor: colors.accentFaint },
+    chipText: { color: colors.text, fontSize: 14 },
+    card: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
+  });
+}

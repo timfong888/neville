@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { dt } from "../../../src/ui/darkTheme";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -33,7 +32,8 @@ import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, radius, space, type } from "../../../src/theme";
+import { radius, space } from "../../../src/theme";
+import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
@@ -57,6 +57,8 @@ const SESSION_LABEL: Record<SessionMode, string> = {
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
+  const { colors, type } = useTheme();
+  const s = makeDetailStyles(colors);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
@@ -509,46 +511,43 @@ export default function LibraryDetail() {
   );
 }
 
-const s = StyleSheet.create({
-  input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
-  area: { minHeight: 220, textAlignVertical: "top", lineHeight: 24 },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
-  // Hero
-  hero: { padding: space.lg, gap: space.md },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
-  h1: { color: colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
-  progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
-  progressFill: { height: "100%", backgroundColor: colors.accentText, borderRadius: 1 },
-  transport: { flexDirection: "row", gap: space.sm, alignItems: "stretch" },
-  transportFlex: { flex: 1 },
-  skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  // Queue strip
-  queueStrip: { flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
-  queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600", flexShrink: 0 },
-  queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
-  queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
-  // Playback accordion
-  acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" },
-  accHeader: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, backgroundColor: colors.card },
-  accTag: { flex: 1, textAlign: "right" },
-  accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
-  // Shared
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
-  spread: { justifyContent: "space-between" },
-  chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
-  chipText: { color: colors.text, fontSize: 16 },
-  timeInput: { minWidth: 56, textAlign: "center" },
-  on: { backgroundColor: colors.card, borderColor: colors.accentText },
-  off: { opacity: 0.5 },
-  // Dark-immersive player (SAT-554)
-  chipsRow: { flexDirection: "row", gap: space.sm },
-  pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
-  pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
-  pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
-  scriptScroll: { maxHeight: 180 },
-  scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
-  scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
-  scriptPast: { color: dt.mutedText },
-});
+function makeDetailStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
+    area: { minHeight: 220, textAlignVertical: "top" as const, lineHeight: 24 },
+    acts: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.md },
+    warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
+    hero: { padding: space.lg, gap: space.md },
+    titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
+    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
+    h1: { color: colors.text, fontSize: 20, fontWeight: "700" as const, flex: 1 },
+    progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
+    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 1 },
+    transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
+    transportFlex: { flex: 1 },
+    skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
+    queueStrip: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
+    queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600" as const, flexShrink: 0 },
+    queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
+    queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
+    acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
+    accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
+    accTag: { flex: 1, textAlign: "right" as const },
+    accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 10, alignItems: "center" as const },
+    spread: { justifyContent: "space-between" as const },
+    chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" as const },
+    chipText: { color: colors.text, fontSize: 16 },
+    timeInput: { minWidth: 56, textAlign: "center" as const },
+    on: { backgroundColor: colors.card, borderColor: colors.accentText },
+    off: { opacity: 0.5 },
+    chipsRow: { flexDirection: "row" as const, gap: space.sm },
+    pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
+    pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
+    pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
+    scriptScroll: { maxHeight: 180 },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    scriptPast: { color: colors.muted },
+  });
+}
