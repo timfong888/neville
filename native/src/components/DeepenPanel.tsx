@@ -43,7 +43,7 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     setLoading(true);
     setError("");
-    setMsg("Creating your visualization…");
+    setMsg("Writing your new script…");
     try {
       const { api } = await import("../api");
       const r = await api.deepen({
