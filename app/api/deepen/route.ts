@@ -290,7 +290,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     stored: !!stored,
     audioBytes: speech.audio.byteLength,
     chars: speech.sentChars,
-    estUsd: voiceCostUsd,
+    estUsd: (voiceCostUsd ?? 0) + (script.costUsd ?? 0),
     audioElapsedMs,
     elapsedMs: totalElapsedMs,
   });
