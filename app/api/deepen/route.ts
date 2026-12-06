@@ -159,8 +159,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!scriptResult.ok) {
     await charged.refund();
     await slot?.release();
-    const code = scriptResult.reason === "withheld" ? "not_recordable" : "writer_error";
-    return reply(attemptId, 422, { code, error: "Could not write a script for this variation." });
+    log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
+    if (scriptResult.reason === "withheld") {
+      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded." });
+    }
+    if (scriptResult.reason === "word_budget") {
+      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus." });
+    }
+    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again." });
   }
 
   const script = scriptResult.script;
