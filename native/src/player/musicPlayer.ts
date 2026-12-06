@@ -28,6 +28,9 @@ export type MusicView = { choice: MusicChoice; active: boolean };
 /** The subset of `makeMusicPlayer`'s return used by session owners (nowPlaying, playback). */
 export type MusicController = { start(fadeSec?: number): void; pause(): void; resume(): void; stop(fadeSec: number): void };
 
+/** Ring buffer of the last 20 music-state changes, exposed via diagnostics(). */
+type MusicStateEvent = { t: number; event: string; hasSession: boolean; shouldPlay: boolean; loadedPlaying: boolean | null; attempt: number };
+
 export function makeMusicPlayer(engine: MusicEngine) {
   let target: Track | undefined;
   /** Bumped by every change; a load keeps its result only if no change came after it started. */
@@ -44,12 +47,21 @@ export function makeMusicPlayer(engine: MusicEngine) {
   let pendingFadeSec: number | null = null;
   let snap: MusicView = { choice: "none", active: false };
   const subs = new Set<() => void>();
+  const stateEvents: MusicStateEvent[] = [];
+
+  const logState = (event: string) => {
+    const e: MusicStateEvent = { t: Date.now(), event, hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, attempt: token };
+    stateEvents.push(e);
+    if (stateEvents.length > 20) stateEvents.shift();
+    console.info("[music_state]", JSON.stringify(e));
+  };
 
   const publish = () => {
     const choice: MusicChoice = loaded?.track.id ?? loading?.id ?? "none";
     const active = hasSession;
     if (choice === snap.choice && active === snap.active) return;
     snap = { choice, active };
+    logState("snap_change");
     subs.forEach((f) => f());
   };
   const drop = (h: MusicHandle) => { try { h.remove(); } catch {} };
@@ -107,8 +119,10 @@ export function makeMusicPlayer(engine: MusicEngine) {
         () => {
           if (mine !== token) return;
           loading = null;
-          hasSession = false;
-          shouldPlay = false;
+          // Session stays alive: a load failure is recoverable — the next setTarget() call
+          // will retry. Clearing hasSession here left the player dead until the next full
+          // start(), which is why picking another sound did nothing after a failed load.
+          logState("load_failed");
           publish();
         },
       );
@@ -119,6 +133,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
   return {
     view: () => snap,
     subscribe(fn: () => void) { subs.add(fn); return () => void subs.delete(fn); },
+    /** Dev diagnostics: last 20 state events and current internal state. */
+    diagnostics: () => ({ hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, loading: loading?.id ?? null, events: [...stateEvents] }),
 
     /** What the stored choice says should play, or nothing.  A track change mid-session loads the
      *  new track immediately (keeping the playing/paused intent). */

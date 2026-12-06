@@ -99,7 +99,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
             const indexChanged = lastOnStateIndex !== null && lastOnStateIndex !== st.index;
             if (st.playing) {
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
-              else if (state.status === "stopped-mid") mc?.resume(); // voice resumed externally
+              // Resume music whenever voice is playing and music was paused. Using `else if`
+              // here skipped this call when a second playing=false re-armed wrapPending after
+              // the first timer fired mc.pause() — leaving music silently paused (issue 596).
+              if (state.status === "stopped-mid") mc?.resume(); // voice resumed externally
               set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
             } else if (indexChanged) {
               // Index changed during false → confirmed wrap in progress. Cancel any pending timer.

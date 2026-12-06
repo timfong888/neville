@@ -8,12 +8,13 @@ import { settings, useSettings, type Settings } from "../../src/seams/settings";
 import type { AppearanceMode } from "../../src/seams/settingsCore";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
+import { musicPlayer } from "../../src/seams/music";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 import { space } from "../../src/theme";
 import { useTheme } from "../../src/appearanceContext";
-import { SHOW_VOICE_MODEL } from "../../src/config";
+import { appVersion, SHOW_VOICE_MODEL } from "../../src/config";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
 const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
@@ -29,6 +30,7 @@ export default function SettingsScreen() {
   const [note, setNote] = useState("");
   const { playing, error, toggle, stop, clearError } = useSample();
   const np = useNowPlaying();
+  const [showMusicDiag, setShowMusicDiag] = useState(false);
   useFocusEffect(useCallback(() => stop, [stop]));
 
   const save = async (patch: Partial<Settings>, what: string) => {
@@ -102,6 +104,9 @@ export default function SettingsScreen() {
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>
 
+      <Text onLongPress={() => setShowMusicDiag((v) => !v)} style={[type.muted, s.version]}>v{appVersion}</Text>
+      {showMusicDiag ? <MusicDiag /> : null}
+
       <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
         {APPEARANCE_OPTIONS.map((o) => (
@@ -119,4 +124,21 @@ export default function SettingsScreen() {
   );
 }
 
-const s = StyleSheet.create({ list: { gap: space.sm } });
+function MusicDiag() {
+  const d = musicPlayer.diagnostics();
+  return (
+    <View style={s.diag}>
+      <Text style={s.diagText}>{`hasSession=${d.hasSession} shouldPlay=${d.shouldPlay} loadedPlaying=${d.loadedPlaying} loading=${d.loading ?? "none"}`}</Text>
+      {d.events.slice(-10).map((e, i) => (
+        <Text key={i} style={s.diagText}>{`${e.event} hs=${e.hasSession} sp=${e.shouldPlay} lp=${e.loadedPlaying} #${e.attempt}`}</Text>
+      ))}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  list: { gap: space.sm },
+  version: { textAlign: "center", marginTop: space.lg },
+  diag: { backgroundColor: "#111", padding: space.sm, borderRadius: 6, gap: 2 },
+  diagText: { fontFamily: "monospace", fontSize: 10, color: "#0f0" },
+});
