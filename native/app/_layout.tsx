@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "../src/player/musicStore"; // The music player follows the stored choice from launch (#184).
 import { audio } from "../src/seams/audio";
 import { colors } from "../src/theme";
@@ -16,7 +17,7 @@ export default function Layout() {
     audio.configure().catch(() => {});
   }, []);
   return (
-    <>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -31,6 +32,6 @@ export default function Layout() {
         <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="spike" options={{ title: "Audio spike" }} />
       </Stack>
-    </>
+    </GestureHandlerRootView>
   );
 }

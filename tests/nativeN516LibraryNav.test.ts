@@ -148,12 +148,8 @@ vi.mock("@/native/src/player/playlistOrder", () => ({
   writeOrder: async () => {},
 }));
 
-vi.mock("@/native/src/player/releaseReorder", () => ({
-  computeDropTarget: (index: number) => index,
-  ROW_HEIGHT: 72,
-}));
-
 vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
+vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 
 // Screen renders its children so the list is accessible to findAll.

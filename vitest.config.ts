@@ -35,6 +35,10 @@ export default defineConfig({
       "expo-clipboard": fileURLToPath(new URL("./tests/stubs/expo-clipboard.ts", import.meta.url)),
       // react-native uses Flow types that Rolldown cannot parse; stub it for tests.
       "react-native": fileURLToPath(new URL("./tests/stubs/react-native.ts", import.meta.url)),
+      // Native packages that require a device runtime; stub them for all test levels.
+      "react-native-sortables": fileURLToPath(new URL("./tests/stubs/react-native-sortables.ts", import.meta.url)),
+      "react-native-reanimated": fileURLToPath(new URL("./tests/stubs/react-native-reanimated.ts", import.meta.url)),
+      "react-native-gesture-handler": fileURLToPath(new URL("./tests/stubs/react-native-gesture-handler.ts", import.meta.url)),
       // Force a single React instance across the workspace. native/ has its own
       // node_modules/react (19.3.0) which differs from the root (19.3.1). Without
       // this alias, react-test-renderer and LibraryRow use different React instances,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   Alert,
-  Animated,
+  Platform,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from "react-native";
+import Sortable from "react-native-sortables";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
 import { setBell, useBell } from "../../../src/player/bellStore";
@@ -19,16 +20,16 @@ import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessio
 import { kv } from "../../../src/seams/kv";
 import { useLibrary } from "../../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
-import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorder";
 import { Button } from "../../../src/ui/Button";
+import { DragHandle } from "../../../src/ui/DragHandle";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
 import { colors, radius, space, type } from "../../../src/theme";
 import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
+const IS_WEB = Platform.OS === "web";
 
-// Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
   const { lib, ready, error, reload } = useLibrary();
   const router = useRouter();
@@ -49,81 +50,40 @@ export default function LibraryScreen() {
     void readOrder(kv).then(setSavedOrder);
   }, []);
 
-  // Derive display order from library + persisted order
   const allItems = applyOrder(lib.manifestations, savedOrder);
-  const items = allItems; // show all items; dragging reorders; link navigates
+  const items = allItems;
   const recordings = items.filter((m) => m.hasAudio);
 
-  // Drag state
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [insertIndex, setInsertIndex] = useState<number | null>(null);
-  const dragOffset = useRef(new Animated.Value(0)).current;
   const isDraggingRef = useRef(false);
-
-  // itemsRef lets gesture callbacks always see the latest items without being recreated.
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  // Stable gesture callbacks — created once; use refs to access current values.
-  // LibraryRow creates the PanResponder internally (once per row, via useRef) and
-  // calls these callbacks. Keeping them stable prevents the PanResponder from being
-  // recreated on every render, which would disrupt an in-flight drag gesture.
-  const handleDragGrant = useCallback((index: number) => {
+  const handleDragStart = useCallback(() => {
     isDraggingRef.current = true;
-    setDragIndex(index);
-    setInsertIndex(index);
-    dragOffset.setValue(0);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleDragMove = useCallback((dy: number, index: number) => {
-    dragOffset.setValue(dy);
-    const len = itemsRef.current.length;
-    const newInsert = Math.max(0, Math.min(len - 1, Math.round(index + dy / ROW_HEIGHT)));
-    setInsertIndex(newInsert);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleDragRelease = useCallback((latestDy: number, index: number) => {
-    const len = itemsRef.current.length;
-    const to = computeDropTarget(index, latestDy, len);
+  const handleDragEnd = useCallback(({ order }: { order: (arr: Manifestation[]) => Manifestation[] }) => {
     isDraggingRef.current = false;
-    setDragIndex(null);
-    setInsertIndex(null);
-    dragOffset.setValue(0);
-    if (to !== index) {
-      const next = reorder(itemsRef.current, index, to);
-      const ids = next.map((m) => m.id);
-      setSavedOrder(ids);
-      void writeOrder(kv, ids).then(() => playAll.reset());
-    }
+    const next = order(itemsRef.current);
+    const ids = next.map((m) => m.id);
+    setSavedOrder(ids);
+    void writeOrder(kv, ids).then(() => playAll.reset());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleDragTerminate = useCallback(() => {
-    isDraggingRef.current = false;
-    setDragIndex(null);
-    setInsertIndex(null);
-    dragOffset.setValue(0);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
-  // Copy the recordings ahead, and again when the Library changes, so Play all starts straight from the tap.
   const key = recordings.map((m) => `${m.id}:${m.updatedAt}`).join(",");
-  // Play waits for the copies, so it starts inside the tap: on the web a wait after the tap loses its permission to play.
   const [copied, setCopied] = useState(false);
-  // Any Library change drops the copies, whether or not the recordings' key changed.
   const [made, setMade] = useState(0);
   useEffect(() => playAll.subscribe(() => setMade((n) => n + 1)), []);
   useEffect(() => {
     if (!key) return;
     let live = true;
     setCopied(false);
-    // A failed copy is tried again by the tap itself.
     const done = () => live && setCopied(true);
     playAll.prepare().then(done, done);
     return () => void (live = false);
   }, [key, made]);
 
-  // Scroll the playing row into view (#204).
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
   const playingId = playingItemId(np, items, (i) => playAll.idAtClipIndex(i));
@@ -156,15 +116,14 @@ export default function LibraryScreen() {
         if (!p) return null;
         const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-        const M = p.at(0).total; // recordings per pass
+        const M = p.at(0).total;
         const totalRec = sessionLoops * M;
         const at = (i: number) => {
-          const k = Math.floor(i / 2); // 0-indexed recording across all loops
+          const k = Math.floor(i / 2);
           return { title: p.at(k % M * 2).title, position: k + 1, total: totalRec };
         };
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
-      // time mode (issue 398): stop at the last recording whose cumulative time < limitSec.
       const p = await playAll.jobFixed(sessionTarget * 60).prepare();
       if (!p) return null;
       if (p.warn) {
@@ -176,6 +135,7 @@ export default function LibraryScreen() {
       return { ...p, music: MUSIC_ENABLED };
     },
   };
+
   const st = now.status;
   return (
     <Screen
@@ -209,9 +169,6 @@ export default function LibraryScreen() {
                       onPress={() => {
                         setSessionMode(m);
                         void sessionStore.writeMode(m);
-                        // Write the new mode's current in-memory target so readTarget(m) on the
-                        // next launch returns a value that is valid for m, not a stale value from
-                        // the previous mode (loops and time share one key).
                         if (m === "loops") void sessionStore.writeTarget(sessionLoops);
                         else if (m === "time") void sessionStore.writeTarget(sessionTarget);
                       }}
@@ -291,48 +248,86 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View accessibilityRole="list" style={s.list}>
-          {items.map((m, index) => {
-            const isPlaying = playingId === m.id;
-            const isPaused = isPlaying && np.status === "stopped-mid";
-            const isDragged = dragIndex === index;
-            const isInsertTarget = insertIndex !== null && dragIndex !== null && insertIndex === index && dragIndex !== index;
-
-            const moveUp = () => {
-              if (index === 0) return;
-              const next = reorder(items, index, index - 1);
-              const ids = next.map((m) => m.id);
-              setSavedOrder(ids);
-              void writeOrder(kv, ids).then(() => playAll.reset());
-            };
-            const moveDown = () => {
-              if (index === items.length - 1) return;
-              const next = reorder(items, index, index + 1);
-              const ids = next.map((m) => m.id);
-              setSavedOrder(ids);
-              void writeOrder(kv, ids).then(() => playAll.reset());
-            };
-
-            return (
-              <LibraryRow
-                key={m.id}
-                m={m}
-                isDragged={isDragged}
-                isPlaying={isPlaying}
-                isPaused={isPaused}
-                isInsertTarget={isInsertTarget}
-                dragOffset={dragOffset}
-                index={index}
-                onDragGrant={handleDragGrant}
-                onDragMove={handleDragMove}
-                onDragRelease={handleDragRelease}
-                onDragTerminate={handleDragTerminate}
-                onPress={() => router.navigate(`/library/${m.id}`)}
-                onMoveUp={moveUp}
-                onMoveDown={moveDown}
-                rowRef={(r) => { rowRefs.current.set(m.id, r); }}
-              />
-            );
-          })}
+          {IS_WEB ? (
+            items.map((m) => {
+              const isPlaying = playingId === m.id;
+              const isPaused = isPlaying && np.status === "stopped-mid";
+              const moveUp = () => {
+                if (items.indexOf(m) === 0) return;
+                const idx = items.indexOf(m);
+                const next = reorder(items, idx, idx - 1);
+                const ids = next.map((x) => x.id);
+                setSavedOrder(ids);
+                void writeOrder(kv, ids).then(() => playAll.reset());
+              };
+              const moveDown = () => {
+                const idx = items.indexOf(m);
+                if (idx === items.length - 1) return;
+                const next = reorder(items, idx, idx + 1);
+                const ids = next.map((x) => x.id);
+                setSavedOrder(ids);
+                void writeOrder(kv, ids).then(() => playAll.reset());
+              };
+              return (
+                <LibraryRow
+                  key={m.id}
+                  m={m}
+                  isPlaying={isPlaying}
+                  isPaused={isPaused}
+                  onPress={() => router.navigate(`/library/${m.id}`)}
+                  onMoveUp={moveUp}
+                  onMoveDown={moveDown}
+                  rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+                />
+              );
+            })
+          ) : (
+            <Sortable.Flex
+              customHandle
+              showDropIndicator
+              dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
+              style={s.sortableList}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+            >
+              {items.map((m, index) => {
+                const isPlaying = playingId === m.id;
+                const isPaused = isPlaying && np.status === "stopped-mid";
+                const moveUp = () => {
+                  if (index === 0) return;
+                  const next = reorder(items, index, index - 1);
+                  const ids = next.map((x) => x.id);
+                  setSavedOrder(ids);
+                  void writeOrder(kv, ids).then(() => playAll.reset());
+                };
+                const moveDown = () => {
+                  if (index === items.length - 1) return;
+                  const next = reorder(items, index, index + 1);
+                  const ids = next.map((x) => x.id);
+                  setSavedOrder(ids);
+                  void writeOrder(kv, ids).then(() => playAll.reset());
+                };
+                return (
+                  <View key={m.id}>
+                    <LibraryRow
+                      m={m}
+                      isPlaying={isPlaying}
+                      isPaused={isPaused}
+                      onPress={() => router.navigate(`/library/${m.id}`)}
+                      onMoveUp={moveUp}
+                      onMoveDown={moveDown}
+                      rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+                      dragHandle={
+                        <Sortable.Handle>
+                          <DragHandle />
+                        </Sortable.Handle>
+                      }
+                    />
+                  </View>
+                );
+              })}
+            </Sortable.Flex>
+          )}
         </View>
       )}
     </Screen>
@@ -341,6 +336,7 @@ export default function LibraryScreen() {
 
 const s = StyleSheet.create({
   list: { gap: space.sm },
+  sortableList: { gap: space.sm },
   card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
   buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
