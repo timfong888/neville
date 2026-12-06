@@ -15,9 +15,14 @@ import { describe, expect, it } from "vitest";
 import { ENABLED_VOICES } from "@/lib/voices";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const publicDir = path.resolve(root, "public");
 
 function sha256(filePath: string): string {
-  const abs = path.join(root, "public", filePath);
+  // Resolve and verify the path stays within public/ — prevents path traversal.
+  const abs = path.resolve(publicDir, filePath.replace(/^\//, ""));
+  if (!abs.startsWith(publicDir + path.sep) && abs !== publicDir) {
+    throw new Error(`sample path escapes public directory: ${filePath}`);
+  }
   return createHash("sha256").update(readFileSync(abs)).digest("hex");
 }
 
