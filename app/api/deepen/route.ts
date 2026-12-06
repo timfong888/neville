@@ -244,7 +244,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       const ext = speech.mime === "audio/mpeg" ? "mp3" : "wav";
       // Key includes ownerId so the serving endpoint can verify ownership.
       // blobId is server-generated (not client-controlled) to prevent path injection.
-      const ownerId = session?.id ?? attemptId;
+      // ownerId must not come from the client-controlled attemptId header.
+      // Use a server-generated UUID when there is no session so callers
+      // cannot inject path segments into the blob key.
+      const ownerId = session?.id ?? randomUUID();
       const blobId = randomUUID();
       const blobKey = `deepen/${ownerId}/${blobId}.${ext}`;
       // Register for lifecycle cleanup before uploading (mandatory — without this

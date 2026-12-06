@@ -120,11 +120,26 @@ export function DeepenPanel({
         durationMinutes: duration,
       };
       pendingRef.current = { variation, blob };
-      await store.saveManifestation(variation, blob);
+      // Try saving with audio. For signed-in web users AccountStore uploads via
+      // the library API, which hits Vercel's 4.5 MB request-body cap for blobs
+      // that came through the deepen/audio path (always >4 MB). Fall back to
+      // metadata-only so the variation is not silently lost after the charge.
+      let savedAudio = true;
+      try {
+        await store.saveManifestation(variation, blob);
+      } catch {
+        savedAudio = false;
+        await store.saveManifestation({ ...variation, hasAudio: false });
+      }
       pendingRef.current = null;
+      onDone?.(variation.id);
+      if (!savedAudio) {
+        // Keep the panel open so the user sees why there is no audio.
+        setMsg("Variation saved. This recording was too large to store — re-create it to listen.");
+        return;
+      }
       setOpen(false);
       setMsg("");
-      onDone?.(variation.id);
     } catch {
       setError(
         pendingRef.current

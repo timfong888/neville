@@ -40,14 +40,36 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
-  // Stream the response directly — buffering the full audio would exceed
-  // Vercel's 4.5 MB inline-response cap for long Deepen recordings.
-  // Schedule deletion after the response is sent. waitUntil keeps the function
-  // alive past the return so the cleanup is not cut short on the Vercel edge.
-  waitUntil(purgeAudio([key]).catch(() => {}));
+  // Wrap the blob stream so the blob is not deleted until all bytes have been
+  // sent to the client. Deleting concurrently while streaming can truncate the
+  // response partway through. waitUntil extends the function lifetime past the
+  // return so the purge still runs even after the response is delivered.
+  let signalDone: () => void;
+  const streamDone = new Promise<void>((r) => { signalDone = r; });
+
+  const originalStream = stream as ReadableStream<Uint8Array>;
+  const safeStream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = originalStream.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          controller.enqueue(value);
+        }
+        controller.close();
+      } catch (e) {
+        controller.error(e);
+      } finally {
+        signalDone!();
+      }
+    },
+  });
+
+  waitUntil(streamDone.then(() => purgeAudio([key]).catch(() => {})));
 
   const mime = key.endsWith(".mp3") ? "audio/mpeg" : "audio/wav";
-  return new Response(stream as unknown as BodyInit, {
+  return new Response(safeStream as unknown as BodyInit, {
     headers: {
       "Content-Type": mime,
       "Cache-Control": "private, no-store",
