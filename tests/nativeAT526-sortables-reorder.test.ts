@@ -183,4 +183,25 @@ describe("AT-526 AT-4: Sortable.Flex onDragEnd wiring", () => {
       JSON.stringify(["mb", "ma"]),
     );
   });
+
+  it("AT-4b: onDragEnd with no-op order does NOT write KV (guard against spurious reset)", async () => {
+    // A drop that doesn't move a row must not write KV or reset playAll.
+    // identity order fn: returns items in same order.
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(React.createElement(LibraryScreen));
+    });
+
+    const sortableFlexNode = renderer.root.findAll(
+      (n) => n.type === "View" && typeof n.props.onDragEnd === "function",
+    )[0];
+    expect(sortableFlexNode).toBeDefined();
+
+    await act(async () => {
+      (sortableFlexNode.props as { onDragEnd: (arg: { order: (arr: Manifestation[]) => Manifestation[] }) => void })
+        .onDragEnd({ order: (arr: Manifestation[]) => arr });
+    });
+
+    expect(kvSpy.set).not.toHaveBeenCalled();
+  });
 });

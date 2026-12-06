@@ -69,6 +69,8 @@ export default function LibraryScreen() {
     isDraggingRef.current = false;
     const next = order(itemsRef.current);
     const ids = next.map((m) => m.id);
+    const currentIds = itemsRef.current.map((m) => m.id);
+    if (ids.join(",") === currentIds.join(",")) return;
     setSavedOrder(ids);
     void writeOrder(kv, ids).then(() => playAll.reset());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -338,6 +340,7 @@ export default function LibraryScreen() {
               showDropIndicator
               dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
               flexDirection="column"
+              alignItems="stretch"
               gap={space.sm}
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
