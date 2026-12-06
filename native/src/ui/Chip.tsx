@@ -12,7 +12,7 @@ export function Chip({ label, value, selected, onPress, disabled }: {
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ selected: !!selected }}
+      accessibilityState={{ checked: !!selected }}
       accessibilityLabel={value ? `${label}: ${value}` : label}
       disabled={disabled}
       onPress={onPress}
