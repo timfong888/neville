@@ -213,6 +213,16 @@ export default function ManifestationPage() {
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 
       {!editing && (
+        <DeepenPanel
+          key={m.id}
+          m={m}
+          store={store}
+          disabled={isRecording}
+          onDone={(vid) => router.push(`/library/${vid}`)}
+        />
+      )}
+
+      {!editing && (
         <div className="card">
           <PlaylistPlayer items={[m]} />
         </div>
@@ -340,15 +350,6 @@ export default function ManifestationPage() {
             Delete
           </button>
         </div>
-      )}
-      {!editing && (
-        <DeepenPanel
-          key={m.id}
-          m={m}
-          store={store}
-          disabled={isRecording}
-          onDone={(vid) => router.push(`/library/${vid}`)}
-        />
       )}
       {msg && (
         <p className="small muted" role="status">
