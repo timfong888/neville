@@ -36,6 +36,7 @@ export const s = StyleSheet.create({
   input: { color: C.text, fontSize: 16, borderColor: C.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, backgroundColor: C.bg },
   area: { minHeight: 96, textAlignVertical: "top" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, alignItems: "center" },
+  scriptRow: { flexDirection: "row", flexWrap: "nowrap", gap: space.sm, alignItems: "center" },
   btn: { backgroundColor: C.accent, borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: "center" },
   btnText: { color: C.accentInk, fontSize: 16, fontWeight: "600" },
   chip: { borderColor: C.line, borderWidth: 1, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 },
