@@ -39,7 +39,7 @@ export default function Recording() {
     pastLine: { color: colors.muted },
     transport: { alignItems: "center" as const, paddingVertical: space.sm },
     playBtn: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.violet, alignItems: "center" as const, justifyContent: "center" as const, shadowColor: colors.violet, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.5, shadowRadius: 16, elevation: 8 },
-    playIcon: { color: colors.text, fontSize: 28 },
+    playIcon: { color: colors.accentInk, fontSize: 28 },
     chipsRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
     chip: { flex: 1, minWidth: 80, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
     chipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },

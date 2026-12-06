@@ -37,7 +37,7 @@ function ThemedStack() {
 
 export default function Layout() {
   const fontsLoaded = useBrandFonts();
-  const { settings } = useSettings();
+  const { settings, ready: settingsReady } = useSettings();
 
   // The background and lock-screen audio mode is set once at launch, before any screen plays (#153).
   useEffect(() => {
@@ -45,10 +45,10 @@ export default function Layout() {
   }, []);
 
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
-  }, [fontsLoaded]);
+    if (fontsLoaded && settingsReady) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsLoaded, settingsReady]);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded || !settingsReady) return null;
 
   return (
     <AppearanceProvider mode={settings.appearance}>

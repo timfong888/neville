@@ -216,7 +216,7 @@ export default function LibraryScreen() {
                   accessibilityLabel={st === "stopped-mid" ? "Resume" : "Stop"}
                   onPress={() => st === "stopped-mid" ? nowPlaying.resume() : nowPlaying.pause()}
                 >
-                  <Text style={s.playGlyph}>{st === "stopped-mid" ? "▶" : "■"}</Text>
+                  <Text style={s.stopGlyph}>{st === "stopped-mid" ? "▶" : "■"}</Text>
                 </Pressable>
               )}
               <View style={s.playInfo}>
@@ -409,7 +409,8 @@ function makeLibraryStyles(colors: ThemeColors) {
       justifyContent: "center" as const,
     },
     stopBtn: { backgroundColor: colors.nightRaised, borderWidth: 1, borderColor: colors.violet },
-    playGlyph: { color: colors.text, fontSize: 16 },
+    playGlyph: { color: colors.accentInk, fontSize: 16 },
+    stopGlyph: { color: colors.text, fontSize: 16 },
     playInfo: { flex: 1 },
     playTitle: { color: colors.text, fontSize: 15, fontWeight: "600" as const },
     playMeta: { color: colors.muted, fontSize: 12 },
