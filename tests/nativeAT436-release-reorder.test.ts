@@ -3,7 +3,7 @@
 // the structural properties of the new implementation.
 //
 // AT-5: structural — LibraryRow accepts dragHandle prop (not PanResponder callbacks).
-// AT-6: structural — library/index.tsx uses react-native-sortables, not PanResponder.
+// (AT-6 removed: library/index.tsx source checks now live in nativeAT526 AT-2, deduplicating CPD.)
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -30,19 +30,4 @@ describe("AT-436/526: structural regression guard", () => {
     expect(src).not.toContain("onDragRelease");
   });
 
-  it("AT-6: library/index.tsx imports react-native-sortables and uses onDragEnd (not PanResponder)", () => {
-    const src = readFileSync(
-      fileURLToPath(new URL("../native/app/(tabs)/library/index.tsx", import.meta.url)),
-      "utf-8",
-    );
-
-    // Guard: Sortable is imported.
-    expect(src).toContain("react-native-sortables");
-
-    // Guard: onDragEnd callback present.
-    expect(src).toContain("onDragEnd");
-
-    // Guard: no PanResponder in the library screen.
-    expect(src).not.toContain("PanResponder");
-  });
 });

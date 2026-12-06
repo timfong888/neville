@@ -33,35 +33,8 @@ const { kvSpy, screenItems } = vi.hoisted(() => {
   return { kvSpy, screenItems };
 });
 
-vi.mock("react-native", () => ({
-  Animated: {
-    Value: class {
-      setValue(_n: number) {}
-    },
-    createAnimatedComponent: <T>(C: T): T => C,
-    View: "AnimatedView",
-    timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
-    loop: () => ({ start: () => {}, stop: () => {} }),
-    sequence: () => ({}),
-  },
-  View: "View",
-  Pressable: "Pressable",
-  Text: "Text",
-  StyleSheet: { create: <T>(s: T): T => s },
-  AccessibilityInfo: {
-    isReduceMotionEnabled: async () => false,
-    addEventListener: () => ({ remove: () => {} }),
-  },
-  Platform: {
-    OS: "ios",
-    select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default,
-  },
-  Alert: { alert: () => {} },
-}));
-
-vi.mock("@/lib/script", () => ({
-  displayTitle: (t: string) => t ?? "Untitled",
-}));
+vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
+vi.mock("@/lib/script", async () => (await import("./helpers/native-screen-mocks")).libScriptMock);
 
 // Mocks for LibraryScreen (AT-4)
 vi.mock("@/native/src/seams/kv", () => ({ kv: kvSpy }));
@@ -74,30 +47,8 @@ vi.mock(
 );
 vi.mock("@/native/src/player/bellStore", () => ({ useBell: () => false, setBell: vi.fn() }));
 vi.mock("@/native/src/player/musicStore", () => ({ MUSIC_ENABLED: false }));
-vi.mock("@/native/src/player/nowPlayingStore", () => ({
-  useNowPlaying: () => ({ id: null, status: "idle", note: "", title: "", position: 0, total: 0, loop: false }),
-  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn() },
-  playAll: {
-    job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0 }) },
-    jobFixed: () => ({ prepare: async () => null }),
-    prepare: async () => {},
-    subscribe: () => () => {},
-    reset: vi.fn(),
-    idAtClipIndex: () => null,
-  },
-}));
-vi.mock("@/native/src/player/sessionStore", () => ({
-  DEFAULT_SESSION_MODE: "until-stopped",
-  DEFAULT_TIME: 10,
-  MAX_LOOPS: 10,
-  TIME_OPTIONS: [5, 10, 20],
-  makeSessionStore: () => ({
-    readMode: async () => "until-stopped",
-    readTarget: async () => 10,
-    writeMode: vi.fn(),
-    writeTarget: vi.fn(),
-  }),
-}));
+vi.mock("@/native/src/player/nowPlayingStore", async () => (await import("./helpers/native-screen-mocks")).nowPlayingStoreMock);
+vi.mock("@/native/src/player/sessionStore", async () => (await import("./helpers/native-screen-mocks")).sessionStoreMock);
 vi.mock("@/native/src/seams/useLibrary", () => ({
   useLibrary: () => ({ lib: { manifestations: screenItems }, ready: true, error: null, reload: vi.fn() }),
 }));
@@ -105,12 +56,7 @@ vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
 vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
-vi.mock("@/native/src/theme", () => ({
-  colors: { bg: "#000", text: "#fff", card: "#111", line: "#222", accent: "#00f", muted: "#888", warn: "#f00" },
-  radius: { md: 8, sm: 4 },
-  space: { sm: 8, md: 12, lg: 16, xs: 4 },
-  type: { body: {}, muted: {} },
-}));
+vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
 import { LibraryRow } from "@/native/src/ui/LibraryRow";
 import LibraryScreen from "@/native/app/(tabs)/library";

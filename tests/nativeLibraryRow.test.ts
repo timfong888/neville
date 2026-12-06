@@ -8,30 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
-vi.mock("react-native", () => ({
-  Animated: {
-    Value: class {
-      setValue(_n: number) {}
-    },
-    createAnimatedComponent: <T>(C: T): T => C,
-    View: "AnimatedView",
-    timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
-    loop: () => ({ start: () => {}, stop: () => {} }),
-    sequence: () => ({}),
-  },
-  View: "View",
-  Pressable: "Pressable",
-  Text: "Text",
-  StyleSheet: { create: <T>(s: T): T => s },
-  AccessibilityInfo: {
-    isReduceMotionEnabled: async () => false,
-    addEventListener: () => ({ remove: () => {} }),
-  },
-  Platform: {
-    OS: "ios",
-    select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default,
-  },
-}));
+vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
+
+vi.mock("@/lib/script", async () => (await import("./helpers/native-screen-mocks")).libScriptMock);
 
 import { LibraryRow } from "@/native/src/ui/LibraryRow";
 import type { Manifestation } from "@/lib/library/model";
@@ -48,10 +27,6 @@ const mockM: Manifestation = {
   createdAt: 1000,
   updatedAt: 2000,
 };
-
-vi.mock("@/lib/script", () => ({
-  displayTitle: (t: string) => t ?? "Untitled",
-}));
 
 type RowProps = Parameters<typeof LibraryRow>[0];
 
