@@ -9,6 +9,12 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
+// Resolve ffmpeg to an absolute path so the command does not depend on PATH
+// (avoids SonarCloud S4036: "PATH variable only contains fixed directories").
+const ffmpegWhich = spawnSync("/usr/bin/which", ["ffmpeg"], { encoding: "utf8" });
+if (ffmpegWhich.status !== 0) throw new Error("ffmpeg not found; install it before running this script.");
+const FFMPEG = ffmpegWhich.stdout.trim();
+
 const API = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
 const KEY = process.env.OPENROUTER_API_KEY;
 const MODEL = "canopylabs/orpheus-3b-0.1-ft";
@@ -32,7 +38,7 @@ function wavHeader(pcmBytes, rate) {
 function toMp3(pcmBuf, rate, outFile) {
   const wavBuf = wavHeader(pcmBuf.length, rate);
   pcmBuf.copy(wavBuf, 44);
-  const r = spawnSync("ffmpeg", [
+  const r = spawnSync(FFMPEG, [
     "-y", "-loglevel", "error",
     "-f", "wav", "-i", "pipe:0",
     "-codec:a", "libmp3lame", "-b:a", "64k",
