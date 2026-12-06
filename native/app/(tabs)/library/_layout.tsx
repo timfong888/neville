@@ -20,7 +20,7 @@ export default function LibraryLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Screen name="[id]" options={{ title: "Library" }} />
+      <Stack.Screen name="[id]" options={{ title: "Recording" }} />
     </Stack>
   );
 }
