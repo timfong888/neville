@@ -12,26 +12,65 @@ jest.mock("expo-linear-gradient", () => ({
 jest.mock("expo-font", () => ({ useFonts: () => [true] }));
 
 describe("Button renders all variants without crashing", () => {
-  it("primary", async () => { await render(<Button label="Go" onPress={() => {}} kind="primary" />); });
-  it("plain", async () => { await render(<Button label="Go" onPress={() => {}} kind="plain" />); });
-  it("danger", async () => { await render(<Button label="Del" onPress={() => {}} kind="danger" />); });
-  it("small chip", async () => { await render(<Button label="X" onPress={() => {}} small />); });
-  it("small active chip", async () => { await render(<Button label="X" onPress={() => {}} small active />); });
-  it("disabled", async () => { await render(<Button label="Go" onPress={() => {}} disabled />); });
+  it("primary", async () => {
+    const { getByText } = await render(<Button label="Go" onPress={() => {}} kind="primary" />);
+    expect(getByText("Go")).toBeTruthy();
+  });
+  it("plain", async () => {
+    const { getByText } = await render(<Button label="Go" onPress={() => {}} kind="plain" />);
+    expect(getByText("Go")).toBeTruthy();
+  });
+  it("danger", async () => {
+    const { getByText } = await render(<Button label="Del" onPress={() => {}} kind="danger" />);
+    expect(getByText("Del")).toBeTruthy();
+  });
+  it("small chip", async () => {
+    const { getByText } = await render(<Button label="X" onPress={() => {}} small />);
+    expect(getByText("X")).toBeTruthy();
+  });
+  it("small active chip", async () => {
+    const { getByText } = await render(<Button label="X" onPress={() => {}} small active />);
+    expect(getByText("X")).toBeTruthy();
+  });
+  it("disabled", async () => {
+    const { getByText } = await render(<Button label="Go" onPress={() => {}} disabled />);
+    expect(getByText("Go")).toBeTruthy();
+  });
 });
 
 describe("Chip renders without crashing", () => {
-  it("default", async () => { await render(<Chip label="Loops" />); });
-  it("selected with value", async () => { await render(<Chip label="Loops" value="3" selected />); });
-  it("disabled", async () => { await render(<Chip label="Loops" disabled />); });
+  it("default", async () => {
+    const { getByText } = await render(<Chip label="Loops" />);
+    expect(getByText("Loops")).toBeTruthy();
+  });
+  it("selected with value", async () => {
+    const { getByText } = await render(<Chip label="Loops" value="3" selected />);
+    expect(getByText("Loops")).toBeTruthy();
+  });
+  it("disabled", async () => {
+    const { getByText } = await render(<Chip label="Loops" disabled />);
+    expect(getByText("Loops")).toBeTruthy();
+  });
 });
 
 describe("Card renders without crashing", () => {
-  it("default", async () => { await render(<Card><></></Card>); });
-  it("active", async () => { await render(<Card active><></></Card>); });
+  it("default", async () => {
+    const { toJSON } = await render(<Card><></></Card>);
+    expect(toJSON()).toBeTruthy();
+  });
+  it("active", async () => {
+    const { toJSON } = await render(<Card active><></></Card>);
+    expect(toJSON()).toBeTruthy();
+  });
 });
 
 describe("Sheet renders without crashing", () => {
-  it("hidden", async () => { await render(<Sheet visible={false} onClose={() => {}}><></></Sheet>); });
-  it("visible", async () => { await render(<Sheet visible={true} onClose={() => {}}><></></Sheet>); });
+  it("hidden", async () => {
+    const { toJSON } = await render(<Sheet visible={false} onClose={() => {}}><></></Sheet>);
+    expect(toJSON()).toBeNull();
+  });
+  it("visible", async () => {
+    const { getByLabelText } = await render(<Sheet visible={true} onClose={() => {}}><></></Sheet>);
+    expect(getByLabelText("Close sheet")).toBeTruthy();
+  });
 });
