@@ -17,12 +17,13 @@ type Props = {
   voiceName: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
+  disabled?: boolean;
   onPickVoice: (id: string) => void;
   onPickSpeed: (id: SpeedStep) => void;
   onPickCadence: (id: CadenceStep) => void;
 };
 
-export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPickVoice, onPickSpeed, onPickCadence }: Props) {
+export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const [open, setOpen] = useState(false);
   const { playing, toggle, stop } = useSample();
   const { voices, defaultId } = useVoices();
@@ -54,7 +55,8 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPic
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`Voice settings: ${summary}. Tap to ${open ? "collapse" : "expand"}.`}
-        onPress={() => (open ? close() : setOpen(true))}
+        onPress={() => { if (!disabled) { open ? close() : setOpen(true); } }}
+        disabled={disabled}
         style={s.header}
       >
         <Text style={ty.muted}>Voice</Text>
@@ -73,11 +75,13 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPic
                 note={voiceRowNote(v, SHOW_VOICE_MODEL)}
                 selected={effectiveId === v.id}
                 onPress={() => onPickVoice(v.id)}
+                disabled={disabled}
                 right={
                   <SmallButton
                     label={playing === v.id ? "Stop" : "Play"}
                     a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`}
                     onPress={() => toggle(v.id, v.sample)}
+                    disabled={disabled}
                   />
                 }
               />
@@ -92,7 +96,8 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPic
                 accessibilityRole="radio"
                 accessibilityState={{ checked: speedStep === opt.id }}
                 accessibilityLabel={opt.label}
-                style={[s.chip, speedStep === opt.id && s.chipOn]}
+                disabled={disabled}
+                style={[s.chip, speedStep === opt.id && s.chipOn, disabled && s.chipDim]}
                 onPress={() => onPickSpeed(opt.id)}
               >
                 <Text style={[s.chipText, speedStep === opt.id && s.chipTextOn]}>{opt.label}</Text>
@@ -108,7 +113,8 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, onPic
                 accessibilityRole="radio"
                 accessibilityState={{ checked: cadenceStep === opt.id }}
                 accessibilityLabel={opt.label}
-                style={[s.chip, cadenceStep === opt.id && s.chipOn]}
+                disabled={disabled}
+                style={[s.chip, cadenceStep === opt.id && s.chipOn, disabled && s.chipDim]}
                 onPress={() => onPickCadence(opt.id)}
               >
                 <Text style={[s.chipText, cadenceStep === opt.id && s.chipTextOn]}>{opt.label}</Text>
@@ -138,6 +144,7 @@ const s = StyleSheet.create({
     backgroundColor: colors.card,
   },
   chipOn: { borderColor: colors.text, backgroundColor: colors.text },
+  chipDim: { opacity: 0.4 },
   chipText: { color: colors.text, fontSize: 14 },
   chipTextOn: { color: colors.bg },
 });

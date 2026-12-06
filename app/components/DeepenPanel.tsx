@@ -43,7 +43,7 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     setLoading(true);
     setError("");
-    setMsg("Writing your new script…");
+    setMsg("Creating your visualization…");
     try {
       const res = await fetch("/api/deepen", {
         method: "POST",
@@ -66,7 +66,6 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      setMsg("Recording your visualization…");
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
