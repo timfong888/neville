@@ -40,8 +40,8 @@ function routes(dir: string): string[] {
 }
 
 describe("no screen a user opens is a hidden tab (#435, #516)", () => {
-  it("the only hidden tab is the index redirect", () => {
-    expect(hiddenTabs(tabsLayout)).toEqual(["index"]);
+  it("no tab is hidden — index is now the Home screen, not a redirect", () => {
+    expect(hiddenTabs(tabsLayout)).toEqual([]);
   });
 
   it("the tabs layout declares no nested route (a name with a slash) as a tab", () => {
