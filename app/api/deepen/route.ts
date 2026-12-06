@@ -13,6 +13,7 @@ import { writeVisualizationScript } from "@/lib/server/writer";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
+import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
@@ -24,7 +25,7 @@ import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus 
 import { alertFailure } from "@/lib/server/alertFailure";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
   const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
@@ -181,7 +182,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
-  const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
+  const voiceMs = voiceBudget(state, 280_000);
   if (voiceMs === null) {
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
   }
@@ -222,8 +223,11 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     speech = { ok: false, status: 504, message: eName };
   }
 
+  const audioElapsedMs = Date.now() - audioStart;
+  let voiceCostUsd: number | null = null;
   if (speech.ok) {
-    await record({ route: "deepen", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars, estUsd: await estimateSpeech(voice.model, speech.sentChars), attempt_id: attemptId });
+    voiceCostUsd = await estimateSpeech(voice.model, speech.sentChars);
+    await record({ route: "deepen", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars, estUsd: voiceCostUsd, attempt_id: attemptId });
   } else {
     await record({ route: "deepen", kind: "speech", model: voice.model, voiceId: voice.id, chars: spoken, estUsd: null, ok: false, attempt_id: attemptId });
   }
@@ -274,7 +278,22 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   if (!state.timedOut) await charged.fulfil();
   await slot?.release();
-  log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: Date.now() - started });
+  const totalElapsedMs = Date.now() - started;
+  log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
+  captureEvent("deepen_done", {
+    route: "deepen",
+    attempt_id: attemptId,
+    durationMinutes,
+    voice: voice.id,
+    model: voice.model,
+    lines: script.lines.length,
+    stored: !!stored,
+    audioBytes: speech.audio.byteLength,
+    chars: speech.sentChars,
+    estUsd: voiceCostUsd,
+    audioElapsedMs,
+    elapsedMs: totalElapsedMs,
+  });
 
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
