@@ -252,6 +252,13 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
     await POST(deepenRequest("attempt-4-d"));
     expect(refundCalls).toBe(1);
   });
+
+  it("withheld error message offers a reword suggestion", async () => {
+    writeVizResult = { ok: false, reason: "withheld" };
+    const res = await POST(deepenRequest("attempt-4-e"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.error as string).toMatch(/try rewording/i);
+  });
 });
 
 

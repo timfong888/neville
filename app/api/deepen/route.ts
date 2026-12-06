@@ -142,7 +142,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   state.charging = true;
-  const charged = await charge(who, "manifest").finally(() => { state.charging = false; });
+  const charged = await charge(who, "manifest", { attemptId }).finally(() => { state.charging = false; });
   if ("response" in charged) {
     await slot?.release();
     return withAttemptHeaders(charged.response, attemptId);
@@ -165,7 +165,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     await slot?.release();
     log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
     if (scriptResult.reason === "withheld") {
-      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded." });
+      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"" });
     }
     if (scriptResult.reason === "word_budget") {
       return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus." });

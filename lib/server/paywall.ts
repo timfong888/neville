@@ -35,10 +35,10 @@ export type Charged = {
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
 /** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
-export async function charge(who: Who, action: Action): Promise<Charged | { response: Response }> {
+export async function charge(who: Who, action: Action, opts?: { attemptId?: string }): Promise<Charged | { response: Response }> {
   if (!who.enabled || !who.user) return nothing; // paywall off, or signed out where sign-in is not required
   const user = who.user;
-  const c = { cost: costOf(action), route: `/api/${action}`, action };
+  const c = { cost: costOf(action), route: `/api/${action}`, action, attemptId: opts?.attemptId };
   if (c.cost <= 0) return nothing; // a free action
   try {
     if (isUnlimited(user)) {

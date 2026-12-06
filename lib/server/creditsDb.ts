@@ -27,17 +27,20 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 }
 
 /** What a spend, refund or tester row paid for. */
-export type Charge = { cost: number; route: string; action: string };
+export type Charge = { cost: number; route: string; action: string; attemptId?: string };
 
-/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction. */
+/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
+ * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op (returns ok:false, balance unchanged). */
 export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
   await lock(db, userId);
+  const onceKey = c.attemptId ? `attempt:${c.attemptId}` : null;
   const { rows } = await db.query(
-    `insert into credit_ledger (user_id, delta, reason, route, action)
-     select $1::text, -($2::int), 'spend', $3::text, $4::text
+    `insert into credit_ledger (user_id, delta, reason, route, action, once_key)
+     select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
       where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
+     on conflict (user_id, once_key) do nothing
      returning id`,
-    [userId, c.cost, c.route, c.action],
+    [userId, c.cost, c.route, c.action, onceKey],
   );
   return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
 }
