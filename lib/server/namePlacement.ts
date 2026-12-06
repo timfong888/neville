@@ -11,11 +11,11 @@ import { MAX_PHRASE_WORDS } from "@/lib/prompt";
 export const NAME_PLACEMENT_PROMPT = `You place a listener's first name into a hypnosis-style script so it sounds like a close friend speaking to them.
 Input: JSON {"name": "<first name>", "lines": ["...", "..."]}.
 Rules:
-1. Use the name in about 40% of the lines (at least 2 of every 5), never in two lines in a row, and in the first two lines at least once.
-2. Vary the position. Mix: at the end ("..., Tim."), in the middle ("You know, Tim, ..."), at the start for emphasis ("Tim, listen."), and as an attention call ("I need you to hear me, Tim.").
-3. Never use the same position twice in a row. Never repeat a lead-in phrase more than twice in the script.
+1. Use the name in exactly 35–50% of the lines (at least 2 of every 5, at most 1 in every 2), never in two lines in a row, and in the first two lines at least once. Reaching 35% is a hard requirement — if you can't meet it because every eligible line is too long, still place the name on as many eligible lines as possible.
+2. Vary the position every time. Required: use the end position ("…, Tim."), the middle position ("You know, Tim, the warmth is there."), and the opener position ("Tim, the light is steady.") all within the same script. Never use the same position twice in a row.
+3. Never repeat a lead-in phrase more than twice in the script.
 4. Only add the name and its commas. Do not change, remove, reorder or add any other word. Keep every line in the same order and keep the line count.
-5. Word-count rule: count the words in each line before inserting the name. If the line has 9 words, do NOT add the name to that line (9+1=10 would exceed the limit). Only add the name to lines that have 8 or fewer words; adding one word keeps the line at 9 or fewer. Skip any line where the name would cause the total to exceed 9 words.
+5. Word-count rule: count the words in each line before inserting the name. Only add the name to lines that have 8 or fewer words; adding one word keeps the line at 9 or fewer. Skip any line where the name would cause the total to exceed 9 words.
 6. The name is one word, spelled exactly as given. Never put it in a title.
 Output: JSON {"lines": [...]}.`;
 
@@ -65,7 +65,7 @@ export function repairWordCount(result: string[], original: string[], name: stri
   });
 }
 
-/** Validate a model reply against verbatim, line-count, and word-count constraints. */
+/** Validate a model reply against verbatim, line-count, word-count, and name-frequency constraints. */
 export function validatePlacement(original: string[], result: string[], name: string): boolean {
   if (result.length !== original.length) return false;
   for (let i = 0; i < result.length; i++) {
@@ -75,22 +75,77 @@ export function validatePlacement(original: string[], result: string[], name: st
     if (resultWc > Math.max(MAX_PHRASE_WORDS, origWc)) return false;
     if (!verbatimInvariant(original[i], result[i], name)) return false;
   }
+  // Name frequency: at least 35% of lines must carry the name.
+  // For scripts shorter than 5 lines, require at least 1 named line.
+  const nameRe = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  const withName = result.filter((l) => nameRe.test(l)).length;
+  const minRequired = result.length >= 5 ? Math.ceil(result.length * 0.35) : 1;
+  if (withName < minRequired) return false;
   return true;
 }
 
 /**
- * Deterministic fallback: add the name to the end of lines at 0-indexed odd
- * positions (line 2, 4, 6 … in 1-indexed terms). Skips a line when adding
- * one word would exceed MAX_PHRASE_WORDS.
+ * Deterministic fallback: add the name to lines at 0-indexed odd positions
+ * (line 2, 4, 6 … in 1-indexed terms), cycling through end → start → middle
+ * positions so that all three appear across the script.
+ *
+ * For 9-word lines (adding one word would exceed MAX_PHRASE_WORDS): if the
+ * line contains a natural comma that creates a split of ≤8 words on the left
+ * and ≥3 words on the right, the name is appended after the first part and the
+ * remainder becomes an extra line. Lines with no natural split are skipped.
  */
 export function deterministicNameFallback(lines: string[], name: string): string[] {
-  return lines.map((line, i) => {
-    if (i % 2 === 0) return line;
+  const positions = ["end", "start", "middle"] as const;
+  let posIdx = 0;
+  const result: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (i % 2 === 0) { result.push(line); continue; }
+
     const words = line.trim().split(/\s+/).filter(Boolean);
-    if (words.length + 1 > MAX_PHRASE_WORDS) return line;
+
+    // 9-word (over-limit) lines: try a natural comma split.
+    if (words.length + 1 > MAX_PHRASE_WORDS) {
+      let splitAt = -1;
+      for (let j = 2; j < words.length - 2; j++) {
+        if (words[j].endsWith(",") && j + 1 <= MAX_PHRASE_WORDS - 1 && words.length - j - 1 >= 3) {
+          splitAt = j + 1;
+          break;
+        }
+      }
+      if (splitAt > 0) {
+        const firstStripped = words.slice(0, splitAt).join(" ").replace(/,\s*$/, "");
+        const rest = words.slice(splitAt).join(" ");
+        result.push(`${firstStripped}, ${name}.`);
+        result.push(rest.endsWith(".") || rest.endsWith("!") || rest.endsWith("?") ? rest : `${rest}.`);
+        posIdx++;
+      } else {
+        result.push(line);
+      }
+      continue;
+    }
+
+    const pos = positions[posIdx % 3];
+    posIdx++;
     const stripped = line.replace(/[.!?]+$/, "");
-    return `${stripped}, ${name}.`;
-  });
+    const terminal = (line.match(/[.!?]+$/) ?? ["."])[0];
+
+    if (pos === "end") {
+      result.push(`${stripped}, ${name}.`);
+    } else if (pos === "start") {
+      const lower = stripped.charAt(0).toLowerCase() + stripped.slice(1);
+      result.push(`${name}, ${lower}${terminal}`);
+    } else {
+      // middle: insert after approximately half the words
+      const mid = Math.ceil(words.length / 2);
+      const left = words.slice(0, mid).join(" ").replace(/,\s*$/, "");
+      const right = words.slice(mid).join(" ").replace(/[.!?]+$/, "");
+      result.push(right ? `${left}, ${name}, ${right}${terminal}` : `${left}, ${name}${terminal}`);
+    }
+  }
+
+  return result;
 }
 
 /**
