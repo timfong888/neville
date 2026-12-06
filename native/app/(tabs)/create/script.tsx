@@ -10,6 +10,7 @@ import { Button, Gate, s } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { Screen } from "../../../src/ui/Screen";
+import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rrErrorMessage } from "@/lib/scriptEdit";
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
@@ -31,19 +32,28 @@ export default function ReviewScript() {
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
   const [copyLabel, setCopyLabel] = useState("Copy");
   const [madeCodeCopyLabel, setMadeCodeCopyLabel] = useState("Copy");
+  // Reset to show GeneratingFailedScreen whenever a new failed result arrives
+  const [showFailed, setShowFailed] = useState(true);
+  useEffect(() => { if (!c.made?.recording) setShowFailed(true); }, [c.made]);
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
     if (c.made) setEditScript(editScriptFromMade(c.made));
   }, [c.made]);
 
-  if (c.making) {
+  if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
-      <Screen title="Making your script…" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
-        <Stack.Screen options={{ title: "Review your script" }} />
-        <Text style={s.muted}>This takes up to half a minute. Keep this page open.</Text>
-        <WaitingPhrases />
-      </Screen>
+      <>
+        <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed" }} />
+        <GeneratingScreen
+          wish={c.want}
+          making={c.making}
+          failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
+          supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
+          onRetry={() => { newVariation(); }}
+          onEditScript={() => setShowFailed(false)}
+        />
+      </>
     );
   }
 
