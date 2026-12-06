@@ -1,14 +1,14 @@
 // Shared pieces of the Create screens. Colours and type come from src/theme.ts.
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { Link } from "expo-router";
 import { gateCard } from "@/lib/createGate";
 import { colors as C, radius, space, type } from "../theme";
 
-export function Button(p: { label: string; onPress: () => void; disabled?: boolean; small?: boolean; active?: boolean }) {
+export function Button(p: { label: string; onPress: () => void; disabled?: boolean; small?: boolean; active?: boolean; style?: StyleProp<ViewStyle> }) {
   const chipStyle = p.active ? s.chipActive : s.chip;
   const chipTextStyle = p.active ? s.chipActiveText : s.chipText;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off, p.style]}>
       <Text style={p.small ? chipTextStyle : s.btnText}>{p.label}</Text>
     </Pressable>
   );
