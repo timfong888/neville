@@ -90,6 +90,7 @@ vi.mock("react-native", () => ({
   TouchableOpacity: "TouchableOpacity",
   Share: { share: vi.fn() },
   AppState: { addEventListener: (_e: string, _h: () => void) => ({ remove: () => {} }) },
+  Modal: "Modal",
 }));
 
 // ─── PlaybackBar ──────────────────────────────────────────────────────────────
@@ -113,6 +114,7 @@ vi.mock("@/native/src/player/nowPlayingStore", () => ({
 
 vi.mock("@/native/src/player/musicStore", () => ({
   MUSIC_ENABLED: false,
+  useMusic: () => null,
   useMusicView: () => ({ active: false, choice: "none" }),
 }));
 
