@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   type Manifestation,
   type VariationDuration,
@@ -34,13 +34,16 @@ export function DeepenPanel({
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
 
   const submit = async () => {
     if (loading) return;
     const normFocus = normaliseFocus(focus);
     setLoading(true);
-    setMsg("Creating your visualization…");
+    setError("");
+    setMsg("Writing your new script…");
     try {
       const { api } = await import("../api");
       const r = await api.deepen({
@@ -52,6 +55,7 @@ export function DeepenPanel({
         durationMinutes: duration,
         variant: 0,
       });
+      setMsg("Recording your visualization…");
       const usedVoice = resolveVoice(r.voiceId);
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
@@ -73,7 +77,11 @@ export function DeepenPanel({
       setMsg("");
       onDone?.(variation.id);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Could not create the variation.");
+      const reason = e instanceof Error ? e.message : "Could not create the variation.";
+      setError(reason);
+      setMsg("");
+      // Scroll the error into view.
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
     } finally {
       setLoading(false);
     }
@@ -84,7 +92,7 @@ export function DeepenPanel({
   }
 
   return (
-    <>
+    <ScrollView ref={scrollRef} contentContainerStyle={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
       <Text style={ty.muted}>Voice</Text>
@@ -105,6 +113,7 @@ export function DeepenPanel({
             label={`${d} min`}
             kind={duration === d ? "primary" : undefined}
             onPress={() => setDuration(d)}
+            disabled={loading}
           />
         ))}
       </View>
@@ -118,9 +127,23 @@ export function DeepenPanel({
         style={s.input}
         placeholder="I am enough"
         placeholderTextColor={colors.muted}
+        editable={!loading}
       />
       <Text style={[ty.muted, { fontSize: 12 }]}>Must start with &ldquo;I am&rdquo;. Max 120 characters.</Text>
-      {msg ? <Text accessibilityLiveRegion="polite" style={ty.muted}>{msg}</Text> : null}
+      {loading && (
+        <View style={s.statusRow} accessibilityLiveRegion="polite">
+          <ActivityIndicator size="small" color={colors.accent} />
+          <Text style={[ty.muted, { marginLeft: space.sm }]}>{msg}</Text>
+        </View>
+      )}
+      {!!error && (
+        <View style={s.errorBox}>
+          <Text style={s.errorText}>{error}</Text>
+          <View style={{ marginTop: space.sm }}>
+            <Button label="Try again" onPress={() => void submit()} disabled={loading} />
+          </View>
+        </View>
+      )}
       <View style={s.row}>
         <Button
           kind="primary"
@@ -131,14 +154,15 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { setOpen(false); setMsg(""); }}
+          onPress={() => { setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
-    </>
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
+  container: { gap: space.md },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
   input: {
     color: colors.text,
@@ -148,5 +172,23 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     padding: space.md,
     backgroundColor: colors.card,
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: space.sm,
+  },
+  errorBox: {
+    backgroundColor: "rgba(230,84,84,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(230,84,84,0.3)",
+    borderRadius: radius.sm,
+    padding: space.md,
+    marginTop: space.sm,
+  },
+  errorText: {
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
   },
 });
