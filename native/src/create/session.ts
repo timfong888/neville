@@ -327,5 +327,11 @@ export async function save(): Promise<string> {
   await library.save(toManifestation(made, asked, id), audio);
   // A new variation made while saving is not this saved one.
   if (state.made === made) set({ savedId: id });
+  // If renameRecording was called while save was in-flight, the saved title is stale.
+  const currentTitle = state.made?.title;
+  if (currentTitle && currentTitle !== made.title) {
+    const saved = await library.get(id);
+    if (saved) await library.save({ ...saved, title: currentTitle, updatedAt: Date.now() }, null);
+  }
   return id;
 }
