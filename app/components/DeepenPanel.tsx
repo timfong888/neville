@@ -57,7 +57,17 @@ export function DeepenPanel({
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
-      const blob = await res.blob();
+      // Long Deepen recordings are stored in blob; route returns JSON {audioUrl, mime}.
+      const ct = res.headers.get("content-type") ?? "";
+      let blob: Blob;
+      if (ct.includes("application/json")) {
+        const j = (await res.json()) as { audioUrl: string };
+        const audioRes = await fetch(j.audioUrl);
+        if (!audioRes.ok) throw new Error("audio fetch failed");
+        blob = await audioRes.blob();
+      } else {
+        blob = await res.blob();
+      }
       const variation: Manifestation = {
         id: crypto.randomUUID(),
         title: scriptTitle || normFocus,

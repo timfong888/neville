@@ -3,6 +3,10 @@
 // This route reuses the same helpers as app/api/manifest/route.ts
 // and calls createVariationRequest from lib/server/variation.ts.
 import { NextResponse } from "next/server";
+import { put } from "@vercel/blob";
+import { addTombstones } from "@/lib/server/libraryDb";
+import { getPool } from "@/lib/server/db";
+import type { Db } from "@/lib/server/libraryDb";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
@@ -11,7 +15,7 @@ import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
-import { pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
+import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -159,8 +163,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!scriptResult.ok) {
     await charged.refund();
     await slot?.release();
-    const code = scriptResult.reason === "withheld" ? "not_recordable" : "writer_error";
-    return reply(attemptId, 422, { code, error: "Could not write a script for this variation." });
+    log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
+    if (scriptResult.reason === "withheld") {
+      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded." });
+    }
+    if (scriptResult.reason === "word_budget") {
+      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus." });
+    }
+    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again." });
   }
 
   const script = scriptResult.script;
@@ -202,6 +212,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       compact: true,
       timeoutMs: voiceMs,
       atomic: voice.atomic,
+      // Deepen scripts are long; allow oversized audio so we can upload it to blob
+      // instead of sending it inline. Create does not set this — stays under 4 MB.
+      maxBytes: 50_000_000,
     });
   } catch (e) {
     const eName = e instanceof Error ? e.name : "unknown";
@@ -222,26 +235,60 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
+  // Upload audio to blob when it exceeds the Vercel response body limit (~4.5 MB).
+  // Audio is stored privately; client fetches it via /api/deepen/audio (authenticated).
+  let audioUrl: string | undefined;
+  if (speech.audio.byteLength > MAX_AUDIO_BYTES) {
+    try {
+      const ext = speech.mime === "audio/mpeg" ? "mp3" : "wav";
+      // Key includes ownerId so the serving endpoint can verify ownership.
+      const ownerId = session?.id ?? attemptId;
+      const blobKey = `deepen/${ownerId}/${attemptId}.${ext}`;
+      // Register for lifecycle cleanup before uploading (mandatory — without this
+      // record purgeAudio has no way to find and delete the blob on failure).
+      await addTombstones(getPool() as unknown as Db, [blobKey], "upload");
+      await put(blobKey, speech.audio, {
+        access: "private",
+        addRandomSuffix: false,
+        contentType: speech.mime,
+      });
+      // Return a path the client resolves relative to the same origin so both
+      // web (cookies) and native (call() auth headers) authenticate correctly.
+      audioUrl = `${new URL(req.url).origin}/api/deepen/audio?key=${encodeURIComponent(blobKey)}`;
+    } catch (e) {
+      await charged.refund();
+      await slot?.release();
+      log.warn("[deepen_blob_fail]", { elapsedMs: Date.now() - started });
+      return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver." });
+    }
+  }
+
   if (!state.timedOut) await charged.fulfil();
   await slot?.release();
-  log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, elapsedMs: Date.now() - started });
+  log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, blob: !!audioUrl, elapsedMs: Date.now() - started });
 
+  const responseHeaders: Record<string, string> = {
+    "Cache-Control": "no-store",
+    "X-Attempt-Id": attemptId,
+    ...(build ? { "X-Build": build } : {}),
+    "X-Script-Lines": JSON.stringify(script.lines),
+    "X-Script-Source": script.source,
+    ...(script.title ? { "X-Script-Title": script.title } : {}),
+    "X-Script-Refrain": script.refrain,
+    "X-Voice-Id": voice.id,
+    "X-Variation-Parent": parentId,
+    "X-Variation-Focus": varReq.focus,
+    "X-Variation-Duration": String(durationMinutes),
+    ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
+    ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+  };
+
+  if (audioUrl) {
+    return new NextResponse(JSON.stringify({ audioUrl, mime: speech.mime }), {
+      headers: { ...responseHeaders, "Content-Type": "application/json" },
+    });
+  }
   return new NextResponse(speech.audio, {
-    headers: {
-      "Content-Type": speech.mime,
-      "Cache-Control": "no-store",
-      "X-Attempt-Id": attemptId,
-      ...(build ? { "X-Build": build } : {}),
-      "X-Script-Lines": JSON.stringify(script.lines),
-      "X-Script-Source": script.source,
-      ...(script.title ? { "X-Script-Title": script.title } : {}),
-      "X-Script-Refrain": script.refrain,
-      "X-Voice-Id": voice.id,
-      "X-Variation-Parent": parentId,
-      "X-Variation-Focus": varReq.focus,
-      "X-Variation-Duration": String(durationMinutes),
-      ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-    },
+    headers: { ...responseHeaders, "Content-Type": speech.mime },
   });
 }
