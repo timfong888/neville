@@ -333,7 +333,10 @@ export async function save(): Promise<string> {
     // If renameRecording was called while save was in-flight, the saved title is stale.
     if (currentMade.title !== made.title) {
       const saved = await library.get(id);
-      if (saved) await library.save({ ...saved, title: currentMade.title, updatedAt: Date.now() });
+      const latestMade = state.made;
+      if (latestMade != null && latestMade.attemptId === made.attemptId && saved) {
+        await library.save({ ...saved, title: latestMade.title, updatedAt: Date.now() });
+      }
     }
   }
   return id;

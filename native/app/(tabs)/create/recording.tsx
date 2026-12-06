@@ -65,6 +65,7 @@ export default function Recording() {
   // Tap-to-rename (coordinates with PR 546)
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(made?.title ?? "");
+  const renameCommittedRef = useRef(false);
 
   const prevLinesRef = useRef<string[]>(made?.lines ?? []);
   useEffect(() => {
@@ -75,9 +76,22 @@ export default function Recording() {
   }, [made]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commitRename = () => {
+    renameCommittedRef.current = true;
     const t = titleDraft.trim();
-    if (t && made && t !== made.title) void renameRecording(t);
-    else if (!t && made) setTitleDraft(made.title);
+    if (t && made && t !== made.title) {
+      void renameRecording(t).catch(() => { if (made) setTitleDraft(made.title); });
+    } else if (!t && made) {
+      setTitleDraft(made.title);
+    }
+    setRenamingTitle(false);
+  };
+
+  const cancelRename = () => {
+    if (renameCommittedRef.current) {
+      renameCommittedRef.current = false;
+      return;
+    }
+    if (made) setTitleDraft(made.title);
     setRenamingTitle(false);
   };
 
@@ -257,8 +271,9 @@ export default function Recording() {
             accessibilityLabel="Recording title"
             value={titleDraft}
             onChangeText={setTitleDraft}
-            onBlur={commitRename}
+            onBlur={cancelRename}
             onSubmitEditing={commitRename}
+            selectTextOnFocus
             autoFocus
             returnKeyType="done"
             style={[ty.h1, { borderBottomWidth: 1, borderBottomColor: colors.accentText, paddingBottom: 2 }]}
