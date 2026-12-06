@@ -90,9 +90,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     ? (rawDuration as VariationDuration)
     : 5;
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
-  if (durationMinutes === 10) {
-    return reply(attemptId, 422, { code: "duration_unavailable", error: "10-minute Deepens are not available yet. Use 3 or 5 minutes." });
-  }
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
   if (!want || want.length > LIMITS.maxWantChars) {
