@@ -258,7 +258,7 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
         ) : (
           <EntitlementRow label="Recordings" value={`${CREDITS.freeCredits} included`} />
         )}
-        {paywallOn ? <EntitlementRow label="Recordings made" value={String(madeCount)} /> : null}
+        {paywallOn && !credits?.unlimited ? <EntitlementRow label="Recordings made" value={String(madeCount)} /> : null}
         <EntitlementRow label="Voices" value="Standard" />
         <EntitlementRow label="Music" value="Included" />
         <EntitlementRow label="Speed and cadence" value="Included" />

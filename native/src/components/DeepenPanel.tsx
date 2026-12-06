@@ -16,6 +16,7 @@ import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
+import { newAttemptId } from "@/lib/attemptId";
 import { library } from "../seams/library";
 
 /**
@@ -91,6 +92,8 @@ export function DeepenPanel({
     }
 
     const normFocus = normaliseFocus(focus);
+    // One attempt ID per user action — stable if the network layer retries the same request.
+    const attemptId = newAttemptId();
     setMsg("Writing your new script…");
     try {
       const { api } = await import("../api");
@@ -102,7 +105,7 @@ export function DeepenPanel({
         voiceId: voiceId || m.voiceId,
         durationMinutes: duration,
         variant: 0,
-      });
+      }, { attemptId });
       const usedVoice = resolveVoice(r.voiceId);
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
