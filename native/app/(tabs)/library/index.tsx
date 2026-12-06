@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import {
   Alert,
   Animated,
+  Modal,
   Pressable,
   type PressableInstance,
   type ScrollViewInstance,
@@ -12,19 +13,20 @@ import {
 } from "react-native";
 import { type Manifestation } from "@/lib/library/model";
 import { playingItemId } from "@/lib/playingItemId";
-import { setBell, useBell } from "../../src/player/bellStore";
-import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
-import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
-import { kv } from "../../src/seams/kv";
-import { useLibrary } from "../../src/seams/useLibrary";
-import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
-import { computeDropTarget, ROW_HEIGHT } from "../../src/player/releaseReorder";
-import { Button } from "../../src/ui/Button";
-import { PlayOptions } from "../../src/ui/PlayOptions";
-import { Screen } from "../../src/ui/Screen";
-import { colors, radius, space, type } from "../../src/theme";
-import { LibraryRow } from "../../src/ui/LibraryRow";
+import { setBell, useBell } from "../../../src/player/bellStore";
+import { MUSIC_ENABLED } from "../../../src/player/musicStore";
+import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../../src/player/sessionStore";
+import { kv } from "../../../src/seams/kv";
+import { useLibrary } from "../../../src/seams/useLibrary";
+import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
+import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorder";
+import { Button } from "../../../src/ui/Button";
+import { PlayOptions } from "../../../src/ui/PlayOptions";
+import { Screen } from "../../../src/ui/Screen";
+import { colors, radius, space, type } from "../../../src/theme";
+import { lt } from "../../../src/ui/libraryTokens";
+import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
 
@@ -38,6 +40,7 @@ export default function LibraryScreen() {
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
+  const [showSheet, setShowSheet] = useState(false);
   useEffect(() => {
     void sessionStore.readMode().then((m) => {
       setSessionMode(m);
@@ -186,98 +189,141 @@ export default function LibraryScreen() {
     >
       <Text style={type.muted}>Everything you have saved, newest first. Drag ☰ to reorder. Saved on this device only.</Text>
       {recordings.length > 0 ? (
-        <View style={s.card}>
-          {st === "idle" ? (
-            <>
-              <Button
-                kind="primary"
-                label={copied ? (sessionMode === "until-stopped" ? "Play all on loop" : sessionMode === "loops" ? `Play all · ${sessionLoops} loops` : `Play all · ${sessionTarget} min`) : "Preparing playlist…"}
-                disabled={!copied}
-                onPress={() => void nowPlaying.play(playJob)}
-              />
-              {now.note ? <Text style={type.muted}>{now.note}</Text> : <Text style={type.muted}>Plays every recording in the order shown, and starts again after the last.</Text>}
-              <View>
-                <Text style={type.muted}>Session length</Text>
-                <View style={s.optRow}>
-                  {(["until-stopped", "loops", "time"] as const).map((m) => (
-                    <Pressable
-                      key={m}
-                      accessibilityRole="radio"
-                      accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
-                      accessibilityState={{ selected: sessionMode === m }}
-                      style={[s.chip, sessionMode === m && s.chipOn]}
-                      onPress={() => {
-                        setSessionMode(m);
-                        void sessionStore.writeMode(m);
-                        // Write the new mode's current in-memory target so readTarget(m) on the
-                        // next launch returns a value that is valid for m, not a stale value from
-                        // the previous mode (loops and time share one key).
-                        if (m === "loops") void sessionStore.writeTarget(sessionLoops);
-                        else if (m === "time") void sessionStore.writeTarget(sessionTarget);
-                      }}
-                    >
-                      <Text style={s.chipText}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
-                    </Pressable>
-                  ))}
+        <View style={s.playCard} testID="play-all-card">
+          <View style={s.playCardRow}>
+            <View style={s.playMain}>
+              {st === "idle" ? (
+                <Pressable
+                  style={s.playBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={copied ? "Play all" : "Preparing playlist"}
+                  disabled={!copied}
+                  onPress={() => void nowPlaying.play(playJob)}
+                  testID="play-all-btn"
+                >
+                  <Text style={s.playGlyph}>▶</Text>
+                </Pressable>
+              ) : st === "preparing" ? (
+                <View style={s.playBtn}>
+                  <Text style={s.playGlyph} accessibilityLiveRegion="polite">…</Text>
                 </View>
-                {sessionMode === "loops" && (
-                  <View style={s.between}>
-                    <Text style={type.muted}>Number of loops</Text>
-                    <View style={s.optRow}>
-                      <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
-                        <Text style={s.chipText}>−</Text>
-                      </Pressable>
-                      <Text style={type.body}>{sessionLoops}</Text>
-                      <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
-                        <Text style={s.chipText}>+</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                )}
-                {sessionMode === "time" && (
-                  <View style={s.optRow}>
-                    {TIME_OPTIONS.map((t) => (
-                      <Pressable
-                        key={t}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${t} minutes`}
-                        accessibilityState={{ selected: sessionTarget === t }}
-                        style={[s.chip, sessionTarget === t && s.chipOn]}
-                        onPress={() => { setSessionTarget(t); void sessionStore.writeTarget(t); }}
-                      >
-                        <Text style={s.chipText}>{t}m</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
+              ) : (
+                <Pressable
+                  style={[s.playBtn, s.stopBtn]}
+                  accessibilityRole="button"
+                  accessibilityLabel={st === "stopped-mid" ? "Resume" : "Stop"}
+                  onPress={() => st === "stopped-mid" ? nowPlaying.resume() : nowPlaying.pause()}
+                >
+                  <Text style={s.playGlyph}>{st === "stopped-mid" ? "▶" : "■"}</Text>
+                </Pressable>
+              )}
+              <View style={s.playInfo}>
+                <Text style={s.playTitle} numberOfLines={1}>
+                  {st === "playing" || st === "stopped-mid"
+                    ? (now.title || "Playing…")
+                    : sessionMode === "until-stopped" ? "Play all · loop"
+                    : sessionMode === "loops" ? `Play all · ${sessionLoops}×`
+                    : `Play all · ${sessionTarget} min`}
+                </Text>
+                <Text style={s.playMeta} numberOfLines={1}>
+                  {st === "playing" && now.total > 0
+                    ? `${now.position} of ${now.total}`
+                    : `${recordings.length} recordings`}
+                </Text>
               </View>
-              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
-            </>
-          ) : st === "preparing" ? (
-            <Text style={type.body} accessibilityLiveRegion="polite">Getting your playlist ready…</Text>
-          ) : (
-            <>
-              <Text style={type.body} accessibilityLiveRegion="polite">
-                {now.title}{now.total > 0 ? ` · ${now.position} of ${now.total}` : ""}
-              </Text>
-              {!now.loop && now.total > 0 && now.position === now.total ? (
-                <Text style={type.muted}>Stops after this one</Text>
-              ) : null}
-              <View style={s.buttonRow}>
-                {st === "stopped-mid" ? (
-                  <>
-                    <Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} />
-                    <Button label="Start over" onPress={() => nowPlaying.stop()} />
-                  </>
-                ) : (
-                  <Button label="Stop" onPress={() => nowPlaying.pause()} />
-                )}
-              </View>
-              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
-            </>
+            </View>
+            <Pressable
+              style={s.slidersBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Playback options"
+              onPress={() => setShowSheet(true)}
+              testID="sliders-btn"
+            >
+              <Text style={s.slidersGlyph}>⊟</Text>
+            </Pressable>
+          </View>
+          {st === "stopped-mid" && (
+            <Pressable
+              style={s.startOverBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Start over"
+              onPress={() => nowPlaying.stop()}
+            >
+              <Text style={s.startOverText}>Start over</Text>
+            </Pressable>
           )}
         </View>
       ) : null}
+
+      <Modal
+        visible={showSheet}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSheet(false)}
+      >
+        <Pressable style={s.sheetOverlay} onPress={() => setShowSheet(false)}>
+          <Pressable style={s.sheet} onPress={() => {/* absorb taps */}}>
+            <View style={s.sheetGrabber} />
+            <Text style={s.sheetTitle}>Playback options</Text>
+            <Text style={[type.muted, { marginBottom: space.xs }]}>Session length</Text>
+            <View style={s.optRow}>
+              {(["until-stopped", "loops", "time"] as const).map((m) => (
+                <Pressable
+                  key={m}
+                  accessibilityRole="radio"
+                  accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
+                  accessibilityState={{ selected: sessionMode === m }}
+                  style={[s.chip, sessionMode === m && s.chipOn]}
+                  onPress={() => {
+                    setSessionMode(m);
+                    void sessionStore.writeMode(m);
+                    if (m === "loops") void sessionStore.writeTarget(sessionLoops);
+                    else if (m === "time") void sessionStore.writeTarget(sessionTarget);
+                  }}
+                >
+                  <Text style={s.chipText}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {sessionMode === "loops" && (
+              <View style={[s.between, { marginTop: space.sm }]}>
+                <Text style={type.muted}>Loops</Text>
+                <View style={s.optRow}>
+                  <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                    <Text style={s.chipText}>−</Text>
+                  </Pressable>
+                  <Text style={type.body}>{sessionLoops}</Text>
+                  <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                    <Text style={s.chipText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+            {sessionMode === "time" && (
+              <View style={[s.optRow, { marginTop: space.sm }]}>
+                {TIME_OPTIONS.map((t) => (
+                  <Pressable
+                    key={t}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${t} minutes`}
+                    accessibilityState={{ selected: sessionTarget === t }}
+                    style={[s.chip, sessionTarget === t && s.chipOn]}
+                    onPress={() => { setSessionTarget(t); void sessionStore.writeTarget(t); }}
+                  >
+                    <Text style={s.chipText}>{t}m</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            <View style={{ marginTop: space.md }}>
+              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
+            </View>
+            <Pressable style={s.doneBtn} onPress={() => setShowSheet(false)} accessibilityRole="button" accessibilityLabel="Done">
+              <Text style={s.doneBtnText}>Done</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
       {!ready ? null : error ? (
         <View style={s.card}>
           <Text style={type.body}>{error}</Text>
@@ -326,7 +372,7 @@ export default function LibraryScreen() {
                 onDragMove={handleDragMove}
                 onDragRelease={handleDragRelease}
                 onDragTerminate={handleDragTerminate}
-                onPress={() => router.push(`/library/${m.id}`)}
+                onPress={() => router.navigate(`/library/${m.id}`)}
                 onMoveUp={moveUp}
                 onMoveDown={moveDown}
                 rowRef={(r) => { rowRefs.current.set(m.id, r); }}
@@ -341,11 +387,61 @@ export default function LibraryScreen() {
 
 const s = StyleSheet.create({
   list: { gap: space.sm },
-  card: { gap: space.md, padding: space.lg, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, backgroundColor: colors.card },
-  buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
-  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md, marginTop: space.xs },
+  // Play-all card
+  playCard: {
+    borderRadius: radius.md,
+    backgroundColor: lt.nightRaised,
+    borderWidth: 1,
+    borderColor: lt.violet,
+    padding: space.md,
+    gap: space.sm,
+  },
+  playCardRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  playMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.md },
+  playBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: lt.violet,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stopBtn: { backgroundColor: lt.nightRaised, borderWidth: 1, borderColor: lt.violet },
+  playGlyph: { color: lt.text, fontSize: 16 },
+  playInfo: { flex: 1 },
+  playTitle: { color: lt.text, fontSize: 15, fontWeight: "600" },
+  playMeta: { color: lt.muted, fontSize: 12 },
+  slidersBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  slidersGlyph: { color: lt.muted, fontSize: 20 },
+  startOverBtn: { paddingVertical: space.xs, alignItems: "center" },
+  startOverText: { color: lt.muted, fontSize: 13 },
+  // Session sheet
+  sheetOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  sheet: {
+    backgroundColor: lt.nightRaised,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: space.xl,
+    paddingBottom: 40,
+    gap: space.md,
+    borderTopWidth: 1,
+    borderColor: lt.border,
+  },
+  sheetGrabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: lt.border, alignSelf: "center", marginBottom: space.sm },
+  sheetTitle: { color: lt.text, fontSize: 17, fontWeight: "600" },
+  doneBtn: {
+    marginTop: space.sm,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: lt.border,
+    alignItems: "center",
+  },
+  doneBtnText: { color: lt.text, fontSize: 15 },
+  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  chipOn: { borderColor: colors.accent, backgroundColor: colors.card },
+  chipOn: { borderColor: lt.violet, backgroundColor: "rgba(124,92,252,0.15)" },
   chipText: { color: colors.text, fontSize: 14 },
+  card: { borderRadius: radius.md, borderWidth: 1, borderColor: lt.border, backgroundColor: lt.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
 });

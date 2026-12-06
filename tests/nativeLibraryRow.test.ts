@@ -9,6 +9,7 @@
 //       Verifies that LibraryRow's internal PanResponder ref is stable across
 //       re-renders — the same handler functions are attached before and after.
 // RT-4: press right after a drag does not fire onPress (justDragged guard).
+// RT-4b: press with NO prior drag DOES fire onPress (justDraggedRef starts false).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
@@ -246,5 +247,28 @@ describe("RT-436: LibraryRow render — DragHandle node stability", () => {
     expect(onPress).toHaveBeenCalledTimes(1);
 
     vi.useRealTimers();
+  });
+
+  it("RT-4b: press with no prior DragHandle gesture fires onPress (justDraggedRef starts false)", () => {
+    // The PanResponder is scoped to the DragHandle View only (panHandlers are spread there,
+    // not on the outer AnimatedPressable). A tap anywhere outside the DragHandle does NOT
+    // trigger onPanResponderGrant, so justDraggedRef stays false and onPress fires normally.
+    // This directly addresses the concern that LibraryRow's PanResponder might suppress
+    // ordinary row taps.
+    const onPress = vi.fn();
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(LibraryRow, makeBaseProps(false, { onPress })));
+    });
+
+    const findPressable = () =>
+      renderer.root.findAll((n) => n.type === "Pressable")[0];
+
+    // No DragHandle interaction before this press — justDraggedRef is still false.
+    act(() => { (findPressable().props as Record<string, unknown>).onPress?.(); });
+
+    // Navigation must fire: the guard only blocks presses that follow a DragHandle gesture.
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

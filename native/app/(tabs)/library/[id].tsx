@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { dt } from "../../../src/ui/darkTheme";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -135,6 +136,11 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
+  // Every hook sits above the early returns below. A hook after them runs only once the item
+  // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
+  const lines = m?.lines;
+  const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -147,7 +153,6 @@ export default function LibraryDetail() {
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
-  const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
   // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
@@ -297,8 +302,6 @@ export default function LibraryDetail() {
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
       </View>
-      {/* Script focus frame — only while playing (AT-6) */}
-      {currentLine !== null ? <CurrentLinePanel line={m.lines[currentLine] ?? ""} /> : null}
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
@@ -335,6 +338,18 @@ export default function LibraryDetail() {
           </View>
         )
       ) : null}
+      {/* Chips row — taps into existing accordions */}
+      <View style={s.chipsRow}>
+        <Pressable style={s.pChip} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
+          accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
+          <Text style={s.pChipLabel}>Playback</Text>
+          <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+        </Pressable>
+        <View style={s.pChip} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
+          <Text style={s.pChipLabel}>Voice</Text>
+          <Text style={s.pChipVal} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
+        </View>
+      </View>
     </View>
   );
 
@@ -343,6 +358,14 @@ export default function LibraryDetail() {
   return (
     <>
       <Screen hero={hero}>
+        {/* Full script — current line highlighted (dark immersive direction a) */}
+        <ScrollView style={s.scriptScroll} nestedScrollEnabled>
+          {m.lines.map((line, i) => (
+            <Text key={i} style={[s.scriptLine, i === currentLine && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>
+              {line}
+            </Text>
+          ))}
+        </ScrollView>
         {/* Re-record state messages */}
         {rrState.status === "saved_not_recorded" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>Script saved. Record it to hear your edit.</Text>
@@ -444,7 +467,7 @@ export default function LibraryDetail() {
         </View>
 
         {/* Deepen (AT-1) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.push(`/library/${vid}`)} />
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
 
         {/* Edit script button — full script lives on edit screen only (AT-6) */}
         <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
@@ -519,4 +542,13 @@ const s = StyleSheet.create({
   timeInput: { minWidth: 56, textAlign: "center" },
   on: { backgroundColor: colors.card, borderColor: colors.accentText },
   off: { opacity: 0.5 },
+  // Dark-immersive player (SAT-554)
+  chipsRow: { flexDirection: "row", gap: space.sm },
+  pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
+  pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
+  pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  scriptScroll: { maxHeight: 180 },
+  scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
+  scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },
+  scriptPast: { color: dt.mutedText },
 });

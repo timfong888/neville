@@ -20,7 +20,7 @@ export function PlaybackBar({ np }: { np: NowPlayingState }) {
     <View style={s.bar}>
       <Pressable
         style={s.name}
-        onPress={() => router.push(np.route as never)}
+        onPress={() => router.navigate(np.route as never, { withAnchor: true })}
         accessibilityRole="link"
         accessibilityLabel={`Now playing: ${np.title}`}
       >

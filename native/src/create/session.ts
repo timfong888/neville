@@ -210,6 +210,7 @@ async function generate(variant: number): Promise<void> {
         attemptId,
         ...(support ? { supportCode: support } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
+        ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
@@ -302,6 +303,17 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
         { bytes: new Uint8Array(audio), mime },
       );
     }
+  }
+}
+
+/** Updates the title of the in-memory recording and the saved library item when savedId is set. */
+export async function renameRecording(title: string): Promise<void> {
+  const made = state.made;
+  if (!made) return;
+  set({ made: { ...made, title } });
+  if (state.savedId) {
+    const existing = await library.get(state.savedId);
+    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() }, null);
   }
 }
 

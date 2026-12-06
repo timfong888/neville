@@ -215,39 +215,39 @@ describe("library change during Play all (reproduces issue #237)", () => {
 
 // ─── music never outlives the voice session (#237 req 4) ────────────────────
 
+// PR2: attach()/Follower replaced by start()/stop(). Equivalent safety tested below.
 describe("music never outlives the voice session", () => {
-  it("after follower.close() the music player has no live handle and active is false", async () => {
+  it("after stop() the music player has no live handle and active is false", async () => {
     let resolveLoad!: (h: MusicHandle) => void;
     const mockHandle: MusicHandle = { play: vi.fn(), pause: vi.fn(), setVolume: vi.fn(), remove: vi.fn() };
     const engine: MusicEngine = { load: () => new Promise((r) => { resolveLoad = r; }) };
     const player = makeMusicPlayer(engine);
 
     player.setTarget({ id: "rise" as never, src: "rise.mp3", volume: 0.5 });
-    const follower = player.attach();
+    player.start(0);
     resolveLoad(mockHandle);
     await new Promise((r) => setTimeout(r, 0)); // let load settle
 
     expect(player.view().active).toBe(true);
-    follower.close();
+    player.stop(0); // immediate stop (no fade method on mockHandle → remove called)
 
     expect(player.view().active).toBe(false);
     expect(player.view().choice).toBe("none");
     expect(mockHandle.remove).toHaveBeenCalledTimes(1);
   });
 
-  it("a stale follower from a replaced session cannot call close on the new session", () => {
+  it("stop() is idempotent — a second call when already off is a no-op", () => {
     const engine: MusicEngine = { load: () => new Promise(() => undefined) };
     const player = makeMusicPlayer(engine);
     player.setTarget({ id: "rise" as never, src: "rise.mp3", volume: 0.5 });
 
-    const first = player.attach();
-    const second = player.attach(); // replaces first
+    player.start(0);
     expect(player.view().active).toBe(true);
 
-    first.close(); // stale — should do nothing
-    expect(player.view().active).toBe(true); // second still holds
+    player.stop(0); // first stop
+    expect(player.view().active).toBe(false);
 
-    second.close();
+    player.stop(0); // second stop — no-op (hasSession=false)
     expect(player.view().active).toBe(false);
   });
 });

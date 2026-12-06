@@ -125,6 +125,8 @@ export type Made = {
   gateBlock?: boolean;
   /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
   adultWriterFailed?: true;
+  /** True when the failure path confirmed the credit was not consumed (e.g. network error, quota block). */
+  creditReturned?: true;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -176,6 +178,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       ...(support ? { supportCode: support } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
       ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
+      ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
     };
   }
 }

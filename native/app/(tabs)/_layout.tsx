@@ -11,6 +11,8 @@ const TABS = [
   { name: "account", title: "Profile", glyph: "○" },
 ] as const;
 
+const HOME_GLYPH = "⌂";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function LibraryGlyph({ color }: { color: any }) {
   const c: string | undefined = typeof color === "string" ? color : undefined;
@@ -19,83 +21,38 @@ function LibraryGlyph({ color }: { color: any }) {
     <View>
       <Text style={{ color: c, fontSize: 17, lineHeight: 20 }}>≡</Text>
       {isActive(np) && (
-        <View style={{ position: "absolute", top: -2, right: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent }} />
+        <View style={{ position: "absolute", top: -2, right: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.violet }} />
       )}
     </View>
   );
 }
 
+// Only real tabs are declared here. Detail screens live in a stack inside their tab
+// (create/_layout.tsx, library/_layout.tsx). Never add a detail screen as a hidden tab
+// (`href: null`): the navigator redirects a focused hidden tab to the first tab (#435, #516).
 export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: colors.bg },
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.line, ...(Platform.OS === "web" ? { height: 60, paddingBottom: 6 } : null) },
-        tabBarActiveTintColor: colors.accentText,
+        sceneStyle: { backgroundColor: colors.night },
+        tabBarStyle: {
+          backgroundColor: colors.nightRaised,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          ...(Platform.OS === "web" ? { height: 60, paddingBottom: 6 } : null),
+        },
+        tabBarActiveTintColor: colors.violet,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontSize: 11, lineHeight: 14 },
       }}
     >
-      <Tabs.Screen name="index" options={{ href: null }} />
       <Tabs.Screen
-        name="player/[id]"
+        name="index"
         options={{
-          href: null,
-          headerShown: true,
-          title: "Player",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
-      <Tabs.Screen
-        name="library/[id]"
-        options={{
-          href: null,
-          headerShown: true,
-          title: "Library",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
-      <Tabs.Screen
-        name="create/script"
-        options={{
-          href: null,
-          headerShown: true,
-          title: "Review your script",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
-      <Tabs.Screen
-        name="create/voice"
-        options={{
-          href: null,
-          headerShown: true,
-          title: "Voice",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      />
-      <Tabs.Screen
-        name="create/recording"
-        options={{
-          href: null,
-          headerShown: true,
-          title: "Your recording",
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
+          title: "Home",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          tabBarIcon: ({ color }: { color: any }) => <Text style={{ color: typeof color === "string" ? color : undefined, fontSize: 17, lineHeight: 20 }}>{HOME_GLYPH}</Text>,
         }}
       />
       {TABS.map((t) => (
