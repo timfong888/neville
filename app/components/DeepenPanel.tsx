@@ -41,6 +41,9 @@ export function DeepenPanel({
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
+  // Stable per-submission attempt ID so the server dedup guard applies to retries.
+  // Generated lazily on first submit; cleared on success or cancel.
+  const attemptIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (error && errorRef.current) {
@@ -74,7 +77,8 @@ export function DeepenPanel({
     }
 
     const normFocus = normaliseFocus(focus);
-    const attemptId = crypto.randomUUID();
+    if (!attemptIdRef.current) attemptIdRef.current = crypto.randomUUID();
+    const attemptId = attemptIdRef.current;
     setMsg("Writing your new script…");
     try {
       const res = await fetch("/api/deepen", {
@@ -139,6 +143,7 @@ export function DeepenPanel({
       setPendingState(true);
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
+      attemptIdRef.current = null;
       setPendingState(false);
       setOpen(false);
       setMsg("");
@@ -223,7 +228,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel

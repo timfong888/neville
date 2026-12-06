@@ -141,6 +141,26 @@ describe("AT-23: a device library fetches the stream and keeps the bytes", () =>
   });
 });
 
+describe("AT-3-web: attempt ID is stable across retries of the same submission", () => {
+  it("two submits after a network failure send the same X-Attempt-Id header", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    // Try again with the same attempt ID.
+    await create_(root, "Try again");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).toBe(id2["X-Attempt-Id"]);
+  });
+});
+
 describe("AT-24: a failed save keeps the paid recording and retries only the save", () => {
   it("no variation without audio is written; Try again saves the same recording without a new /api/deepen call", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(true));

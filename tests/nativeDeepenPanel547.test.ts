@@ -191,4 +191,30 @@ describe("AT-3a: error state — message + Try again button (PR #547)", () => {
     });
     expect(apiDeepen).toHaveBeenCalledTimes(2);
   });
+
+  it("AT-3-native: retries send the same attemptId so the server dedup guard fires (AT-3)", async () => {
+    apiDeepen.mockRejectedValue(new Error("fail"));
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+
+    // First submit — fails.
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    // Click Try again.
+    await act(async () => {
+      findButtonByLabel(root, "Try again")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(apiDeepen).toHaveBeenCalledTimes(2);
+    const opts1 = apiDeepen.mock.calls[0][1] as { attemptId?: string };
+    const opts2 = apiDeepen.mock.calls[1][1] as { attemptId?: string };
+    expect(opts1.attemptId).toBeTruthy();
+    expect(opts1.attemptId).toBe(opts2.attemptId);
+  });
 });
