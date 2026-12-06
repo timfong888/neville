@@ -33,6 +33,15 @@ export function shouldShowPaywall(credits: CreditsResponse | null): boolean {
   return credits.paywallEnabled && !credits.unlimited;
 }
 
+/**
+ * True when a user has zero recordings left and should see the upgrade sheet
+ * BEFORE any generation attempt — so no work starts and no charge is made.
+ */
+export function needsRecordingFirst(credits: CreditsResponse | null): boolean {
+  if (!shouldShowPaywall(credits)) return false;
+  return (credits!.balance ?? 1) <= 0;
+}
+
 /** True for the pack the server designates as best value. */
 export function isBestValue(pack: PackInfo): boolean {
   return pack.id === "pack5";

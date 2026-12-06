@@ -33,6 +33,8 @@ export type CreditsResponse = {
   paywallEnabled: boolean;
   signInRequired: boolean;
   packs: PackInfo[];
+  /** How many recordings this account has made (spend rows in the ledger). */
+  madeCount?: number;
 };
 
 /** Safe fields retained from an unsuccessful API response. */

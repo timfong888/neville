@@ -138,6 +138,15 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
+/** How many recordings this account has made: the count of spend rows in the ledger. */
+export async function countMade(db: Db, userId: string): Promise<number> {
+  const { rows } = await db.query(
+    `select count(*)::int as n from credit_ledger where user_id = $1 and reason = 'spend'`,
+    [userId],
+  );
+  return Number(rows[0].n);
+}
+
 /** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
 export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
   const { rows } = await db.query(

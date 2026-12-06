@@ -6,11 +6,14 @@ import { ACCOUNT_DELETED, type DeviceData, deleteAccountPrompt } from "@/lib/dev
 import { validateFirstName, MAX_FIRST_NAME } from "@/lib/firstName";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { CREDITS } from "@/lib/credits";
+import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
 import { deviceData } from "../../src/deviceData";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
+import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
+import { purchaseClient } from "../../src/paywall/purchaseClient";
+import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { loadProfileName, saveProfileName, useFirstName } from "../../src/profileNameStore";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { isActive } from "../../src/player/nowPlaying";
@@ -225,12 +228,13 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
   const { colors, type } = useTheme();
   const s = makeProfileStyles(colors, type, radius, space);
   const freeCreations = FREE_ANON_GENERATIONS;
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   if (!signedIn) {
     return (
       <View style={s.card}>
         <Text accessibilityRole="header" style={s.h2}>Free on this device</Text>
-        <EntitlementRow label="Creations" value={`${freeCreations} to try, then sign in`} />
+        <EntitlementRow label="Recordings" value={`${freeCreations} to try, then sign in`} />
         <EntitlementRow label="Voices" value="Standard" />
         <EntitlementRow label="Music" value="Included" />
         <EntitlementRow label="Speed and cadence" value="Included" />
@@ -242,20 +246,42 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
 
   const paywallOn = PAYWALL_ENABLED && credits?.paywallEnabled;
   const balance = paywallOn && credits && !credits.unlimited ? credits.balance : null;
+  const madeCount = credits?.madeCount ?? 0;
+  const planLabel = balance === null ? "Free" : (credits!.unlimited ? "Unlimited" : `${balance} recording${balance !== 1 ? "s" : ""} left`);
 
   return (
-    <View style={s.card}>
-      <Text accessibilityRole="header" style={s.h2}>Plan: Free</Text>
-      {balance !== null ? (
-        <EntitlementRow label="Creations remaining" value={String(balance)} />
-      ) : (
-        <EntitlementRow label="Creations" value={`${CREDITS.freeCredits} included`} />
-      )}
-      <EntitlementRow label="Voices" value="Standard" />
-      <EntitlementRow label="Music" value="Included" />
-      <EntitlementRow label="Speed and cadence" value="Included" />
-      <EntitlementRow label="Library" value="Saved to your account" />
-    </View>
+    <>
+      <View style={s.card}>
+        <Text accessibilityRole="header" style={s.h2}>Plan: {planLabel}</Text>
+        {balance !== null ? (
+          <EntitlementRow label="Recordings left" value={String(balance)} />
+        ) : (
+          <EntitlementRow label="Recordings" value={`${CREDITS.freeCredits} included`} />
+        )}
+        {paywallOn ? <EntitlementRow label="Recordings made" value={String(madeCount)} /> : null}
+        <EntitlementRow label="Voices" value="Standard" />
+        <EntitlementRow label="Music" value="Included" />
+        <EntitlementRow label="Speed and cadence" value="Included" />
+        <EntitlementRow label="Library" value="Saved to your account" />
+        {paywallOn && shouldShowPaywall(credits) ? (
+          <Pressable
+            accessibilityRole="button"
+            style={[s.btn, { marginTop: space.sm }]}
+            onPress={() => setUpgradeOpen(true)}
+          >
+            <Text style={s.btnText}>Get recordings</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {upgradeOpen && credits !== null ? (
+        <PaywallSheet
+          credits={credits}
+          purchaseClient={purchaseClient}
+          onClose={() => setUpgradeOpen(false)}
+          onPurchased={() => { setUpgradeOpen(false); void settleCreditsAfterPurchase(credits.balance); }}
+        />
+      ) : null}
+    </>
   );
 }
 

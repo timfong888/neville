@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { shouldShowPaywall } from "@/lib/paywall";
+import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
@@ -260,9 +260,9 @@ export default function LibraryDetail() {
     catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 
-  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 credit" : "Record");
-  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
-  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your credit was returned.` : rrState.failReason;
+  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
+  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
+  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your recording was returned.` : rrState.failReason;
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
@@ -489,6 +489,14 @@ export default function LibraryDetail() {
             </View>
           )}
         </View>
+
+        {/* Deepen (AT-1) — gate on paywall when credits = 0 */}
+        {PAYWALL_ENABLED && needsRecordingFirst(credits) ? (
+          <Button label="Deepen" onPress={() => setPaywallOpen(true)} />
+        ) : (
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+        )}
+
 
         {/* Edit script button — full script lives on edit screen only (AT-6) */}
         <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
