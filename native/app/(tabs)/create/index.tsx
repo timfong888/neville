@@ -70,6 +70,9 @@ export default function Wish() {
     setTimeout(() => setGateCopyLabel("Copy"), 2000);
   };
   const go = () => {
+    // Never proceed while the entitlement is unknown: credits=null means the balance
+    // hasn't loaded yet. The button is disabled in this state; this guard is defense-in-depth.
+    if (PAYWALL_ENABLED && credits === null) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
     if (PAYWALL_ENABLED && needsRecordingFirst(credits)) {
       setPreflightPaywall(true);
@@ -116,7 +119,7 @@ export default function Wish() {
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, checking, c.making)} onPress={go} />
+            <Button {...createButtonProps(c.want, checking || (PAYWALL_ENABLED && credits === null), c.making)} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }

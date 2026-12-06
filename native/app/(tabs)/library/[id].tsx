@@ -490,9 +490,9 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Deepen (AT-1) — gate on paywall when credits = 0 */}
-        {PAYWALL_ENABLED && needsRecordingFirst(credits) ? (
-          <Button label="Deepen" onPress={() => setPaywallOpen(true)} />
+        {/* Deepen (AT-1) — gate on paywall when credits = 0 or unknown */}
+        {PAYWALL_ENABLED && (credits === null || needsRecordingFirst(credits)) ? (
+          <Button label="Deepen" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
         ) : (
           <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
         )}
