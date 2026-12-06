@@ -443,4 +443,5 @@ const s = StyleSheet.create({
   chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
   chipOn: { borderColor: lt.violet, backgroundColor: "rgba(124,92,252,0.15)" },
   chipText: { color: colors.text, fontSize: 14 },
+  card: { borderRadius: radius.md, borderWidth: 1, borderColor: lt.border, backgroundColor: lt.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
 });
