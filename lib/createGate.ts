@@ -1,5 +1,5 @@
 // What the Create screen shows about accounts (#164). Pure rules; the screens only draw them.
-import type { AccountState } from "@/lib/api/client";
+import type { AccountState, CreditsResponse } from "@/lib/api/client";
 import { freeBanner, freeLeft } from "@/lib/create";
 
 /** Signed in means accounts are on and the server named a user. Unknown (not yet asked) counts as signed out. */
@@ -67,6 +67,17 @@ export function nameHintInfo(firstName: string): NameHint {
   }
   return { hint, nameLabel: null, profileLink: true };
 }
+
+/**
+ * True when Create should be disabled while credits are still loading.
+ * Only applies to signed-in users with paywall on: signed-out users go through the gate/sign-in
+ * flow and must not be locked out by a credits-null state (their /api/credits returns 401).
+ */
+export const createDisabledWhileCreditsLoading = (
+  credits: CreditsResponse | null,
+  signedIn: boolean,
+  paywallEnabled: boolean,
+): boolean => paywallEnabled && credits === null && signedIn;
 
 /** Visible state for the Create button: label and disabled flag derived from form + session. */
 export type CreateButtonProps = { label: string; disabled: boolean };
