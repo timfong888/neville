@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { dt } from "../../../src/ui/darkTheme";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { lineForProgress } from "@/lib/create";
+import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
@@ -140,6 +140,18 @@ export default function LibraryDetail() {
   // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
   const lines = m?.lines;
   const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+
+  const [nextItemTitle, setNextItemTitle] = useState<string | null>(null);
+  useEffect(() => {
+    const nid = np.id === "all" ? playAll.idAtClipIndex(np.index + 2) : undefined;
+    if (!nid) { setNextItemTitle(null); return; }
+    let live = true;
+    void library.get(nid).then(
+      (item) => { if (live) setNextItemTitle(item?.title ?? null); },
+      () => { if (live) setNextItemTitle(null); },
+    );
+    return () => { live = false; };
+  }, [np.id, np.index]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
@@ -357,7 +369,11 @@ export default function LibraryDetail() {
 
   return (
     <>
+      <Stack.Screen options={{ title: m.title ?? "Recording" }} />
       <Screen hero={hero}>
+        {m.title === FALLBACK_TITLE ? (
+          <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
+        ) : null}
         {/* Full script — current line highlighted (dark immersive direction a) */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
@@ -398,7 +414,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemId}</Text></> : null}
+            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemTitle ?? nextItemId}</Text></> : null}
           </View>
         ) : null}
 
