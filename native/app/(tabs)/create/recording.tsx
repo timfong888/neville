@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, Text, TextInput, View } from "react-native";
+import { AppState, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { CopyCode } from "../../../src/ui/CopyCode";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { LIBRARY_TAB_ROUTE, playlistLabel } from "@/lib/create";
+import { type } from "../../../src/theme";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
 import { useAccount } from "../../../src/accountStore";
 import { CLOSING } from "@/lib/prompt";
 import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
-import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, save, updateMade, useCreate } from "../../../src/create/session";
+import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, renameRecording, save, updateMade, useCreate } from "../../../src/create/session";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { Button, Gate, s } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
@@ -51,6 +52,9 @@ export default function Recording() {
   const [rrCode, setRrCode] = useState<string | undefined>(undefined);
   // One-step undo: the Made snapshot before the last re-record (D120).
   const [prevMade, setPrevMade] = useState<typeof made>(null);
+  // Tap-to-rename title state.
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(made?.title ?? "");
   // Capture initial voice/pace to detect what changed for the Re-record button label.
   const [initVoiceId] = useState(() => made?.recording?.voiceId ?? c.voiceId);
   const [initSpeedStep] = useState(() => c.speedStep);
@@ -67,6 +71,13 @@ export default function Recording() {
     }
     prevLinesRef.current = made.lines;
   }, [made]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commitRename = () => {
+    const t = titleDraft.trim();
+    if (t && made && t !== made.title) void renameRecording(t);
+    else if (!t && made) setTitleDraft(made.title);
+    setRenamingTitle(false);
+  };
 
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
@@ -216,8 +227,24 @@ export default function Recording() {
   }
 
   return (
-    <Screen title={made.title}>
+    <Screen>
       <Stack.Screen options={{ title: "Your recording" }} />
+      {renamingTitle ? (
+        <TextInput
+          accessibilityLabel="Recording title"
+          value={titleDraft}
+          onChangeText={setTitleDraft}
+          onBlur={commitRename}
+          onSubmitEditing={commitRename}
+          autoFocus
+          returnKeyType="done"
+          style={[type.h1, { borderBottomWidth: 1, borderBottomColor: colors.accentText, paddingBottom: 2 }]}
+        />
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Rename recording" onPress={() => setRenamingTitle(true)}>
+          <Text accessibilityRole="header" style={type.h1}>{titleDraft || made.title}</Text>
+        </Pressable>
+      )}
       <Text style={s.muted}>{done ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}</Text>
       {made.note ? <Text style={s.muted}>{made.note}</Text> : null}
       {!made.recording && made.attemptId ? (
