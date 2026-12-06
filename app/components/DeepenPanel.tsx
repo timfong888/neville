@@ -171,7 +171,7 @@ export function DeepenPanel({
       <div className="field">
         <label>Duration</label>
         <div className="row">
-          {VARIATION_DURATIONS.map((d) => (
+          {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (
             <button
               key={d}
               type="button"
