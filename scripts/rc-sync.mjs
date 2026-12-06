@@ -44,6 +44,14 @@ const HEADERS = { Authorization: `Bearer ${SK}`, "Content-Type": "application/js
 
 const sanitizeLog = (v) => String(v).replace(/[\r\n]/g, " ");
 
+// Every id that lands in a URL path (from the environment or from an API response) goes through here:
+// it must look like a RevenueCat id, and it is percent-encoded so it can only ever be one path segment.
+function seg(id) {
+  const v = String(id);
+  if (!/^[A-Za-z0-9_$-]+$/.test(v)) throw new Error(`unexpected id in API path: ${sanitizeLog(v)}`);
+  return encodeURIComponent(v);
+}
+
 async function rc(method, path, body) {
   const url = `${BASE}${path}`;
   const res = await fetch(url, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
@@ -107,7 +115,7 @@ const PRODUCT_DEFS = Object.entries(credits.products).map(([id, p]) => {
 });
 
 async function ensureProduct(projectId, def, appId) {
-  const { status, data } = await rc("POST", `/projects/${projectId}/products`, {
+  const { status, data } = await rc("POST", `/projects/${seg(projectId)}/products`, {
     store_identifier: def.store_identifier,
     app_id: appId,
     type: def.type,
@@ -116,7 +124,7 @@ async function ensureProduct(projectId, def, appId) {
   });
   if (status === 409) {
     // Already exists — look it up
-    const products = await listAll(`/projects/${projectId}/products`);
+    const products = await listAll(`/projects/${seg(projectId)}/products`);
     const existing = products.find((p) => p.store_identifier === def.store_identifier && p.app_id === appId);
     if (!existing) throw new Error(`Product ${def.store_identifier} reported conflict but not found`);
     console.log(`  product exists: ${def.store_identifier} → ${sanitizeLog(existing.id)}`);
@@ -127,7 +135,7 @@ async function ensureProduct(projectId, def, appId) {
 }
 
 async function ensureTestPrice(projectId, productId, amountMicros) {
-  const { status } = await rc("POST", `/projects/${projectId}/products/${productId}/test_store_prices`, {
+  const { status } = await rc("POST", `/projects/${seg(projectId)}/products/${seg(productId)}/test_store_prices`, {
     prices: [{ currency: "USD", amount_micros: amountMicros }],
   });
   if (status === 409) {
@@ -145,12 +153,12 @@ async function ensureTestPrice(projectId, productId, amountMicros) {
 const FIRST_RECORDING_ENTITLEMENT = { lookup_key: "has_first_recording", display_name: "Has First Recording" };
 
 async function ensureEntitlement(projectId, def) {
-  const { status, data } = await rc("POST", `/projects/${projectId}/entitlements`, {
+  const { status, data } = await rc("POST", `/projects/${seg(projectId)}/entitlements`, {
     lookup_key: def.lookup_key,
     display_name: def.display_name,
   });
   if (status === 409) {
-    const entitlements = await listAll(`/projects/${projectId}/entitlements`);
+    const entitlements = await listAll(`/projects/${seg(projectId)}/entitlements`);
     const existing = entitlements.find((e) => e.lookup_key === def.lookup_key);
     if (!existing) throw new Error(`Entitlement ${def.lookup_key} conflict but not found`);
     console.log(`  entitlement exists: ${def.lookup_key} → ${sanitizeLog(existing.id)}`);
@@ -161,7 +169,7 @@ async function ensureEntitlement(projectId, def) {
 }
 
 async function attachProductsToEntitlement(projectId, entitlementId, productIds) {
-  await rc("POST", `/projects/${projectId}/entitlements/${entitlementId}/actions/attach_products`, {
+  await rc("POST", `/projects/${seg(projectId)}/entitlements/${seg(entitlementId)}/actions/attach_products`, {
     product_ids: productIds,
   });
   console.log(`  attached ${productIds.length} product(s) to entitlement ${sanitizeLog(entitlementId)}`);
@@ -170,12 +178,12 @@ async function attachProductsToEntitlement(projectId, entitlementId, productIds)
 // --- offering ---
 
 async function ensureOffering(projectId) {
-  const { status, data } = await rc("POST", `/projects/${projectId}/offerings`, {
+  const { status, data } = await rc("POST", `/projects/${seg(projectId)}/offerings`, {
     lookup_key: "default",
     display_name: "Default",
   });
   if (status === 409) {
-    const offerings = await listAll(`/projects/${projectId}/offerings`);
+    const offerings = await listAll(`/projects/${seg(projectId)}/offerings`);
     const existing = offerings.find((o) => o.lookup_key === "default");
     if (!existing) throw new Error("Default offering conflict but not found");
     console.log(`  offering exists: default → ${sanitizeLog(existing.id)}`);
@@ -186,17 +194,17 @@ async function ensureOffering(projectId) {
 }
 
 async function setOfferingCurrent(projectId, offeringId) {
-  await rc("POST", `/projects/${projectId}/offerings/${offeringId}`, { is_current: true });
+  await rc("POST", `/projects/${seg(projectId)}/offerings/${seg(offeringId)}`, { is_current: true });
   console.log(`  set offering ${sanitizeLog(offeringId)} as current`);
 }
 
 async function ensurePackage(projectId, offeringId, def) {
-  const { status, data } = await rc("POST", `/projects/${projectId}/offerings/${offeringId}/packages`, {
+  const { status, data } = await rc("POST", `/projects/${seg(projectId)}/offerings/${seg(offeringId)}/packages`, {
     lookup_key: def.lookup_key,
     display_name: def.display_name,
   });
   if (status === 409) {
-    const pkgs = await listAll(`/projects/${projectId}/offerings/${offeringId}/packages`);
+    const pkgs = await listAll(`/projects/${seg(projectId)}/offerings/${seg(offeringId)}/packages`);
     const existing = pkgs.find((p) => p.lookup_key === def.lookup_key);
     if (!existing) throw new Error(`Package ${def.lookup_key} conflict but not found`);
     console.log(`  package exists: ${def.lookup_key} → ${sanitizeLog(existing.id)}`);
@@ -207,7 +215,7 @@ async function ensurePackage(projectId, offeringId, def) {
 }
 
 async function attachProductToPackage(projectId, packageId, productId) {
-  await rc("POST", `/projects/${projectId}/packages/${packageId}/actions/attach_products`, {
+  await rc("POST", `/projects/${seg(projectId)}/packages/${seg(packageId)}/actions/attach_products`, {
     products: [{ product_id: productId, eligibility_criteria: "all" }],
   });
   console.log(`  attached product ${sanitizeLog(productId)} to package ${sanitizeLog(packageId)}`);
