@@ -305,6 +305,19 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
   }
 }
 
+/** Renames the current recording. If already saved to the library, updates the record there too. */
+export async function renameRecording(title: string): Promise<void> {
+  const made = state.made;
+  if (!made) return;
+  set({ made: { ...made, title } });
+  if (state.savedId) {
+    const existing = await library.get(state.savedId);
+    if (existing) {
+      await library.save({ ...existing, title, updatedAt: Date.now() }, null);
+    }
+  }
+}
+
 /** Keeps the result in the Library on this device and gives its id. Rejects with a message to show. */
 export async function save(): Promise<string> {
   const made = state.made;
