@@ -11,6 +11,8 @@ const TABS = [
   { name: "account", title: "Profile", glyph: "○" },
 ] as const;
 
+const HOME_GLYPH = "⌂";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function LibraryGlyph({ color }: { color: any }) {
   const c: string | undefined = typeof color === "string" ? color : undefined;
@@ -40,7 +42,14 @@ export default function TabsLayout() {
         tabBarLabelStyle: { fontSize: 11, lineHeight: 14 },
       }}
     >
-      <Tabs.Screen name="index" options={{ href: null }} />
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "Home",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          tabBarIcon: ({ color }: { color: any }) => <Text style={{ color: typeof color === "string" ? color : undefined, fontSize: 17, lineHeight: 20 }}>{HOME_GLYPH}</Text>,
+        }}
+      />
       {TABS.map((t) => (
         <Tabs.Screen
           key={t.name}
