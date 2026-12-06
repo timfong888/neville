@@ -244,12 +244,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       // Key includes ownerId so the serving endpoint can verify ownership.
       const ownerId = session?.id ?? attemptId;
       const blobKey = `deepen/${ownerId}/${attemptId}.${ext}`;
-      // Register for lifecycle cleanup before uploading.
-      try {
-        await addTombstones(getPool() as unknown as Db, [blobKey], "upload");
-      } catch {
-        // Tombstone is best-effort; cleanup is never lost because the key is in the URL.
-      }
+      // Register for lifecycle cleanup before uploading (mandatory — without this
+      // record purgeAudio has no way to find and delete the blob on failure).
+      await addTombstones(getPool() as unknown as Db, [blobKey], "upload");
       await put(blobKey, speech.audio, {
         access: "private",
         addRandomSuffix: false,

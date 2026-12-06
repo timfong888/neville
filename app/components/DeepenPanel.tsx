@@ -62,7 +62,9 @@ export function DeepenPanel({
       let blob: Blob;
       if (ct.includes("application/json")) {
         const j = (await res.json()) as { audioUrl: string };
-        blob = await (await fetch(j.audioUrl)).blob();
+        const audioRes = await fetch(j.audioUrl);
+        if (!audioRes.ok) throw new Error("audio fetch failed");
+        blob = await audioRes.blob();
       } else {
         blob = await res.blob();
       }
