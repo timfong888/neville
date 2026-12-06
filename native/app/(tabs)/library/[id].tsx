@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { dt } from "../../../src/ui/darkTheme";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
@@ -70,6 +70,7 @@ export default function LibraryDetail() {
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
+  const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
@@ -358,9 +359,12 @@ export default function LibraryDetail() {
           <Text style={s.pChipLabel}>Playback</Text>
           <Text style={s.pChipVal}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
         </Pressable>
-        <View style={s.pChip} accessibilityLabel={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`}>
+        <View style={s.pChip} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
           <Text style={s.pChipLabel}>Voice</Text>
-          <Text style={s.pChipVal} numberOfLines={1}>{resolveVoice(rrVoiceId ?? m.voiceId).name}</Text>
+          <Text style={s.pChipVal} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+          {rrVoiceId && rrVoiceId !== m.voiceId ? (
+            <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
+          ) : null}
         </View>
       </View>
     </View>
@@ -371,7 +375,7 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      <Screen hero={hero}>
+      <Screen hero={hero} scrollRef={pageScrollRef}>
         {m.title === FALLBACK_TITLE ? (
           <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
         ) : null}
@@ -484,7 +488,7 @@ export default function LibraryDetail() {
         </View>
 
         {/* Deepen (AT-1) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
 
         {/* Edit script button — full script lives on edit screen only (AT-6) */}
         <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
@@ -564,6 +568,7 @@ const s = StyleSheet.create({
   pChip: { flex: 1, borderWidth: 1, borderColor: dt.border, borderRadius: 12, padding: space.sm, alignItems: "center", backgroundColor: dt.nightRaised },
   pChipLabel: { color: dt.mutedText, fontSize: 11, marginBottom: 2 },
   pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  pChipNext: { color: dt.mutedText, fontSize: 10, marginTop: 2 },
   scriptScroll: { maxHeight: 180 },
   scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
   scriptCurrent: { fontWeight: "600", backgroundColor: dt.nightRaised, borderLeftWidth: 3, borderLeftColor: dt.violet },

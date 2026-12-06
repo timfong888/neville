@@ -173,10 +173,10 @@ export default function Wish() {
               <Button key={e} small label={e} onPress={() => edit({ want: e })} />
             ))}
           </View>
-          <View style={s.row}>
+          <View style={s.scriptRow}>
             <Text style={s.muted}>Script</Text>
-            <Button small label="Enhance with AI" active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
-            <Button small label="Exactly my words" active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
+            <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
+            <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
           <VoiceSection
             voiceId={c.voiceId}
