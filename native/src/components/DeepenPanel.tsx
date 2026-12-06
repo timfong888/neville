@@ -170,7 +170,7 @@ export function DeepenPanel({
       />
       <Text style={ty.muted}>Duration</Text>
       <View style={s.row}>
-        {VARIATION_DURATIONS.map((d) => (
+        {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (
           <Button
             key={d}
             label={`${d} min`}

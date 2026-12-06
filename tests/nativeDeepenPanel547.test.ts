@@ -218,3 +218,14 @@ describe("AT-3a: error state — message + Try again button (PR #547)", () => {
     expect(opts1.attemptId).toBe(opts2.attemptId);
   });
 });
+
+// ── 10-min filter ─────────────────────────────────────────────────────────────
+
+describe("10-min duration hidden in native panel (issue #593)", () => {
+  it("does not render a '10 min' button when the panel is open", () => {
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+    expect(findButtonByLabel(root, "10 min")).toBeUndefined();
+  });
+});
