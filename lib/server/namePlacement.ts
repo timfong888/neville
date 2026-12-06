@@ -71,7 +71,31 @@ function nameRegex(name: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
 }
 
-/** Validate a model reply against verbatim, line-count, word-count, name-frequency, upper-bound, and adjacency constraints. */
+/**
+ * Greedy max independent set of line indices that are eligible for a name insertion
+ * (≤ MAX_PHRASE_WORDS−1 words) with no two selected indices adjacent.
+ * Used by both the validator and the fallback so they share the same placement plan.
+ */
+export function maxNonAdjacentEligibleIndices(lines: string[]): number[] {
+  const selected: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const wc = lines[i].trim().split(/\s+/).filter(Boolean).length;
+    if (wc > MAX_PHRASE_WORDS - 1) continue;
+    if (selected.length > 0 && i - selected[selected.length - 1] === 1) continue;
+    selected.push(i);
+  }
+  return selected;
+}
+
+/** Detect whether a named line uses start, end, or middle position. */
+function detectNamePosition(line: string, name: string): "start" | "end" | "middle" {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`^${esc}[,.]`, "iu").test(line.trim())) return "start";
+  if (new RegExp(`,\\s*${esc}[.!?]*\\s*$`, "iu").test(line.trim())) return "end";
+  return "middle";
+}
+
+/** Validate a model reply against verbatim, line-count, word-count, name-frequency, upper-bound, adjacency, and position-variety constraints. */
 export function validatePlacement(original: string[], result: string[], name: string): boolean {
   if (result.length !== original.length) return false;
   for (let i = 0; i < result.length; i++) {
@@ -83,12 +107,12 @@ export function validatePlacement(original: string[], result: string[], name: st
   }
   const nRe = nameRegex(name);
   const withName = result.filter((l) => nRe.test(l)).length;
-  // Floor is capped at eligible line count so scripts with many long lines
-  // don't always fail (a correct reply following rule 5 would be rejected otherwise).
-  const eligible = original.filter((l) => l.trim().split(/\s+/).filter(Boolean).length <= MAX_PHRASE_WORDS - 1).length;
+  // Floor is capped at the max non-adjacent eligible count so scripts where the only
+  // eligible lines are adjacent don't require an impossible number of names.
+  const maxNonAdjEligible = maxNonAdjacentEligibleIndices(original).length;
   const minRequired = result.length >= 5
-    ? Math.min(Math.ceil(result.length * 0.35), eligible)
-    : Math.min(1, eligible);
+    ? Math.min(Math.ceil(result.length * 0.35), maxNonAdjEligible)
+    : Math.min(1, maxNonAdjEligible);
   if (withName < minRequired) return false;
   // Upper bound: no more than 50% of lines.
   if (withName > Math.floor(result.length * 0.5)) return false;
@@ -96,32 +120,38 @@ export function validatePlacement(original: string[], result: string[], name: st
   for (let i = 0; i < result.length - 1; i++) {
     if (nRe.test(result[i]) && nRe.test(result[i + 1])) return false;
   }
+  // Position variety: 2 named lines require 2 distinct positions; 3+ require all three.
+  if (withName >= 2) {
+    const namedLines = result.filter((l) => nRe.test(l));
+    const positionSet = new Set(namedLines.map((l) => detectNamePosition(l, name)));
+    const minPositions = withName >= 3 ? 3 : 2;
+    if (positionSet.size < minPositions) return false;
+  }
   return true;
 }
 
 /**
- * Deterministic fallback: add the name to lines at 0-indexed odd positions
- * (line 2, 4, 6 … in 1-indexed terms), cycling through end → start → middle
- * positions so that all three appear across the script. Lines where adding one
- * word would exceed MAX_PHRASE_WORDS are skipped — line count is always preserved.
+ * Deterministic fallback: add the name to the max-non-adjacent eligible set of lines
+ * (same placement plan as the validator), capped at 50% of total lines, cycling
+ * through end → start → middle positions so all three appear across the script.
+ * Line count is always preserved.
  */
 export function deterministicNameFallback(lines: string[], name: string): string[] {
   const positions = ["end", "start", "middle"] as const;
-  let posIdx = 0;
+
+  // Use the same eligible set as the validator; cap at the 50% upper bound.
+  const candidateIndices = maxNonAdjacentEligibleIndices(lines);
+  const maxAllowed = Math.floor(lines.length * 0.5);
+  const selectedSet = new Set(candidateIndices.slice(0, maxAllowed));
+
   const result: string[] = [];
+  let posIdx = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (i % 2 === 0) { result.push(line); continue; }
+    if (!selectedSet.has(i)) { result.push(line); continue; }
 
     const words = line.trim().split(/\s+/).filter(Boolean);
-
-    // Skip over-limit lines (line count is preserved).
-    if (words.length + 1 > MAX_PHRASE_WORDS) {
-      result.push(line);
-      continue;
-    }
-
     const pos = positions[posIdx % 3];
     posIdx++;
     const stripped = line.replace(/[.!?]+$/, "");
@@ -130,8 +160,8 @@ export function deterministicNameFallback(lines: string[], name: string): string
     if (pos === "end") {
       result.push(`${stripped}, ${name}.`);
     } else if (pos === "start") {
-      // Don't lowercase "I" or I-contractions (I'm, I've, I'll, I'd).
-      const isI = stripped[0] === "I" && (stripped.length === 1 || /[\s''’]/.test(stripped[1]));
+      // Don’t lowercase "I" or I-contractions (I’m, I’ve, I’ll, I’d).
+      const isI = stripped[0] === "I" && (stripped.length === 1 || /[\s’’’]/.test(stripped[1]));
       const body = isI ? stripped : stripped.charAt(0).toLowerCase() + stripped.slice(1);
       result.push(`${name}, ${body}${terminal}`);
     } else {

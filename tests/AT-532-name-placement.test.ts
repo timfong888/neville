@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { deterministicNameFallback, validatePlacement } from "@/lib/server/namePlacement";
+import { deterministicNameFallback, maxNonAdjacentEligibleIndices, validatePlacement } from "@/lib/server/namePlacement";
 
 // ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -97,19 +97,23 @@ describe("AT-532-1: validatePlacement rejects fewer than 35% named lines", () =>
 
 // ── AT-532-2: deterministicNameFallback varies positions ─────────────────────
 
+// Use 9-word even lines (not eligible) so only the odd lines are selected by
+// maxNonAdjacentEligibleIndices, giving a predictable end → start → middle cycle.
+const NINE_WORD_LINE = "You are calm and confident and very relaxed now.";
+
 describe("AT-532-2: deterministicNameFallback uses end, start, and middle positions", () => {
-  it("cycles through end → start → middle across three consecutive eligible odd lines", () => {
+  it("cycles through end → start → middle across three consecutive eligible lines", () => {
     const sixLines = [
-      "Even line zero here.",
-      "Odd line one here.",
-      "Even line two here.",
-      "Odd line three here.",
-      "Even line four here.",
-      "Odd line five here.",
+      NINE_WORD_LINE,         // 9w, not eligible → index 0
+      "Odd line one here.",   // 4w, eligible → index 1 (end)
+      NINE_WORD_LINE,         // 9w, not eligible → index 2
+      "Odd line three here.", // 4w, eligible → index 3 (start)
+      NINE_WORD_LINE,         // 9w, not eligible → index 4
+      "Odd line five here.",  // 4w, eligible → index 5 (middle)
     ];
     const result = deterministicNameFallback(sixLines, "Tim");
 
-    // All three odd lines must carry the name.
+    // All three eligible lines must carry the name.
     expect(/\bTim\b/i.test(result[1])).toBe(true);
     expect(/\bTim\b/i.test(result[3])).toBe(true);
     expect(/\bTim\b/i.test(result[5])).toBe(true);
@@ -123,11 +127,11 @@ describe("AT-532-2: deterministicNameFallback uses end, start, and middle positi
     expect(/,\s*Tim\.$/i.test(result[5])).toBe(false);
   });
 
-  it("even lines are never changed", () => {
-    const lines = ["Even.", "Odd.", "Even.", "Odd."];
+  it("ineligible lines (over word limit) are never changed", () => {
+    const lines = [NINE_WORD_LINE, "Odd.", NINE_WORD_LINE, "Odd."];
     const result = deterministicNameFallback(lines, "Tim");
-    expect(result[0]).toBe("Even.");
-    expect(result[2]).toBe("Even.");
+    expect(result[0]).toBe(NINE_WORD_LINE);
+    expect(result[2]).toBe(NINE_WORD_LINE);
   });
 });
 
@@ -224,12 +228,13 @@ describe("AT-532-5: validatePlacement works with accented names", () => {
 
 describe("AT-532-6: deterministicNameFallback preserves 'I' and handles one-word lines", () => {
   it("preserves 'I' at the start of a line in start position", () => {
-    // 4 odd lines needed so position cycles: end (line 1), start (line 3)
+    // 9-word even lines make odd lines the only selected indices.
+    // posIdx: index 1 → end, index 3 → start.
     const lines = [
-      "Even line.",
-      "I trust this process deeply.",  // odd index 1 → end position
-      "Even line.",
-      "I am calm and steady.",         // odd index 3 → start position
+      NINE_WORD_LINE,                 // not eligible → index 0
+      "I trust this process deeply.", // 5w, eligible → index 1 (end)
+      NINE_WORD_LINE,                 // not eligible → index 2
+      "I am calm and steady.",        // 4w, eligible → index 3 (start)
     ];
     const result = deterministicNameFallback(lines, "Tim");
     expect(/^Tim,\s/i.test(result[3])).toBe(true);  // start position used
@@ -237,17 +242,108 @@ describe("AT-532-6: deterministicNameFallback preserves 'I' and handles one-word
   });
 
   it("falls back to end position for a one-word line in the middle slot", () => {
-    // 6 lines, posIdx cycles end (1) → start (3) → middle (5)
+    // posIdx: index 1 → end, index 3 → start, index 5 → middle (but 1 word → end).
     const lines = [
-      "Even.",
-      "Odd one.",
-      "Even.",
-      "Odd three.",
-      "Even.",
-      "Breathe.",  // odd index 5 → middle slot but only 1 word → falls back to end
+      NINE_WORD_LINE,  // not eligible → index 0
+      "Odd one.",      // 2w, eligible → index 1 (end)
+      NINE_WORD_LINE,  // not eligible → index 2
+      "Odd three.",    // 2w, eligible → index 3 (start)
+      NINE_WORD_LINE,  // not eligible → index 4
+      "Breathe.",      // 1w, eligible → index 5 (middle slot → falls back to end)
     ];
     const result = deterministicNameFallback(lines, "Tim");
     expect(result[5]).toBe("Breathe, Tim.");         // end-style output, no corrupt "Breathe., Tim."
     expect(/^Tim,\s/i.test(result[5])).toBe(false);  // not start
+  });
+});
+
+// ── AT-532-7: validatePlacement enforces position variety ────────────────────
+
+describe("AT-532-7: validatePlacement rejects same-position model replies", () => {
+  it("rejects result where all 4 named lines use end position (no variety)", () => {
+    const allEnd = [
+      "You are calm and confident, Tim.",              // end
+      "Your voice is clear and steady.",
+      "You feel a quiet strength within you, Tim.",    // end
+      "Your words flow with ease.",
+      "You connect easily with others, Tim.",          // end
+      "You notice a gentle warmth in your chest.",
+      "You are grateful for this inner peace, Tim.",   // end
+      "You speak with clarity and purpose.",
+      "You are at ease in every conversation.",
+      "You carry this calm wherever you go.",
+    ]; // 4/10 = 40%, no adjacency — but all end → variety check must reject
+    expect(validatePlacement(TEN_LINES, allEnd, "Tim")).toBe(false);
+  });
+
+  it("rejects result where 2 named lines use the same position", () => {
+    const fiveLines = TEN_LINES.slice(0, 5);
+    const samePos = [
+      "You are calm and confident, Tim.",  // end
+      "Your voice is clear and steady.",
+      "You feel a quiet strength within you, Tim.",  // end (same position as line 0)
+      "Your words flow with ease.",
+      "You connect easily with others.",
+    ]; // 2/5 = 40%, no adjacency — but both end → variety check must reject
+    expect(validatePlacement(fiveLines, samePos, "Tim")).toBe(false);
+  });
+
+  it("accepts result where 2 named lines use different positions", () => {
+    const fiveLines = TEN_LINES.slice(0, 5);
+    const twoPos = [
+      "You are calm and confident, Tim.",  // end
+      "Your voice is clear and steady.",
+      "Tim, you feel a quiet strength within you.",  // start
+      "Your words flow with ease.",
+      "You connect easily with others.",
+    ]; // 2/5 = 40%, no adjacency, 2 different positions ✓
+    expect(validatePlacement(fiveLines, twoPos, "Tim")).toBe(true);
+  });
+});
+
+// ── AT-532-8: validatePlacement uses adjacency-aware minimum cap ─────────────
+
+describe("AT-532-8: validatePlacement caps minimum at max non-adjacent eligible", () => {
+  it("accepts 1 name when only adjacent lines 0–1 are eligible in a 5-line script", () => {
+    // Lines 2–4 are 9 words each; only lines 0 and 1 are eligible but they're adjacent.
+    // ceil(5×0.35)=2 but max-non-adjacent-eligible=1 → minRequired=1.
+    const fiveLines = [
+      "You are calm here.",
+      "You feel steady and clear.",
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+    ];
+    const oneNameResult = [
+      "You are calm here, Tim.",
+      "You feel steady and clear.",
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+    ];
+    expect(validatePlacement(fiveLines, oneNameResult, "Tim")).toBe(true);
+  });
+
+  it("confirms maxNonAdjacentEligibleIndices returns [0] for two adjacent eligible lines", () => {
+    const fiveLines = [
+      "You are calm here.",
+      "You feel steady and clear.",
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+    ];
+    expect(maxNonAdjacentEligibleIndices(fiveLines)).toEqual([0]);
+  });
+
+  it("rejects 0 names even when only 1 non-adjacent eligible line exists", () => {
+    const fiveLines = [
+      "You are calm here.",
+      "You feel steady and clear.",
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+      NINE_WORD_LINE,
+    ];
+    // No name placed → withName=0 < minRequired=1
+    expect(validatePlacement(fiveLines, fiveLines, "Tim")).toBe(false);
   });
 });
