@@ -85,3 +85,44 @@ describe("Generate idempotency — spendCredit with attemptId", () => {
     expect(await creditBalance(db, "alice")).toBe(1);
   });
 });
+
+// P1 regression — same client attemptId must NOT skip the debit on a different route/action.
+// These tests FAIL on a25fdc8 (source_id = "spend:{attemptId}" with no route binding)
+// and PASS after the fix (source_id = "spend:{userId}:{route}:{action}:{attemptId}").
+describe("P1 regression — attemptId cannot skip debit across different routes", () => {
+  const MANIFEST = { cost: 1, route: "/api/manifest", action: "manifest" };
+  const DEEPEN = { cost: 1, route: "/api/deepen", action: "deepen" };
+
+  it("same attemptId on a different route charges again (not a replay)", async () => {
+    await grant("alice", 3);
+    // First call: manifest
+    const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r1.ok).toBe(true);
+    expect(r1.balance).toBe(2);
+    // Second call: deepen — same attemptId but a different route/action
+    // This must charge again, not replay the manifest result
+    const r2 = await tx((d) => spendCredit(d, "alice", DEEPEN, "attempt-shared"));
+    expect(r2.ok).toBe(true);
+    expect(r2.balance).toBe(1); // must be 1, not 2 (would be 2 if the debit was skipped)
+    expect(await creditBalance(db, "alice")).toBe(1);
+  });
+
+  it("manifest retry with same attemptId still replays (true idempotency unbroken)", async () => {
+    await grant("alice", 3);
+    await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    const retry = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(retry.ok).toBe(true);
+    expect(retry.balance).toBe(2); // balance unchanged — retry, not a new charge
+  });
+
+  it("same attemptId, same route, different user each pay their own charge", async () => {
+    await addUser("bob");
+    await grant("alice", 2);
+    await grant("bob", 2);
+    await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    // Bob uses the same attempt id on the same route — must charge Bob independently
+    const bobResult = await tx((d) => spendCredit(d, "bob", MANIFEST, "attempt-shared"));
+    expect(bobResult.ok).toBe(true);
+    expect(bobResult.balance).toBe(1); // Bob charged, not replayed from Alice's row
+  });
+});

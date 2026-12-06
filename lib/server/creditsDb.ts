@@ -30,7 +30,9 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 export type Charge = { cost: number; route: string; action: string };
 
 /** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
- *  When `attemptId` is given, a retry with the same id returns the original result without charging again. */
+ *  When `attemptId` is given, a retry with the same id AND same route+action returns the original result without
+ *  charging again. The source_id binds userId+route+action+attemptId so the same client-supplied id cannot be
+ *  reused across different endpoints to skip a debit. */
 export async function spendCredit(
   db: Db,
   userId: string,
@@ -39,7 +41,7 @@ export async function spendCredit(
 ): Promise<{ ok: boolean; balance: number; spendId?: string }> {
   await lock(db, userId);
   if (attemptId) {
-    const sourceId = `spend:${attemptId}`;
+    const sourceId = `spend:${userId}:${c.route}:${c.action}:${attemptId}`;
     const { rows: existing } = await db.query(
       `select id from credit_ledger where source_id = $1`,
       [sourceId],
@@ -48,7 +50,7 @@ export async function spendCredit(
       return { ok: true, balance: await creditBalance(db, userId), spendId: String(existing[0].id) };
     }
   }
-  const sourceId = attemptId ? `spend:${attemptId}` : null;
+  const sourceId = attemptId ? `spend:${userId}:${c.route}:${c.action}:${attemptId}` : null;
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
      select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text

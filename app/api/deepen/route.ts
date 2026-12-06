@@ -138,7 +138,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   state.charging = true;
-  const charged = await charge(who, "manifest", attemptId).finally(() => { state.charging = false; });
+  const charged = await charge(who, "deepen", attemptId).finally(() => { state.charging = false; });
   if ("response" in charged) {
     await slot?.release();
     return withAttemptHeaders(charged.response, attemptId);
