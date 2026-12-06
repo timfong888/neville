@@ -144,8 +144,11 @@ jobs:
         name: Type-check native/
         run: npm run typecheck --prefix native
       - if: steps.scope.outputs.run == 'true'
-        name: Native tests
+        name: Native tests (Vitest)
         run: npx vitest run --project native
+      - if: steps.scope.outputs.run == 'true'
+        name: Native tests (Jest / Expo)
+        run: npm test --prefix native
       - if: steps.scope.outputs.run == 'true'
         name: Web export (verify native/ builds for web)
         run: npx expo export --platform web

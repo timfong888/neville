@@ -38,8 +38,8 @@ export const fonts = {
 } as const;
 
 export const type = {
-  h1: { color: colors.text, fontSize: 28, fontWeight: "600" as const, lineHeight: 34 },
-  h2: { color: colors.text, fontSize: 20, fontWeight: "600" as const, lineHeight: 26 },
-  body: { color: colors.text, fontSize: 16, lineHeight: 25 },
-  muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  h1: { color: colors.text, fontSize: 28, fontWeight: "600" as const, lineHeight: 34, fontFamily: fonts.display },
+  h2: { color: colors.text, fontSize: 20, fontWeight: "600" as const, lineHeight: 26, fontFamily: fonts.display },
+  body: { color: colors.text, fontSize: 16, lineHeight: 25, fontFamily: fonts.body },
+  muted: { color: colors.muted, fontSize: 14, lineHeight: 20, fontFamily: fonts.body },
 } as const;

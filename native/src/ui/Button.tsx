@@ -29,7 +29,7 @@ export function Button({ label, onPress, kind = "plain", variant, disabled, smal
   if (v === "primary") {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={label} aria-disabled={!!disabled} disabled={disabled}
-        onPress={onPress} style={[s.btn, disabled && s.off]}>
+        onPress={onPress} style={[s.btn, { borderColor: "transparent" }, disabled && s.off]}>
         <LinearGradient colors={gradients.action} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.gradient}>
           <Text style={s.text}>{label}</Text>
         </LinearGradient>
@@ -39,7 +39,7 @@ export function Button({ label, onPress, kind = "plain", variant, disabled, smal
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} aria-disabled={!!disabled} disabled={disabled}
-      onPress={onPress} style={[s.btn, s[v] ?? s.outline, disabled && s.off]}>
+      onPress={onPress} style={[s.btn, s[v] ?? s.outline, { paddingHorizontal: space.lg }, disabled && s.off]}>
       <Text style={[s.text, v === "danger" && { color: colors.danger }]}>{label}</Text>
     </Pressable>
   );
