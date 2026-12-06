@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -72,6 +72,7 @@ export default function LibraryDetail() {
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
+  const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
@@ -362,7 +363,7 @@ export default function LibraryDetail() {
 
   return (
     <>
-      <Screen hero={hero}>
+      <Screen hero={hero} scrollRef={pageScrollRef}>
         {/* Full script — current line highlighted (dark immersive direction a) */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
           {m.lines.map((line, i) => (
@@ -472,7 +473,7 @@ export default function LibraryDetail() {
         </View>
 
         {/* Deepen (AT-1) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
 
         {/* Edit script button — full script lives on edit screen only (AT-6) */}
         <Button label="Edit script" onPress={startEdit} disabled={isRecording} />

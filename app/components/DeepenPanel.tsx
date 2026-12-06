@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { resolveVoice } from "@/lib/voices";
@@ -28,13 +28,46 @@ export function DeepenPanel({
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // If the API call succeeds but saveManifestation fails, cache the result here
+  // so retry reuses the audio instead of making a new generation (and charge).
+  const pendingRef = useRef<{ variation: Manifestation; blob: Blob } | null>(null);
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [error]);
 
   const submit = async () => {
     if (loading) return;
-    const normFocus = normaliseFocus(focus);
     setLoading(true);
-    setMsg("Creating your visualization…");
+    setError("");
+
+    // If a previous API call already returned audio but the local save failed,
+    // retry the save only — do not hit the API again.
+    if (pendingRef.current) {
+      const { variation, blob } = pendingRef.current;
+      try {
+        setMsg("Saving…");
+        await store.saveManifestation(variation, blob);
+        pendingRef.current = null;
+        setOpen(false);
+        setMsg("");
+        onDone?.(variation.id);
+      } catch {
+        setError("Could not save the recording. Please try again.");
+        setMsg("");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const normFocus = normaliseFocus(focus);
+    setMsg("Writing your new script…");
     try {
       const res = await fetch("/api/deepen", {
         method: "POST",
@@ -50,8 +83,11 @@ export function DeepenPanel({
         }),
       });
       if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string } | null;
-        setMsg(j?.error ?? "Could not create the variation.");
+        const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string } | null;
+        const reason = j?.error ?? "Could not create the variation.";
+        const code = j?.supportCode ? ` (${j.supportCode})` : "";
+        setError(`${reason}${code}`);
+        setMsg("");
         return;
       }
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
@@ -73,12 +109,19 @@ export function DeepenPanel({
         focus: normFocus,
         durationMinutes: duration,
       };
+      pendingRef.current = { variation, blob };
       await store.saveManifestation(variation, blob);
+      pendingRef.current = null;
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
     } catch {
-      setMsg("Could not create the variation.");
+      setError(
+        pendingRef.current
+          ? "Could not save the recording. Please try again."
+          : "Could not create the variation. Please try again.",
+      );
+      setMsg("");
     } finally {
       setLoading(false);
     }
@@ -98,7 +141,7 @@ export function DeepenPanel({
       <p className="small muted">Create a guided visualization variation of your belief.</p>
       <div className="field">
         <label htmlFor="deepen-voice">Voice</label>
-        <select id="deepen-voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)}>
+        <select id="deepen-voice" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} disabled={loading}>
           {CURATED_VOICE_IDS.map((vid) => {
             const v = resolveVoice(vid);
             return <option key={vid} value={vid}>{v.name}</option>;
@@ -115,6 +158,7 @@ export function DeepenPanel({
               className={`chip${duration === d ? " active" : ""}`}
               aria-pressed={duration === d}
               onClick={() => setDuration(d)}
+              disabled={loading}
             >
               {d} min
             </button>
@@ -131,17 +175,31 @@ export function DeepenPanel({
           onChange={(e) => setFocus(e.target.value)}
           onBlur={() => setFocus(normaliseFocus(focus))}
           placeholder="I am enough"
+          disabled={loading}
         />
         <p className="small muted">Must start with &ldquo;I am&rdquo;. Max 120 characters.</p>
       </div>
-      {msg && <p className="small muted" role="status">{msg}</p>}
+      {loading && (
+        <div className="deepen-status" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span className="small muted">{msg}</span>
+        </div>
+      )}
+      {error && (
+        <div className="deepen-error" ref={errorRef} role="alert">
+          <p className="small">{error}</p>
+          <button className="btn sm" onClick={() => void submit()} disabled={loading}>
+            Try again
+          </button>
+        </div>
+      )}
       <div className="controls">
         <button className="btn primary" onClick={() => void submit()} disabled={loading}>
           {loading ? "Creating…" : "Create"}
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { setOpen(false); setMsg(""); }}
+          onClick={() => { pendingRef.current = null; setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel

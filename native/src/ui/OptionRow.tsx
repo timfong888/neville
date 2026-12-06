@@ -32,10 +32,10 @@ export function OptionRow(p: { label: string; note?: string; selected: boolean; 
 }
 
 /** A small outlined button, for actions inside a row. */
-export function SmallButton({ label, a11y, onPress }: { label: string; a11y?: string; onPress: () => void }) {
+export function SmallButton({ label, a11y, disabled, onPress }: { label: string; a11y?: string; disabled?: boolean; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={a11y ?? label} onPress={onPress} style={[s.btn, { borderColor: colors.line }]} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={a11y ?? label} disabled={disabled} onPress={onPress} style={[s.btn, { borderColor: colors.line }, disabled && s.dim]} hitSlop={6}>
       <Text style={{ color: colors.text, fontSize: 14 }}>{label}</Text>
     </Pressable>
   );
