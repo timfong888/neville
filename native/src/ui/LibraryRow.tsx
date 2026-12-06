@@ -1,11 +1,8 @@
 // Extracted from library.tsx for independent unit testing (issue #436).
-// The AnimatedPressable is the unconditional outer container so DragHandle's
-// native node stays at a stable position throughout a drag gesture.
-import React, { type ReactNode, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
-  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,11 +12,7 @@ import {
 import type { Manifestation } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { colors, radius, space } from "../theme";
-import { DragHandle as DefaultDragHandle } from "./DragHandle";
 import { lt, coverColor } from "./libraryTokens";
-
-// AnimatedPressable covers the full padded row surface.
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function itemMeta(m: Manifestation): string {
   const dur = m.durationMinutes ? `${m.durationMinutes} min` : `${m.lines.length} lines`;
@@ -81,99 +74,32 @@ function CoverTile({ m, isPlaying }: { m: Manifestation; isPlaying: boolean }) {
 
 export type LibraryRowProps = {
   m: Manifestation;
-  isDragged: boolean;
   isPlaying: boolean;
   isPaused: boolean;
-  isInsertTarget: boolean;
-  dragOffset: Animated.Value;
-  /** Row's current position in the list; used by the internal PanResponder. */
-  index: number;
-  /** Called when the user starts dragging this row. */
-  onDragGrant: (index: number) => void;
-  /** Called on each drag move with the current dy offset. */
-  onDragMove: (dy: number, index: number) => void;
-  /** Called when the user releases the drag; latestDy is the final accumulated offset. */
-  onDragRelease: (latestDy: number, index: number) => void;
-  /** Called when the gesture responder is terminated mid-drag. */
-  onDragTerminate: () => void;
   onPress: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   rowRef?: ((r: React.ComponentRef<typeof Pressable> | null) => void) | null;
-  /** Injected in tests to track mount/unmount lifecycle. Defaults to DragHandle. */
-  DragHandleComponent?: typeof DefaultDragHandle;
-  /**
-   * Optional external drag handle node (used by react-native-sortables in PR 549).
-   * When provided it replaces the internal PanResponder-based DragHandle.
-   */
-  dragHandle?: ReactNode;
+  /** Rendered at the row's right edge. Pass Sortable.Handle-wrapped DragHandle on native. */
+  dragHandle?: React.ReactNode;
 };
 
 export function LibraryRow({
   m,
-  isDragged,
   isPlaying,
   isPaused,
-  isInsertTarget,
-  dragOffset,
-  index,
-  onDragGrant,
-  onDragMove,
-  onDragRelease,
-  onDragTerminate,
   onPress,
   onMoveUp,
   onMoveDown,
   rowRef,
-  DragHandleComponent = DefaultDragHandle,
   dragHandle,
 }: LibraryRowProps) {
-  const indexRef = useRef(index);
-  const latestDyRef = useRef(0);
-  const justDraggedRef = useRef(false);
-  const cbRef = useRef({ onDragGrant, onDragMove, onDragRelease, onDragTerminate });
-  indexRef.current = index;
-  cbRef.current = { onDragGrant, onDragMove, onDragRelease, onDragTerminate };
-
-  const [panResponder] = useState(() =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        latestDyRef.current = 0;
-        justDraggedRef.current = true;
-        cbRef.current.onDragGrant(indexRef.current);
-      },
-      onPanResponderMove: (_, gesture) => {
-        latestDyRef.current = gesture.dy;
-        cbRef.current.onDragMove(gesture.dy, indexRef.current);
-      },
-      onPanResponderRelease: () => {
-        const dy = latestDyRef.current;
-        latestDyRef.current = 0;
-        cbRef.current.onDragRelease(dy, indexRef.current);
-        setTimeout(() => { justDraggedRef.current = false; }, 0);
-      },
-      onPanResponderTerminate: () => {
-        latestDyRef.current = 0;
-        justDraggedRef.current = false;
-        cbRef.current.onDragTerminate();
-      },
-    }),
-  );
-
   return (
-    <View style={[s.rowWrap, isInsertTarget && s.insertTarget]}>
-      <AnimatedPressable
+    <View style={s.rowWrap}>
+      <Pressable
         ref={rowRef}
-        style={[
-          s.row,
-          isPlaying && !isDragged && s.rowPlaying,
-          isDragged && s.rowLifted,
-          isDragged ? { transform: [{ translateY: dragOffset }] } : undefined,
-        ]}
-        onPress={() => { if (justDraggedRef.current) return; onPress(); }}
-        disabled={isDragged}
+        style={[s.row, isPlaying && s.rowPlaying]}
+        onPress={onPress}
         accessibilityRole="link"
         accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
         accessibilityState={{ selected: isPlaying }}
@@ -188,9 +114,7 @@ export function LibraryRow({
       >
         <View style={s.rowInner}>
           <View style={s.handleSlot} testID="drag-handle">
-            {dragHandle !== undefined
-              ? dragHandle
-              : <DragHandleComponent panHandlers={panResponder.panHandlers} />}
+            {dragHandle}
           </View>
           <CoverTile m={m} isPlaying={isPlaying && !isPaused} />
           <View style={s.rowText}>
@@ -201,7 +125,7 @@ export function LibraryRow({
             <View style={s.pausedDot} testID="paused-dot" />
           )}
         </View>
-      </AnimatedPressable>
+      </Pressable>
     </View>
   );
 }
@@ -217,16 +141,6 @@ const s = StyleSheet.create({
     backgroundColor: lt.nightRaised,
   },
   rowPlaying: { borderColor: lt.violet, borderWidth: 2 },
-  rowLifted: {
-    borderColor: lt.violet,
-    opacity: 0.9,
-    elevation: 8,
-    shadowColor: lt.violet,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-  },
-  insertTarget: { borderTopWidth: 2, borderTopColor: lt.violet },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
   handleSlot: { width: 32, alignItems: "center" },
   tile: {
@@ -265,7 +179,7 @@ const s = StyleSheet.create({
     backgroundColor: lt.violet,
     opacity: 0.7,
   },
-  // kept for compatibility with old colors references in tests
+  // kept for compatibility with colors references in tests
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   dotGlow: { shadowColor: colors.accent, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.9, shadowRadius: 6, elevation: 4 },
 });

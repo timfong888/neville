@@ -1,16 +1,9 @@
-// Extracted from library.tsx for independent unit testing (issue #436).
-// The DragHandle must stay at a stable position in the View tree throughout a drag gesture.
 import { StyleSheet, View } from "react-native";
 import { colors } from "../../src/theme";
 
-export function DragHandle({ panHandlers }: { panHandlers: object }) {
+export function DragHandle() {
   return (
-    <View
-      {...panHandlers}
-      style={s.handle}
-      accessibilityLabel="Drag to reorder"
-      accessible={false}
-    >
+    <View style={s.handle} accessibilityLabel="Drag to reorder" accessible={false}>
       <View style={s.bar} />
       <View style={s.bar} />
       <View style={s.bar} />
