@@ -340,13 +340,12 @@ export default function LibraryScreen() {
               showDropIndicator
               dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
               flexDirection="column"
-              alignItems="stretch"
               gap={space.sm}
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
             >
               {items.map((m, index) => (
-                <View key={m.id}>{renderRow(m, index, <Sortable.Handle><DragHandle /></Sortable.Handle>)}</View>
+                <View key={m.id} style={{ width: "100%" }}>{renderRow(m, index, <Sortable.Handle><DragHandle /></Sortable.Handle>)}</View>
               ))}
             </Sortable.Flex>
           )}
