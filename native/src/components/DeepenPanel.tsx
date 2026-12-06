@@ -41,7 +41,7 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<React.ElementRef<typeof View>>(null);
 
   const submit = async () => {
     if (loading) return;
@@ -93,7 +93,7 @@ export function DeepenPanel({
         if (!scrollRef?.current || !containerRef.current) return;
         containerRef.current.measureLayout(
           scrollRef.current as unknown as React.ElementRef<typeof View>,
-          (_x, y, _w, h) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
+          (_x: number, y: number, _w: number, h: number) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
           () => scrollRef?.current?.scrollToEnd({ animated: true }),
         );
       }, 100);
