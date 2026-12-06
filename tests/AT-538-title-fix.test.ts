@@ -52,17 +52,48 @@ describe("AT-538-2: writer.ts standard path preserves titleParts.title", () => {
   });
 });
 
-describe("AT-538-3: recording screen tap-to-rename", () => {
+describe("AT-538-3: recording screen tap-to-rename (direct — no Edit Recording first)", () => {
   it("recording.tsx imports renameRecording from session", () => {
     const src = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
     expect(src).toContain("renameRecording");
   });
 
-  it("recording.tsx renders a Pressable for the title", () => {
+  it("AT-5-1: title Pressable uses accessibilityLabel='Edit title' and opens inline editor", () => {
     const src = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
+    // No other button press needed: Pressable wraps title directly on the recording screen.
+    expect(src).toContain('accessibilityLabel="Edit title"');
     expect(src).toContain("renamingTitle");
-    expect(src).toContain("<Pressable");
-    expect(src).toContain("Rename recording");
+    expect(src).toContain("setRenamingTitle(true)");
+  });
+
+  it("AT-5-2: pencil cue is rendered next to the title with muted color and no layout shift", () => {
+    const src = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
+    // Pencil character present in source.
+    expect(src).toContain("✏");
+    // Pencil style uses muted color — low contrast, does not change structural layout.
+    expect(src).toContain("titlePencil");
+    expect(src).toContain("colors.muted");
+    // titleRow uses flexDirection row so the pencil sits beside the title without shifting it.
+    expect(src).toContain("titleRow");
+    expect(src).toContain("flexDirection");
+  });
+
+  it("AT-5-3: commitRename saves on return and rejects empty title", () => {
+    const src = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
+    // onSubmitEditing calls commitRename (save on return key).
+    expect(src).toContain("onSubmitEditing={commitRename}");
+    // Empty title guard: restores titleDraft to current title.
+    expect(src).toContain("setTitleDraft(made.title)");
+    // Editor closes after commit.
+    expect(src).toContain("setRenamingTitle(false)");
+  });
+
+  it("AT-5-4: titleDraft is initialised from the current title so a no-op blur is a cancel", () => {
+    const src = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
+    // If the user opens the editor and blurs without typing, titleDraft === made.title so no rename fires.
+    expect(src).toContain("made?.title");
+    expect(src).toContain("titleDraft");
+    expect(src).toContain("t !== made.title");
   });
 
   it("session.ts exports renameRecording", () => {
