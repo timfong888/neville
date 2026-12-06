@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { audioType, currentUser, MAX_AUDIO_BYTES, purgeAudio, reserveAudioKey, storeAudio } from "@/lib/server/accounts";
+import { audioType, currentUser, MAX_AUDIO_BYTES, MAX_STORED_AUDIO_BYTES, purgeAudio, reserveAudioKey, storeAudio, storedAudioBytes } from "@/lib/server/accounts";
 import { getPool } from "@/lib/server/db";
 import {
   addTombstones,
@@ -9,6 +9,7 @@ import {
   type Db,
   deleteManifestation,
   isId,
+  isPendingUpload,
   MAX_ACCOUNT_AUDIO_BYTES,
   MAX_ACCOUNT_RECORDINGS,
   putManifestation,
@@ -22,8 +23,21 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
+ * A key /api/deepen reserved for this user (reserveAudioKey) whose file the
+ * library may adopt instead of receiving the bytes again. The user id in the
+ * key must be the caller's own; the rest must be exactly what the server wrote.
+ */
+function adoptableKey(raw: string, userId: string): { key: string; mime: "audio/wav" | "audio/mpeg" } | null {
+  const m = /^audio\/([A-Za-z0-9_-]+)\/([0-9a-f-]{36})\.(mp3|wav)$/.exec(raw);
+  if (!m || m[1] !== userId) return null;
+  return { key: m[0], mime: m[3] === "mp3" ? "audio/mpeg" : "audio/wav" };
+}
+
+/**
  * Create or replace. Multipart: `meta` (JSON manifestation), optional `audio`
- * (file), optional `removeAudio=1`. No audio field keeps the current recording.
+ * (file) or `audioKey` (a recording /api/deepen already stored for this user,
+ * adopted by key so it never passes through the request-body cap), optional
+ * `removeAudio=1`. No audio field keeps the current recording.
  */
 export async function PUT(req: Request, { params }: Ctx) {
   // First, before the body is read or anything is uploaded or recorded: a wrong Origin must cost nothing.
@@ -45,7 +59,11 @@ export async function PUT(req: Request, { params }: Ctx) {
   const m = cleanManifestation(meta, id);
   if (!m) return NextResponse.json({ error: "A title and a script are needed." }, { status: 400 });
   const file = form.get("audio");
+  const keyField = form.get("audioKey");
   if (file !== null && !(file instanceof Blob)) return NextResponse.json({ error: "Bad audio." }, { status: 400 });
+  if (keyField !== null && (typeof keyField !== "string" || file !== null)) {
+    return NextResponse.json({ error: "Send audio or audioKey, not both." }, { status: 400 });
+  }
   if (file && file.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: "Recording too large." }, { status: 413 });
   // The type comes from the file's own bytes; the browser's label is ignored.
   const mime = file ? await audioType(file) : null;
@@ -55,8 +73,28 @@ export async function PUT(req: Request, { params }: Ctx) {
   // blob_tombstone; the save transaction then only writes rows. Uploading
   // needs a signed-in caller, so nobody else can fill storage or the record.
   let audio: { key: string; mime: string; bytes?: number } | null | undefined = form.get("removeAudio") === "1" ? null : undefined;
+  // Uploaded in this request: removed if the save does not go through.
   let reserved: string | null = null;
-  if (file && mime) {
+  // Stored earlier by /api/deepen: left on record if the save does not go through, so a
+  // retry can still adopt it; the sweep removes it once it is ten minutes old.
+  let adopted: string | null = null;
+  if (typeof keyField === "string") {
+    const user = await currentUser(req);
+    if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+    const want = adoptableKey(keyField, user.id);
+    if (!want) return NextResponse.json({ error: "Bad audio key." }, { status: 400 });
+    // Only while it is still waiting: a key a row already owns, or the sweep removed, is not adoptable.
+    if (!(await isPendingUpload(getPool() as unknown as Db, want.key))) {
+      return NextResponse.json({ error: "That recording is no longer available." }, { status: 410 });
+    }
+    const bytes = await storedAudioBytes(want.key);
+    if (bytes === null) return NextResponse.json({ error: "That recording is no longer available." }, { status: 410 });
+    if (bytes > MAX_STORED_AUDIO_BYTES) return NextResponse.json({ error: "Recording too large." }, { status: 413 });
+    const refusal = await uploadRefusal(getPool() as unknown as Db, user.id, bytes, id);
+    if (refusal) return NextResponse.json({ error: refusal }, { status: 413 });
+    adopted = want.key;
+    audio = { key: want.key, mime: want.mime, bytes };
+  } else if (file && mime) {
     const user = await currentUser(req);
     if (!user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
     // Checked before anything is stored, and again inside the save under the profile lock.
@@ -71,6 +109,8 @@ export async function PUT(req: Request, { params }: Ctx) {
     }
   }
 
+  // The file this save points a row at, whichever way it arrived.
+  const fresh = reserved ?? adopted;
   let purge: string[] = [];
   try {
     const res = await asOwner(req, async (db, profileId) => {
@@ -80,13 +120,13 @@ export async function PUT(req: Request, { params }: Ctx) {
         if (reserved) purge = [reserved];
         return NextResponse.json({ error: "Not found." }, { status: 404 });
       }
-      if (reserved) {
+      if (fresh) {
         // ensureProfile locked the profile row, so concurrent saves are serialized here.
         const used = await audioUsage(db, profileId);
         if (used.bytes > MAX_ACCOUNT_AUDIO_BYTES || used.count > MAX_ACCOUNT_RECORDINGS) throw new QuotaExceeded();
       }
       // The new file is now referenced by a row; the replaced ones are not.
-      if (reserved) await clearTombstones(db, [reserved]);
+      if (fresh) await clearTombstones(db, [fresh]);
       purge = stale;
       await addTombstones(db, stale);
       return NextResponse.json({ ok: true });

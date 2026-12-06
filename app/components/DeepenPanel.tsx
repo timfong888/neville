@@ -1,10 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
+
+/** The account library's errors are the server's own words (storage full, recording gone); a device store's are not for people. */
+function saveFailure(e: unknown, kind: "device" | "account"): string {
+  const said = kind === "account" && e instanceof Error && e.message.trim();
+  return said ? `${said} Try again, or Cancel to let this recording go.` : "Could not save the recording. Please try again.";
+}
 
 /**
  * Self-contained Deepen button + form for the recording detail screen.
@@ -33,7 +39,7 @@ export function DeepenPanel({
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
-  const pendingRef = useRef<{ variation: Manifestation; blob: Blob } | null>(null);
+  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
 
   useEffect(() => {
     if (error && errorRef.current) {
@@ -49,16 +55,16 @@ export function DeepenPanel({
     // If a previous API call already returned audio but the local save failed,
     // retry the save only — do not hit the API again.
     if (pendingRef.current) {
-      const { variation, blob } = pendingRef.current;
+      const { variation, audio } = pendingRef.current;
       try {
         setMsg("Saving…");
-        await store.saveManifestation(variation, blob);
+        await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
-      } catch {
-        setError("Could not save the recording. Please try again.");
+      } catch (e) {
+        setError(saveFailure(e, store.kind));
         setMsg("");
       } finally {
         setLoading(false);
@@ -93,16 +99,22 @@ export function DeepenPanel({
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
-      // Long Deepen recordings are stored in blob; route returns JSON {audioUrl, mime}.
+      // A recording too long for one response is already in the account's storage and the
+      // route answers with JSON instead of audio. A signed-in library adopts it by key, so
+      // the bytes never come down and go back up; a device library fetches the stream.
       const ct = res.headers.get("content-type") ?? "";
-      let blob: Blob;
+      let audio: Blob | StoredAudio;
       if (ct.includes("application/json")) {
-        const j = (await res.json()) as { audioUrl: string };
-        const audioRes = await fetch(j.audioUrl);
-        if (!audioRes.ok) throw new Error("audio fetch failed");
-        blob = await audioRes.blob();
+        const j = (await res.json()) as { audioUrl: string; audioKey?: string; mime: string };
+        if (store.kind === "account" && j.audioKey) {
+          audio = { key: j.audioKey, url: j.audioUrl, mime: j.mime };
+        } else {
+          const audioRes = await fetch(j.audioUrl);
+          if (!audioRes.ok) throw new Error("audio fetch failed");
+          audio = await audioRes.blob();
+        }
       } else {
-        blob = await res.blob();
+        audio = await res.blob();
       }
       const variation: Manifestation = {
         id: crypto.randomUUID(),
@@ -119,33 +131,16 @@ export function DeepenPanel({
         focus: normFocus,
         durationMinutes: duration,
       };
-      pendingRef.current = { variation, blob };
-      // Try saving with audio. For signed-in web users AccountStore uploads via
-      // the library API, which hits Vercel's 4.5 MB request-body cap for blobs
-      // that came through the deepen/audio path (always >4 MB). Fall back to
-      // metadata-only so the variation is not silently lost after the charge.
-      let savedAudio = true;
-      try {
-        await store.saveManifestation(variation, blob);
-      } catch {
-        savedAudio = false;
-        await store.saveManifestation({ ...variation, hasAudio: false });
-      }
+      // From here the recording exists and is paid for: if the save fails, the next
+      // click retries only the save (above), never a new generation.
+      pendingRef.current = { variation, audio };
+      await store.saveManifestation(variation, audio);
       pendingRef.current = null;
-      onDone?.(variation.id);
-      if (!savedAudio) {
-        // Keep the panel open so the user sees why there is no audio.
-        setMsg("Variation saved. This recording was too large to store — re-create it to listen.");
-        return;
-      }
       setOpen(false);
       setMsg("");
-    } catch {
-      setError(
-        pendingRef.current
-          ? "Could not save the recording. Please try again."
-          : "Could not create the variation. Please try again.",
-      );
+      onDone?.(variation.id);
+    } catch (e) {
+      setError(pendingRef.current ? saveFailure(e, store.kind) : "Could not create the variation. Please try again.");
       setMsg("");
     } finally {
       setLoading(false);

@@ -5,6 +5,11 @@
  * AT-3b: writer fails → exactly one refund (not zero, not two).
  * AT-4:  writer withheld → 422 with code "not_recordable" (fails on main which
  *        returns the same generic "Could not write a script" for all failures).
+ * AT-5:  audio over the response cap is stored, not sent: a signed-in caller's file is
+ *        reserved under their own prefix and the reply names it (audioKey) so the
+ *        library can adopt it; a guest's file gets a guest key and no audioKey.
+ * AT-6:  the account's storage ceilings are checked before the credit is final.
+ * AT-7:  audio under the cap is still sent inline, exactly as before.
  *
  * These tests fail on main because:
  *   - Main route.ts returns a single generic error for all writer failures.
@@ -31,14 +36,37 @@ vi.mock("@/lib/server/writer", () => ({
 // ── currentUser mock — controlled per-test via currentUserResult ──
 let currentUserResult: { id: string; email: string } | null = null;
 
-// ── refund spy — reset per test ──
+// ── refund / fulfil spies — reset per test ──
 let refundCalls = 0;
+let fulfilCalls = 0;
 
 const mockCharged = () => ({
   left: 10,
   refund: async () => { refundCalls++; return true; },
-  fulfil: async () => {},
+  fulfil: async () => { fulfilCalls++; },
 });
+
+// ── voice stage mock — controlled per-test via speechResult ──
+type SpeechResult =
+  | { ok: true; audio: ArrayBuffer; mime: "audio/wav" | "audio/mpeg"; requests: number; ids: string[]; speedApplied: boolean; sentChars: number }
+  | { ok: false; status: number; message: string };
+const speechOf = (bytes: number, mime: "audio/wav" | "audio/mpeg" = "audio/wav"): SpeechResult => ({
+  ok: true, audio: new ArrayBuffer(bytes), mime, requests: 1, ids: [], speedApplied: true, sentChars: 100,
+});
+let speechResult: SpeechResult = speechOf(100_000);
+vi.mock("@/lib/server/tts", () => ({ synthesize: async () => speechResult }));
+
+// ── storage mocks — what /api/deepen reserves, stores and refuses ──
+let refusal: string | null = null;
+let storeFails = false;
+const stored: { key: string; bytes: number; mime: string }[] = [];
+const reserved: { kind: "owned" | "guest"; userId?: string; mime: string }[] = [];
+const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+vi.mock("@/lib/server/libraryDb", () => ({
+  uploadRefusal: async () => refusal,
+}));
+vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
+vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 
 vi.mock("@/lib/server/paywall", () => ({
   runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) =>
@@ -65,7 +93,22 @@ vi.mock("@/lib/credits", () => ({
 }));
 
 vi.mock("@/lib/server/accounts", () => ({
+  MAX_STORED_AUDIO_BYTES: 50_000_000,
   currentUser: async () => currentUserResult,
+  reserveAudioKey: async (userId: string, mime: string) => {
+    reserved.push({ kind: "owned", userId, mime });
+    return `audio/${userId}/${UUID}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
+  },
+  reserveGuestAudioKey: async (mime: string) => {
+    reserved.push({ kind: "guest", mime });
+    return `deepen/${UUID}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
+  },
+  storeAudio: async (key: string, file: Blob, mime: string) => {
+    if (storeFails) throw new Error("store down");
+    stored.push({ key, bytes: file.size, mime });
+    return { key, mime };
+  },
+  sweepStaleAudio: async () => 0,
 }));
 
 vi.mock("@/lib/server/ledger", () => ({
@@ -109,9 +152,20 @@ afterAll(() => {
 
 afterEach(() => {
   refundCalls = 0;
+  fulfilCalls = 0;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
+  speechResult = speechOf(100_000);
+  refusal = null;
+  storeFails = false;
+  stored.length = 0;
+  reserved.length = 0;
 });
+
+const SCRIPT: VizResult = {
+  ok: true,
+  script: { lines: ["You wake before the light.", "The house is quiet.", "You rise easily."], refrain: "I am a natural early riser", title: "Early light", source: "model", model: "m", costUsd: 0 },
+};
 
 function deepenRequest(attemptId?: string): Request {
   return new Request("http://localhost/api/deepen", {
@@ -200,3 +254,89 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
   });
 });
 
+
+// ── AT-5: audio over the response cap is stored and named, not sent ──────────
+
+describe("AT-5: audio over the response cap is stored, and the reply says where (issue #540)", () => {
+  it("signed in: the file is reserved under the caller's own prefix, the reply carries audioKey and a fetch path, the credit is fulfilled", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000); // a 3-minute WAV at 24 kHz
+    const res = await POST(deepenRequest("attempt-5-a"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/json");
+    const body = (await res.json()) as { audioUrl: string; audioKey?: string; mime: string };
+    expect(reserved).toEqual([{ kind: "owned", userId: "u1", mime: "audio/wav" }]);
+    expect(body.audioKey).toBe(`audio/u1/${UUID}.wav`);
+    expect(body.audioUrl).toBe(`/api/deepen/audio?key=${encodeURIComponent(`audio/u1/${UUID}.wav`)}`);
+    expect(body.mime).toBe("audio/wav");
+    expect(stored).toEqual([{ key: `audio/u1/${UUID}.wav`, bytes: 8_600_000, mime: "audio/wav" }]);
+    expect(fulfilCalls).toBe(1);
+    expect(refundCalls).toBe(0);
+    // The script still travels in the headers, as it does for inline audio.
+    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toHaveLength(3);
+  });
+
+  it("a guest: the file gets a guest key and the reply has no audioKey to adopt", async () => {
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000, "audio/mpeg");
+    const res = await POST(deepenRequest("attempt-5-b"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { audioUrl: string; audioKey?: string; mime: string };
+    expect(reserved).toEqual([{ kind: "guest", mime: "audio/mpeg" }]);
+    expect(body.audioKey).toBeUndefined();
+    expect(body.audioUrl).toBe(`/api/deepen/audio?key=${encodeURIComponent(`deepen/${UUID}.mp3`)}`);
+    expect(stored[0]?.key).toBe(`deepen/${UUID}.mp3`);
+    expect(fulfilCalls).toBe(1);
+  });
+
+  it("storage fails: one refund, 502, nothing fulfilled", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000);
+    storeFails = true;
+    const res = await POST(deepenRequest("attempt-5-c"));
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { code: string }).code).toBe("voice_failed");
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+    expect(stored).toEqual([]);
+  });
+});
+
+// ── AT-6: the account's storage ceilings hold before the credit is final ──────
+
+describe("AT-6: a full account is refused before the credit is final", () => {
+  it("413 storage_full with the ceiling's own words, one refund, nothing stored", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000);
+    refusal = "Your account has reached its storage limit for recordings.";
+    const res = await POST(deepenRequest("attempt-6-a"));
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("storage_full");
+    expect(body.error).toBe(refusal);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+    expect(reserved).toEqual([]);
+    expect(stored).toEqual([]);
+  });
+});
+
+// ── AT-7: audio under the cap is sent inline, as before ──────────────────────
+
+describe("AT-7: audio under the response cap is still sent inline", () => {
+  it("the body is the audio, nothing is stored", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(3_000_000);
+    const res = await POST(deepenRequest("attempt-7-a"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("audio/wav");
+    expect((await res.arrayBuffer()).byteLength).toBe(3_000_000);
+    expect(reserved).toEqual([]);
+    expect(stored).toEqual([]);
+    expect(fulfilCalls).toBe(1);
+  });
+});
