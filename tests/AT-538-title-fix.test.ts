@@ -106,7 +106,7 @@ describe("AT-538-4: save() race condition uses attemptId not object identity", (
   it("save() uses attemptId for identity check, not object reference (===)", () => {
     const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
     // Must use attemptId to survive renameRecording creating a new state.made object.
-    expect(src).toContain("state.made?.attemptId === made.attemptId");
+    expect(src).toContain("currentMade.attemptId === made.attemptId");
     // Must NOT use the old object-reference check that breaks on rename.
     expect(src).not.toContain("state.made === made");
   });
@@ -114,7 +114,7 @@ describe("AT-538-4: save() race condition uses attemptId not object identity", (
   it("save() sets savedId inside the attemptId guard so rename-during-save is covered", () => {
     const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
     // The savedId set and the title reconciliation must both be inside the attemptId guard.
-    const guardIdx = src.indexOf("state.made?.attemptId === made.attemptId");
+    const guardIdx = src.indexOf("currentMade.attemptId === made.attemptId");
     const savedIdIdx = src.indexOf('set({ savedId: id })');
     expect(guardIdx).toBeGreaterThan(-1);
     expect(savedIdIdx).toBeGreaterThan(guardIdx);
