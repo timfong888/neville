@@ -116,7 +116,7 @@ describe("N516: PlaybackBar navigation (RT-5b)", () => {
       link.props.onPress();
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/library/m1");
+    expect(mockNavigate).toHaveBeenCalledWith("/library/m1", { withAnchor: true });
     expect(mockPush).not.toHaveBeenCalled();
   });
 });

@@ -135,6 +135,11 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
+  // Every hook sits above the early returns below. A hook after them runs only once the item
+  // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
+  const lines = m?.lines;
+  const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -147,7 +152,6 @@ export default function LibraryDetail() {
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
-  const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
   // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.

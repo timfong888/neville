@@ -135,7 +135,7 @@ export default function Recording() {
   };
   const keep = async () => {
     if (saving) return;
-    if (c.savedId) return stop(), router.navigate(`/library/${c.savedId}`);
+    if (c.savedId) return stop(), router.navigate(`/library/${c.savedId}`, { withAnchor: true });
     setSaving(true);
     try {
       await save();
