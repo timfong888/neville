@@ -90,7 +90,7 @@ export function DeepenPanel({
       setMsg("");
       onDone?.(variation.id);
     } catch {
-      setError("Could not create the variation. Please check your connection and try again.");
+      setError("Could not create the variation. Please try again.");
       setMsg("");
     } finally {
       setLoading(false);

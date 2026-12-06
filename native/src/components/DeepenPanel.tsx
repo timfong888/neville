@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, type ScrollViewInstance, StyleSheet, Text, TextInput, View } from "react-native";
 import type React from "react";
 import {
@@ -41,6 +41,7 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const containerRef = useRef<View>(null);
 
   const submit = async () => {
     if (loading) return;
@@ -85,8 +86,17 @@ export function DeepenPanel({
       const code = supportCode ? ` (${supportCode})` : "";
       setError(`${reason}${code}`);
       setMsg("");
-      // Scroll the parent screen's ScrollView to reveal the error box.
-      setTimeout(() => scrollRef?.current?.scrollToEnd({ animated: true }), 100);
+      // Scroll the parent ScrollView to reveal the error box, using the
+      // container's layout position rather than scrollToEnd (which goes to the
+      // absolute page bottom, not necessarily where the error is).
+      setTimeout(() => {
+        if (!scrollRef?.current || !containerRef.current) return;
+        containerRef.current.measureLayout(
+          scrollRef.current as unknown as React.ElementRef<typeof View>,
+          (_x, y, _w, h) => scrollRef?.current?.scrollTo({ y: y + h, animated: true }),
+          () => scrollRef?.current?.scrollToEnd({ animated: true }),
+        );
+      }, 100);
     } finally {
       setLoading(false);
     }
@@ -97,7 +107,7 @@ export function DeepenPanel({
   }
 
   return (
-    <View style={s.container}>
+    <View ref={containerRef} style={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
       <Text style={ty.muted}>Voice</Text>
