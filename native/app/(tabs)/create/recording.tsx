@@ -264,8 +264,11 @@ export default function Recording() {
             style={[ty.h1, { borderBottomWidth: 1, borderBottomColor: colors.accentText, paddingBottom: 2 }]}
           />
         ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Rename recording" onPress={() => setRenamingTitle(true)}>
-            <Text accessibilityRole="header" style={ty.h1}>{titleDraft || made.title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit title" onPress={() => setRenamingTitle(true)}>
+            <View style={r.titleRow}>
+              <Text accessibilityRole="header" style={[ty.h1, { flex: 1 }]}>{titleDraft || made.title}</Text>
+              <Text style={r.titlePencil} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">✏</Text>
+            </View>
           </Pressable>
         )}
         <Text style={s.line}>{c.voiceName} · {resolveSpeed(c.speedStep).label}</Text>
@@ -447,4 +450,6 @@ const r = StyleSheet.create({
   deleteBtn: { borderWidth: 1, borderColor: colors.warn, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
   deleteBtnTxt: { color: colors.warn, fontSize: 16, fontWeight: "600" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  titlePencil: { color: colors.muted, fontSize: 14, lineHeight: 22 },
 });

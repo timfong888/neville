@@ -261,6 +261,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           model,
           costUsd: priced ? cost : null,
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
+          ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
         if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
