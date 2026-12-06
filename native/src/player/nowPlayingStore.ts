@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { audio } from "../seams/audio";
 import { library } from "../seams/library";
+import { musicPlayer } from "../seams/music";
 import { bellNow, onBellChange } from "./bellStore";
 import { libraryRecordings } from "./copies";
 import { MUSIC_ENABLED } from "./musicStore";
@@ -9,7 +10,7 @@ import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
 
-export const nowPlaying = makeNowPlaying(audio);
+export const nowPlaying = makeNowPlaying(audio, musicPlayer);
 export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());

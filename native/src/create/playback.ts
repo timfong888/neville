@@ -80,7 +80,7 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
       // A loop is the recording and a pause, again and again, so the first line follows the last by the same pause as in the Player.
       const clips = opts.loop ? [uri, await audio.save(createGapName(!!opts.bell), gapClip(!!opts.bell, LOOP_GAP_MS), "audio/wav")] : [uri];
       if (dead) return;
-      session = audio.open(clips, { title: made.title || "Neville", loop: opts.loop, music: opts.music, onState });
+      session = audio.open(clips, { title: made.title || "Neville", loop: opts.loop, onState });
       session.play();
     } catch {
       if (!dead) ev.onError("The recording could not be played.");
