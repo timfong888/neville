@@ -247,7 +247,7 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
   const paywallOn = PAYWALL_ENABLED && credits?.paywallEnabled;
   const balance = paywallOn && credits && !credits.unlimited ? credits.balance : null;
   const madeCount = credits?.madeCount ?? 0;
-  const planLabel = balance === null ? "Free" : (credits!.unlimited ? "Unlimited" : `${balance} recording${balance !== 1 ? "s" : ""} left`);
+  const planLabel = credits?.unlimited ? "Unlimited" : (balance !== null ? `${balance} recording${balance !== 1 ? "s" : ""} left` : "Free");
 
   return (
     <>

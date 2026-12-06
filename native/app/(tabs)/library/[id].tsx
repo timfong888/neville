@@ -492,14 +492,20 @@ export default function LibraryDetail() {
 
         {/* Deepen (AT-1) — gate on paywall when credits = 0 or unknown */}
         {PAYWALL_ENABLED && (credits === null || needsRecordingFirst(credits)) ? (
-          <Button label="Deepen" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
+          <>
+            {credits === null ? <Text style={type.muted}>Checking recordings…</Text> : null}
+            <Button label="Deepen" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
+          </>
         ) : (
           <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
         )}
 
-
-        {/* Edit script button — full script lives on edit screen only (AT-6) */}
-        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
+        {/* Edit script — gated same as Deepen: zero-recording users cannot edit (AT-6) */}
+        {PAYWALL_ENABLED && (credits === null || needsRecordingFirst(credits)) ? (
+          <Button label="Edit script" disabled onPress={() => setPaywallOpen(true)} />
+        ) : (
+          <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
+        )}
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 

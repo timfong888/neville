@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
-import { createAccess, createButtonProps, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
+import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../../src/accountStore";
 import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
 import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
@@ -70,9 +70,10 @@ export default function Wish() {
     setTimeout(() => setGateCopyLabel("Copy"), 2000);
   };
   const go = () => {
-    // Never proceed while the entitlement is unknown: credits=null means the balance
-    // hasn't loaded yet. The button is disabled in this state; this guard is defense-in-depth.
-    if (PAYWALL_ENABLED && credits === null) return;
+    // Never proceed while credits are still loading for a signed-in user.
+    // Signed-out users bypass this — their 401 from /api/credits leaves credits null but the
+    // gate/sign-in flow must remain reachable. The button is also disabled in this state.
+    if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED)) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
     if (PAYWALL_ENABLED && needsRecordingFirst(credits)) {
       setPreflightPaywall(true);
@@ -119,7 +120,7 @@ export default function Wish() {
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, checking || (PAYWALL_ENABLED && credits === null), c.making)} onPress={go} />
+            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED), c.making)} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }

@@ -120,10 +120,17 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** How many recordings this account has made: the count of spend rows in the ledger. */
+/** How many recordings this account has made: spend rows that were never refunded. */
 export async function countMade(db: Db, userId: string): Promise<number> {
   const { rows } = await db.query(
-    `select count(*)::int as n from credit_ledger where user_id = $1 and reason = 'spend'`,
+    `select count(*)::int as n
+     from credit_ledger l
+     where l.user_id = $1
+       and l.reason = 'spend'
+       and not exists (
+         select 1 from credit_ledger r
+         where r.source_id = 'refund:' || l.id::text
+       )`,
     [userId],
   );
   return Number(rows[0].n);
