@@ -419,7 +419,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
+            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
           </View>
         ) : null}
 

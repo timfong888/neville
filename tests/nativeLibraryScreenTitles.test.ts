@@ -71,9 +71,10 @@ describe("#533 / #589: library detail screen shows next-item title from the play
     expect(libraryDetail).not.toContain("idAtClipIndex");
   });
 
-  it("Next: row is hidden when nextAt has no title (last item or not in playlist)", () => {
-    // Guard: `nextAt?.title ? ... : null` — falsy when no next item or nothing playing.
-    expect(/nextAt\?\.title\s*\?/.test(libraryDetail)).toBe(true);
+  it("Next: row is hidden when hasNextItem is false (last item, single-item loop, or not in playlist)", () => {
+    // Guard: `hasNextItem && nextAt?.title` — both must be truthy to show the label.
+    // This ensures the queue strip and the Next button always agree.
+    expect(/hasNextItem && nextAt\?\.title/.test(libraryDetail)).toBe(true);
   });
 
   it("hasNextItem requires np.total > 1 for loop playlists — prevents one-item loop showing Next (P3 fix)", () => {
