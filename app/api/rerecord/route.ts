@@ -213,6 +213,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(vetLine !== null ? { vetLine } : {}),
       });
     }
+    alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
   // Checked again so the switch also stops a request already under way.

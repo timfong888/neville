@@ -159,6 +159,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!scriptResult.ok) {
     await charged.refund();
     await slot?.release();
+    if (scriptResult.reason !== "withheld") {
+      alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id });
+    }
     const code = scriptResult.reason === "withheld" ? "not_recordable" : "writer_error";
     return reply(attemptId, 422, { code, error: "Could not write a script for this variation." });
   }
@@ -169,11 +172,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   if (state.timedOut) {
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
   if (voiceMs === null) {
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
   }
 

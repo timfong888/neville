@@ -291,6 +291,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
 
     if (!speech?.ok) {
+      log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: usedId, status: speech?.status, message: speech?.message });
+      alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
       return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
