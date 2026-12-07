@@ -34,8 +34,8 @@ export type Charged = {
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
-/** Step 2, after the guards let the request through and before any paid call: reserve one recording or refuse.
- *  A repeated attempt ID is refused here, before the route can run its paid work a second time. */
+/** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402.
+ *  When `attemptId` is provided, a retry with the same id returns the original charged state without charging again. */
 export async function charge(who: Who, action: Action, attemptId?: string): Promise<Charged | { response: Response }> {
   if (!who.enabled || !who.user) return nothing; // paywall off, or signed out where sign-in is not required
   const user = who.user;
@@ -43,10 +43,7 @@ export async function charge(who: Who, action: Action, attemptId?: string): Prom
   if (c.cost <= 0) return nothing; // a free action
   try {
     if (isUnlimited(user)) {
-      const created = await logTesterSpend(getPool() as unknown as Db, user.id, c, attemptId);
-      if (!created) {
-        return { response: NextResponse.json({ code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again." }, { status: 409 }) };
-      }
+      await logTesterSpend(getPool() as unknown as Db, user.id, c);
       return { left: "unlimited", refund: async () => true, fulfil: async () => undefined };
     }
     const out = await withTx(async (db) => {
@@ -55,10 +52,10 @@ export async function charge(who: Who, action: Action, attemptId?: string): Prom
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return spendCredit(db, user.id, c, attemptId);
     });
-    if (out.duplicate) {
+    if (out.inProgress) {
       return {
         response: NextResponse.json(
-          { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again.", balance: out.balance },
+          { code: "attempt_in_progress", error: "This recording is already being created. Please wait." },
           { status: 409 },
         ),
       };

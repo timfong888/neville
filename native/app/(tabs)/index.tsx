@@ -14,6 +14,7 @@ import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode 
 import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
+import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
 import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
 
@@ -21,7 +22,6 @@ export { selectHeroItem };
 
 const sessionStore = makeSessionStore(kv);
 
-const FADE_MS = 600;
 
 export default function HomeScreen() {
   const { colors: tc, scheme } = useTheme();
@@ -179,9 +179,9 @@ export default function HomeScreen() {
             )}
           </View>
 
-          {/* Neville quote — fades in and out */}
+          {/* Neville quote — fades in and out, fixed 3-line height */}
           <Animated.View style={[s.quoteWrap, { opacity: fadeAnim }]}>
-            <Text style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]}>
+            <Text style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]} numberOfLines={3} ellipsizeMode="tail">
               &ldquo;{quote.text}&rdquo;
             </Text>
           </Animated.View>
@@ -238,8 +238,8 @@ const s = StyleSheet.create({
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
   playBtnDisabled: { opacity: 0.4 },
   playGlyph: { fontSize: 22 },
-  quoteWrap: { paddingVertical: space.md, alignItems: "center" },
-  quoteText: { fontSize: 15, lineHeight: 22, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
+  quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
+  quoteText: { fontSize: 15, lineHeight: QUOTE_LINE_HEIGHT, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
   section: { gap: space.sm },
   sectionLabel: { fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
   recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1 },

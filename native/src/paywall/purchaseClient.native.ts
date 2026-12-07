@@ -26,7 +26,7 @@ export const purchaseClient: PurchaseClient = {
   platform: "ios",
   async purchase(productId: string): Promise<PurchaseResult> {
     await requireSignedInCustomer();
-    const products = await Purchases.getProducts([productId]);
+    const products = await Purchases.getProducts([productId], Purchases.PRODUCT_CATEGORY.NON_SUBSCRIPTION);
     if (products.length === 0) {
       throw new Error(`"${productId}" is not available. Check App Store Connect configuration.`);
     }
