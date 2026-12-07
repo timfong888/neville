@@ -73,6 +73,7 @@ export default function LibraryDetail() {
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [creditsError, setCreditsError] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
@@ -91,7 +92,7 @@ export default function LibraryDetail() {
 
   useFocusEffect(
     useCallback(() => {
-      if (PAYWALL_ENABLED) void refreshCredits().catch(() => undefined);
+      if (PAYWALL_ENABLED) void refreshCredits().catch(() => setCreditsError(true));
     }, []),
   );
 
@@ -264,7 +265,7 @@ export default function LibraryDetail() {
 
   const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
   const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
-  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your recording was returned.` : rrState.failReason;
+  const failMessage = rrState.failReason ?? "";
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
@@ -426,10 +427,10 @@ export default function LibraryDetail() {
         ) : null}
 
         {/* Deepen — above Playback, gated for signed-in users with paywall (issue 540, SAT-577) */}
-        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || (signedIn && needsRecordingFirst(credits))) ? (
+        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) || (signedIn && needsRecordingFirst(credits))) ? (
           <>
-            {createDisabledWhileCreditsLoading(credits, signedIn, true) ? <Text style={type.muted}>Checking recordings…</Text> : null}
-            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
+            {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
+            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
           </>
         ) : (
           <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
@@ -499,12 +500,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Edit script — gated same as Deepen: zero-recording users cannot edit (AT-6) */}
-        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || (signedIn && needsRecordingFirst(credits))) ? (
-          <Button label="Edit script" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
-        ) : (
-          <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
-        )}
+        {/* Edit script — local operation, never gated by recording balance */}
+        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 

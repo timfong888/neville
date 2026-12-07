@@ -7,7 +7,7 @@ import "../src/player/musicStore"; // The music player follows the stored choice
 import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
 import { useAccountView } from "../src/accountStore";
-import { clearCredits } from "../src/creditsStore";
+import { clearCredits, refreshCredits } from "../src/creditsStore";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
@@ -49,6 +49,7 @@ function ThemedStack() {
     if (prevUserIdRef.current !== userId) {
       prevUserIdRef.current = userId;
       clearCredits();
+      if (userId) refreshCredits().catch(() => {});
     }
   }, [checked, userId]);
 

@@ -53,4 +53,12 @@ describe("AT-577-5: no 'credit' in user-facing strings", () => {
   it("AT-5: library/[id].tsx user-visible strings say 'recording' not 'credit'", () => {
     expect(userFacingCredit(path.join(root, "native/app/(tabs)/library/[id].tsx"))).toEqual([]);
   });
+
+  it("AT-6: lib/server/paywall.ts user-visible strings say 'recording balance was restored' not 'credit'", () => {
+    expect(userFacingCredit(path.join(root, "lib/server/paywall.ts"))).toEqual([]);
+  });
+
+  it("AT-7: GeneratingScreen.tsx user-visible strings say 'recording balance was restored' not 'credit'", () => {
+    expect(userFacingCredit(path.join(root, "native/src/create/GeneratingScreen.tsx"))).toEqual([]);
+  });
 });

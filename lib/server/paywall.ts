@@ -113,7 +113,7 @@ export type PaidState = { charged?: Charged; charging?: boolean; timedOut?: bool
  */
 export function timeoutResponse(creditReturned?: boolean): Response {
   const error =
-    creditReturned === true ? "The recording took too long. Your credit was returned." : "The recording took too long. Try again.";
+    creditReturned === true ? "The recording took too long. Your recording balance was restored." : "The recording took too long. Try again.";
   return NextResponse.json({ code: "timeout", error, ...(creditReturned === undefined ? {} : { creditReturned }) }, { status: 504 });
 }
 

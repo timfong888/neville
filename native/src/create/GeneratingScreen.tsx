@@ -94,7 +94,7 @@ export function GeneratingScreen({
         {failed && errorMsg ? (
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
-            {creditReturned ? <Text style={s.creditNote}>Your credit has been returned.</Text> : null}
+            {creditReturned ? <Text style={s.creditNote}>Your recording balance was restored.</Text> : null}
             {supportCode ? (
               <Text style={s.supportCode} accessibilityLabel={`Support code: ${supportCode}`}>
                 Code: {supportCode}

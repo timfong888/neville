@@ -60,7 +60,7 @@ export default function Wish() {
       void load();
       void loadProfileName();
       refreshAccount().catch(() => undefined);
-      if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
+      if (PAYWALL_ENABLED) refreshCredits().catch(() => setCreditsError(true));
     }, []),
   );
 
@@ -73,7 +73,7 @@ export default function Wish() {
     // Never proceed while credits are still loading for a signed-in user.
     // Signed-out users bypass this — their 401 from /api/credits leaves credits null but the
     // gate/sign-in flow must remain reachable. The button is also disabled in this state.
-    if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED)) return;
+    if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError)) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
     // Guard with signedIn: a signed-out user may have stale credits from the previous session;
     // they should reach the sign-in flow, not the purchase sheet.
@@ -122,7 +122,7 @@ export default function Wish() {
             ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED), c.making)} onPress={go} />
+            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making)} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }

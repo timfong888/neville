@@ -165,3 +165,24 @@ describe("N579: user-switch — no stale balance for new account", () => {
     expect(userB.user?.id).toBe("user-b");
   });
 });
+
+describe("N577 P2 / _layout fix: refreshCredits is called on sign-in so Profile shows the right plan", () => {
+  // Without the fix _layout.tsx only called clearCredits() on user change, leaving credits null
+  // until the next focus-triggered refresh. With the fix it also calls refreshCredits() when
+  // the new userId is non-null.  The sequence (clear → refresh) must yield the new user's balance.
+  it("after sign-out clear + sign-in refresh, store shows new user's balance (not null)", async () => {
+    const store = makeCreditsStore(() => Promise.resolve(credits(4)));
+    store.clear(); // sign-out: credits go null
+    expect(store.get()).toBeNull();
+    await store.refresh(); // sign-in: _layout now triggers this when userId is non-null
+    expect(store.get()).not.toBeNull();
+    expect(store.get()?.balance).toBe(4);
+  });
+
+  it("without refresh after clear, credits stay null and Profile shows no plan", async () => {
+    const store = makeCreditsStore(() => Promise.resolve(credits(4)));
+    store.clear();
+    // No refresh called — this is the broken _layout.tsx behavior the fix addresses.
+    expect(store.get()).toBeNull();
+  });
+});

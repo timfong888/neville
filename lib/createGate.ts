@@ -72,12 +72,15 @@ export function nameHintInfo(firstName: string): NameHint {
  * True when Create should be disabled while credits are still loading.
  * Only applies to signed-in users with paywall on: signed-out users go through the gate/sign-in
  * flow and must not be locked out by a credits-null state (their /api/credits returns 401).
+ * When `fetchFailed` is true the fetch errored (503, network); fall through to server enforcement
+ * rather than leaving the button permanently disabled with no way out.
  */
 export const createDisabledWhileCreditsLoading = (
   credits: CreditsResponse | null,
   signedIn: boolean,
   paywallEnabled: boolean,
-): boolean => paywallEnabled && credits === null && signedIn;
+  fetchFailed?: boolean,
+): boolean => paywallEnabled && credits === null && signedIn && !fetchFailed;
 
 /** Visible state for the Create button: label and disabled flag derived from form + session. */
 export type CreateButtonProps = { label: string; disabled: boolean };
