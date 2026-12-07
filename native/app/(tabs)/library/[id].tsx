@@ -42,6 +42,7 @@ import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } 
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
@@ -74,6 +75,7 @@ export default function LibraryDetail() {
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [creditsError, setCreditsError] = useState(false);
+  const [deepenHasPending, setDeepenHasPending] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
@@ -265,13 +267,7 @@ export default function LibraryDetail() {
 
   const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
   const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
-  const failMessage = (() => {
-    const base = rrState.failReason ?? "";
-    if (rrState.creditReturned && !base.includes("recording balance was restored")) {
-      return base ? `${base} Your recording balance was restored.` : "Your recording balance was restored.";
-    }
-    return base;
-  })();
+  const failMessage = computeFailMessage(rrState.failReason, rrState.creditReturned);
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
@@ -432,14 +428,14 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
-        {/* Deepen — above Playback, gated for signed-in users with paywall (issue 540, SAT-577) */}
-        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) || (signedIn && needsRecordingFirst(credits))) ? (
+        {/* Deepen — gated for signed-in users with paywall; kept mounted when pending paid result (issue 540, SAT-577) */}
+        {PAYWALL_ENABLED && !deepenHasPending && (createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) || (signedIn && needsRecordingFirst(credits))) ? (
           <>
             {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
             <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
           </>
         ) : (
-          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenHasPending} />
         )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
@@ -506,8 +502,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Edit script — local operation, never gated by recording balance */}
-        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
+        {/* Edit script — gated for free users with zero balance; no gate when credits failed to load (issue 577) */}
+        <Button label="Edit script" onPress={PAYWALL_ENABLED && signedIn && credits !== null && needsRecordingFirst(credits) ? () => setPaywallOpen(true) : startEdit} disabled={isRecording} />
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 

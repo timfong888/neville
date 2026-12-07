@@ -44,6 +44,14 @@ export const INITIAL_STATE: RerecordState = {
   creditReturned: false,
 };
 
+export function computeFailMessage(failReason: string | null, creditReturned: boolean): string {
+  const base = failReason ?? "";
+  if (creditReturned && !base.includes("recording balance was restored")) {
+    return base ? `${base} Your recording balance was restored.` : "Your recording balance was restored.";
+  }
+  return base;
+}
+
 export function savedNotRecorded(): RerecordState {
   return { status: "saved_not_recorded", balance: null, failReason: null, creditReturned: false };
 }

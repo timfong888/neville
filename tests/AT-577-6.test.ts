@@ -1,12 +1,12 @@
-// AT-577-6: Edit script is never gated by recording balance.
-// Editing a saved script is a local operation (no API call, no recording consumed),
-// so it must remain available at zero balance.
+// AT-577-6: Edit script is gated for free users with zero balance (paywall enabled).
 //
-// Without the fix, library/[id].tsx wrapped "Edit script" in the same
-// createDisabledWhileCreditsLoading / needsRecordingFirst gate as Deepen.
-// With the fix, the button is always enabled (unless actively recording).
+// Issue 577: "No Create, Deepen or edit-script for free users."
+// Gate condition: PAYWALL_ENABLED && signedIn && credits !== null && needsRecordingFirst(credits)
+// When gated: Edit script opens the upgrade sheet (setPaywallOpen) instead of the editor.
+// When credits is null (failed fetch): no gate — editing remains available.
+// Unlimited users: needsRecordingFirst=false → no gate.
 //
-// Tests here use the pure gate functions to confirm the invariant at the logic layer.
+// Tests here use the pure gate functions to verify the invariant at the logic layer.
 import { describe, it, expect } from "vitest";
 import { needsRecordingFirst } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading } from "@/lib/createGate";
@@ -20,26 +20,31 @@ const base = (): CreditsResponse => ({
   packs: [],
 });
 
-describe("AT-577-6: Edit script is not gated by recording balance", () => {
-  it("AT-1: zero-balance user has needsRecordingFirst=true for recording, but Edit must bypass this gate", () => {
-    // This confirms the gate WOULD block if applied — which is exactly why Edit must not use it.
+describe("AT-577-6: Edit script gate for zero-balance free users", () => {
+  it("AT-1: zero-balance free user has needsRecordingFirst=true → Edit script gate fires", () => {
+    // Gate condition uses needsRecordingFirst; true here means Edit script opens upgrade sheet
     expect(needsRecordingFirst({ ...base(), balance: 0 })).toBe(true);
   });
 
-  it("AT-2: loading credits does not block Edit (gate only applies to recording actions)", () => {
-    // createDisabledWhileCreditsLoading returns true while credits are null — but this must
-    // NOT apply to Edit script, since editing is local.  The fix removes the Edit gate entirely.
-    expect(createDisabledWhileCreditsLoading(null, true, true)).toBe(true); // would block recording
-    // Edit script is now unconditional (only isRecording disables it), verified by the absence
-    // of this gate in library/[id].tsx after the fix.
+  it("AT-2: null credits (failed fetch) → gate condition short-circuits (credits !== null is false)", () => {
+    // Gate: PAYWALL_ENABLED && signedIn && credits !== null && needsRecordingFirst(credits)
+    // credits === null → third condition false → no gate, editing proceeds normally
+    const gateCondition = (credits: CreditsResponse | null) =>
+      credits !== null && needsRecordingFirst(credits);
+    expect(gateCondition(null)).toBe(false);
   });
 
-  it("AT-3: a failed credits fetch does not block Edit", () => {
-    // fetchFailed path: even if the fetch errored, Edit must remain available.
-    expect(createDisabledWhileCreditsLoading(null, true, true, true)).toBe(false);
-  });
-
-  it("AT-4: unlimited user always has access to recording actions (edit is never restricted)", () => {
+  it("AT-3: unlimited user has needsRecordingFirst=false → Edit script not gated", () => {
     expect(needsRecordingFirst({ ...base(), balance: 0, unlimited: true })).toBe(false);
+  });
+
+  it("AT-4: user with recordings left has needsRecordingFirst=false → Edit script not gated", () => {
+    expect(needsRecordingFirst({ ...base(), balance: 1 })).toBe(false);
+  });
+
+  it("AT-5: failed credits fetch (fetchFailed=true) does not lock credits-loading gate", () => {
+    // createDisabledWhileCreditsLoading with fetchFailed=true returns false
+    // so a failed fetch also does not trigger the Edit script gate
+    expect(createDisabledWhileCreditsLoading(null, true, true, true)).toBe(false);
   });
 });

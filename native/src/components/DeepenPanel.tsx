@@ -29,12 +29,15 @@ export function DeepenPanel({
   disabled = false,
   scrollRef,
   onDone,
+  onPendingChange,
 }: {
   m: Manifestation;
   disabled?: boolean;
   /** Ref to the parent screen's ScrollView; used to scroll the error into view. */
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onDone?: (id: string) => void;
+  /** Called when pending paid result state changes; parent uses this to keep the panel mounted. */
+  onPendingChange?: (hasPending: boolean) => void;
 }) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
@@ -49,6 +52,8 @@ export function DeepenPanel({
   // If the API call succeeds but library.save fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Uint8Array; mime: string } | null>(null);
+
+  useEffect(() => { onPendingChange?.(pendingState); }, [pendingState, onPendingChange]);
 
   useEffect(() => {
     if (!error || !scrollRef?.current || !errorBoxRef.current) return;

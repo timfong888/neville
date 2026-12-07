@@ -88,7 +88,7 @@ export default function Wish() {
   const retry = () => {
     clearPaywallError();
     setCreditsError(false);
-    if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
+    if (PAYWALL_ENABLED) fetchCredits().catch(() => setCreditsError(true));
     go();
   };
 

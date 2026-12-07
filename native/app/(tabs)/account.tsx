@@ -256,6 +256,8 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
         <Text accessibilityRole="header" style={s.h2}>Plan: {planLabel}</Text>
         {balance !== null ? (
           <EntitlementRow label="Recordings left" value={String(balance)} />
+        ) : credits?.unlimited ? (
+          <EntitlementRow label="Recordings" value="Unlimited" />
         ) : (
           <EntitlementRow label="Recordings" value={`${CREDITS.freeCredits} included`} />
         )}

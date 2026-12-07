@@ -195,7 +195,7 @@ async function generate(variant: number): Promise<void> {
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
       const why = isAbort
-        ? "This is taking too long. A credit may already have been used. Check your balance, then try again."
+        ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
         : !(e instanceof ApiError) ? "The recording could not be made just now."
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
