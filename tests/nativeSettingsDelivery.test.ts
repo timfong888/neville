@@ -58,10 +58,30 @@ describe("Settings and Create share nv_speed_step / nv_cadence_step (#606)", () 
       expect(kv.data[SETTINGS_KEYS.speedStep]).toBe(wantSpeed);
       expect(kv.data[SETTINGS_KEYS.cadenceStep]).toBe(wantCadence);
       expect(kv.data[SETTINGS_KEYS.pace]).toBeUndefined();
-      // Second read does not re-migrate (nv_speed_step is now set).
+      // Second read does not re-migrate (both new keys are now set).
       kv.data[SETTINGS_KEYS.pace] = "brisk"; // simulate stale write
       const second = await store.read();
       expect(second.speedStep).toBe(wantSpeed); // unchanged
     }
+  });
+
+  it("migrates cadence even when speed is already set (mixed state)", async () => {
+    // User set nv_speed_step manually in Create but still has legacy nv_pace; cadence was never set.
+    const kv = memory({ [SETTINGS_KEYS.pace]: "very-slow", [SETTINGS_KEYS.speedStep]: "faster" });
+    const store = makeSettingsStore(kv);
+    const result = await store.read();
+    expect(result.speedStep).toBe("faster");  // existing speed preserved
+    expect(result.cadenceStep).toBe("long");  // migrated from very-slow
+    expect(kv.data[SETTINGS_KEYS.pace]).toBeUndefined();
+  });
+
+  it("does not overwrite a cadence the user already set when migrating speed", async () => {
+    // User picked "short" in Create, still has legacy nv_pace but speed was never set.
+    const kv = memory({ [SETTINGS_KEYS.pace]: "very-slow", [SETTINGS_KEYS.cadenceStep]: "short" });
+    const store = makeSettingsStore(kv);
+    const result = await store.read();
+    expect(result.speedStep).toBe("slower");  // migrated from very-slow
+    expect(result.cadenceStep).toBe("short"); // existing cadence preserved
+    expect(kv.data[SETTINGS_KEYS.pace]).toBeUndefined();
   });
 });

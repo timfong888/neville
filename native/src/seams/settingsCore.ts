@@ -1,7 +1,7 @@
 // The chosen voice, pace and tone. Framework-free, so the repo's unit tests can run it.
 // Voice id is stored and returned as-is; the server validates it on every request.
-import { resolvePace, resolveTone, type PaceId, type ToneId } from "@/lib/delivery";
-import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { resolveTone, type PaceId, type ToneId } from "@/lib/delivery";
+import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, speedStepToPaceId, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { FALLBACK_VOICE_ID } from "./voiceConstants";
 import type { KV } from "./kv.types";
 
@@ -42,21 +42,27 @@ export function makeSettingsStore(kv: KV) {
         kv.get(SETTINGS_KEYS.appearance),
       ]);
       // Migrate once: old nv_pace → nv_speed_step + nv_cadence_step (issue #606).
+      // Each replacement key is migrated independently so a user who already set one
+      // keeps their value; nv_pace is cleared once both replacements are present.
       let effectiveSp = sp;
       let effectiveCa = ca;
-      if (sp === null && p !== null) {
+      if (p !== null && (sp === null || ca === null)) {
         const m = paceMigration(p);
-        effectiveSp = m.speedStep;
-        effectiveCa = m.cadenceStep;
-        await Promise.all([
-          kv.set(SETTINGS_KEYS.speedStep, m.speedStep),
-          kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep),
-          kv.remove(SETTINGS_KEYS.pace),
-        ]);
+        const toWrite: Promise<boolean>[] = [];
+        if (sp === null) {
+          effectiveSp = m.speedStep;
+          toWrite.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
+        }
+        if (ca === null) {
+          effectiveCa = m.cadenceStep;
+          toWrite.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
+        }
+        toWrite.push(kv.remove(SETTINGS_KEYS.pace));
+        await Promise.all(toWrite);
       }
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,
-        pace: resolvePace(p).id,
+        pace: speedStepToPaceId(resolveSpeed(effectiveSp).id),
         tone: resolveTone(t).id,
         speedStep: resolveSpeed(effectiveSp).id,
         cadenceStep: resolveCadence(effectiveCa).id,

@@ -52,3 +52,8 @@ export function resolveCadence(id: unknown): CadenceOption {
 export function voiceOptionLabel(voiceName: string, speed: SpeedStep, cadence: CadenceStep): string {
   return `${voiceName} · ${resolveSpeed(speed).label} · ${resolveCadence(cadence).label}`;
 }
+
+/** Maps a speed step to the nearest pace id used for Gemini style instructions. */
+export function speedStepToPaceId(step: SpeedStep): import("@/lib/delivery").PaceId {
+  return step === "faster" ? "brisk" : "slow";
+}
