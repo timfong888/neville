@@ -225,7 +225,7 @@ describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try
 
     await create_(root);
     const t = text(root);
-    expect(t).toContain("We received your earlier request, but its recording did not arrive");
+    expect(t).toContain("We already received this request, but could not confirm it finished");
     expect(button(root, "Try again")).toBeUndefined();
     expect(button(root, "Try again anyway")).toBeDefined();
 
@@ -249,8 +249,9 @@ describe("P1-web copy: 409 attempt_already_used shows the correct recovery text"
     const { store } = fakeStore("account");
     const { root } = await render(store);
     await create_(root);
-    expect(text(root)).toContain("We received your earlier request, but its recording did not arrive");
+    expect(text(root)).toContain("We already received this request, but could not confirm it finished");
     expect(text(root)).not.toContain("already be in your library");
+    expect(text(root)).not.toContain("did not arrive");
   });
 });
 

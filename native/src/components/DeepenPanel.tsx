@@ -143,7 +143,7 @@ export function DeepenPanel({
         const isAlreadyUsed = e instanceof ApiError && e.data?.code === "attempt_already_used";
         if (isAlreadyUsed) {
           setDupeUsed(true);
-          setError("We received your earlier request, but its recording did not arrive. Trying again uses a new recording.");
+          setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
         } else {
           // Server returned an error — the charge was refunded. Mint a fresh attempt ID
           // on the next user-started action so the dedup guard doesn't reject the retry.

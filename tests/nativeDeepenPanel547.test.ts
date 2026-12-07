@@ -298,7 +298,7 @@ describe("P1-native: 409 attempt_already_used shows library-check message, not '
       await Promise.resolve();
     });
 
-    expect(JSON.stringify(root.toJSON())).toContain("We received your earlier request, but its recording did not arrive");
+    expect(JSON.stringify(root.toJSON())).toContain("We already received this request, but could not confirm it finished");
     expect(findButtonByLabel(root, "Try again")).toBeUndefined();
     expect(findButtonByLabel(root, "Try again anyway")).toBeDefined();
 
@@ -339,7 +339,8 @@ describe("P1-native copy: 409 attempt_already_used shows the correct recovery te
     });
 
     const json = JSON.stringify(root.toJSON());
-    expect(json).toContain("We received your earlier request, but its recording did not arrive");
+    expect(json).toContain("We already received this request, but could not confirm it finished");
     expect(json).not.toContain("already be in your library");
+    expect(json).not.toContain("did not arrive");
   });
 });
