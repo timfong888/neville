@@ -48,7 +48,7 @@ export function makeSettingsStore(kv: KV) {
       let effectiveCa = ca;
       if (p !== null && (sp === null || ca === null)) {
         const m = paceMigration(p);
-        const toWrite: Promise<boolean>[] = [];
+        const toWrite: Promise<boolean | void>[] = [];
         if (sp === null) {
           effectiveSp = m.speedStep;
           toWrite.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
