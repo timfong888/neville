@@ -24,6 +24,7 @@ describe("iOS IAP product definitions", () => {
   it("matches every product id, type, and price in config/credits.json", () => {
     const definitionsById = new Map(iapProducts.products.map((product) => [product.productId, product]));
 
+    expect(definitionsById.size).toBe(iapProducts.products.length);
     expect([...definitionsById.keys()].sort()).toEqual(Object.keys(credits.products).sort());
 
     for (const [id, creditProduct] of Object.entries(credits.products)) {
