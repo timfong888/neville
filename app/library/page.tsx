@@ -71,7 +71,7 @@ export default function LibraryPage() {
               ▶ Play all {items.length}
             </button>
           )}
-          <ul className="items">
+          <ul className="lib-items">
             {groups.map(({ item: m, variations }) => (
               <>
                 <li key={m.id}>
@@ -96,7 +96,12 @@ export default function LibraryPage() {
                   </div>
                 </li>
                 {variations.map((v) => (
-                  <li key={v.id} style={{ paddingLeft: "60px" }}>
+                  <li key={v.id}>
+                    <div className="item-cover" style={{ background: coverGradient(v.id) }}>
+                      <span style={{ color: "#fff", fontFamily: "var(--serif)", fontWeight: 700, opacity: 0.9 }}>
+                        {coverInitial(v.title)}
+                      </span>
+                    </div>
                     <div className="grow">
                       <Link className="title" href={`/library/${v.id}`} style={{ fontSize: "14px" }}>
                         {v.title}

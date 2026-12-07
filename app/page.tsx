@@ -945,12 +945,23 @@ export default function DemoPage() {
         style={{ "--h1": hue, "--h2": (hue + 60) % 360, "--h3": (hue + 300) % 360 } as React.CSSProperties}
       >
         <div className="player-bg" />
-        <div className="player-script" ref={scriptContainerRef} aria-live="polite">
+        <span
+          aria-live="polite"
+          aria-atomic="true"
+          style={{
+            position: "absolute", width: 1, height: 1,
+            padding: 0, margin: "-1px", overflow: "hidden",
+            clip: "rect(0,0,0,0)", whiteSpace: "nowrap", borderWidth: 0,
+          }}
+        >
+          {idx < lines.length ? lines[idx] : (lines.length > 0 ? CLOSING : "")}
+        </span>
+        <div className="player-script" ref={scriptContainerRef}>
           {lines.map((line, i) => {
             const cls =
+              idx >= lines.length ? "done" :
               i < idx ? "past" :
               i === idx ? "now" :
-              idx >= lines.length ? "done" :
               "coming";
             return (
               <div
