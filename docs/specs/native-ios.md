@@ -96,8 +96,11 @@ domain serves the Expo web build and the old DOM screens are deleted.
 
 ### Phase 3: store (5 or more)
 
-In-app purchase on iOS and Stripe on web, App Store submission (#64), share
-page (#28) with links that open the app, Android.
+In-app purchase through RevenueCat (Stripe is not planned, architecture.md
+correction 11, #444). The iOS purchase is built (#482: `react-native-purchases`
+in `native/src/paywall/purchaseClient.native.ts`, `Purchases.logIn` after sign-in);
+still to do here: RevenueCat Web Billing for the web build, App Store submission
+(#64), share page (#28) with links that open the app, Android.
 
 ## Tracking
 

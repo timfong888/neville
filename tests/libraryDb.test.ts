@@ -9,6 +9,7 @@ import {
   MAX_PENDING_UPLOADS,
   uploadRefusal,
   clearTombstones,
+  isPendingUpload,
   oldestTombstones,
   cleanManifestation,
   type Db,
@@ -120,6 +121,20 @@ describe("recordings waiting for deletion", () => {
     await db.query(`insert into blob_tombstone (key, created_at) values ('stale', now() - interval '11 minutes')`);
     expect(await oldestTombstones(db)).toEqual(["stale"]);
     await clearTombstones(db, ["fresh", "stale"]);
+  });
+
+  it("a key is a pending upload only while reserved and not yet adopted or marked for deletion", async () => {
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(false);
+    await addTombstones(db, ["audio/u-alice/pending.wav"], "upload");
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(true);
+    // Adopted by a row: the save clears the record.
+    await clearTombstones(db, ["audio/u-alice/pending.wav"]);
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(false);
+    // Reserved, then its row was deleted: a deletion, not an upload.
+    await addTombstones(db, ["audio/u-alice/gone.wav"], "upload");
+    await addTombstones(db, ["audio/u-alice/gone.wav"]);
+    expect(await isPendingUpload(db, "audio/u-alice/gone.wav")).toBe(false);
+    await clearTombstones(db, ["audio/u-alice/gone.wav"]);
   });
 
   it("an account deletion that rolls back leaves its rows and records nothing", async () => {

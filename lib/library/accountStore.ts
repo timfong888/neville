@@ -1,6 +1,6 @@
 // The server-backed library for signed-in people. Same interface as the
 // device store, so the library and playlist pages do not know the difference.
-import { type Library, type Manifestation, type Playlist, parseLibrary } from "@/lib/library/model";
+import { type Library, type Manifestation, type Playlist, type StoredAudio, isStoredAudio, parseLibrary } from "@/lib/library/model";
 import { CHANGED, type LibraryStore } from "@/lib/library/store";
 
 async function ok(res: Response): Promise<Response> {
@@ -21,16 +21,18 @@ export class AccountStore implements LibraryStore {
     return parseLibrary(await res.json());
   }
 
-  private async put(m: Manifestation, audio: Blob | null | undefined): Promise<void> {
+  private async put(m: Manifestation, audio: Blob | StoredAudio | null | undefined): Promise<void> {
     const form = new FormData();
     form.set("meta", JSON.stringify(m));
-    if (audio) form.set("audio", audio, "audio");
+    // A recording the server already holds is adopted by key; its bytes never travel again.
+    if (isStoredAudio(audio)) form.set("audioKey", audio.key);
+    else if (audio) form.set("audio", audio, "audio");
     if (audio === null) form.set("removeAudio", "1");
     await ok(await fetch(`/api/library/manifestations/${m.id}`, { method: "PUT", body: form }));
     changed();
   }
 
-  saveManifestation(m: Manifestation, audio?: Blob | null) {
+  saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null) {
     return this.put(m, audio ?? undefined);
   }
 

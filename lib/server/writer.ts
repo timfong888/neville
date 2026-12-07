@@ -261,6 +261,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           model,
           costUsd: priced ? cost : null,
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
+          ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
         if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
@@ -425,7 +426,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+  | { ok: false; reason: string; model?: string; detail?: string };
 
 /**
  * Write a guided-visualization script.
@@ -455,8 +456,11 @@ export async function writeVisualizationScript(opts: {
   const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
   const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
   const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
-  // Raise the max-script-chars ceiling proportionally to the word budget.
-  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  // Character ceiling for cleanLines: 8 chars/word gives enough headroom for
+  // speech text (~5-char words + spaces + punctuation). The old formula
+  // (maxScriptChars * wordBudget / 600) produced 480 chars for 3-min, which
+  // only fits ~80 words — well below the 306-word minimum. All durations failed.
+  const scaledMaxChars = wordBudget * 8;
   const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
   const scaledMinWords = minWords;
 
@@ -469,7 +473,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}) };
   };
 
   try {

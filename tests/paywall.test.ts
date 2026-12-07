@@ -71,8 +71,8 @@ describe("shouldShowPaywall", () => {
 });
 
 describe("isBestValue", () => {
-  it("true for pack10, false for starter", () => {
-    expect(isBestValue({ id: "pack10", credits: 10, price: "$6.99" })).toBe(true);
-    expect(isBestValue({ id: "starter", credits: 3, price: "$2.99" })).toBe(false);
+  it("true for pack5, false for first_recording", () => {
+    expect(isBestValue({ id: "pack5", credits: 5, price: "$9.99" })).toBe(true);
+    expect(isBestValue({ id: "first_recording", credits: 1, price: "$2.99" })).toBe(false);
   });
 });

@@ -324,8 +324,8 @@ describe("writeScript fallback log (#176)", () => {
     plan = {};
     const s = await write(0, "my journey across Japan");
     expect(s).toMatchObject({ source: "model", model: M2 });
-    // chats = M1 timeout + M2 success + 1 name-placement-pass call + 1 title call
-    expect(chats).toBe(4);
+    // chats = M1 timeout + M2 success + 2 name-placement-pass calls (retry; mock returns unchanged lines which fail the ≥35% threshold) + 1 title call
+    expect(chats).toBe(5);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -536,5 +536,34 @@ describe("writeScript withheld term field (issue 215)", () => {
     const s = await write(0, "I want to feel confident, journey across Japan");
     expect(s.source).toBe("model");
     expect(s.term).toBeUndefined();
+  });
+});
+
+// ── writeVisualizationScript failure reason ───────────────────────────────
+
+async function writeViz(modelReply: Reply) {
+  vi.resetModules();
+  asked.length = 0;
+  // Both models return the given status so all retries exhaust.
+  plan = Object.fromEntries([M1, M2].map((m) => [m, [modelReply]]));
+  const { writeVisualizationScript } = await import("@/lib/server/writer");
+  return writeVisualizationScript({
+    key: KEY,
+    want: "my journey across Japan",
+    focus: "I am calm and present",
+    name: NAME,
+    durationMinutes: 5,
+    variant: 0,
+  });
+}
+
+describe("writeVisualizationScript failure reason (P3 fix)", () => {
+  it("reports writer_error (not no_model) when all models return 503", async () => {
+    const result = await writeViz("503");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // Before the fix this was always "no_model"; now it must reflect the real failure.
+    expect(result.reason).toBe("writer_error");
+    expect(result.reason).not.toBe("no_model");
   });
 });

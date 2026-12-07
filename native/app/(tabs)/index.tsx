@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
@@ -13,14 +13,18 @@ import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { space } from "../../src/theme";
-import { hc, hg } from "../../src/homeTokens";
+import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
+import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
 import { selectHeroItem } from "../../src/homeHero";
-
-const sessionStore = makeSessionStore(kv);
+import { useTheme } from "../../src/appearanceContext";
 
 export { selectHeroItem };
 
+const sessionStore = makeSessionStore(kv);
+
+
 export default function HomeScreen() {
+  const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready } = useLibrary();
   const np = useNowPlaying();
@@ -38,8 +42,12 @@ export default function HomeScreen() {
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
 
+  // Neville quote cycling state
+  const [quote, setQuote] = useState(() => QUOTES[Math.floor(Math.random() * QUOTES.length)]);
+  const quoteStateRef = useRef<QuoteState>(emptyQuoteState());
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+
   // Load audio URI + duration for hero so Play is instant on tap.
-  // Also depends on `lib` so web re-fetches after library.web.ts revokes object URLs on CHANGED events.
   useEffect(() => {
     if (!hero?.id) { heroRef.current = null; setHeroReady(false); return; }
     let live = true;
@@ -56,7 +64,7 @@ export default function HomeScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hero?.id, lib]);
 
-  // Read saved session preferences so playback matches the recording screen's settings.
+  // Read saved session preferences.
   useEffect(() => {
     let live = true;
     void sessionStore.readMode().then((mode) => {
@@ -66,6 +74,26 @@ export default function HomeScreen() {
     });
     return () => { live = false; };
   }, []);
+
+  // Neville quote cycling — fade out, swap, fade in.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const cycle = () => {
+      timer = setTimeout(() => {
+        Animated.timing(fadeAnim, { toValue: 0, duration: FADE_MS, useNativeDriver: true }).start(() => {
+          const { quote: next, nextState } = nextQuote(quoteStateRef.current, Math.random);
+          quoteStateRef.current = nextState;
+          setQuote(next);
+          Animated.timing(fadeAnim, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start(() => {
+            cycle();
+          });
+        });
+      }, quote.durationMs + 2000);
+    };
+    cycle();
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quote.durationMs]);
 
   const plan = (() => {
     const v = heroRef.current;
@@ -95,74 +123,83 @@ export default function HomeScreen() {
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
         const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
       },
     });
   };
 
+  // Background gradient layers from named theme tokens
+  const bgBase = tc.bg;
+  const bgTint = tc.bgTint;
+  const heroBg = tc.heroBg;
+
   return (
     <View style={s.root}>
-      {/* gradient layers: deep indigo → night */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: hg.bg0 }]} />
-      <View style={s.indigoLayer} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: bgBase }]} />
+      <View style={[s.tintLayer, { backgroundColor: bgTint }]} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={s.heading}>Neville</Text>
+          <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
 
           {/* Hero card */}
           <View style={s.heroWrap}>
-            {/* moustache watermark */}
             <Image
               source={require("../../assets/icon.png")}
-              style={s.watermark}
+              style={[s.watermark, scheme === "light" && s.watermarkLight]}
               resizeMode="contain"
               accessibilityElementsHidden
               importantForAccessibility="no"
             />
             {!ready ? (
-              <View style={s.heroCard} accessibilityLabel="Loading…">
-                <Text style={s.heroEmpty}>Loading…</Text>
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
+                <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
             ) : hero ? (
-              <View style={s.heroCard} accessibilityLabel={`Hero: ${hero.title}`}>
-                <Text style={s.heroTitle} numberOfLines={2}>{hero.title}</Text>
-                {/* progress bar */}
-                <View style={s.progressTrack} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }}>
-                  <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel={`Hero: ${hero.title}`}>
+                <Text style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]} numberOfLines={2}>{hero.title}</Text>
+                <View style={[s.progressTrack, { backgroundColor: tc.border }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }}>
+                  <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={isHeroPlaying ? "Pause" : "Play"}
-                  style={[s.playBtn, !heroReady && s.playBtnDisabled]}
+                  style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && s.playBtnDisabled]}
                   onPress={handlePlay}
                   disabled={!heroReady && !isHeroPlaying}
                 >
-                  <Text style={s.playGlyph}>{isHeroPlaying ? "⏸" : "▶"}</Text>
+                  <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isHeroPlaying ? "⏸" : "▶"}</Text>
                 </Pressable>
               </View>
             ) : (
-              <View style={s.heroCard} accessibilityLabel="No recordings yet">
-                <Text style={s.heroEmpty}>No recordings yet.</Text>
-                <Text style={s.heroSub}>Create your first manifestation below.</Text>
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
+                <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
+                <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
               </View>
             )}
           </View>
 
+          {/* Neville quote — fades in and out, fixed 3-line height */}
+          <Animated.View style={[s.quoteWrap, { opacity: fadeAnim }]}>
+            <Text style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]} numberOfLines={3} ellipsizeMode="tail">
+              &ldquo;{quote.text}&rdquo;
+            </Text>
+          </Animated.View>
+
           {/* Recent list */}
           {recent.length > 0 && (
             <View style={s.section}>
-              <Text style={s.sectionLabel}>Recent</Text>
+              <Text style={[s.sectionLabel, { color: tc.muted }]}>Recent</Text>
               {recent.map((m) => (
                 <Pressable
                   key={m.id}
-                  style={s.recentRow}
+                  style={[s.recentRow, { borderBottomColor: tc.border }]}
                   accessibilityRole="button"
                   accessibilityLabel={m.title}
                   onPress={() => router.push(`/library/${m.id}`)}
                 >
-                  <View style={s.recentDot} />
-                  <Text style={s.recentTitle} numberOfLines={1}>{m.title}</Text>
+                  <View style={[s.recentDot, { backgroundColor: tc.accent }]} />
+                  <Text style={[s.recentTitle, { color: tc.text }]} numberOfLines={1}>{m.title}</Text>
                 </Pressable>
               ))}
             </View>
@@ -170,12 +207,12 @@ export default function HomeScreen() {
 
           {/* CTA */}
           <Pressable
-            style={s.cta}
+            style={[s.cta, { borderColor: tc.border, backgroundColor: tc.nightRaised }]}
             accessibilityRole="button"
             accessibilityLabel="Create a new manifestation"
             onPress={() => router.push("/create")}
           >
-            <Text style={s.ctaText}>＋ Create a new manifestation</Text>
+            <Text style={[s.ctaText, { color: tc.muted }]}>＋ Create a new manifestation</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
@@ -185,26 +222,29 @@ export default function HomeScreen() {
 
 const s = StyleSheet.create({
   root: { flex: 1 },
-  indigoLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: hg.bg1, opacity: 0.55, height: "55%" },
+  tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
   scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
-  heading: { color: hc.text, fontSize: 26, fontWeight: "700", letterSpacing: 0.5 },
+  heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   heroWrap: { position: "relative", minHeight: 200 },
   watermark: { position: "absolute", width: 220, height: 220, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
-  heroCard: { borderRadius: 16, borderWidth: 1, borderColor: hc.border, backgroundColor: hg.hero0, padding: space.xl, gap: space.md, zIndex: 1 },
-  heroTitle: { color: hc.text, fontSize: 20, fontWeight: "700", lineHeight: 26 },
-  heroEmpty: { color: hc.text, fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
-  heroSub: { color: hc.muted, fontSize: 14, textAlign: "center" },
-  progressTrack: { height: 3, borderRadius: 2, backgroundColor: hc.border, overflow: "hidden" },
-  progressFill: { height: 3, borderRadius: 2, backgroundColor: hc.violet },
-  playBtn: { width: 64, height: 64, borderRadius: 32, backgroundColor: hc.violet, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
+  watermarkLight: { opacity: 0.05 },
+  heroCard: { borderRadius: 16, borderWidth: 1, padding: space.xl, gap: space.md, zIndex: 1 },
+  heroTitle: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
+  heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
+  heroSub: { fontSize: 14, textAlign: "center" },
+  progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
+  progressFill: { height: 3, borderRadius: 2 },
+  playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
   playBtnDisabled: { opacity: 0.4 },
-  playGlyph: { color: hc.text, fontSize: 22 },
+  playGlyph: { fontSize: 22 },
+  quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
+  quoteText: { fontSize: 15, lineHeight: QUOTE_LINE_HEIGHT, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
   section: { gap: space.sm },
-  sectionLabel: { color: hc.muted, fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
-  recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: hc.border },
-  recentDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: hc.violet },
-  recentTitle: { color: hc.text, fontSize: 15, flex: 1 },
-  cta: { borderRadius: 12, borderWidth: 1, borderColor: hc.border, paddingVertical: space.lg, alignItems: "center", backgroundColor: hc.nightRaised },
-  ctaText: { color: hc.muted, fontSize: 15, fontWeight: "600" },
+  sectionLabel: { fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
+  recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1 },
+  recentDot: { width: 6, height: 6, borderRadius: 3 },
+  recentTitle: { fontSize: 15, flex: 1 },
+  cta: { borderRadius: 12, borderWidth: 1, paddingVertical: space.lg, alignItems: "center" },
+  ctaText: { fontSize: 15, fontWeight: "600" },
 });
