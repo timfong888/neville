@@ -169,6 +169,14 @@ export function makeMusicPlayer(engine: MusicEngine) {
       }
 
       if (hasSession) {
+        if (!loaded && !loading) {
+          // A load failure leaves hasSession=true with nothing loaded or loading.
+          // Retry instead of returning without doing anything.
+          pendingFadeSec = fadeSec;
+          shouldPlay = true;
+          sync();
+          return;
+        }
         // Same track already loading or playing → no-op.
         // Was paused → resume.
         if (!shouldPlay) {
