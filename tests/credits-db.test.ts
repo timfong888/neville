@@ -75,7 +75,7 @@ describe("config helpers", () => {
     expect(paywallEnabled({ PAYWALL_ENABLED: " TRUE " })).toBe(true);
   });
   it("keeps the credit cost of each action in config", () => {
-    expect(CREDITS.costs).toEqual({ manifest: 1, rerecord: 1 });
+    expect(CREDITS.costs).toEqual({ manifest: 1, rerecord: 1, deepen: 1 });
   });
   it("offers starter only while it has not been bought", () => {
     expect(availablePacks(false).map((p) => p.id)).toEqual(["starter", "pack10"]);
