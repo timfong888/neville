@@ -96,4 +96,21 @@ describe("Settings and Create share nv_speed_step / nv_cadence_step (#606)", () 
     await store.read();
     expect(data[SETTINGS_KEYS.pace]).toBe("brisk"); // legacy key must survive a failed write
   });
+
+  it("retains nv_pace across two reads when writes are cached but fail durably (like kv.web/kv.native)", async () => {
+    // Simulates real KV: set() caches in memory but returns false (file/storage write failed).
+    // On the second read() the step keys appear non-null from the in-memory cache;
+    // nv_pace must NOT be removed until a write actually succeeds.
+    const durable: Record<string, string> = { [SETTINGS_KEYS.pace]: "brisk" };
+    const cache: Record<string, string> = { ...durable };
+    const cachingFailKv: KV = {
+      get: async (k) => cache[k] ?? null,
+      set: async (k, v) => { cache[k] = v; return false; }, // in-memory only, durable write fails
+      remove: async (k) => { delete cache[k]; delete durable[k]; },
+    };
+    const store = makeSettingsStore(cachingFailKv);
+    await store.read(); // first read: writes cached but fail; nv_pace kept
+    await store.read(); // second read: sees cached step keys — must NOT remove nv_pace
+    expect(durable[SETTINGS_KEYS.pace]).toBe("brisk");
+  });
 });

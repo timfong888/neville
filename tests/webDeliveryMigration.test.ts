@@ -49,18 +49,29 @@ describe("web pace migration (issue #606)", () => {
     expect(store.has(PACE_STORAGE_KEY)).toBe(false);
   });
 
-  it("readPaceChoice derives from speedStep (not stored nv_pace)", () => {
+  it("readPaceChoice derives from speed + cadence steps (not stored nv_pace)", () => {
     store.set(SPEED_STEP_KEY, "faster");
     expect(readPaceChoice()).toBe("brisk");
-    store.set(SPEED_STEP_KEY, "slower");
-    expect(readPaceChoice()).toBe("very-slow");
+    store.set(SPEED_STEP_KEY, "slower"); // natural cadence (default) → slow
+    expect(readPaceChoice()).toBe("slow");
     store.set(SPEED_STEP_KEY, "normal");
     expect(readPaceChoice()).toBe("slow");
   });
 
   it("Sleep-mode steps (slower + long) resolve to very-slow pace", () => {
     store.set(SPEED_STEP_KEY, "slower");
+    store.set(CADENCE_STEP_KEY, "long");
     expect(readSpeedStepChoice()).toBe("slower");
+    expect(readPaceChoice()).toBe("very-slow");
+  });
+
+  it("nv_pace=slow migrates to pace=slow (slower + natural cadence)", () => {
+    store.set(PACE_STORAGE_KEY, "slow");
+    expect(readPaceChoice()).toBe("slow");
+  });
+
+  it("nv_pace=very-slow migrates to pace=very-slow (slower + long cadence)", () => {
+    store.set(PACE_STORAGE_KEY, "very-slow");
     expect(readPaceChoice()).toBe("very-slow");
   });
 
@@ -76,5 +87,23 @@ describe("web pace migration (issue #606)", () => {
     };
     readSpeedStepChoice(); // triggers migration attempt
     expect(store.has(PACE_STORAGE_KEY)).toBe(true); // legacy key must survive a failed write
+  });
+
+  it("retains nv_pace across two reads when writes are cached but fail durably (like kv.web.ts)", () => {
+    // Simulates kv.web.ts: setItem stores in memory (via the cache Map) but throws for
+    // durable persistence. After the first read the step keys are in cache; on the second
+    // read they appear non-null — nv_pace must NOT be removed until a write actually lands.
+    const durable = new Map<string, string>([[PACE_STORAGE_KEY, "brisk"]]);
+    const cache = new Map<string, string>([...durable]);
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => cache.get(k) ?? null,
+        setItem: (k: string, v: string) => { cache.set(k, v); throw new DOMException("QuotaExceededError"); },
+        removeItem: (k: string) => { cache.delete(k); durable.delete(k); },
+      },
+    };
+    readSpeedStepChoice(); // first read: step keys cached but throws → not removed
+    readSpeedStepChoice(); // second read: sees cached step keys — must NOT remove nv_pace
+    expect(durable.has(PACE_STORAGE_KEY)).toBe(true);
   });
 });

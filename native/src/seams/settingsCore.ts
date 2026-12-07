@@ -46,31 +46,29 @@ export function makeSettingsStore(kv: KV) {
       // keeps their value; nv_pace is cleared once both replacements are present.
       let effectiveSp = sp;
       let effectiveCa = ca;
-      if (p !== null) {
-        let canRemovePace = true;
-        if (sp === null || ca === null) {
-          const m = paceMigration(p);
-          const setWrites: Promise<boolean>[] = [];
-          if (sp === null) {
-            effectiveSp = m.speedStep;
-            setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
-          }
-          if (ca === null) {
-            effectiveCa = m.cadenceStep;
-            setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
-          }
-          // Only remove the legacy key once every replacement write succeeded.
-          const writeResults = await Promise.all(setWrites);
-          canRemovePace = writeResults.every(Boolean);
+      // Only migrate and remove nv_pace after THIS call's own writes succeed.
+      // If both step keys appear non-null they may be in-memory from a previous
+      // failed write (kv.web.ts unsaved cache; kv.native.ts cache = next before
+      // file write) — do not treat that as proof of durable storage.
+      if (p !== null && (sp === null || ca === null)) {
+        const m = paceMigration(p);
+        const setWrites: Promise<boolean>[] = [];
+        if (sp === null) {
+          effectiveSp = m.speedStep;
+          setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
         }
-        // Also remove when both step keys were already set (nv_pace is redundant).
-        if (canRemovePace) {
+        if (ca === null) {
+          effectiveCa = m.cadenceStep;
+          setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
+        }
+        const writeResults = await Promise.all(setWrites);
+        if (writeResults.every(Boolean)) {
           await kv.remove(SETTINGS_KEYS.pace);
         }
       }
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,
-        pace: speedStepToPaceId(resolveSpeed(effectiveSp).id),
+        pace: speedStepToPaceId(resolveSpeed(effectiveSp).id, resolveCadence(effectiveCa).id),
         tone: resolveTone(t).id,
         speedStep: resolveSpeed(effectiveSp).id,
         cadenceStep: resolveCadence(effectiveCa).id,

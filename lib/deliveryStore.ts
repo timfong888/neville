@@ -33,8 +33,10 @@ function migratePaceToSteps(): void {
   const writes: boolean[] = [];
   if (read(SPEED_STEP_KEY) === null) writes.push(write(SPEED_STEP_KEY, pace === "brisk" ? "faster" : "slower"));
   if (read(CADENCE_STEP_KEY) === null) writes.push(write(CADENCE_STEP_KEY, pace === "very-slow" ? "long" : DEFAULT_CADENCE_STEP));
-  // Only remove the legacy key once every replacement write succeeded.
-  if (writes.every(Boolean)) {
+  // Only remove the legacy key once THIS call's own writes all succeeded.
+  // An empty writes array means both keys appeared non-null, which may be from
+  // an in-memory cache after a previous failed write — do not treat that as proof.
+  if (writes.length > 0 && writes.every(Boolean)) {
     try { window.localStorage.removeItem(PACE_STORAGE_KEY); } catch {}
   }
 }
@@ -47,8 +49,8 @@ export const readCadenceStepChoice = (): CadenceStep => {
   migratePaceToSteps();
   return resolveCadence(read(CADENCE_STEP_KEY)).id;
 };
-/** Derives pace from speedStep so the server style instruction matches the user's chosen speed. */
-export const readPaceChoice = (): PaceId => speedStepToPaceId(readSpeedStepChoice());
+/** Derives pace from both speed and cadence steps (slower+long → very-slow; else slow or brisk). */
+export const readPaceChoice = (): PaceId => speedStepToPaceId(readSpeedStepChoice(), readCadenceStepChoice());
 export const readToneChoice = (): ToneId => resolveTone(read(TONE_STORAGE_KEY)).id;
 
 /** Each returns false when the device refuses storage (private mode). */

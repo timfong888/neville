@@ -17,7 +17,7 @@ function memory(seed: Record<string, string> = {}, refuse = false): KV & { data:
 
 describe("native settings store", () => {
   it("gives the website's defaults when nothing is stored", async () => {
-    expect(await makeSettingsStore(memory()).read()).toEqual({ voiceId: DEFAULT_VOICE_ID, pace: "very-slow", tone: DEFAULT_TONE_ID, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
+    expect(await makeSettingsStore(memory()).read()).toEqual({ voiceId: DEFAULT_VOICE_ID, pace: "slow", tone: DEFAULT_TONE_ID, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
   });
 
   it("uses the website's storage keys", () => {
@@ -32,7 +32,7 @@ describe("native settings store", () => {
     const voice = ENABLED_VOICES.find((v) => v.generate && v.id !== DEFAULT_VOICE_ID)!;
     // Write speedStep directly (the new UI path) rather than pace.
     expect(await store.write({ voiceId: voice.id, speedStep: "slower", tone: "sleep" })).toBe(true);
-    expect(await store.read()).toEqual({ voiceId: voice.id, pace: "very-slow", tone: "sleep", speedStep: "slower", cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
+    expect(await store.read()).toEqual({ voiceId: voice.id, pace: "slow", tone: "sleep", speedStep: "slower", cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
     expect(kv.data).toEqual({ nv_voice: voice.id, nv_speed_step: "slower", nv_tone: "sleep" });
     off();
     await store.write({ speedStep: "normal" });
@@ -45,7 +45,7 @@ describe("native settings store", () => {
     const sampleOnly = ENABLED_VOICES.find((v) => !v.generate);
     const storedId = sampleOnly?.id ?? "gone";
     const store = makeSettingsStore(memory({ nv_voice: storedId, nv_pace: "warp", nv_tone: "angry" }));
-    expect(await store.read()).toEqual({ voiceId: storedId, pace: "very-slow", tone: DEFAULT_TONE_ID, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
+    expect(await store.read()).toEqual({ voiceId: storedId, pace: "slow", tone: DEFAULT_TONE_ID, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
   });
 
   it("reports a device that refuses storage", async () => {
