@@ -9,31 +9,25 @@ jest.mock("expo-font", () => ({
 jest.mock("@expo-google-fonts/playfair-display", () => ({
   PlayfairDisplay_400Regular_Italic: 1,
 }));
-jest.mock("@expo-google-fonts/lora", () => ({
-  Lora_400Regular: 1,
-}));
-jest.mock("@expo-google-fonts/dm-sans", () => ({
-  DMSans_400Regular: 1,
-}));
+jest.mock("@expo-google-fonts/lora", () => ({ Lora_400Regular: 1 }));
+jest.mock("@expo-google-fonts/dm-sans", () => ({ DMSans_400Regular: 1 }));
 
 import { useFonts } from "expo-font";
 const mockUseFonts = useFonts as jest.Mock;
 
 describe("useBrandFonts", () => {
-  it("returns true when fonts load", () => {
-    mockUseFonts.mockReturnValue([true, null]);
-    expect(useBrandFonts()).toBe(true);
-  });
-
-  it("returns false while fonts are still loading", () => {
-    mockUseFonts.mockReturnValue([false, null]);
-    expect(useBrandFonts()).toBe(false);
-  });
-
-  it("returns true on font error so app never hangs on splash", () => {
-    mockUseFonts.mockReturnValue([false, new Error("network failure")]);
-    expect(useBrandFonts()).toBe(true);
-  });
+  // Data-driven: [description, useFonts return value, expected result]
+  const cases: [string, [boolean, null | Error], boolean][] = [
+    ["returns true when fonts load",                [true, null],                             true],
+    ["returns false while fonts are loading",       [false, null],                            false],
+    ["returns true on error (splash never hangs)",  [false, new Error("network failure")],    true],
+  ];
+  for (const [name, ret, expected] of cases) {
+    it(name, () => {
+      mockUseFonts.mockReturnValue(ret);
+      expect(useBrandFonts()).toBe(expected);
+    });
+  }
 
   it("loads all three premium font families", () => {
     mockUseFonts.mockReturnValue([true, null]);
