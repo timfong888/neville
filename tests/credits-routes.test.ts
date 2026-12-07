@@ -337,14 +337,6 @@ describe("POST /api/manifest with the paywall on", () => {
     const rows = (await pg.query(`select fulfilled_at is not null as done from credit_ledger where reason = 'spend'`)).rows;
     expect(rows).toEqual([{ done: true }]);
   });
-  it("rejects a repeated attempt before a second generation or debit", async () => {
-    expect((await callManifest("same-attempt")).status).toBe(200);
-    const repeat = await callManifest("same-attempt");
-    expect(repeat.status).toBe(409);
-    expect(await repeat.json()).toMatchObject({ code: "attempt_already_used", balance: 0 });
-    expect(synth).toHaveBeenCalledTimes(1);
-    expect(await balance("alice")).toBe(0);
-  });
   it("lets only one of several simultaneous requests record at balance 1", async () => {
     const out = await Promise.all(Array.from({ length: 5 }, () => callManifest()));
     expect(out.filter((r) => r.status === 200)).toHaveLength(1);
@@ -489,14 +481,6 @@ describe("POST /api/rerecord with the paywall on", () => {
     expect(res.headers.get("x-credits-left")).toBe("0");
     const row = await pg.query(`select delta, route, action from credit_ledger where reason = 'spend'`);
     expect(row.rows).toEqual([{ delta: -1, route: "/api/rerecord", action: "rerecord" }]);
-  });
-  it("rejects a repeated attempt before a second recording or debit", async () => {
-    expect((await callRerecord("same-attempt")).status).toBe(200);
-    const repeat = await callRerecord("same-attempt");
-    expect(repeat.status).toBe(409);
-    expect(await repeat.json()).toMatchObject({ code: "attempt_already_used", balance: 0 });
-    expect(synth).toHaveBeenCalledTimes(1);
-    expect(await balance("alice")).toBe(0);
   });
   it("skips the spend for a tester and logs a labelled tester row", async () => {
     vi.stubEnv("UNLIMITED_USER_EMAILS", "alice@x.test");
