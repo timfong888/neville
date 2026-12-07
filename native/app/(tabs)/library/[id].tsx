@@ -3,8 +3,8 @@ import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
-import { createDisabledWhileCreditsLoading, isSignedIn } from "@/lib/createGate";
+import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
@@ -75,7 +75,7 @@ export default function LibraryDetail() {
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [creditsError, setCreditsError] = useState(false);
-  const [deepenHasPending, setDeepenHasPending] = useState(false);
+  const [deepenIsActive, setDeepenIsActive] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
@@ -247,6 +247,9 @@ export default function LibraryDetail() {
   const losesAudio = scriptChanged && m.hasAudio;
 
   const startEdit = () => { setTitle(m.title); setScript(m.lines.join("\n")); setMsg(""); setEditing(true); };
+  const handleEditScript = () => {
+    if (PAYWALL_ENABLED && signedIn && isEditScriptGated(credits)) { setPaywallOpen(true); } else { startEdit(); }
+  };
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
@@ -412,7 +415,7 @@ export default function LibraryDetail() {
                 <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
               </View>
             ) : null}
-            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={startEdit} />}
+            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
           </>
         ) : rrState.status === "no_credits" && noCreditsMessage ? (
           <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
@@ -428,14 +431,14 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
-        {/* Deepen — gated for signed-in users with paywall; kept mounted when pending paid result (issue 540, SAT-577) */}
-        {PAYWALL_ENABLED && !deepenHasPending && (createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) || (signedIn && needsRecordingFirst(credits))) ? (
+        {/* Deepen — gated for signed-in users with paywall; kept mounted while active (busy or pending) (issue 540, SAT-577) */}
+        {shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, deepenIsActive) ? (
           <>
             {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
             <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
           </>
         ) : (
-          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenHasPending} />
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenIsActive} />
         )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
@@ -502,8 +505,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Edit script — gated for free users with zero balance; no gate when credits failed to load (issue 577) */}
-        <Button label="Edit script" onPress={PAYWALL_ENABLED && signedIn && credits !== null && needsRecordingFirst(credits) ? () => setPaywallOpen(true) : startEdit} disabled={isRecording} />
+        {/* Edit script — gated for free users (never purchased); paid users keep local editing (issue 577) */}
+        <Button label="Edit script" onPress={handleEditScript} disabled={isRecording} />
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 

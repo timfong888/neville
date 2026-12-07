@@ -53,8 +53,6 @@ export function DeepenPanel({
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Uint8Array; mime: string } | null>(null);
 
-  useEffect(() => { onPendingChange?.(pendingState); }, [pendingState, onPendingChange]);
-
   useEffect(() => {
     if (!error || !scrollRef?.current || !errorBoxRef.current) return;
     const sv = scrollRef.current;
@@ -75,6 +73,7 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     const attemptId = newAttemptId();
     setLoading(true);
+    onPendingChange?.(true); // report busy immediately — before the first await
     setError("");
 
     // If a previous API call already returned audio but the local save failed,
@@ -86,12 +85,14 @@ export function DeepenPanel({
         await library.save(variation, { bytes: audio, mime });
         pendingRef.current = null;
         setPendingState(false);
+        onPendingChange?.(false);
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
       } catch {
         setError("Could not save the recording. Please try again.");
         setMsg("");
+        // keep pending — onPendingChange stays true so the panel stays mounted
       } finally {
         setLoading(false);
       }
@@ -132,13 +133,16 @@ export function DeepenPanel({
       await library.save(variation, { bytes: audio, mime: r.mime });
       pendingRef.current = null;
       setPendingState(false);
+      onPendingChange?.(false);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
     } catch (e) {
       if (pendingRef.current) {
         setError("Could not save the recording. Please try again.");
+        // keep pending — onPendingChange stays true so the panel stays mounted
       } else {
+        onPendingChange?.(false); // API failed before audio — not pending
         const reason = e instanceof Error ? e.message : "Could not create the variation.";
         const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
         const code = supportCode ? ` (${supportCode})` : "";
@@ -218,7 +222,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { pendingRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; setPendingState(false); onPendingChange?.(false); setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
     </View>
