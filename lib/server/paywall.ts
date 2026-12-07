@@ -6,7 +6,7 @@ import { type Action, CREDITS, costOf, isUnlimited, paywallEnabled } from "@/lib
 import { type SignedIn, accountsEnabled, currentUser } from "@/lib/server/accounts";
 import { ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
-import type { Db } from "@/lib/server/libraryDb";
+import { type Db, isPendingUpload } from "@/lib/server/libraryDb";
 
 export type Who = { enabled: false } | { enabled: true; user: SignedIn | null };
 
@@ -56,8 +56,19 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     if (out.duplicate) {
       if (out.duplicateStatus === "fulfilled") {
         if (out.responseMeta && typeof out.responseMeta.audioUrl === "string") {
-          // Stored audio pointer available (Deepen large-audio path): return it so the client
-          // can adopt the recording without paying again (option B, #616/#617).
+          // Stored audio pointer available (Deepen large-audio path). Verify the blob tombstone
+          // still marks the key as a pending upload — the pointer is stale after the client
+          // adopts the recording (clearTombstones) or the 10-minute sweep expires it.
+          const audioKey = typeof out.responseMeta.audioKey === "string" ? out.responseMeta.audioKey : null;
+          const available = audioKey ? await isPendingUpload(getPool() as unknown as Db, audioKey) : false;
+          if (!available) {
+            return {
+              response: NextResponse.json(
+                { code: "attempt_fulfilled_no_replay", error: "The recording was already delivered but is no longer available for replay.", balance: out.balance },
+                { status: 409 },
+              ),
+            };
+          }
           return {
             response: NextResponse.json(
               { ...out.responseMeta, balance: out.balance },
