@@ -55,11 +55,15 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     });
     if (out.duplicate) {
       if (out.duplicateStatus === "fulfilled") {
-        // The first attempt succeeded and the recording was delivered. Return the stored result
-        // (or a pointer to it) so the client doesn't start a new generation and isn't charged again.
-        const body: Record<string, unknown> = { code: "attempt_fulfilled", balance: out.balance };
-        if (out.responseMeta) Object.assign(body, out.responseMeta);
-        return { response: NextResponse.json(body, { status: 200 }) };
+        // A complete replay requires audio + script headers stored together; until that is
+        // implemented, return a distinct 409 so clients mint a fresh attempt rather than
+        // consuming a broken 200 body. The balance is not debited again either way.
+        return {
+          response: NextResponse.json(
+            { code: "attempt_fulfilled_no_replay", error: "This recording was already delivered. Start a new recording to try again.", balance: out.balance },
+            { status: 409 },
+          ),
+        };
       }
       if (out.duplicateStatus === "refunded") {
         return {
