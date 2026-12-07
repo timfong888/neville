@@ -29,6 +29,7 @@ import { newId } from "@/lib/library/model";
 import { resolveStore } from "@/lib/library/useLibrary";
 import Onboarding from "@/app/components/Onboarding";
 import { WaitingPhrasesWeb } from "@/app/components/WaitingPhrasesWeb";
+import { NevilleQuotesFade } from "@/app/components/NevilleQuotesFade";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
 
 type Stage = "form" | "making" | "player";
@@ -712,6 +713,7 @@ export default function DemoPage() {
           {shared ? "Someone shared this wish with you. Tap Create to hear it. " : ""}
           No sign-up. One tap. A short affirmation written and recorded for you.
         </p>
+        <NevilleQuotesFade />
         <div className="card">
           <label htmlFor="want">What is already yours?</label>
           <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>

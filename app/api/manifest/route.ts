@@ -154,7 +154,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // The last gate before anything is paid for: the guards above are the backstop, this is the account's quota.
   state.charging = true;
-  const charged = await charge(who, "manifest").finally(() => {
+  const charged = await charge(who, "manifest", attemptId).finally(() => {
     state.charging = false;
   });
   if ("response" in charged) {

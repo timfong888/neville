@@ -35,5 +35,5 @@ export function shouldShowPaywall(credits: CreditsResponse | null): boolean {
 
 /** True for the pack the server designates as best value. */
 export function isBestValue(pack: PackInfo): boolean {
-  return pack.id === "pack10";
+  return pack.id === "pack5";
 }

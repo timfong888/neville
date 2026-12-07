@@ -30,12 +30,7 @@ vi.mock("react-native", () => {
   return { View, Text, TextInput, ActivityIndicator, StyleSheet };
 });
 
-vi.mock("@/native/src/theme", () => ({
-  colors: { text: "#fff", accent: "#7c5cbf", card: "#1a1a1a" },
-  radius: { sm: 4 },
-  space: { sm: 8, md: 16 },
-  type: { h2: {}, muted: {}, body: {} },
-}));
+vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
 vi.mock("@/native/src/seams/library", () => ({
   library: { save: vi.fn().mockResolvedValue(undefined) },

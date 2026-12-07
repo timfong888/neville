@@ -42,7 +42,7 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
   it("AT-5: library/_layout registers [id] on a Stack with a header for the back arrow", () => {
     const layout = readFileSync(resolve(root, "native/app/(tabs)/library/_layout.tsx"), "utf8");
     expect(layout).toContain("<Stack");
-    expect(layout).toMatch(/name="\[id\]" options=\{\{ title: "Library" \}\}/);
+    expect(layout).toMatch(/name="\[id\]" options=\{\{ title: "Recording" \}\}/);
   });
 
   // AT-6 ── tab bar does not cover the Stop button (Screen scrolls above the tab bar)

@@ -65,3 +65,17 @@ it("renders all four steps and the 30-60 seconds line", async () => {
   expect(screen.getByText("Saving")).toBeTruthy();
   expect(screen.getByText(/30.60 seconds/)).toBeTruthy();
 });
+
+// 5. Reduce Motion on → glow shows static opacity 0.35, not hidden (P1 fix).
+//    Before fix: glow.setValue(0) — glow disappears.
+//    After fix:  glow.setValue(0.35) — static glow shows.
+it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async () => {
+  jest.restoreAllMocks();
+  const setValueSpy = jest.spyOn(Animated.Value.prototype, 'setValue');
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+  render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  expect(setValueSpy).toHaveBeenCalledWith(0.35);
+  setValueSpy.mockRestore();
+});
