@@ -49,11 +49,11 @@ export function isBestValue(pack: PackInfo): boolean {
 
 /**
  * True when Edit script should open the upgrade sheet instead of the editor.
- * "Free" is: paywall enabled + balance 0 + not unlimited + madeCount === 0 (never purchased).
- * A paid user who spent their last recording keeps madeCount > 0, so they keep editing locally.
+ * "Free" is: paywall enabled + balance ≤0 + not unlimited + hasPurchased=false.
+ * A paid user (hasPurchased=true) keeps local editing even at zero balance.
  * Returns false when credits is null (failed fetch) so a network error never blocks editing.
  */
 export function isEditScriptGated(credits: CreditsResponse | null): boolean {
   if (!credits) return false;
-  return credits.paywallEnabled && !credits.unlimited && (credits.balance ?? 1) <= 0 && (credits.madeCount ?? 0) === 0;
+  return credits.paywallEnabled && !credits.unlimited && (credits.balance ?? 1) <= 0 && !credits.hasPurchased;
 }

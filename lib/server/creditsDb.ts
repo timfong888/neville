@@ -155,6 +155,17 @@ export async function countMade(db: Db, userId: string): Promise<number> {
   return Number(rows[0].n);
 }
 
+/** True when the account has at least one real purchase row with delta > 0.
+ *  Covers all paid packs (first_recording, pack5, any future products).
+ *  Excludes sandbox-capped and already-owned zero-delta rows. Read-only. */
+export async function hasPurchased(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from credit_ledger where user_id = $1 and reason = 'purchase' and delta > 0 limit 1`,
+    [userId],
+  );
+  return rows.length > 0;
+}
+
 /** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
 export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
   const { rows } = await db.query(
