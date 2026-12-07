@@ -1,5 +1,6 @@
 // Browser-only: the chosen mode, and applying a mode to the stored settings.
 import { writePaceChoice, writeToneChoice } from "@/lib/deliveryStore";
+import { writeCadenceStepChoice, writeSpeedStepChoice } from "@/lib/deliveryStore";
 import { resolveMode, type Mode, type ModeId } from "@/lib/modes";
 import { writeMusicChoice, writeMusicVolume } from "@/lib/musicStore";
 import { readMixOn, writeMixOn } from "@/lib/voiceMixStore";
@@ -30,6 +31,8 @@ export function applyMode(id: ModeId): boolean {
   }
   ok = writePaceChoice(m.pace) && ok;
   ok = writeToneChoice(m.tone) && ok;
+  ok = writeSpeedStepChoice(m.speedStep) && ok;
+  ok = writeCadenceStepChoice(m.cadenceStep) && ok;
   ok = writeMusicChoice(m.music) && ok;
   ok = writeMusicVolume(m.volume) && ok;
   ok = applyModeVoice(m) && ok;

@@ -1,9 +1,16 @@
 // The chosen voice, pace and tone. Framework-free, so the repo's unit tests can run it.
 // Voice id is stored and returned as-is; the server validates it on every request.
-import { resolvePace, resolveTone, type PaceId, type ToneId } from "@/lib/delivery";
-import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { resolveTone, type PaceId, type ToneId } from "@/lib/delivery";
+import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, speedStepToPaceId, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { FALLBACK_VOICE_ID } from "./voiceConstants";
 import type { KV } from "./kv.types";
+
+/** One-time migration: map old nv_pace → nv_speed_step + nv_cadence_step (issue #606). */
+function paceMigration(pace: string): { speedStep: SpeedStep; cadenceStep: CadenceStep } {
+  if (pace === "brisk") return { speedStep: "faster", cadenceStep: DEFAULT_CADENCE_STEP };
+  if (pace === "very-slow") return { speedStep: "slower", cadenceStep: "long" };
+  return { speedStep: "slower", cadenceStep: DEFAULT_CADENCE_STEP };
+}
 
 /** The website's keys, so a choice made there is the choice here. */
 export const SETTINGS_KEYS = {
@@ -34,12 +41,37 @@ export function makeSettingsStore(kv: KV) {
         kv.get(SETTINGS_KEYS.language),
         kv.get(SETTINGS_KEYS.appearance),
       ]);
+      // Migrate once: old nv_pace → nv_speed_step + nv_cadence_step (issue #606).
+      // Each replacement key is migrated independently so a user who already set one
+      // keeps their value; nv_pace is cleared once both replacements are present.
+      let effectiveSp = sp;
+      let effectiveCa = ca;
+      // Only migrate and remove nv_pace after THIS call's own writes succeed.
+      // If both step keys appear non-null they may be in-memory from a previous
+      // failed write (kv.web.ts unsaved cache; kv.native.ts cache = next before
+      // file write) — do not treat that as proof of durable storage.
+      if (p !== null && (sp === null || ca === null)) {
+        const m = paceMigration(p);
+        const setWrites: Promise<boolean>[] = [];
+        if (sp === null) {
+          effectiveSp = m.speedStep;
+          setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
+        }
+        if (ca === null) {
+          effectiveCa = m.cadenceStep;
+          setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
+        }
+        const writeResults = await Promise.all(setWrites);
+        if (writeResults.every(Boolean)) {
+          await kv.remove(SETTINGS_KEYS.pace);
+        }
+      }
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,
-        pace: resolvePace(p).id,
+        pace: speedStepToPaceId(resolveSpeed(effectiveSp).id, resolveCadence(effectiveCa).id),
         tone: resolveTone(t).id,
-        speedStep: resolveSpeed(sp).id,
-        cadenceStep: resolveCadence(ca).id,
+        speedStep: resolveSpeed(effectiveSp).id,
+        cadenceStep: resolveCadence(effectiveCa).id,
         language: lang ?? defaults.language ?? "en",
         appearance: (app === "dark" || app === "light" ? app : "system") as AppearanceMode,
       };

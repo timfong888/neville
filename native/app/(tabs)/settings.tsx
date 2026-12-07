@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { DEFAULT_PACE_ID, DEFAULT_TONE_ID, PACES, TONES } from "@/lib/delivery";
+import { DEFAULT_TONE_ID, TONES } from "@/lib/delivery";
+import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS } from "@/lib/voice/options";
 import { useVoices } from "../../src/seams/voiceList";
 import { useSample } from "../../src/create/useSample";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
@@ -52,10 +53,16 @@ export default function SettingsScreen() {
   return (
     <Screen title="Settings" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
       <Text accessibilityRole="header" style={type.h2}>Delivery</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Pace" style={s.list}>
-        <Text style={type.muted}>Pace</Text>
-        {PACES.map((p) => (
-          <OptionRow key={p.id} label={p.label} note={p.note} isDefault={p.id === DEFAULT_PACE_ID} selected={chosen.pace === p.id} onPress={() => save({ pace: p.id }, `${p.label} pace is set`)} />
+      <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
+        <Text style={type.muted}>Speed</Text>
+        {SPEED_OPTIONS.map((sp) => (
+          <OptionRow key={sp.id} label={sp.label} isDefault={sp.id === DEFAULT_SPEED_STEP} selected={chosen.speedStep === sp.id} onPress={() => save({ speedStep: sp.id }, `${sp.label} speed is set`)} />
+        ))}
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
+        <Text style={type.muted}>Pauses</Text>
+        {CADENCE_OPTIONS.map((c) => (
+          <OptionRow key={c.id} label={c.label} isDefault={c.id === DEFAULT_CADENCE_STEP} selected={chosen.cadenceStep === c.id} onPress={() => save({ cadenceStep: c.id }, `${c.label} set`)} />
         ))}
       </View>
       <View accessibilityRole="radiogroup" accessibilityLabel="Tone" style={s.list}>
@@ -65,7 +72,7 @@ export default function SettingsScreen() {
         ))}
       </View>
       <Text style={type.muted}>
-        Pace and tone shape the next recording: how the script is written, how slowly it is read and how long the pauses are. Voices differ in how much they follow.
+        Speed and pauses shape how the recording is read. Tone shapes the script and voice character. Voices differ in how much they follow.
       </Text>
 
       <Text accessibilityRole="header" style={type.h2}>Language</Text>
