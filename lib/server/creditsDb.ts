@@ -30,8 +30,8 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 export type Charge = { cost: number; route: string; action: string; attemptId?: string };
 
 /** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
- * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op (returns ok:false, balance unchanged). */
-export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+ * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op (returns ok:false, duplicate:true). */
+export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string; duplicate?: true }> {
   await lock(db, userId);
   const onceKey = c.attemptId ? `attempt:${c.attemptId}` : null;
   const { rows } = await db.query(
@@ -42,7 +42,16 @@ export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ 
      returning id`,
     [userId, c.cost, c.route, c.action, onceKey],
   );
-  return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
+  if (rows.length > 0) {
+    return { ok: true, balance: await creditBalance(db, userId), spendId: String(rows[0].id) };
+  }
+  if (onceKey) {
+    const { rows: prior } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = $2 limit 1`, [userId, onceKey]);
+    if (prior.length) {
+      return { ok: false, balance: await creditBalance(db, userId), duplicate: true };
+    }
+  }
+  return { ok: false, balance: await creditBalance(db, userId) };
 }
 
 /**

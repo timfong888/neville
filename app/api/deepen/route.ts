@@ -145,7 +145,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   state.charging = true;
-  const charged = await charge(who, "manifest", { attemptId }).finally(() => { state.charging = false; });
+  const charged = await charge(who, "deepen", { attemptId }).finally(() => { state.charging = false; });
   if ("response" in charged) {
     await slot?.release();
     return withAttemptHeaders(charged.response, attemptId);
@@ -293,7 +293,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     stored: !!stored,
     audioBytes: speech.audio.byteLength,
     chars: speech.sentChars,
-    estUsd: voiceCostUsd === null || script.costUsd === null ? null : voiceCostUsd + script.costUsd,
+    estUsd: voiceCostUsd === null || script.costUsd == null ? null : voiceCostUsd + script.costUsd,
     audioElapsedMs,
     elapsedMs: totalElapsedMs,
   });

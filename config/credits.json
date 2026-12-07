@@ -1,7 +1,7 @@
 {
   "freeCredits": 1,
   "signInRequired": true,
-  "costs": { "manifest": 1, "rerecord": 1 },
+  "costs": { "manifest": 1, "rerecord": 1, "deepen": 1 },
   "deadlineMs": 50000,
   "sandboxGrantCap": 100,
   "products": {

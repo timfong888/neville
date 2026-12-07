@@ -52,6 +52,14 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return spendCredit(db, user.id, c);
     });
+    if (out.duplicate) {
+      return {
+        response: NextResponse.json(
+          { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again.", balance: out.balance },
+          { status: 409 },
+        ),
+      };
+    }
     if (!out.ok) {
       return {
         response: NextResponse.json(
