@@ -125,12 +125,13 @@ export default function SettingsScreen() {
 }
 
 function MusicDiag() {
+  const { colors } = useTheme();
   const d = musicPlayer.diagnostics();
   return (
-    <View style={s.diag}>
-      <Text style={s.diagText}>{`hasSession=${d.hasSession} shouldPlay=${d.shouldPlay} loadedPlaying=${d.loadedPlaying} loading=${d.loading ?? "none"}`}</Text>
+    <View style={[s.diag, { backgroundColor: colors.night }]}>
+      <Text style={[s.diagText, { color: colors.good }]}>{`hasSession=${d.hasSession} shouldPlay=${d.shouldPlay} loadedPlaying=${d.loadedPlaying} loading=${d.loading ?? "none"}`}</Text>
       {d.events.slice(-10).map((e, i) => (
-        <Text key={i} style={s.diagText}>{`${e.event} hs=${e.hasSession} sp=${e.shouldPlay} lp=${e.loadedPlaying} #${e.attempt}`}</Text>
+        <Text key={i} style={[s.diagText, { color: colors.good }]}>{`${e.event} hs=${e.hasSession} sp=${e.shouldPlay} lp=${e.loadedPlaying} #${e.attempt}`}</Text>
       ))}
     </View>
   );
@@ -139,6 +140,6 @@ function MusicDiag() {
 const s = StyleSheet.create({
   list: { gap: space.sm },
   version: { textAlign: "center", marginTop: space.lg },
-  diag: { backgroundColor: "#111", padding: space.sm, borderRadius: 6, gap: 2 },
-  diagText: { fontFamily: "monospace", fontSize: 10, color: "#0f0" },
+  diag: { padding: space.sm, borderRadius: 6, gap: 2 },
+  diagText: { fontFamily: "monospace", fontSize: 10 },
 });
