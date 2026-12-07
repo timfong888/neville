@@ -58,31 +58,27 @@ describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
   });
 });
 
-// ── #533: Next-item title lookup ──────────────────────────────────────────────
+// ── #533 / #589: Next-item title lookup ──────────────────────────────────────
 
-describe("#533: library detail screen resolves next-item title from library", () => {
-  it("declares nextItemTitle state initialized to null", () => {
-    expect(/useState<string \| null>\(null\)/.test(libraryDetail) ||
-           /useState.*null.*nextItemTitle/.test(libraryDetail) ||
-           /nextItemTitle.*useState/.test(libraryDetail)).toBe(true);
+describe("#533 / #589: library detail screen shows next-item title from the playing queue", () => {
+  it("Next: row uses nowPlaying.atIndex() — not idAtClipIndex or a raw UUID", () => {
+    // Our fix: nextAt comes from nowPlaying.atIndex(), which reads the playing session's
+    // own Prepared rather than the shared lastQueueItems snapshot (#589).
+    expect(libraryDetail).toContain("nowPlaying.atIndex(");
+    // The queue strip must show nextAt.title, never a raw UUID (nextItemId).
+    expect(libraryDetail).toContain("nextAt?.title");
+    // The old idAtClipIndex pattern must be gone.
+    expect(libraryDetail).not.toContain("idAtClipIndex");
   });
 
-  it("Next: row shows title and hides while loading (no raw UUID)", () => {
-    // Row uses nextItemTitle directly — never shows the raw UUID nextItemId.
-    expect(/Next:.*nextItemTitle/.test(libraryDetail)).toBe(true);
-    // Guard requires both nextItemId (exists) and nextItemTitle (loaded) before rendering.
-    expect(/nextItemId && nextItemTitle/.test(libraryDetail)).toBe(true);
-    // The raw ID must not appear alone as the Next: label.
-    expect(/Next:.*nextItemId[^T]/.test(libraryDetail)).toBe(false);
+  it("Next: row is hidden when hasNextItem is false (last item, single-item loop, or not in playlist)", () => {
+    // Guard: `hasNextItem && nextAt?.title` — both must be truthy to show the label.
+    // This ensures the queue strip and the Next button always agree.
+    expect(/hasNextItem && nextAt\?\.title/.test(libraryDetail)).toBe(true);
   });
 
-  it("effect clears nextItemTitle before async fetch to avoid stale title on playlist advance", () => {
-    // After the nid guard, setNextItemTitle(null) must appear before library.get() so the
-    // row is hidden during the loading window and can't show the previous item's title.
-    const src = libraryDetail;
-    const nidGuardIdx = src.indexOf("if (!nid) { setNextItemTitle(null); return; }");
-    const clearBeforeFetchIdx = src.indexOf("setNextItemTitle(null);\n    let live = true;");
-    expect(nidGuardIdx, "nid guard must be present").toBeGreaterThan(-1);
-    expect(clearBeforeFetchIdx, "setNextItemTitle(null) must appear before the async fetch").toBeGreaterThan(nidGuardIdx);
+  it("hasNextItem requires np.total > 1 for loop playlists — prevents one-item loop showing Next (P3 fix)", () => {
+    // Guard added in PR #591: (np.loop && np.total > 1) — must not show Next with a single recording.
+    expect(libraryDetail).toContain("np.total > 1");
   });
 });

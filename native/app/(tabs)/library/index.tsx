@@ -90,7 +90,7 @@ export default function LibraryScreen() {
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
-  const playingId = playingItemId(np, items, (i) => playAll.idAtClipIndex(i));
+  const playingId = playingItemId(np);
   const prevPlayingId = useRef<string | null>(null);
   useEffect(() => {
     if (playingId === prevPlayingId.current) return;
@@ -123,8 +123,9 @@ export default function LibraryScreen() {
         const M = p.at(0).total;
         const totalRec = sessionLoops * M;
         const at = (i: number) => {
-          const k = Math.floor(i / 2);
-          return { title: p.at(k % M * 2).title, position: k + 1, total: totalRec };
+          const k = Math.floor(i / 2); // 0-indexed recording across all loops
+          const item = p.at(k % M * 2);
+          return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
         };
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }

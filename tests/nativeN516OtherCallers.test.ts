@@ -99,16 +99,15 @@ vi.mock("@/native/src/player/nowPlayingStore", () => ({
   useNowPlaying: () => ({
     id: "m1", status: "playing", title: "My wish",
     route: "/library/m1", position: 1, total: 1,
-    loop: false, note: "", progress: 0.5, index: 0,
+    loop: false, note: "", progress: 0.5, index: 0, itemId: "m1",
   }),
-  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn() },
+  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), atIndex: () => null },
   playAll: {
-    job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0 }) },
+    job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0, itemId: "" }) },
     jobFixed: () => ({ prepare: async () => null }),
     prepare: async () => {},
     subscribe: () => () => {},
     reset: vi.fn(),
-    idAtClipIndex: () => null,
   },
 }));
 
