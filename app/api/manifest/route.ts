@@ -209,19 +209,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       const adultResult = await writeAdultScript({ key, want, name, variant, attemptId });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
-        await charged.refund();
-        await slot?.release();
         if (adultResult.reason === "output_gate") {
+          await charged.refund();
+          await slot?.release();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
-        // no_model: all adult models failed — do not silently fall through to a generic script.
-        // The client shows the error with a Retry button; "Get general script" is a second action.
-        alertFailure("adult_models_unavailable", { route: "manifest", attempt_id: attemptId });
-        return reply(attemptId, 503, {
-          code: "adult_writer_unavailable",
-          reason: "no_model",
-          error: "We couldn't write your script this time.",
-        });
+        // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
+        log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
+        // adultScript stays undefined; falls through to the standard writer path below.
       } else {
         adultScript = adultResult.script;
       }

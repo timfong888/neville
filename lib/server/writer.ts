@@ -357,19 +357,25 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         });
       } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms0 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms0 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms0 });
         continue;
       }
       if (!res.ok) {
         failure = { reason: "http_status", status: res.status };
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: Date.now() - tryStart }));
+        const ms1 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: ms1 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "http_status", status: res.status, elapsedMs: ms1 });
         if (res.status === 429 || res.status >= 500) continue;
         return template();
       }
       let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms2 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms2 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms2 });
         if (failure.reason !== "timeout") return template();
         continue;
       }
@@ -393,7 +399,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: Date.now() - tryStart }));
+        const msOk = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
         let titleForScript: string | undefined;
@@ -410,7 +418,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         return { ok: true, script };
       }
       failure = { reason: "unusable_reply", status: res.status };
-      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: Date.now() - tryStart }));
+      const msUn = Date.now() - tryStart;
+      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: msUn }));
+      captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
       variant++;
     }
     return template();

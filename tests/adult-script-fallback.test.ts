@@ -133,13 +133,13 @@ const req = () =>
   });
 
 describe("POST /api/manifest — adult-tier script model fallback", () => {
-  it("no_model returns 503 adult_writer_unavailable — does NOT fall through to writeScript", async () => {
+  it("no_model falls back to standard writeScript, returns audio", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(503);
-    const j = await res.json() as { code: string };
-    expect(j.code).toBe("adult_writer_unavailable");
-    expect(writeScriptCalled).toBe(false);
+    expect(res.status).toBe(200);
+    expect(writeScriptCalled).toBe(true);
+    const ct = res.headers.get("Content-Type") ?? "";
+    expect(ct).toMatch(/audio/);
   });
 
   it("output_gate still refuses with 422 content_policy, does not fall through", async () => {
@@ -151,15 +151,16 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model and output_gate return different HTTP status codes (503 vs 422)", async () => {
+  it("no_model uses writeScript; output_gate returns 422 content_policy", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
-    const noModelStatus = (await POST(req())).status;
+    const noModelRes = await POST(req());
+    expect(noModelRes.status).toBe(200);
+    expect(writeScriptCalled).toBe(true);
 
+    writeScriptCalled = false;
     writeAdultScriptResult = { ok: false, reason: "output_gate" };
-    const outputGateStatus = (await POST(req())).status;
-
-    expect(noModelStatus).not.toBe(outputGateStatus);
-    expect(noModelStatus).toBe(503);
-    expect(outputGateStatus).toBe(422);
+    const outputGateRes = await POST(req());
+    expect(outputGateRes.status).toBe(422);
+    expect(writeScriptCalled).toBe(false);
   });
 });
