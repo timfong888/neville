@@ -44,6 +44,7 @@ export function DeepenPanel({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
+  const [dupeUsed, setDupeUsed] = useState(false);
   const errorBoxRef = useRef<React.ElementRef<typeof View>>(null);
   // If the API call succeeds but library.save fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
@@ -80,6 +81,7 @@ export function DeepenPanel({
         setMsg("Saving…");
         await library.save(variation, { bytes: audio, mime });
         pendingRef.current = null;
+        attemptIdRef.current = null;
         setPendingState(false);
         setOpen(false);
         setMsg("");
@@ -138,13 +140,19 @@ export function DeepenPanel({
       if (pendingRef.current) {
         setError("Could not save the recording. Please try again.");
       } else {
-        // Server returned an error — the charge was refunded. Mint a fresh attempt ID
-        // on the next user-started action so the dedup guard doesn't reject the retry.
-        if (e instanceof ApiError) attemptIdRef.current = null;
-        const reason = e instanceof Error ? e.message : "Could not create the variation.";
-        const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
-        const code = supportCode ? ` (${supportCode})` : "";
-        setError(`${reason}${code}`);
+        const isAlreadyUsed = e instanceof ApiError && e.data?.code === "attempt_already_used";
+        if (isAlreadyUsed) {
+          setDupeUsed(true);
+          setError("Your recording may already be in your library. Check there before trying again.");
+        } else {
+          // Server returned an error — the charge was refunded. Mint a fresh attempt ID
+          // on the next user-started action so the dedup guard doesn't reject the retry.
+          if (e instanceof ApiError) attemptIdRef.current = null;
+          const reason = e instanceof Error ? e.message : "Could not create the variation.";
+          const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+          const code = supportCode ? ` (${supportCode})` : "";
+          setError(`${reason}${code}`);
+        }
       }
       setMsg("");
     } finally {
@@ -206,7 +214,11 @@ export function DeepenPanel({
         <View ref={errorBoxRef} style={s.errorBox}>
           <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{error}</Text>
           <View style={{ marginTop: space.sm }}>
-            <Button label="Try again" onPress={() => void submit()} disabled={loading} />
+            {dupeUsed ? (
+              <Button label="Try again anyway" onPress={() => { setDupeUsed(false); attemptIdRef.current = null; void submit(); }} disabled={loading} />
+            ) : (
+              <Button label="Try again" onPress={() => void submit()} disabled={loading} />
+            )}
           </View>
         </View>
       )}
@@ -220,7 +232,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
     </View>

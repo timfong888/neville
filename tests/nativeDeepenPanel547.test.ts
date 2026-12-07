@@ -78,6 +78,7 @@ const MANIFEST = {
 };
 
 import { DeepenPanel } from "@/native/src/components/DeepenPanel";
+import { library } from "@/native/src/seams/library";
 
 function findButtonByLabel(root: ReturnType<typeof create>, label: string) {
   return root.root.findAllByType("ButtonStub").find((n) => n.props["data-label"] === label);
@@ -85,11 +86,13 @@ function findButtonByLabel(root: ReturnType<typeof create>, label: string) {
 
 afterEach(() => {
   apiDeepen.mockReset();
+  vi.mocked(library.save).mockReset();
 });
 
 beforeEach(() => {
   // Default: success (overridden per test).
   apiDeepen.mockResolvedValue({ id: "v-1", lines: [], voiceId: "v1", title: "", audio: new ArrayBuffer(0), mime: "audio/mpeg" });
+  vi.mocked(library.save).mockResolvedValue(undefined);
 });
 
 // ── AT-2: Generating state ────────────────────────────────────────────────────
@@ -227,5 +230,91 @@ describe("10-min duration hidden in native panel (issue #593)", () => {
     act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
     act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
     expect(findButtonByLabel(root, "10 min")).toBeUndefined();
+  });
+});
+
+// ── P2-native: attempt ID cleared after pending-save success ──────────────────
+
+describe("P2-native: attempt ID cleared after a pending-save success", () => {
+  it("reopening the panel after a pending-save success mints a fresh attempt ID", async () => {
+    vi.mocked(library.save)
+      .mockRejectedValueOnce(new Error("Could not save"))
+      .mockResolvedValueOnce(undefined);
+
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+
+    // First submit — API succeeds, save fails
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const opts1 = apiDeepen.mock.calls[0][1] as { attemptId?: string };
+
+    // Retry save only — succeeds, panel closes, attemptIdRef cleared (P2 fix)
+    await act(async () => {
+      findButtonByLabel(root, "Try again")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(apiDeepen).toHaveBeenCalledTimes(1);
+
+    // Reopen and submit — must get a fresh attempt ID
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const opts2 = apiDeepen.mock.calls[1][1] as { attemptId?: string };
+    expect(opts1.attemptId).toBeTruthy();
+    expect(opts2.attemptId).toBeTruthy();
+    expect(opts1.attemptId).not.toBe(opts2.attemptId);
+  });
+});
+
+// ── P1-native: 409 attempt_already_used shows library-check message ───────────
+
+describe("P1-native: 409 attempt_already_used shows library-check message, not 'Try again'", () => {
+  it("shows special message and 'Try again anyway'; Try again anyway sends a fresh attempt ID", async () => {
+    const { ApiError } = await import("@/lib/api/client");
+    apiDeepen
+      .mockRejectedValueOnce(
+        new ApiError("This recording request was already received.", { code: "attempt_already_used", supportCode: "abc" })
+      )
+      .mockResolvedValueOnce({ id: "v-2", lines: [], voiceId: "v1", title: "", audio: new ArrayBuffer(0), mime: "audio/mpeg" });
+
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+
+    // First submit — returns attempt_already_used
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(JSON.stringify(root.toJSON())).toContain("already be in your library");
+    expect(findButtonByLabel(root, "Try again")).toBeUndefined();
+    expect(findButtonByLabel(root, "Try again anyway")).toBeDefined();
+
+    const opts1 = apiDeepen.mock.calls[0][1] as { attemptId?: string };
+
+    // Click "Try again anyway" — must send a fresh attempt ID
+    await act(async () => {
+      findButtonByLabel(root, "Try again anyway")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(apiDeepen).toHaveBeenCalledTimes(2);
+    const opts2 = apiDeepen.mock.calls[1][1] as { attemptId?: string };
+    expect(opts1.attemptId).toBeTruthy();
+    expect(opts2.attemptId).toBeTruthy();
+    expect(opts1.attemptId).not.toBe(opts2.attemptId);
   });
 });

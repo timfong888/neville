@@ -184,6 +184,62 @@ describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) res
   });
 });
 
+describe("P2-web: attempt ID cleared after a pending-save success", () => {
+  it("reopening the panel after a pending-save success mints a fresh attempt ID", async () => {
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    const { store, save } = fakeStore("account");
+    save.mockRejectedValueOnce(new Error("Storage full")).mockResolvedValueOnce(undefined);
+    const { root } = await render(store);
+
+    // First submit — API succeeds, save fails → panel stays open with error
+    await create_(root);
+    expect(text(root)).toContain("Storage full");
+
+    // Retry save only — succeeds, panel closes, attemptIdRef cleared (P2 fix)
+    await create_(root, "Try again");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // no second API call
+
+    // Reopen and submit again — must get a fresh attempt ID
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    await create_(root);
+
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try again'", () => {
+  it("shows special message and 'Try again anyway'; Try again anyway sends a fresh attempt ID", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ code: "attempt_already_used", error: "This recording request was already received.", supportCode: "abc123" }),
+        { status: 409 },
+      ))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    const t = text(root);
+    expect(t).toContain("Your recording may already be in your library");
+    expect(button(root, "Try again")).toBeUndefined();
+    expect(button(root, "Try again anyway")).toBeDefined();
+
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    await create_(root, "Try again anyway");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
 describe("AT-24: a failed save keeps the paid recording and retries only the save", () => {
   it("no variation without audio is written; Try again saves the same recording without a new /api/deepen call", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(true));
