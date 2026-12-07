@@ -98,7 +98,7 @@ export function DeepenPanel({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string } | null;
-        if (j?.code === "attempt_already_used") {
+        if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
           setMsg("");

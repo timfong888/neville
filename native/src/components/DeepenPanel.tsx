@@ -150,7 +150,7 @@ export function DeepenPanel({
         // keep pending — onPendingChange stays true so the panel stays mounted
       } else {
         onPendingChange?.(false); // API failed before audio — not pending
-        const isAlreadyUsed = e instanceof ApiError && e.data?.code === "attempt_already_used";
+        const isAlreadyUsed = e instanceof ApiError && (e.data?.code === "attempt_already_used" || e.data?.code === "attempt_fulfilled_no_replay");
         if (isAlreadyUsed) {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
