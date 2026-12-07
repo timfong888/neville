@@ -98,6 +98,9 @@ export function DeepenPanel({
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string } | null;
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
+        // Server returned an error — the charge was refunded. Mint a fresh attempt ID
+        // on the next user-started action so the dedup guard doesn't reject the retry.
+        attemptIdRef.current = null;
         setError(`${reason}${code}`);
         setMsg("");
         return;

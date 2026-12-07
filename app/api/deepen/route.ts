@@ -89,6 +89,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const durationMinutes: VariationDuration = VARIATION_DURATIONS.includes(rawDuration as VariationDuration)
     ? (rawDuration as VariationDuration)
     : 5;
+  if (durationMinutes === 10) {
+    return reply(attemptId, 422, { code: "duration_unavailable", error: "10-minute Deepens are temporarily unavailable. Please choose 3 or 5 minutes." });
+  }
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 

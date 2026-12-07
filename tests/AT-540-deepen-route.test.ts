@@ -347,3 +347,42 @@ describe("AT-7: audio under the response cap is still sent inline", () => {
     expect(fulfilCalls).toBe(1);
   });
 });
+
+// ── AT-593: durationMinutes=10 is temporarily rejected (issue #593) ───────────
+
+function deepenRequest10(attemptId?: string): Request {
+  return new Request("http://localhost/api/deepen", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-real-ip": "1.2.3.4",
+      ...(attemptId ? { "X-Attempt-Id": attemptId } : {}),
+    },
+    body: JSON.stringify({
+      parentId: "parent-uuid-1",
+      want: "wake up refreshed every morning",
+      focus: "I am a natural early riser",
+      name: "Tim",
+      voiceId: "bram",
+      durationMinutes: 10,
+    }),
+  });
+}
+
+describe("AT-593: durationMinutes=10 is rejected with 422 while issue #593 is open", () => {
+  it("returns 422 duration_unavailable for durationMinutes=10", async () => {
+    writeVizResult = SCRIPT;
+    const res = await POST(deepenRequest10("attempt-593-a"));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("duration_unavailable");
+    expect(body.error).toMatch(/temporarily unavailable/i);
+  });
+
+  it("does not charge for a rejected durationMinutes=10 request", async () => {
+    writeVizResult = SCRIPT;
+    await POST(deepenRequest10("attempt-593-b"));
+    expect(refundCalls).toBe(0);
+    expect(fulfilCalls).toBe(0);
+  });
+});
