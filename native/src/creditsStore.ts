@@ -38,3 +38,32 @@ export async function fetchCredits(): Promise<void> {
   const credits = await api.credits();
   setState({ credits });
 }
+
+/** How the balance is polled after a purchase: the webhook usually lands within a few seconds. */
+export const SETTLE_POLL = { attempts: 10, intervalMs: 1500 };
+
+/**
+ * After a store purchase, credits are added by the RevenueCat webhook, which arrives after the store
+ * confirms the sale. One refresh straight away usually reads the old balance, and the next record tap
+ * would answer 402 and reopen the paywall. So poll until the balance rises above `previousBalance`,
+ * or give up after ~15 s (the balance still refreshes on the next screen focus).
+ */
+export async function settleCreditsAfterPurchase(
+  previousBalance: number,
+  opts: { attempts?: number; intervalMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const attempts = opts.attempts ?? SETTLE_POLL.attempts;
+  const intervalMs = opts.intervalMs ?? SETTLE_POLL.intervalMs;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const credits = await api.credits();
+      setState({ credits });
+      if (credits.balance > previousBalance) return true;
+    } catch {
+      // Keep old value; try again.
+    }
+    if (i < attempts - 1) await sleep(intervalMs);
+  }
+  return false;
+}
