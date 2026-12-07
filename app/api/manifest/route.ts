@@ -194,6 +194,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
   };
 
+  // Set by the no_model fallback path to cap writeScript at the remaining route budget.
+  let writeScriptTimeoutMs: number | undefined;
+
   if (isAdult) {
     let adultScript: Script | undefined;
     if (isExact) {
@@ -216,6 +219,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         }
         // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
         log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
+        // Cap the standard writer at whatever route budget remains so a slow adult chain cannot double the timeout.
+        writeScriptTimeoutMs = Math.max(5_000, 50_000 - (Date.now() - started));
         // adultScript stays undefined; falls through to the standard writer path below.
       } else {
         adultScript = adultResult.script;
@@ -326,7 +331,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       script = { lines, source: "exact", refrain };
     }
   } else {
-    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model });
+    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, ...(writeScriptTimeoutMs !== undefined ? { timeoutMs: writeScriptTimeoutMs } : {}) });
   }
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });

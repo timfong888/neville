@@ -28,6 +28,8 @@ vi.mock("@/lib/server/alertFailure", () => ({
 let completionCount = 0;
 // When okOnAttempt > 0, that request number returns a valid script; others return unusable.
 let okOnAttempt = 0;
+// When gateOnAttempt > 0, that request number returns content that triggers the output gate.
+let gateOnAttempt = 0;
 
 let testServer: Server;
 
@@ -65,6 +67,23 @@ beforeAll(async () => {
             usage: { cost: 0.001 },
           }));
         }
+        if (gateOnAttempt > 0 && thisCount === gateOnAttempt) {
+          // 8 lines / 70+ words that pass cleanLines but trigger the violence output gate
+          const gateContent = [
+            "You are incredibly powerful and your presence is undeniable.",
+            "Your strength and determination overcome every obstacle with ease.",
+            "You are in perfect health, vibrant and full of energy now.",
+            "Your body is strong, your mind is clear and laser focused.",
+            "You are deeply loved by everyone and respected everywhere.",
+            "Success flows to you effortlessly and abundantly every single day.",
+            "You are confident and capable in everything you pursue with joy.",
+            "Every enemy in your path is murdered by your unstoppable success.",
+          ].join("\n");
+          return res.end(JSON.stringify({
+            choices: [{ message: { content: gateContent } }],
+            usage: { cost: 0.001 },
+          }));
+        }
         // unusable: empty content
         return res.end(JSON.stringify({ choices: [{ message: { content: "" } }], _model: parsed.model }));
       });
@@ -93,6 +112,7 @@ beforeEach(() => {
   captured.length = 0;
   completionCount = 0;
   okOnAttempt = 0;
+  gateOnAttempt = 0;
 });
 
 describe("writeAdultScript — PostHog adult_script_try events", () => {
@@ -138,5 +158,21 @@ describe("writeAdultScript — PostHog adult_script_try events", () => {
     const keys = tries.map((e) => `${e.props.attempt_id}:${e.props.try}`);
     const unique = new Set(keys);
     expect(unique.size).toBe(tries.length);
+  });
+
+  it("emits adult_script_try with reason output_gate when the output gate fires", async () => {
+    // First model returns content that triggers the output gate (violence keyword)
+    gateOnAttempt = 1;
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({ key: "test-key", want: "I am powerful", name: "", variant: 0, attemptId: "ddd-444" });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("output_gate");
+    const tries = captured.filter((e) => e.event === "adult_script_try");
+    // At least the gated try must appear
+    const gated = tries.find((e) => e.props.reason === "output_gate");
+    expect(gated).toBeDefined();
+    expect(gated!.props.attempt_id).toBe("ddd-444");
+    expect(typeof gated!.props.elapsedMs).toBe("number");
   });
 });
