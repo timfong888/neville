@@ -49,7 +49,7 @@ function fake(mc?: FakeMC) {
 }
 const job = (id: string, over: Partial<PlayJob> = {}): PlayJob => ({
   id, title: `Lock ${id}`, route: `/player/${id}`, empty: "Nothing here.",
-  prepare: async () => ({ clips: [`${id}.wav`, "gap", `${id}.wav`], loop: id === "all", at: (i) => ({ title: `T${id}${i}`, position: i + 1, total: 3 }) }),
+  prepare: async () => ({ clips: [`${id}.wav`, "gap", `${id}.wav`], loop: id === "all", at: (i) => ({ title: `T${id}${i}`, position: i + 1, total: 3, itemId: id }) }),
   ...over,
 });
 const st = (index: number, over: Partial<PlayState> = {}): PlayState => ({ playing: true, index, ended: false, ...over });
@@ -226,7 +226,7 @@ describe("Play all on loop, as a job (#157)", () => {
   it("follows the session to the recording playing; a gap shows the one before it, and the wrap returns to the first", async () => {
     const p = await make(async () => items).job.prepare();
     expect([0, 1, 2, 3, 4, 5, 0].map((i) => p?.at(i).title)).toEqual(["Calm", "Calm", "Brave", "Brave", "Awake", "Awake", "Calm"]);
-    expect(p?.at(2)).toEqual({ title: "Brave", position: 2, total: 3 });
+    expect(p?.at(2)).toEqual({ title: "Brave", position: 2, total: 3, itemId: "b" });
   });
 
   it("a Library change tells subscribers and outdates a build under way, which stops copying", async () => {
