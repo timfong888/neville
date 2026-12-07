@@ -84,4 +84,16 @@ describe("Settings and Create share nv_speed_step / nv_cadence_step (#606)", () 
     expect(result.cadenceStep).toBe("short"); // existing cadence preserved
     expect(kv.data[SETTINGS_KEYS.pace]).toBeUndefined();
   });
+
+  it("retains nv_pace when a replacement write fails (storage full)", async () => {
+    const data: Record<string, string> = { [SETTINGS_KEYS.pace]: "brisk" };
+    const failingKv: KV = {
+      get: async (k) => data[k] ?? null,
+      set: async (_k, _v) => false, // simulate storage failure
+      remove: async (k) => void delete data[k],
+    };
+    const store = makeSettingsStore(failingKv);
+    await store.read();
+    expect(data[SETTINGS_KEYS.pace]).toBe("brisk"); // legacy key must survive a failed write
+  });
 });

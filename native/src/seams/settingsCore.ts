@@ -48,17 +48,20 @@ export function makeSettingsStore(kv: KV) {
       let effectiveCa = ca;
       if (p !== null && (sp === null || ca === null)) {
         const m = paceMigration(p);
-        const toWrite: Promise<boolean | void>[] = [];
+        const setWrites: Promise<boolean>[] = [];
         if (sp === null) {
           effectiveSp = m.speedStep;
-          toWrite.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
+          setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
         }
         if (ca === null) {
           effectiveCa = m.cadenceStep;
-          toWrite.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
+          setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
         }
-        toWrite.push(kv.remove(SETTINGS_KEYS.pace));
-        await Promise.all(toWrite);
+        // Only remove the legacy key once every replacement write succeeded.
+        const writeResults = await Promise.all(setWrites);
+        if (writeResults.every(Boolean)) {
+          await kv.remove(SETTINGS_KEYS.pace);
+        }
       }
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,

@@ -57,4 +57,18 @@ describe("web pace migration (issue #606)", () => {
     store.set(SPEED_STEP_KEY, "normal");
     expect(readPaceChoice()).toBe("slow");
   });
+
+  it("retains nv_pace when a replacement write fails (storage full)", () => {
+    store.set(PACE_STORAGE_KEY, "brisk");
+    // Simulate a full localStorage: setItem throws but removeItem still works.
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (_k: string, _v: string) => { throw new DOMException("QuotaExceededError"); },
+        removeItem: (k: string) => void store.delete(k),
+      },
+    };
+    readSpeedStepChoice(); // triggers migration attempt
+    expect(store.has(PACE_STORAGE_KEY)).toBe(true); // legacy key must survive a failed write
+  });
 });

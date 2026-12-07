@@ -30,9 +30,13 @@ function write(key: string, id: string): boolean {
 function migratePaceToSteps(): void {
   const pace = read(PACE_STORAGE_KEY);
   if (pace === null) return;
-  if (read(SPEED_STEP_KEY) === null) write(SPEED_STEP_KEY, pace === "brisk" ? "faster" : "slower");
-  if (read(CADENCE_STEP_KEY) === null) write(CADENCE_STEP_KEY, pace === "very-slow" ? "long" : DEFAULT_CADENCE_STEP);
-  try { window.localStorage.removeItem(PACE_STORAGE_KEY); } catch {}
+  const writes: boolean[] = [];
+  if (read(SPEED_STEP_KEY) === null) writes.push(write(SPEED_STEP_KEY, pace === "brisk" ? "faster" : "slower"));
+  if (read(CADENCE_STEP_KEY) === null) writes.push(write(CADENCE_STEP_KEY, pace === "very-slow" ? "long" : DEFAULT_CADENCE_STEP));
+  // Only remove the legacy key once every replacement write succeeded.
+  if (writes.every(Boolean)) {
+    try { window.localStorage.removeItem(PACE_STORAGE_KEY); } catch {}
+  }
 }
 
 export const readSpeedStepChoice = (): SpeedStep => {
