@@ -2,7 +2,10 @@
 //
 // W-1: rows with very different title lengths both render at full width (rowWrap has width:"100%").
 // W-2: a row with no title still renders at full width.
+// W-3: Sortable.Flex container has width="fill" so the flex container spans the full list width.
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
@@ -85,5 +88,16 @@ describe("W-605: Library rows render at full width regardless of title length", 
       );
     });
     expect(rootWidth(renderer)).toBe("100%");
+  });
+
+  it("W-3: SortableList.native passes width='fill' to Sortable.Flex so the container spans the full list width", () => {
+    // Without width="fill", Sortable.Flex auto-sizes to its widest item, so the
+    // width:"100%" on each row wrapper resolves against content width, not the list.
+    // Fails on main where this prop is absent.
+    const src = readFileSync(
+      fileURLToPath(new URL("../native/src/ui/SortableList.native.tsx", import.meta.url)),
+      "utf-8",
+    );
+    expect(src).toContain('width="fill"');
   });
 });
