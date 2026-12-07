@@ -78,6 +78,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("AT-2: in-flight state — spinner, message, and disabled form inputs", () => {
+  it("shows 'Writing your new script…', a spinner, and disables inputs while the API call is in flight", async () => {
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {})); // never resolves
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    // Initiate Create — setLoading(true) and setMsg happen synchronously before the first await in submit
+    await act(async () => { button(root, "Create").props.onClick(); });
+    const t = text(root);
+    expect(t).toContain("Writing your new script…");
+    // Spinner element is rendered (aria-hidden="true" span inside the status div)
+    expect(root.root.findAll((n) => n.type === "span" && n.props?.["aria-hidden"] === "true")).toHaveLength(1);
+    // Voice select is disabled
+    const selects = root.root.findAll((n) => n.type === "select");
+    expect(selects.length).toBeGreaterThan(0);
+    expect(selects[0].props.disabled).toBe(true);
+    // Focus input is disabled
+    const inputs = root.root.findAll((n) => n.type === "input");
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs[0].props.disabled).toBe(true);
+  });
+});
+
 describe("AT-22: an account library adopts the stored recording by key", () => {
   it("saves {key, url, mime}; the bytes are neither downloaded nor uploaded", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(true));
@@ -116,6 +138,120 @@ describe("AT-23: a device library fetches the stream and keeps the bytes", () =>
     await create_(root);
     expect(save).not.toHaveBeenCalled();
     expect(text(root)).toContain("Could not create the variation.");
+  });
+});
+
+describe("AT-3-web: attempt ID is stable across retries of the same submission", () => {
+  it("two submits after a network failure send the same X-Attempt-Id header", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    // Try again with the same attempt ID.
+    await create_(root, "Try again");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) response", () => {
+  it("after a 422, the next submit sends a different X-Attempt-Id", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123" }), { status: 422 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    // After the 422, the error message should be shown and the button returns to "Create".
+    expect(text(root)).toContain("Script failed.");
+    await create_(root);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    // A fresh ID must be minted: a repeated ID would look like a duplicate to the server.
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("P2-web: attempt ID cleared after a pending-save success", () => {
+  it("reopening the panel after a pending-save success mints a fresh attempt ID", async () => {
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    const { store, save } = fakeStore("account");
+    save.mockRejectedValueOnce(new Error("Storage full")).mockResolvedValueOnce(undefined);
+    const { root } = await render(store);
+
+    // First submit — API succeeds, save fails → panel stays open with error
+    await create_(root);
+    expect(text(root)).toContain("Storage full");
+
+    // Retry save only — succeeds, panel closes, attemptIdRef cleared (P2 fix)
+    await create_(root, "Try again");
+    expect(fetchMock).toHaveBeenCalledTimes(1); // no second API call
+
+    // Reopen and submit again — must get a fresh attempt ID
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    await create_(root);
+
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try again'", () => {
+  it("shows special message and 'Try again anyway'; Try again anyway sends a fresh attempt ID", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ code: "attempt_already_used", error: "This recording request was already received.", supportCode: "abc123" }),
+        { status: 409 },
+      ))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    const t = text(root);
+    expect(t).toContain("We already received this request, but could not confirm it finished");
+    expect(button(root, "Try again")).toBeUndefined();
+    expect(button(root, "Try again anyway")).toBeDefined();
+
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    await create_(root, "Try again anyway");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("P1-web copy: 409 attempt_already_used shows the correct recovery text", () => {
+  it("shows 'We received your earlier request' — fails if old library-check copy is used", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ code: "attempt_already_used", error: "This recording request was already received." }),
+      { status: 409 },
+    ));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    await create_(root);
+    expect(text(root)).toContain("We already received this request, but could not confirm it finished");
+    expect(text(root)).not.toContain("already be in your library");
+    expect(text(root)).not.toContain("did not arrive");
   });
 });
 

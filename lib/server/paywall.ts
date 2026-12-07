@@ -34,12 +34,11 @@ export type Charged = {
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
-/** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402.
- *  When `attemptId` is provided, a retry with the same id returns the original charged state without charging again. */
-export async function charge(who: Who, action: Action, attemptId?: string): Promise<Charged | { response: Response }> {
+/** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
+export async function charge(who: Who, action: Action, opts?: { attemptId?: string }): Promise<Charged | { response: Response }> {
   if (!who.enabled || !who.user) return nothing; // paywall off, or signed out where sign-in is not required
   const user = who.user;
-  const c = { cost: costOf(action), route: `/api/${action}`, action };
+  const c = { cost: costOf(action), route: `/api/${action}`, action, attemptId: opts?.attemptId };
   if (c.cost <= 0) return nothing; // a free action
   try {
     if (isUnlimited(user)) {
@@ -48,14 +47,15 @@ export async function charge(who: Who, action: Action, attemptId?: string): Prom
     }
     const out = await withTx(async (db) => {
       // Heal first: a spend of this account's that a killed function left behind is refunded before the balance is read.
-      await reconcileUnfulfilledSpends(db, { userId: user.id });
+      // Threshold 350 s: longer than Deepen's maxDuration (300 s) so an in-flight Deepen spend is never refunded here.
+      await reconcileUnfulfilledSpends(db, { userId: user.id, olderThanSeconds: 350 });
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
-      return spendCredit(db, user.id, c, attemptId);
+      return spendCredit(db, user.id, c);
     });
-    if (out.inProgress) {
+    if (out.duplicate) {
       return {
         response: NextResponse.json(
-          { code: "attempt_in_progress", error: "This recording is already being created. Please wait." },
+          { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again.", balance: out.balance },
           { status: 409 },
         ),
       };
@@ -149,13 +149,14 @@ export async function timeoutAnswer(state: PaidState): Promise<Response> {
  * error refunds too. Only with the paywall on: otherwise the route is exactly as it was. A function killed outright
  * (past maxDuration, or the host dies) is caught later by reconcileUnfulfilledSpends().
  */
-export async function runPaid(work: (state: PaidState) => Promise<Response>): Promise<Response> {
+export async function runPaid(work: (state: PaidState) => Promise<Response>, opts?: { deadlineMs?: number }): Promise<Response> {
   const state: PaidState = {};
   if (!paywallEnabled()) return work(state);
-  state.deadlineAt = Date.now() + CREDITS.deadlineMs;
+  const dl = opts?.deadlineMs ?? CREDITS.deadlineMs;
+  state.deadlineAt = Date.now() + dl;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), CREDITS.deadlineMs);
+    timer = setTimeout(() => resolve("timeout"), dl);
   });
   try {
     const out = await Promise.race([work(state), deadline]);
