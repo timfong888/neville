@@ -150,7 +150,7 @@ export function GeneratingScreen({
     <SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={s.scroll} bounces={false}>
         {/* Logo + animation area */}
-        <View style={s.logoArea}>
+        <View testID="logo-area" style={s.logoArea}>
           {/* Breathing glow disc */}
           <Animated.View testID="glow-disc" style={[s.glow, { backgroundColor: orbColor, opacity: glow }]} />
 
@@ -260,16 +260,16 @@ function makeStyles(c: ThemeColors) {
     root: { flex: 1, backgroundColor: c.night },
     scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 48, gap: 24 },
 
-    // Logo + animation area
-    logoArea: { width: 200, height: 200, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+    // Logo + animation area — 120×120 layout footprint; ring/glow overflow via position:absolute
+    logoArea: { width: 120, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: 4, overflow: 'visible' },
     glow: {
       position: 'absolute',
-      top: 15, left: 15,     // (200 - 170) / 2
+      top: -25, left: -25,   // (120 - 170) / 2
       width: 170, height: 170, borderRadius: 85,
     },
     orbitContainer: {
       position: 'absolute',
-      top: 10, left: 10,     // (200 - 180) / 2
+      top: -30, left: -30,   // (120 - 180) / 2
       width: 180, height: 180,
     },
     orbitDot: {
@@ -285,9 +285,9 @@ function makeStyles(c: ThemeColors) {
       width: 5, height: 5, borderRadius: 2.5,
       backgroundColor: c.blue,
     },
-    sp0pos: { top: 18, right: 24 },
-    sp1pos: { top: 90, left: 8 },
-    sp2pos: { bottom: 20, left: 58 },
+    sp0pos: { top: -22, right: -16 },
+    sp1pos: { top: 50, left: -32 },
+    sp2pos: { bottom: -20, left: 18 },
 
     // Orb
     orbWrap: {},

@@ -76,6 +76,23 @@ it("logo-mark has no opaque background wrapper", async () => {
   expect(parentStyle.backgroundColor).toBeUndefined();
 });
 
+// 7. logoArea layout footprint is 120×120; orbit ring is absolutely positioned.
+//    Fails without the fix (logoArea was 200×200, shifting all sibling elements).
+it("logo-area layout footprint is 120×120 and orbit ring is absolutely positioned", async () => {
+  const { StyleSheet } = require("react-native");
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+
+  const logoArea = screen.getByTestId("logo-area");
+  const areaStyle = StyleSheet.flatten(logoArea.props.style ?? {});
+  expect(areaStyle.width).toBe(120);
+  expect(areaStyle.height).toBe(120);
+
+  const orbitContainer = screen.getByTestId("orbit-container");
+  const orbitStyle = StyleSheet.flatten(orbitContainer.props.style ?? {});
+  expect(orbitStyle.position).toBe('absolute');
+});
+
 // 5. Reduce Motion on → glow shows static opacity 0.35, not hidden (P1 fix).
 //    Before fix: glow.setValue(0) — glow disappears.
 //    After fix:  glow.setValue(0.35) — static glow shows.
