@@ -136,7 +136,7 @@ export function LibraryRow({
 }
 
 const s = StyleSheet.create({
-  rowWrap: { borderRadius: radius.md },
+  rowWrap: { borderRadius: radius.md, width: "100%" },
   row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderRadius: radius.md },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
   handleSlot: { width: 32, alignItems: "center" },
