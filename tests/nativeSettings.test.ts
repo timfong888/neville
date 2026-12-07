@@ -30,11 +30,12 @@ describe("native settings store", () => {
     let calls = 0;
     const off = store.subscribe(() => calls++);
     const voice = ENABLED_VOICES.find((v) => v.generate && v.id !== DEFAULT_VOICE_ID)!;
-    expect(await store.write({ voiceId: voice.id, pace: "very-slow", tone: "sleep" })).toBe(true);
-    expect(await store.read()).toEqual({ voiceId: voice.id, pace: "very-slow", tone: "sleep", speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
-    expect(kv.data).toEqual({ nv_voice: voice.id, nv_pace: "very-slow", nv_tone: "sleep" });
+    // Write speedStep directly (the new UI path) rather than pace.
+    expect(await store.write({ voiceId: voice.id, speedStep: "slower", tone: "sleep" })).toBe(true);
+    expect(await store.read()).toEqual({ voiceId: voice.id, pace: DEFAULT_PACE_ID, tone: "sleep", speedStep: "slower", cadenceStep: DEFAULT_CADENCE_STEP, language: "en", appearance: "system" });
+    expect(kv.data).toEqual({ nv_voice: voice.id, nv_speed_step: "slower", nv_tone: "sleep" });
     off();
-    await store.write({ pace: "slow" });
+    await store.write({ speedStep: "normal" });
     expect(calls).toBe(1);
   });
 

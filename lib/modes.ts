@@ -4,6 +4,7 @@
 // changing any of them afterwards is an override and sticks.
 import type { PaceId, ToneId } from "@/lib/delivery";
 import type { MusicChoice } from "@/lib/music";
+import type { CadenceStep, SpeedStep } from "@/lib/voice/options";
 
 export type ModeId = "calm" | "sleep" | "active";
 
@@ -13,6 +14,10 @@ export type Mode = {
   note: string;
   pace: PaceId;
   tone: ToneId;
+  /** Speed control used by Settings and Create (overrides pace's speed). */
+  speedStep: SpeedStep;
+  /** Pause control used by Settings and Create (overrides pace's pauseMs). */
+  cadenceStep: CadenceStep;
   music: MusicChoice;
   /** Music slider position, 0 to 1. */
   volume: number;
@@ -35,6 +40,8 @@ export const MODES: readonly Mode[] = [
     note: "Slow and warm, gentle piano. The everyday default.",
     pace: "slow",
     tone: "calm",
+    speedStep: "slower",
+    cadenceStep: "natural",
     music: "morning-light",
     volume: 0.6,
     gapMs: 2500,
@@ -48,6 +55,8 @@ export const MODES: readonly Mode[] = [
     note: "Very slow and hushed, long pauses, low warm music, and a sleep timer that fades out.",
     pace: "very-slow",
     tone: "sleep",
+    speedStep: "slower",
+    cadenceStep: "long",
     music: "night-tide",
     volume: 0.45,
     gapMs: 6000,
@@ -61,6 +70,8 @@ export const MODES: readonly Mode[] = [
     note: "Brisk, with Charon as a calm, confident coach, short pauses and steady upbeat music. For mornings and walks.",
     pace: "brisk",
     tone: "energetic",
+    speedStep: "faster",
+    cadenceStep: "short",
     music: "rise",
     // Steady and undipped, as in the samples Tim approved (#45): held at the dipped level,
     // about 14 dB down, so Rise sits roughly 13 dB under the voice the whole time.

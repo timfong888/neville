@@ -5,6 +5,13 @@ import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed,
 import { FALLBACK_VOICE_ID } from "./voiceConstants";
 import type { KV } from "./kv.types";
 
+/** One-time migration: map old nv_pace → nv_speed_step + nv_cadence_step (issue #606). */
+function paceMigration(pace: string): { speedStep: SpeedStep; cadenceStep: CadenceStep } {
+  if (pace === "brisk") return { speedStep: "faster", cadenceStep: DEFAULT_CADENCE_STEP };
+  if (pace === "very-slow") return { speedStep: "slower", cadenceStep: "long" };
+  return { speedStep: "slower", cadenceStep: DEFAULT_CADENCE_STEP };
+}
+
 /** The website's keys, so a choice made there is the choice here. */
 export const SETTINGS_KEYS = {
   voiceId: "nv_voice",
@@ -34,12 +41,25 @@ export function makeSettingsStore(kv: KV) {
         kv.get(SETTINGS_KEYS.language),
         kv.get(SETTINGS_KEYS.appearance),
       ]);
+      // Migrate once: old nv_pace → nv_speed_step + nv_cadence_step (issue #606).
+      let effectiveSp = sp;
+      let effectiveCa = ca;
+      if (sp === null && p !== null) {
+        const m = paceMigration(p);
+        effectiveSp = m.speedStep;
+        effectiveCa = m.cadenceStep;
+        await Promise.all([
+          kv.set(SETTINGS_KEYS.speedStep, m.speedStep),
+          kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep),
+          kv.remove(SETTINGS_KEYS.pace),
+        ]);
+      }
       return {
         voiceId: v ?? FALLBACK_VOICE_ID,
         pace: resolvePace(p).id,
         tone: resolveTone(t).id,
-        speedStep: resolveSpeed(sp).id,
-        cadenceStep: resolveCadence(ca).id,
+        speedStep: resolveSpeed(effectiveSp).id,
+        cadenceStep: resolveCadence(effectiveCa).id,
         language: lang ?? defaults.language ?? "en",
         appearance: (app === "dark" || app === "light" ? app : "system") as AppearanceMode,
       };
