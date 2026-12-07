@@ -19,6 +19,7 @@ export function SortableList({ items, renderRow, gap, onDragStart, onDragEnd }: 
       showDropIndicator
       dropIndicatorStyle={{ height: 2, borderStyle: "solid", borderRadius: 0 }}
       flexDirection="column"
+      width="fill"
       gap={gap}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}

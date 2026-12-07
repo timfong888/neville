@@ -29,15 +29,57 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 /** What a spend, refund or tester row paid for. */
 export type Charge = { cost: number; route: string; action: string };
 
-/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction. */
-export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
+ *  When `attemptId` is given, a retry on an in-flight request (same user+route+action+id, spend not yet
+ *  fulfilled or refunded) returns the original result without charging again. Once the first attempt either
+ *  succeeds (fulfilled_at set) or fails (refund row inserted), the same client-supplied id on the same route
+ *  charges a new credit — preventing replay of a completed request to skip a debit. */
+export async function spendCredit(
+  db: Db,
+  userId: string,
+  c: Charge,
+  attemptId?: string,
+): Promise<{ ok: boolean; balance: number; spendId?: string; inProgress?: true }> {
   await lock(db, userId);
+  let boundAttemptId = attemptId;
+  if (boundAttemptId) {
+    const sourceId = `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}`;
+    // Look for a prior spend with this source_id that is still in-flight:
+    // not yet fulfilled AND not yet refunded.
+    const { rows: inflight } = await db.query(
+      `select s.id from credit_ledger s
+        where s.source_id = $1
+          and s.fulfilled_at is null
+          and not exists (
+            select 1 from credit_ledger r
+            where r.source_id = 'refund:' || s.id::text
+          )
+        limit 1`,
+      [sourceId],
+    );
+    if (inflight.length) {
+      // Another request with this attempt id is still running. Signal the caller to return
+      // 409 attempt_in_progress instead of launching a second paid generation.
+      return { ok: true, inProgress: true, balance: await creditBalance(db, userId), spendId: String(inflight[0].id) };
+    }
+    // Check if the source_id was used by a prior completed attempt (fulfilled or refunded).
+    const { rows: prior } = await db.query(
+      `select 1 from credit_ledger where source_id = $1 limit 1`,
+      [sourceId],
+    );
+    if (prior.length) {
+      // Prior attempt completed. The source_id is taken — clear the binding so the new
+      // charge doesn't hit the unique constraint. The new spend has no idempotency key.
+      boundAttemptId = undefined;
+    }
+  }
+  const sourceId = boundAttemptId ? `spend:${userId}:${c.route}:${c.action}:${boundAttemptId}` : null;
   const { rows } = await db.query(
-    `insert into credit_ledger (user_id, delta, reason, route, action)
-     select $1::text, -($2::int), 'spend', $3::text, $4::text
+    `insert into credit_ledger (user_id, delta, reason, route, action, source_id)
+     select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
       where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
      returning id`,
-    [userId, c.cost, c.route, c.action],
+    [userId, c.cost, c.route, c.action, sourceId],
   );
   return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
 }
@@ -97,9 +139,12 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) Starter was bought. A sandbox Starter, from a TestFlight test, does not count. */
-export async function hasStarter(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'starter' limit 1`, [userId]);
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
+export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`,
+    [userId],
+  );
   return rows.length > 0;
 }
 
@@ -107,7 +152,7 @@ export type GrantResult = "granted" | "duplicate" | "already_owned" | "unknown_p
 
 /**
  * Adds a purchased pack's credits. The RevenueCat event id is the idempotency key: a repeated event adds nothing.
- * A starter pack bought a second time (a new event) adds nothing either, but is recorded with delta 0 so it can be refunded by hand.
+ * A pack bought a second time (a new event) adds nothing, but is recorded with delta 0 so it can be refunded by hand.
  * Run inside a transaction.
  */
 export async function grantPurchase(
@@ -132,7 +177,7 @@ export async function grantPurchase(
   const { rows } = await db.query(
     `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key, environment)
      values ($1, $2, 'purchase', $3, $4, $5, $6)
-     on conflict do nothing returning id`,
+     on conflict (source_id) do nothing returning id`,
     [p.userId, owned || capped ? 0 : product.credits, p.productId, p.eventId, owned || capped ? null : onceKey, p.environment ?? null],
   );
   if (!rows.length) return "duplicate";
