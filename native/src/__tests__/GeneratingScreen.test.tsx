@@ -66,6 +66,16 @@ it("renders all four steps and the 30-60 seconds line", async () => {
   expect(screen.getByText(/30.60 seconds/)).toBeTruthy();
 });
 
+// 6. No opaque disc wraps the logo-mark (AC #584: no background wrapper).
+//    Fails when a View with backgroundColor is inserted between orbWrap and LogoMark.
+it("logo-mark has no opaque background wrapper", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  const logoMark = screen.getByTestId("logo-mark");
+  const { StyleSheet } = require("react-native");
+  const parentStyle = StyleSheet.flatten(logoMark.parent?.props?.style ?? {});
+  expect(parentStyle.backgroundColor).toBeUndefined();
+});
+
 // 5. Reduce Motion on → glow shows static opacity 0.35, not hidden (P1 fix).
 //    Before fix: glow.setValue(0) — glow disappears.
 //    After fix:  glow.setValue(0.35) — static glow shows.

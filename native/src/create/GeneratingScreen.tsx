@@ -173,14 +173,12 @@ export function GeneratingScreen({
             </>
           )}
 
-          {/* Orb disc */}
+          {/* Logo mark — no background wrapper; glow disc (above) stays */}
           <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
-            <View style={[s.orb, { backgroundColor: orbColor, shadowColor: orbColor }]}>
-              {failed
-                ? <Text style={s.failIcon}>✕</Text>
-                : <LogoMark c={colors} />
-              }
-            </View>
+            {failed
+              ? <Text style={s.failIcon}>✕</Text>
+              : <LogoMark c={colors} />
+            }
           </Animated.View>
         </View>
 
@@ -293,13 +291,7 @@ function makeStyles(c: ThemeColors) {
 
     // Orb
     orbWrap: {},
-    orb: {
-      width: 120, height: 120, borderRadius: 60,
-      alignItems: 'center', justifyContent: 'center',
-      shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.65, shadowRadius: 36,
-      elevation: 14,
-    },
-    failIcon: { color: c.night, fontSize: 36, fontWeight: '700' },
+    failIcon: { color: c.danger, fontSize: 36, fontWeight: '700' },
 
     // Cards
     wishCard: {
