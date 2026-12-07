@@ -29,7 +29,7 @@ const credits = (balance: number): CreditsResponse => ({
 });
 
 const signedInAccount = (id: string): AccountState => ({
-  user: { id, name: "Test", email: `${id}@test.com`, image: null, emailVerified: true },
+  user: { id, name: "Test", email: `${id}@test.com`, image: null },
   enabled: true,
   providers: ["apple"],
 });
