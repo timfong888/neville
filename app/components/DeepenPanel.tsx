@@ -113,26 +113,29 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
-      const scriptTitle = res.headers.get("X-Script-Title") ?? "";
-      const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
       // A recording too long for one response is already in the account's storage and the
       // route answers with JSON instead of audio. A signed-in library adopts it by key, so
       // the bytes never come down and go back up; a device library fetches the stream.
+      // On a fulfilled-duplicate replay (option B, #616/#617) headers are absent and lines/
+      // voiceId come from the JSON body instead.
       const ct = res.headers.get("content-type") ?? "";
       let audio: Blob | StoredAudio;
+      let storedJson: { audioUrl: string; audioKey?: string; mime: string; lines?: string[]; voiceId?: string; scriptTitle?: string } | null = null;
       if (ct.includes("application/json")) {
-        const j = (await res.json()) as { audioUrl: string; audioKey?: string; mime: string };
-        if (store.kind === "account" && j.audioKey) {
-          audio = { key: j.audioKey, url: j.audioUrl, mime: j.mime };
+        storedJson = (await res.json()) as { audioUrl: string; audioKey?: string; mime: string; lines?: string[]; voiceId?: string; scriptTitle?: string };
+        if (store.kind === "account" && storedJson.audioKey) {
+          audio = { key: storedJson.audioKey, url: storedJson.audioUrl, mime: storedJson.mime };
         } else {
-          const audioRes = await fetch(j.audioUrl);
+          const audioRes = await fetch(storedJson.audioUrl);
           if (!audioRes.ok) throw new Error("audio fetch failed");
           audio = await audioRes.blob();
         }
       } else {
         audio = await res.blob();
       }
+      const lines = (JSON.parse(res.headers.get("X-Script-Lines") ?? "null") ?? storedJson?.lines ?? []) as string[];
+      const scriptTitle = res.headers.get("X-Script-Title") ?? storedJson?.scriptTitle ?? "";
+      const usedVoice = resolveVoice(res.headers.get("X-Voice-Id") ?? storedJson?.voiceId ?? null);
       const variation: Manifestation = {
         id: crypto.randomUUID(),
         title: scriptTitle || normFocus,

@@ -282,7 +282,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  if (!state.timedOut) await charged.fulfil(stored ? { ...stored, mime: speech.mime } : undefined);
+  if (!state.timedOut) await charged.fulfil(stored ? { ...stored, mime: speech.mime, lines: script.lines, voiceId: voice.id, ...(script.title ? { scriptTitle: script.title } : {}) } : undefined);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });

@@ -55,9 +55,17 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     });
     if (out.duplicate) {
       if (out.duplicateStatus === "fulfilled") {
-        // A complete replay requires audio + script headers stored together; until that is
-        // implemented, return a distinct 409 so clients mint a fresh attempt rather than
-        // consuming a broken 200 body. The balance is not debited again either way.
+        if (out.responseMeta && typeof out.responseMeta.audioUrl === "string") {
+          // Stored audio pointer available (Deepen large-audio path): return it so the client
+          // can adopt the recording without paying again (option B, #616/#617).
+          return {
+            response: NextResponse.json(
+              { ...out.responseMeta, balance: out.balance },
+              { status: 200 },
+            ),
+          };
+        }
+        // No stored pointer (manifest / rerecord / small-audio deepen): cannot replay the result.
         return {
           response: NextResponse.json(
             { code: "attempt_fulfilled_no_replay", error: "This recording was already delivered. Start a new recording to try again.", balance: out.balance },

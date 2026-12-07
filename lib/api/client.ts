@@ -238,7 +238,6 @@ export function createApi(opts: ApiOptions) {
 
   /** `lines` is the script already known to the caller; `/api/rerecord` does not send `X-Script` back. */
   async function recording(res: Response, lines?: string[]): Promise<Recording> {
-    const script = lines ?? readScript(res.headers.get("X-Script"));
     const reason = res.headers.get("X-Script-Reason") ?? undefined;
     const title = readTitle(res.headers.get("X-Title"));
     const term = res.headers.get("X-Script-Term") ?? undefined;
@@ -246,13 +245,17 @@ export function createApi(opts: ApiOptions) {
     const scriptModeHeader = res.headers.get("X-Script-Mode");
     const attemptId = res.headers.get("X-Attempt-Id") ?? undefined;
     const build = res.headers.get("X-Build") ?? undefined;
-    // Large Deepen recordings: route uploads to blob and returns JSON {audioUrl, mime}.
+    // Large Deepen recordings: route uploads to blob and returns JSON {audioUrl, mime, ...}.
+    // On a fulfilled-duplicate replay (option B) the JSON also carries lines and voiceId
+    // so we parse it before computing `script` to use those as a fallback.
     const ct = res.headers.get("content-type") ?? "";
     let audio: ArrayBuffer;
     let mime: string;
+    let replayMeta: { lines?: string[]; voiceId?: string } | undefined;
     if (ct.includes("application/json")) {
-      const j = (await res.json()) as { audioUrl: string; mime: string };
+      const j = (await res.json()) as { audioUrl: string; mime: string; lines?: string[]; voiceId?: string };
       mime = j.mime;
+      if (j.lines || j.voiceId) replayMeta = j;
       // Strip the origin so call() can prepend the configured base and add auth
       // headers. The serving endpoint (/api/deepen/audio) authenticates the user.
       let audioPath: string;
@@ -267,11 +270,13 @@ export function createApi(opts: ApiOptions) {
       audio = await res.arrayBuffer();
       mime = ct || "audio/mpeg";
     }
+    const scriptHeader = res.headers.get("X-Script");
+    const script = lines ?? (scriptHeader ? readScript(scriptHeader) : undefined) ?? replayMeta?.lines ?? [];
     return {
       audio,
       mime,
       lines: script,
-      voiceId: res.headers.get("X-Voice-Id") ?? "",
+      voiceId: res.headers.get("X-Voice-Id") || replayMeta?.voiceId || "",
       requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
@@ -320,7 +325,9 @@ export function createApi(opts: ApiOptions) {
     async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
       const linesHeader = res.headers.get("X-Script-Lines");
-      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
+      // Pass undefined when header is absent so recording() can fall back to replayMeta.lines
+      // from the JSON body on a fulfilled-duplicate replay (option B, #616/#617).
+      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : undefined;
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
