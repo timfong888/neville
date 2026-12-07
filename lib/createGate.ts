@@ -1,6 +1,7 @@
 // What the Create screen shows about accounts (#164). Pure rules; the screens only draw them.
-import type { AccountState } from "@/lib/api/client";
+import type { AccountState, CreditsResponse } from "@/lib/api/client";
 import { freeBanner, freeLeft } from "@/lib/create";
+import { needsRecordingFirst } from "@/lib/paywall";
 
 /** Signed in means accounts are on and the server named a user. Unknown (not yet asked) counts as signed out. */
 export const isSignedIn = (account: AccountState | null): boolean => !!account?.enabled && !!account.user;
@@ -66,6 +67,38 @@ export function nameHintInfo(firstName: string): NameHint {
     return { hint, nameLabel: `Your name: ${trimmed}`, profileLink: false };
   }
   return { hint, nameLabel: null, profileLink: true };
+}
+
+/**
+ * True when Create should be disabled while credits are still loading.
+ * Only applies to signed-in users with paywall on: signed-out users go through the gate/sign-in
+ * flow and must not be locked out by a credits-null state (their /api/credits returns 401).
+ * When `fetchFailed` is true the fetch errored (503, network); fall through to server enforcement
+ * rather than leaving the button permanently disabled with no way out.
+ */
+export const createDisabledWhileCreditsLoading = (
+  credits: CreditsResponse | null,
+  signedIn: boolean,
+  paywallEnabled: boolean,
+  fetchFailed?: boolean,
+): boolean => paywallEnabled && credits === null && signedIn && !fetchFailed;
+
+/**
+ * True when the Deepen gate should show (spinner + upgrade button) instead of DeepenPanel.
+ * `deepenIsActive` covers both loading (API call in flight) and pending (save retry needed);
+ * when true the gate is bypassed so the panel stays mounted and the paid audio is not lost.
+ */
+export function shouldGateDeepenPanel(
+  credits: CreditsResponse | null,
+  signedIn: boolean,
+  paywallEnabled: boolean,
+  creditsError: boolean,
+  deepenIsActive: boolean,
+): boolean {
+  if (!paywallEnabled) return false;
+  if (deepenIsActive) return false;
+  return createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)
+    || (signedIn && needsRecordingFirst(credits));
 }
 
 /** Visible state for the Create button: label and disabled flag derived from form + session. */

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -7,6 +7,7 @@ import "../src/player/musicStore"; // The music player follows the stored choice
 import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
 import { useAccountView } from "../src/accountStore";
+import { clearCredits, refreshCredits } from "../src/creditsStore";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
@@ -22,6 +23,7 @@ function ThemedStack() {
   const { colors, scheme } = useTheme();
   const { account, checked } = useAccountView();
   const userId = account?.user?.id ?? null;
+  const prevUserIdRef = useRef<string | null | undefined>(undefined);
 
   // RevenueCat's customer id is our account id (#444). Sign-in logs in; sign-out goes back to anonymous, so
   // the next account on this device can never buy as the last one. The purchase client checks the id again
@@ -30,6 +32,25 @@ function ThemedStack() {
     if (!checked) return;
     if (userId) loginRevenueCat(userId).catch(() => {});
     else logoutRevenueCat().catch(() => {});
+  }, [checked, userId]);
+
+  // Clear the credits cache whenever the signed-in user changes (sign-out or account switch).
+  // This is a belt-and-suspenders guard: account.tsx already calls clearCredits() on sign-out,
+  // but any in-flight refreshCredits() that resolves after the clear would restore a stale
+  // balance without this — the generation counter in creditsStore discards those, and this
+  // effect ensures the cache is null for any code path that doesn't go through account.tsx.
+  useEffect(() => {
+    if (!checked) return;
+    if (prevUserIdRef.current === undefined) {
+      // First time checked becomes true: record the current userId, don't clear.
+      prevUserIdRef.current = userId;
+      return;
+    }
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
+      clearCredits();
+      if (userId) refreshCredits().catch(() => {});
+    }
   }, [checked, userId]);
 
   return (

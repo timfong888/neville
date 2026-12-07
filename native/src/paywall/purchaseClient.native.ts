@@ -15,7 +15,7 @@ function isCancelled(e: unknown): boolean {
 async function requireSignedInCustomer(): Promise<void> {
   if (!revenueCatConfigured()) throw new Error("Purchases are not set up in this build.");
   const userId = currentView().account?.user?.id;
-  if (!userId) throw new Error("Sign in first to buy credits.");
+  if (!userId) throw new Error("Sign in first to buy recordings.");
   await loginRevenueCat(userId);
   if ((await currentRevenueCatUser()) !== userId) {
     throw new Error("Could not link your account to the App Store. Please try again.");

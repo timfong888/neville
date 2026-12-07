@@ -3,7 +3,8 @@ import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
@@ -37,10 +38,11 @@ import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
@@ -63,6 +65,7 @@ export default function LibraryDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
+  const signedIn = isSignedIn(account);
   const toLibrary = () => router.dismissTo("/library");
   const [m, setM] = useState<Manifestation | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
@@ -71,6 +74,8 @@ export default function LibraryDetail() {
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [creditsError, setCreditsError] = useState(false);
+  const [deepenIsActive, setDeepenIsActive] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
@@ -89,7 +94,7 @@ export default function LibraryDetail() {
 
   useFocusEffect(
     useCallback(() => {
-      if (PAYWALL_ENABLED) void refreshCredits().catch(() => undefined);
+      if (PAYWALL_ENABLED) { setCreditsError(false); void fetchCredits().catch(() => setCreditsError(true)); }
     }, []),
   );
 
@@ -242,6 +247,9 @@ export default function LibraryDetail() {
   const losesAudio = scriptChanged && m.hasAudio;
 
   const startEdit = () => { setTitle(m.title); setScript(m.lines.join("\n")); setMsg(""); setEditing(true); };
+  const handleEditScript = () => {
+    if (PAYWALL_ENABLED && signedIn && isEditScriptGated(credits)) { setPaywallOpen(true); } else { startEdit(); }
+  };
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
@@ -260,9 +268,9 @@ export default function LibraryDetail() {
     catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 
-  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 credit" : "Record");
-  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
-  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your credit was returned.` : rrState.failReason;
+  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
+  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
+  const failMessage = computeFailMessage(rrState.failReason, rrState.creditReturned);
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
@@ -407,7 +415,7 @@ export default function LibraryDetail() {
                 <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
               </View>
             ) : null}
-            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={startEdit} />}
+            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
           </>
         ) : rrState.status === "no_credits" && noCreditsMessage ? (
           <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
@@ -423,8 +431,15 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
-        {/* Deepen — above Playback (issue 540, Tim 2026-12-06) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+        {/* Deepen — gated for signed-in users with paywall; kept mounted while active (busy or pending) (issue 540, SAT-577) */}
+        {shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, deepenIsActive) ? (
+          <>
+            {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
+            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
+          </>
+        ) : (
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenIsActive} />
+        )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
@@ -490,8 +505,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Edit script button — full script lives on edit screen only (AT-6) */}
-        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
+        {/* Edit script — gated for free users (never purchased); paid users keep local editing (issue 577) */}
+        <Button label="Edit script" onPress={handleEditScript} disabled={isRecording} />
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 

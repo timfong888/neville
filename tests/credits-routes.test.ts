@@ -73,18 +73,18 @@ const callHook = async (req: Request) => (await import("@/app/api/revenuecat/web
 const balance = async (id: string) =>
   Number((await pg.query<{ b: number }>(`select coalesce(sum(delta),0)::int as b from credit_ledger where user_id = $1`, [id])).rows[0].b);
 
-const manifestReq = () =>
+const manifestReq = (attemptId?: string) =>
   new Request("https://getneville.vercel.app/api/manifest", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", ...(attemptId ? { "x-attempt-id": attemptId } : {}) },
     body: JSON.stringify({ want: "I am calm", name: "Al" }),
   });
-const callManifest = async () => (await import("@/app/api/manifest/route")).POST(manifestReq());
-const callRerecord = async () =>
+const callManifest = async (attemptId?: string) => (await import("@/app/api/manifest/route")).POST(manifestReq(attemptId));
+const callRerecord = async (attemptId?: string) =>
   (await import("@/app/api/rerecord/route")).POST(
     new Request("https://getneville.vercel.app/api/rerecord", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4" },
+      headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", ...(attemptId ? { "x-attempt-id": attemptId } : {}) },
       body: JSON.stringify({ lines: ["It is done."] }),
     }),
   );
@@ -261,6 +261,8 @@ describe("GET /api/credits", () => {
       unlimited: false,
       paywallEnabled: true,
       signInRequired: true,
+      madeCount: 0,
+      hasPurchased: false,
       packs: [
         { id: "first_recording", credits: 1, price: "$2.99" },
         { id: "pack5", credits: 5, price: "$9.99" },

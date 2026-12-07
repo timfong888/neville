@@ -16,6 +16,7 @@ import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
+import { newAttemptId } from "@/lib/attemptId";
 import { library } from "../seams/library";
 
 /**
@@ -28,12 +29,15 @@ export function DeepenPanel({
   disabled = false,
   scrollRef,
   onDone,
+  onPendingChange,
 }: {
   m: Manifestation;
   disabled?: boolean;
   /** Ref to the parent screen's ScrollView; used to scroll the error into view. */
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onDone?: (id: string) => void;
+  /** Called when pending paid result state changes; parent uses this to keep the panel mounted. */
+  onPendingChange?: (hasPending: boolean) => void;
 }) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
@@ -71,6 +75,7 @@ export function DeepenPanel({
   const submit = async () => {
     if (loading) return;
     setLoading(true);
+    onPendingChange?.(true); // report busy immediately — before the first await
     setError("");
 
     // If a previous API call already returned audio but the local save failed,
@@ -83,12 +88,14 @@ export function DeepenPanel({
         pendingRef.current = null;
         attemptIdRef.current = null;
         setPendingState(false);
+        onPendingChange?.(false);
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
       } catch {
         setError("Could not save the recording. Please try again.");
         setMsg("");
+        // keep pending — onPendingChange stays true so the panel stays mounted
       } finally {
         setLoading(false);
       }
@@ -133,13 +140,16 @@ export function DeepenPanel({
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
+      onPendingChange?.(false);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
     } catch (e) {
       if (pendingRef.current) {
         setError("Could not save the recording. Please try again.");
+        // keep pending — onPendingChange stays true so the panel stays mounted
       } else {
+        onPendingChange?.(false); // API failed before audio — not pending
         const isAlreadyUsed = e instanceof ApiError && e.data?.code === "attempt_already_used";
         if (isAlreadyUsed) {
           setDupeUsed(true);
@@ -232,7 +242,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); onPendingChange?.(false); setOpen(false); setMsg(""); setError(""); }}
         />
       </View>
     </View>
