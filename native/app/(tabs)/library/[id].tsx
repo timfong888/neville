@@ -4,7 +4,7 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-rou
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
-import { isSignedIn } from "@/lib/createGate";
+import { createDisabledWhileCreditsLoading, isSignedIn } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
@@ -424,14 +424,14 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
-        {/* Deepen (AT-1) — gate on paywall when credits = 0 or unknown (signed-in only; signed-out users can Deepen freely) */}
-        {PAYWALL_ENABLED && ((credits === null && isSignedIn(account)) || needsRecordingFirst(credits)) ? (
+        {/* Deepen — above Playback, gated for signed-in users with paywall (issue 540, SAT-577) */}
+        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || needsRecordingFirst(credits)) ? (
           <>
-            {credits === null ? <Text style={type.muted}>Checking recordings…</Text> : null}
-            <Button label="Deepen" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
+            {createDisabledWhileCreditsLoading(credits, signedIn, true) ? <Text style={type.muted}>Checking recordings…</Text> : null}
+            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
           </>
         ) : (
-          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.navigate(`/library/${vid}`)} />
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} />
         )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
@@ -499,8 +499,8 @@ export default function LibraryDetail() {
         </View>
 
         {/* Edit script — gated same as Deepen: zero-recording users cannot edit (AT-6) */}
-        {PAYWALL_ENABLED && ((credits === null && isSignedIn(account)) || needsRecordingFirst(credits)) ? (
-          <Button label="Edit script" disabled={credits === null} onPress={() => setPaywallOpen(true)} />
+        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || needsRecordingFirst(credits)) ? (
+          <Button label="Edit script" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
         ) : (
           <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
         )}
