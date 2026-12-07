@@ -161,6 +161,29 @@ describe("AT-3-web: attempt ID is stable across retries of the same submission",
   });
 });
 
+describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) response", () => {
+  it("after a 422, the next submit sends a different X-Attempt-Id", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123" }), { status: 422 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    // After the 422, the error message should be shown and the button returns to "Create".
+    expect(text(root)).toContain("Script failed.");
+    await create_(root);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
+    expect(id1["X-Attempt-Id"]).toBeTruthy();
+    expect(id2["X-Attempt-Id"]).toBeTruthy();
+    // A fresh ID must be minted: a repeated ID would look like a duplicate to the server.
+    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
 describe("AT-24: a failed save keeps the paid recording and retries only the save", () => {
   it("no variation without audio is written; Try again saves the same recording without a new /api/deepen call", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(true));

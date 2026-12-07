@@ -138,6 +138,9 @@ export function DeepenPanel({
       if (pendingRef.current) {
         setError("Could not save the recording. Please try again.");
       } else {
+        // Server returned an error — the charge was refunded. Mint a fresh attempt ID
+        // on the next user-started action so the dedup guard doesn't reject the retry.
+        if (e instanceof ApiError) attemptIdRef.current = null;
         const reason = e instanceof Error ? e.message : "Could not create the variation.";
         const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
         const code = supportCode ? ` (${supportCode})` : "";
