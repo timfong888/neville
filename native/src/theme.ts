@@ -1,22 +1,23 @@
 // Design tokens — single source of truth. All screens import from here.
 
 export const darkColors = {
-  night: "#0e1020",
-  nightRaised: "#161a30",
-  violet: "#7c5cfc",
-  blue: "#60a5fa",
-  muted: "#8e9bb5",
-  text: "#ffffff",
+  // SAT-544 premium dark palette
+  night: "#0A0A0F",       // near-black bg
+  nightRaised: "#111118", // raised surface
+  violet: "#3D7EFF",      // electric blue — icon's single dot
+  blue: "#3D7EFF",
+  muted: "#6B6B80",       // muted text
+  text: "#E8E5DF",        // warm cream
   danger: "#f08a96",
-  border: "rgba(255,255,255,0.14)",
+  border: "#1E1E2A",
   // aliases
-  bg: "#0e1020",
-  card: "#161a30",
-  line: "rgba(255,255,255,0.14)",
-  accent: "#7c5cfc",
-  accentInk: "#ffffff",
-  accentText: "#60a5fa",
-  slate: "#384c62",
+  bg: "#0A0A0F",
+  card: "#111118",
+  line: "#1E1E2A",
+  accent: "#3D7EFF",
+  accentInk: "#0A0A0F",
+  accentText: "#3D7EFF",
+  slate: "#454558",
   good: "#58c98d",
   warn: "#f08a96",
   // platform tokens
@@ -24,10 +25,10 @@ export const darkColors = {
   appleInk: "#000000",
   // overlay tokens
   overlay: "rgba(0,0,0,0.6)" as const,
-  accentFaint: "rgba(124,92,252,0.15)" as const,
+  accentFaint: "rgba(61,126,255,0.12)" as const,
   // home screen gradient layers
-  bgTint: "#1a0640",
-  heroBg: "#200a50",
+  bgTint: "#0A0A0F",
+  heroBg: "#0D0D15",
 } as const;
 
 export const lightColors = {
@@ -65,9 +66,9 @@ export const lightColors = {
 export const colors = darkColors;
 
 export const darkGradients = {
-  background: ["#0e1020", "#0d0f1e"] as const,
-  action: ["#7c5cfc", "#60a5fa"] as const,
-  hero: ["#0e1020", "#1a1040"] as const,
+  background: ["#0A0A0F", "#0D0D15"] as const,
+  action: ["#3D7EFF", "#3D7EFF"] as const,
+  hero: ["#0A0A0F", "#0F0F1A"] as const,
   danger: ["#f08a96", "#e05060"] as const,
 } as const;
 
@@ -86,8 +87,9 @@ export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 } as const;
 
 export const fonts = {
-  display: "CormorantGaramond_700Bold",
-  body: "Inter_400Regular",
+  display: "PlayfairDisplay_400Regular_Italic",
+  body: "Lora_400Regular",
+  ui: "DMSans_400Regular",
 } as const;
 
 export const type = {

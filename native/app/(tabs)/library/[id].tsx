@@ -32,7 +32,7 @@ import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { radius, space } from "../../../src/theme";
+import { radius, space, fonts as brandFonts } from "../../../src/theme";
 import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
@@ -328,30 +328,46 @@ export default function LibraryDetail() {
               <Button label="Start over" onPress={() => nowPlaying.stop()} />
             </View>
           ) : (
-            <View style={s.transport}>
-              <Pressable style={s.skipBtn} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
-                <Text style={s.chipText}>⏮</Text>
+            <View style={s.transportRow}>
+              <Pressable style={s.circleSkip} accessibilityRole="button" accessibilityLabel="Previous" onPress={skipToPrev}>
+                <Text style={s.circleSkipIcon}>⏮</Text>
               </Pressable>
-              <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
-              <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
-                <Text style={s.chipText}>⏭</Text>
+              <Pressable style={s.circlePlay} accessibilityRole="button" accessibilityLabel="Stop" onPress={() => nowPlaying.pause()}>
+                <Text style={s.circlePlayIcon}>⏸</Text>
+              </Pressable>
+              <Pressable style={[s.circleSkip, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+                <Text style={s.circleSkipIcon}>⏭</Text>
               </Pressable>
             </View>
           )
         ) : np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
-          <View style={s.transport}>
+          <View style={s.transportRow}>
+            <View style={s.circleSkipPlaceholder} />
             {np.status === "stopped-mid" ? (
               <>
-                <View style={s.transportFlex}><Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} /></View>
-                <Button label="Start over" onPress={() => nowPlaying.stop()} />
+                <Pressable style={s.circlePlay} accessibilityRole="button" accessibilityLabel="Resume" onPress={() => nowPlaying.resume()}>
+                  <Text style={s.circlePlayIcon}>▶</Text>
+                </Pressable>
+                <Pressable style={s.circleSkip} accessibilityRole="button" accessibilityLabel="Start over" onPress={() => nowPlaying.stop()}>
+                  <Text style={[s.circleSkipIcon, { fontSize: 10 }]}>↺</Text>
+                </Pressable>
               </>
             ) : (
-              <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
+              <>
+                <Pressable style={s.circlePlay} accessibilityRole="button" accessibilityLabel="Stop" onPress={() => nowPlaying.pause()}>
+                  <Text style={s.circlePlayIcon}>⏸</Text>
+                </Pressable>
+                <View style={s.circleSkipPlaceholder} />
+              </>
             )}
           </View>
         ) : (
-          <View style={s.transport}>
-            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current} onPress={play} /></View>
+          <View style={s.transportRow}>
+            <View style={s.circleSkipPlaceholder} />
+            <Pressable style={[s.circlePlay, !voice.current && s.off]} accessibilityRole="button" accessibilityLabel="Play" disabled={!voice.current} onPress={play}>
+              <Text style={s.circlePlayIcon}>▶</Text>
+            </Pressable>
+            <View style={s.circleSkipPlaceholder} />
           </View>
         )
       ) : null}
@@ -550,9 +566,17 @@ function makeDetailStyles(colors: ThemeColors) {
     hero: { padding: space.lg, gap: space.md },
     titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
     dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
-    h1: { color: colors.text, fontSize: 20, fontWeight: "700" as const, flex: 1 },
-    progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
-    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 1 },
+    h1: { color: colors.text, fontFamily: brandFonts.display, fontSize: 26, lineHeight: 34, flex: 1 },
+    progress: { height: 3, backgroundColor: colors.line, borderRadius: 2 },
+    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 2 },
+    // premium circular transport
+    transportRow: { flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "center" as const, gap: space.xl },
+    circlePlay: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.accent, alignItems: "center" as const, justifyContent: "center" as const },
+    circlePlayIcon: { color: colors.accentInk, fontSize: 28, lineHeight: 32 },
+    circleSkip: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.line, alignItems: "center" as const, justifyContent: "center" as const },
+    circleSkipIcon: { color: colors.muted, fontSize: 16 },
+    circleSkipPlaceholder: { width: 44, height: 44 },
+    // kept for playlist legacy & accordion chip rows
     transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
     transportFlex: { flex: 1 },
     skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
@@ -567,18 +591,20 @@ function makeDetailStyles(colors: ThemeColors) {
     row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 10, alignItems: "center" as const },
     spread: { justifyContent: "space-between" as const },
     chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" as const },
-    chipText: { color: colors.text, fontSize: 16 },
+    chipText: { color: colors.text, fontFamily: brandFonts.ui, fontSize: 15 },
     timeInput: { minWidth: 56, textAlign: "center" as const },
     on: { backgroundColor: colors.card, borderColor: colors.accentText },
     off: { opacity: 0.5 },
+    // premium info chips
     chipsRow: { flexDirection: "row" as const, gap: space.sm },
-    pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
-    pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
-    pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
-    pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
-    scriptScroll: { maxHeight: 180 },
-    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
-    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
+    pChipLabel: { color: colors.muted, fontFamily: brandFonts.ui, fontSize: 10, marginBottom: 2, letterSpacing: 0.5 },
+    pChipVal: { color: colors.text, fontFamily: brandFonts.ui, fontSize: 13, fontWeight: "500" as const },
+    pChipNext: { color: colors.muted, fontFamily: brandFonts.ui, fontSize: 10, marginTop: 2 },
+    // script display — Lora for affirmation text
+    scriptScroll: { maxHeight: 200 },
+    scriptLine: { color: colors.text, fontFamily: brandFonts.body, fontSize: 16, lineHeight: 28, paddingVertical: 6, paddingHorizontal: space.sm, borderRadius: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
+    scriptCurrent: { fontFamily: brandFonts.body, fontStyle: "italic" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
   });
 }
