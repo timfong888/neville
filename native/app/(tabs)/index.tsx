@@ -12,7 +12,7 @@ import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
-import { space } from "../../src/theme";
+import { space, fonts } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
@@ -140,7 +140,7 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
+          <Text style={[s.heading, { color: tc.text, fontFamily: fonts.display }]}>Neville</Text>
 
           {/* Hero card */}
           <View style={s.heroWrap}>
@@ -157,7 +157,7 @@ export default function HomeScreen() {
               </View>
             ) : hero ? (
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel={`Hero: ${hero.title}`}>
-                <Text style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]} numberOfLines={2}>{hero.title}</Text>
+                <Text style={[s.heroTitle, { color: tc.text, fontFamily: fonts.display }]} numberOfLines={2}>{hero.title}</Text>
                 <View style={[s.progressTrack, { backgroundColor: tc.border }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }}>
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>

@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as path from "path";
 import { useBrandFonts } from "../fonts";
 
 jest.mock("expo-font", () => ({
@@ -43,5 +45,29 @@ describe("useBrandFonts", () => {
         DMSans_400Regular: expect.anything(),
       }),
     );
+  });
+});
+
+describe("no stale font-family references", () => {
+  const STALE = "CormorantGaramond_700Bold";
+  const srcRoot = path.resolve(__dirname, "../../");
+  const extensions = [".ts", ".tsx"];
+
+  function walk(dir: string): string[] {
+    return fs.readdirSync(dir).flatMap((entry) => {
+      const full = path.join(dir, entry);
+      const skip = ["node_modules", ".expo", "__tests__"];
+      if (fs.statSync(full).isDirectory() && !skip.includes(entry)) {
+        return walk(full);
+      }
+      return extensions.some((ext) => entry.endsWith(ext)) ? [full] : [];
+    });
+  }
+
+  it("no source file still hardcodes CormorantGaramond_700Bold", () => {
+    const offenders = walk(srcRoot).filter((file) =>
+      fs.readFileSync(file, "utf8").includes(STALE),
+    );
+    expect(offenders).toEqual([]);
   });
 });
