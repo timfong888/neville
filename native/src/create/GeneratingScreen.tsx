@@ -1,6 +1,6 @@
 // Generating and Generating Failed full-screen views for the create flow.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 import { useTheme, type ThemeColors } from "../appearanceContext";
@@ -18,6 +18,40 @@ export type GeneratingScreenProps = {
   onEditScript: () => void;
 };
 
+function useReduceMotion() {
+  // Conservative default (true) — no animation until AccessibilityInfo resolves, like WaitingPhrases.tsx
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => sub.remove();
+  }, []);
+  return reduceMotion;
+}
+
+/** Transparent brand mark — moustache lobes + blue dot, no tile or background. */
+function LogoMark({ c }: { c: ThemeColors }) {
+  const lm = useMemo(() => logoMarkStyles(c), [c]);
+  return (
+    <View style={lm.mark} testID="logo-mark" accessible accessibilityLabel="Neville">
+      <View style={lm.mustacheRow}>
+        <View style={lm.lobe} />
+        <View style={lm.lobe} />
+      </View>
+      <View style={lm.dot} />
+    </View>
+  );
+}
+
+function logoMarkStyles(c: ThemeColors) {
+  return StyleSheet.create({
+    mark: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
+    mustacheRow: { flexDirection: 'row', gap: 4, alignItems: 'flex-end' },
+    lobe: { width: 19, height: 12, borderRadius: 10, backgroundColor: c.text },
+    dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.blue },
+  });
+}
+
 export function GeneratingScreen({
   wish,
   making,
@@ -32,7 +66,13 @@ export function GeneratingScreen({
   const startMs = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
   const scale = useRef(new Animated.Value(1)).current;
+  const orbit = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0.3)).current;
+  const sp0 = useRef(new Animated.Value(0)).current;
+  const sp1 = useRef(new Animated.Value(0)).current;
+  const sp2 = useRef(new Animated.Value(0)).current;
   const failed = !making && failedNote !== undefined;
+  const reduceMotion = useReduceMotion();
 
   // Advance elapsed while generating so steps tick forward
   useEffect(() => {
@@ -43,9 +83,9 @@ export function GeneratingScreen({
     return () => clearInterval(id);
   }, [making]);
 
-  // Pulsing orb — stopped immediately on failure
+  // Pulsing orb scale — stopped on failure or when reduce motion is on
   useEffect(() => {
-    if (failed) { scale.setValue(1); return; }
+    if (failed || reduceMotion) { scale.setValue(1); return; }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(scale, { toValue: 1.08, duration: 1400, useNativeDriver: true }),
@@ -54,8 +94,54 @@ export function GeneratingScreen({
     );
     anim.start();
     return () => anim.stop();
-  }, [failed, scale]);
+  }, [failed, reduceMotion, scale]);
 
+  // Orbiting light — skipped when reduce motion is on or failed
+  useEffect(() => {
+    if (failed || reduceMotion) { orbit.setValue(0); return; }
+    const anim = Animated.loop(
+      Animated.timing(orbit, { toValue: 1, duration: 3200, easing: Easing.linear, useNativeDriver: true }),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [failed, reduceMotion, orbit]);
+
+  // Breathing glow — hidden when failed; static at 0.35 when reduce motion on
+  useEffect(() => {
+    if (failed) { glow.setValue(0); return; }
+    if (reduceMotion) { glow.setValue(0.35); return; }
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 0.65, duration: 1600, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0.22, duration: 1600, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [failed, reduceMotion, glow]);
+
+  // Sparkles — three offset pulses, skipped with reduce motion or failure
+  useEffect(() => {
+    if (reduceMotion || failed) {
+      [sp0, sp1, sp2].forEach((v) => v.setValue(0));
+      return;
+    }
+    // Delay is applied once outside the loop so all three share the same period.
+    const sparkle = (v: Animated.Value, delay: number) =>
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.loop(Animated.sequence([
+          Animated.timing(v, { toValue: 0.9, duration: 550, useNativeDriver: true }),
+          Animated.timing(v, { toValue: 0, duration: 550, useNativeDriver: true }),
+          Animated.delay(1700),
+        ])),
+      ]);
+    const anims = [sparkle(sp0, 0), sparkle(sp1, 650), sparkle(sp2, 1300)];
+    anims.forEach((a) => a.start());
+    return () => anims.forEach((a) => a.stop());
+  }, [reduceMotion, failed, sp0, sp1, sp2]);
+
+  const orbitAngle = orbit.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
   const orbColor = failed ? colors.danger : colors.accent;
   const errorMsg = failedNote ? primaryError(failedNote) : undefined;
@@ -63,19 +149,38 @@ export function GeneratingScreen({
   return (
     <SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={s.scroll} bounces={false}>
-        {/* Glowing orb */}
-        <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
-          <View style={[s.orb, { backgroundColor: orbColor, shadowColor: orbColor }]}>
+        {/* Logo + animation area */}
+        <View testID="logo-area" style={s.logoArea}>
+          {/* Breathing glow disc */}
+          <Animated.View testID="glow-disc" style={[s.glow, { backgroundColor: orbColor, opacity: glow }]} />
+
+          {/* Orbiting light — hidden with reduce motion */}
+          {!reduceMotion && !failed && (
+            <Animated.View
+              testID="orbit-container"
+              style={[s.orbitContainer, { transform: [{ rotate: orbitAngle }] }]}
+            >
+              <View style={s.orbitDot} />
+            </Animated.View>
+          )}
+
+          {/* Sparkle dots */}
+          {!reduceMotion && !failed && (
+            <>
+              <Animated.View testID="sparkle-0" style={[s.sparkle, s.sp0pos, { opacity: sp0 }]} />
+              <Animated.View testID="sparkle-1" style={[s.sparkle, s.sp1pos, { opacity: sp1 }]} />
+              <Animated.View testID="sparkle-2" style={[s.sparkle, s.sp2pos, { opacity: sp2 }]} />
+            </>
+          )}
+
+          {/* Logo mark — no background wrapper; glow disc (above) stays */}
+          <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
             {failed
               ? <Text style={s.failIcon}>✕</Text>
-              : <Image
-                  source={require('../../assets/icon.png')}
-                  style={s.orbImg}
-                  accessibilityLabel="Neville"
-                />
+              : <LogoMark c={colors} />
             }
-          </View>
-        </Animated.View>
+          </Animated.View>
+        </View>
 
         {/* Wish echo */}
         <View style={s.wishCard}>
@@ -154,15 +259,41 @@ function makeStyles(c: ThemeColors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: c.night },
     scroll: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 48, gap: 24 },
-    orbWrap: { marginBottom: 4 },
-    orb: {
-      width: 120, height: 120, borderRadius: 60,
-      alignItems: 'center', justifyContent: 'center',
-      shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.65, shadowRadius: 36,
-      elevation: 14,
+
+    // Logo + animation area — 120×120 layout footprint; ring/glow overflow via position:absolute
+    logoArea: { width: 120, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: 4, overflow: 'visible' },
+    glow: {
+      position: 'absolute',
+      top: -25, left: -25,   // (120 - 170) / 2
+      width: 170, height: 170, borderRadius: 85,
     },
-    orbImg: { width: 68, height: 68, resizeMode: 'contain' },
-    failIcon: { color: c.night, fontSize: 36, fontWeight: '700' },
+    orbitContainer: {
+      position: 'absolute',
+      top: -30, left: -30,   // (120 - 180) / 2
+      width: 180, height: 180,
+    },
+    orbitDot: {
+      position: 'absolute',
+      top: 0, left: 85,      // (180 - 10) / 2 → centers dot at top of ring
+      width: 10, height: 10, borderRadius: 5,
+      backgroundColor: c.blue,
+      shadowColor: c.blue, shadowOffset: { width: 0, height: 0 },
+      shadowOpacity: 0.95, shadowRadius: 6, elevation: 4,
+    },
+    sparkle: {
+      position: 'absolute',
+      width: 5, height: 5, borderRadius: 2.5,
+      backgroundColor: c.blue,
+    },
+    sp0pos: { top: -22, right: -16 },
+    sp1pos: { top: 50, left: -32 },
+    sp2pos: { bottom: -20, left: 18 },
+
+    // Orb
+    orbWrap: {},
+    failIcon: { color: c.danger, fontSize: 36, fontWeight: '700' },
+
+    // Cards
     wishCard: {
       width: '100%', backgroundColor: c.nightRaised,
       borderRadius: 12, padding: 16, gap: 6,
