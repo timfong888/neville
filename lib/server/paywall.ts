@@ -52,6 +52,14 @@ export async function charge(who: Who, action: Action, attemptId?: string): Prom
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return spendCredit(db, user.id, c, attemptId);
     });
+    if (out.inProgress) {
+      return {
+        response: NextResponse.json(
+          { code: "attempt_in_progress", error: "This recording is already being created. Please wait." },
+          { status: 409 },
+        ),
+      };
+    }
     if (!out.ok) {
       return {
         response: NextResponse.json(

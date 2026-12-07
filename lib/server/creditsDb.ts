@@ -39,7 +39,7 @@ export async function spendCredit(
   userId: string,
   c: Charge,
   attemptId?: string,
-): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+): Promise<{ ok: boolean; balance: number; spendId?: string; inProgress?: true }> {
   await lock(db, userId);
   let boundAttemptId = attemptId;
   if (boundAttemptId) {
@@ -58,8 +58,9 @@ export async function spendCredit(
       [sourceId],
     );
     if (inflight.length) {
-      // In-flight retry: replay without charging again
-      return { ok: true, balance: await creditBalance(db, userId), spendId: String(inflight[0].id) };
+      // Another request with this attempt id is still running. Signal the caller to return
+      // 409 attempt_in_progress instead of launching a second paid generation.
+      return { ok: true, inProgress: true, balance: await creditBalance(db, userId), spendId: String(inflight[0].id) };
     }
     // Check if the source_id was used by a prior completed attempt (fulfilled or refunded).
     const { rows: prior } = await db.query(

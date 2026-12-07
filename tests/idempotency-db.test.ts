@@ -115,6 +115,21 @@ describe("P1 regression — attemptId cannot skip debit across different routes"
     expect(retry.balance).toBe(2); // balance unchanged — replay, not a new charge
   });
 
+  it("in-flight retry returns inProgress:true so the caller returns 409 instead of running paid work again", async () => {
+    // Without this fix the retry returns { ok: true } with no inProgress flag and
+    // paywall.charge() hands it a Charged object — a second generation runs and its
+    // refund() can claw back a credit the first generation legitimately fulfilled.
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(r1.inProgress).toBeUndefined(); // fresh spend has no inProgress
+    // No fulfil() called — the spend is still in-flight.
+    const retry = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
+    expect(retry.inProgress).toBe(true);
+    expect(retry.ok).toBe(true);       // ok:true so the caller knows a spend exists
+    expect(retry.spendId).toBe(r1.spendId); // same spend row
+    expect(retry.balance).toBe(2);     // balance unchanged
+  });
+
   it("fulfilled spend does not replay — same id on same route charges again after success", async () => {
     await grant("alice", 3);
     const r1 = await tx((d) => spendCredit(d, "alice", MANIFEST, "attempt-shared"));
