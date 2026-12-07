@@ -46,20 +46,25 @@ export function makeSettingsStore(kv: KV) {
       // keeps their value; nv_pace is cleared once both replacements are present.
       let effectiveSp = sp;
       let effectiveCa = ca;
-      if (p !== null && (sp === null || ca === null)) {
-        const m = paceMigration(p);
-        const setWrites: Promise<boolean>[] = [];
-        if (sp === null) {
-          effectiveSp = m.speedStep;
-          setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
+      if (p !== null) {
+        let canRemovePace = true;
+        if (sp === null || ca === null) {
+          const m = paceMigration(p);
+          const setWrites: Promise<boolean>[] = [];
+          if (sp === null) {
+            effectiveSp = m.speedStep;
+            setWrites.push(kv.set(SETTINGS_KEYS.speedStep, m.speedStep));
+          }
+          if (ca === null) {
+            effectiveCa = m.cadenceStep;
+            setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
+          }
+          // Only remove the legacy key once every replacement write succeeded.
+          const writeResults = await Promise.all(setWrites);
+          canRemovePace = writeResults.every(Boolean);
         }
-        if (ca === null) {
-          effectiveCa = m.cadenceStep;
-          setWrites.push(kv.set(SETTINGS_KEYS.cadenceStep, m.cadenceStep));
-        }
-        // Only remove the legacy key once every replacement write succeeded.
-        const writeResults = await Promise.all(setWrites);
-        if (writeResults.every(Boolean)) {
+        // Also remove when both step keys were already set (nv_pace is redundant).
+        if (canRemovePace) {
           await kv.remove(SETTINGS_KEYS.pace);
         }
       }

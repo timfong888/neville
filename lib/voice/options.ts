@@ -53,7 +53,9 @@ export function voiceOptionLabel(voiceName: string, speed: SpeedStep, cadence: C
   return `${voiceName} · ${resolveSpeed(speed).label} · ${resolveCadence(cadence).label}`;
 }
 
-/** Maps a speed step to the nearest pace id used for Gemini style instructions. */
+/** Maps a speed step to the pace id used for Gemini style instructions and the X-Pace header. */
 export function speedStepToPaceId(step: SpeedStep): import("@/lib/delivery").PaceId {
-  return step === "faster" ? "brisk" : "slow";
+  if (step === "faster") return "brisk";
+  if (step === "normal") return "slow";
+  return "very-slow"; // slower
 }

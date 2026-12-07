@@ -53,9 +53,15 @@ describe("web pace migration (issue #606)", () => {
     store.set(SPEED_STEP_KEY, "faster");
     expect(readPaceChoice()).toBe("brisk");
     store.set(SPEED_STEP_KEY, "slower");
-    expect(readPaceChoice()).toBe("slow");
+    expect(readPaceChoice()).toBe("very-slow");
     store.set(SPEED_STEP_KEY, "normal");
     expect(readPaceChoice()).toBe("slow");
+  });
+
+  it("Sleep-mode steps (slower + long) resolve to very-slow pace", () => {
+    store.set(SPEED_STEP_KEY, "slower");
+    expect(readSpeedStepChoice()).toBe("slower");
+    expect(readPaceChoice()).toBe("very-slow");
   });
 
   it("retains nv_pace when a replacement write fails (storage full)", () => {
