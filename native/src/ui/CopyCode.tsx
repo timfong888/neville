@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { colors, space, type as t } from "../theme";
+import { space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 interface CopyCodeProps {
   /** Short code shown in the UI, e.g. "b56f1666" */
@@ -21,6 +22,7 @@ export async function copyCode(text: string, setCopied: (v: boolean) => void): P
 
 /** Inline copy control: tap the row to write `text` to the clipboard. Shows "✓ Copied" for 2 s. */
 export function CopyCode({ code, text, prefix = "Support" }: CopyCodeProps) {
+  const { colors, type: t } = useTheme();
   const [copied, setCopied] = useState(false);
 
   const handlePress = async () => {
@@ -38,7 +40,7 @@ export function CopyCode({ code, text, prefix = "Support" }: CopyCodeProps) {
       <Text style={[t.muted, s.code]}>{prefix}: {code}</Text>
       <Text
         accessibilityLiveRegion={copied ? "polite" : "none"}
-        style={[t.muted, s.chip, copied && s.done]}
+        style={[t.muted, s.chip, { borderColor: colors.line }, copied && { color: colors.muted }]}
       >
         {copied ? "✓ Copied" : "Copy"}
       </Text>
@@ -49,6 +51,5 @@ export function CopyCode({ code, text, prefix = "Support" }: CopyCodeProps) {
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
   code: { fontSize: 12, flex: 1 },
-  chip: { fontSize: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  done: { color: colors.muted },
+  chip: { fontSize: 12, borderWidth: 1, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
 });

@@ -313,7 +313,7 @@ export async function renameRecording(title: string): Promise<void> {
   set({ made: { ...made, title } });
   if (state.savedId) {
     const existing = await library.get(state.savedId);
-    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() }, null);
+    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
   }
 }
 
@@ -325,7 +325,16 @@ export async function save(): Promise<string> {
   const id = newId();
   const audio = made.recording ? { bytes: new Uint8Array(made.recording.audio), mime: made.recording.mime } : null;
   await library.save(toManifestation(made, asked, id), audio);
-  // A new variation made while saving is not this saved one.
-  if (state.made === made) set({ savedId: id });
+  // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
+  // renameRecording creates a new state.made object but preserves attemptId, so the check survives a rename.
+  const currentMade = state.made;
+  if (currentMade != null && currentMade.attemptId === made.attemptId) {
+    set({ savedId: id });
+    // If renameRecording was called while save was in-flight, the saved title is stale.
+    if (currentMade.title !== made.title) {
+      const saved = await library.get(id);
+      if (saved) await library.save({ ...saved, title: currentMade.title, updatedAt: Date.now() });
+    }
+  }
   return id;
 }

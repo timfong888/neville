@@ -324,8 +324,8 @@ describe("writeScript fallback log (#176)", () => {
     plan = {};
     const s = await write(0, "my journey across Japan");
     expect(s).toMatchObject({ source: "model", model: M2 });
-    // chats = M1 timeout + M2 success + 1 name-placement-pass call + 1 title call
-    expect(chats).toBe(4);
+    // chats = M1 timeout + M2 success + 2 name-placement-pass calls (retry; mock returns unchanged lines which fail the ≥35% threshold) + 1 title call
+    expect(chats).toBe(5);
     expect(warn).not.toHaveBeenCalled();
   });
 

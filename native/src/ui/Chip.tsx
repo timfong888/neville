@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text } from "react-native";
-import { colors, radius, space } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 /** Selectable chip for filter/option rows. Shows label + optional value. Highlights when selected. */
 export function Chip({ label, value, selected, onPress, disabled }: {
@@ -9,26 +10,23 @@ export function Chip({ label, value, selected, onPress, disabled }: {
   onPress?: () => void;
   disabled?: boolean;
 }) {
+  const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ selected: !!selected }}
+      accessibilityState={{ checked: !!selected }}
       accessibilityLabel={value ? `${label}: ${value}` : label}
       disabled={disabled}
       onPress={onPress}
-      style={[s.chip, selected && s.on, disabled && s.off]}
+      style={[s.chip, { borderColor: selected ? colors.violet : colors.border }, selected && { backgroundColor: colors.accentFaint }, disabled && s.off]}
     >
-      <Text style={[s.label, selected && s.labelOn]}>{label}</Text>
-      {value ? <Text style={[s.value, selected && s.labelOn]}>{value}</Text> : null}
+      <Text style={{ color: selected ? colors.violet : colors.muted, fontSize: 14 }}>{label}</Text>
+      {value ? <Text style={{ color: selected ? colors.violet : colors.text, fontSize: 14, fontWeight: "600" }}>{value}</Text> : null}
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  chip: { flexDirection: "row", alignItems: "center", gap: space.xs, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingVertical: 8, paddingHorizontal: space.md },
-  on: { borderColor: colors.violet, backgroundColor: "rgba(124,92,252,0.12)" },
+  chip: { flexDirection: "row", alignItems: "center", gap: space.xs, borderWidth: 1, borderRadius: radius.pill, paddingVertical: 8, paddingHorizontal: space.md },
   off: { opacity: 0.5 },
-  label: { color: colors.muted, fontSize: 14 },
-  labelOn: { color: colors.violet },
-  value: { color: colors.text, fontSize: 14, fontWeight: "600" },
 });

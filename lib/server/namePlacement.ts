@@ -11,11 +11,11 @@ import { MAX_PHRASE_WORDS } from "@/lib/prompt";
 export const NAME_PLACEMENT_PROMPT = `You place a listener's first name into a hypnosis-style script so it sounds like a close friend speaking to them.
 Input: JSON {"name": "<first name>", "lines": ["...", "..."]}.
 Rules:
-1. Use the name in about 40% of the lines (at least 2 of every 5), never in two lines in a row, and in the first two lines at least once.
-2. Vary the position. Mix: at the end ("..., Tim."), in the middle ("You know, Tim, ..."), at the start for emphasis ("Tim, listen."), and as an attention call ("I need you to hear me, Tim.").
-3. Never use the same position twice in a row. Never repeat a lead-in phrase more than twice in the script.
+1. Use the name in exactly 35–50% of the lines (at least 2 of every 5, at most 1 in every 2), never in two lines in a row, and in the first two lines at least once. Reaching 35% is a hard requirement — if you can't meet it because every eligible line is too long, still place the name on as many eligible lines as possible.
+2. Vary the position every time. Required: use the end position ("…, Tim."), the middle position ("You know, Tim, the warmth is there."), and the opener position ("Tim, the light is steady.") all within the same script. Never use the same position twice in a row.
+3. Never repeat a lead-in phrase more than twice in the script.
 4. Only add the name and its commas. Do not change, remove, reorder or add any other word. Keep every line in the same order and keep the line count.
-5. Word-count rule: count the words in each line before inserting the name. If the line has 9 words, do NOT add the name to that line (9+1=10 would exceed the limit). Only add the name to lines that have 8 or fewer words; adding one word keeps the line at 9 or fewer. Skip any line where the name would cause the total to exceed 9 words.
+5. Word-count rule: count the words in each line before inserting the name. Only add the name to lines that have 8 or fewer words; adding one word keeps the line at 9 or fewer. Skip any line where the name would cause the total to exceed 9 words.
 6. The name is one word, spelled exactly as given. Never put it in a title.
 Output: JSON {"lines": [...]}.`;
 
@@ -65,7 +65,37 @@ export function repairWordCount(result: string[], original: string[], name: stri
   });
 }
 
-/** Validate a model reply against verbatim, line-count, and word-count constraints. */
+/** Build a Unicode-aware word-boundary regex for a name (handles accented names like José, Zoë). */
+function nameRegex(name: string): RegExp {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+}
+
+/**
+ * Greedy max independent set of line indices that are eligible for a name insertion
+ * (≤ MAX_PHRASE_WORDS−1 words) with no two selected indices adjacent.
+ * Used by both the validator and the fallback so they share the same placement plan.
+ */
+export function maxNonAdjacentEligibleIndices(lines: string[]): number[] {
+  const selected: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const wc = lines[i].trim().split(/\s+/).filter(Boolean).length;
+    if (wc > MAX_PHRASE_WORDS - 1) continue;
+    if (selected.length > 0 && i - selected[selected.length - 1] === 1) continue;
+    selected.push(i);
+  }
+  return selected;
+}
+
+/** Detect whether a named line uses start, end, or middle position. */
+function detectNamePosition(line: string, name: string): "start" | "end" | "middle" {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`^${esc}[,.]`, "iu").test(line.trim())) return "start";
+  if (new RegExp(`,\\s*${esc}[.!?]*\\s*$`, "iu").test(line.trim())) return "end";
+  return "middle";
+}
+
+/** Validate a model reply against verbatim, line-count, word-count, name-frequency, upper-bound, adjacency, and position-variety constraints. */
 export function validatePlacement(original: string[], result: string[], name: string): boolean {
   if (result.length !== original.length) return false;
   for (let i = 0; i < result.length; i++) {
@@ -75,22 +105,79 @@ export function validatePlacement(original: string[], result: string[], name: st
     if (resultWc > Math.max(MAX_PHRASE_WORDS, origWc)) return false;
     if (!verbatimInvariant(original[i], result[i], name)) return false;
   }
+  const nRe = nameRegex(name);
+  const withName = result.filter((l) => nRe.test(l)).length;
+  // Floor is capped at the max non-adjacent eligible count so scripts where the only
+  // eligible lines are adjacent don't require an impossible number of names.
+  const maxNonAdjEligible = maxNonAdjacentEligibleIndices(original).length;
+  const minRequired = result.length >= 5
+    ? Math.min(Math.ceil(result.length * 0.35), maxNonAdjEligible)
+    : Math.min(1, maxNonAdjEligible);
+  if (withName < minRequired) return false;
+  // Upper bound: no more than 50% of lines.
+  if (withName > Math.floor(result.length * 0.5)) return false;
+  // Adjacency: no two consecutive lines may both carry the name.
+  for (let i = 0; i < result.length - 1; i++) {
+    if (nRe.test(result[i]) && nRe.test(result[i + 1])) return false;
+  }
+  // Position variety: 2 named lines require 2 distinct positions; 3+ require all three.
+  if (withName >= 2) {
+    const namedLines = result.filter((l) => nRe.test(l));
+    const positionSet = new Set(namedLines.map((l) => detectNamePosition(l, name)));
+    const minPositions = withName >= 3 ? 3 : 2;
+    if (positionSet.size < minPositions) return false;
+  }
   return true;
 }
 
 /**
- * Deterministic fallback: add the name to the end of lines at 0-indexed odd
- * positions (line 2, 4, 6 … in 1-indexed terms). Skips a line when adding
- * one word would exceed MAX_PHRASE_WORDS.
+ * Deterministic fallback: add the name to the max-non-adjacent eligible set of lines
+ * (same placement plan as the validator), capped at 50% of total lines, cycling
+ * through end → start → middle positions so all three appear across the script.
+ * Line count is always preserved.
  */
 export function deterministicNameFallback(lines: string[], name: string): string[] {
-  return lines.map((line, i) => {
-    if (i % 2 === 0) return line;
+  const positions = ["end", "start", "middle"] as const;
+
+  // Use the same eligible set as the validator; cap at the 50% upper bound.
+  const candidateIndices = maxNonAdjacentEligibleIndices(lines);
+  const maxAllowed = Math.floor(lines.length * 0.5);
+  const selectedSet = new Set(candidateIndices.slice(0, maxAllowed));
+
+  const result: string[] = [];
+  let posIdx = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!selectedSet.has(i)) { result.push(line); continue; }
+
     const words = line.trim().split(/\s+/).filter(Boolean);
-    if (words.length + 1 > MAX_PHRASE_WORDS) return line;
+    const pos = positions[posIdx % 3];
+    posIdx++;
     const stripped = line.replace(/[.!?]+$/, "");
-    return `${stripped}, ${name}.`;
-  });
+    const terminal = (line.match(/[.!?]+$/) ?? ["."])[0];
+
+    if (pos === "end") {
+      result.push(`${stripped}, ${name}.`);
+    } else if (pos === "start") {
+      // Don’t lowercase "I" or I-contractions (I’m, I’ve, I’ll, I’d).
+      const isI = stripped[0] === "I" && (stripped.length === 1 || /[\s’’’]/.test(stripped[1]));
+      const body = isI ? stripped : stripped.charAt(0).toLowerCase() + stripped.slice(1);
+      result.push(`${name}, ${body}${terminal}`);
+    } else {
+      // middle: fall back to end for one-word lines to avoid punctuation corruption.
+      if (words.length < 2) {
+        result.push(`${stripped}, ${name}.`);
+      } else {
+        const mid = Math.ceil(words.length / 2);
+        const left = words.slice(0, mid).join(" ").replace(/,\s*$/, "").replace(/[.!?]+$/, "");
+        const right = words.slice(mid).join(" ").replace(/[.!?]+$/, "");
+        result.push(right ? `${left}, ${name}, ${right}${terminal}` : `${left}, ${name}${terminal}`);
+      }
+    }
+  }
+
+  return result;
 }
 
 /**
@@ -108,7 +195,7 @@ export async function applyNamePass(
 ): Promise<{ lines: string[]; retries: number; fallbackUsed: boolean }> {
   if (!name || lines.length === 0) return { lines, retries: 0, fallbackUsed: false };
 
-  const nameRe = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  const nameRe = nameRegex(name);
   const input = JSON.stringify({ name, lines });
   let retries = 0;
 

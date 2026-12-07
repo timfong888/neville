@@ -42,15 +42,18 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
   it("AT-5: library/_layout registers [id] on a Stack with a header for the back arrow", () => {
     const layout = readFileSync(resolve(root, "native/app/(tabs)/library/_layout.tsx"), "utf8");
     expect(layout).toContain("<Stack");
-    expect(layout).toMatch(/name="\[id\]" options=\{\{ title: "Library" \}\}/);
+    expect(layout).toMatch(/name="\[id\]" options=\{\{ title: "Recording" \}\}/);
   });
 
   // AT-6 ── tab bar does not cover the Stop button (Screen scrolls above the tab bar)
   it("AT-6: Screen component excludes bottom from SafeAreaView edges (tab bar handles its own inset)", () => {
     const screen = readFileSync(resolve(root, "native/src/ui/Screen.tsx"), "utf8");
-    // The correct edges exclude "bottom" so content does not get extra padding that
-    // would double-count the tab bar height.
-    expect(screen).toContain('edges={["top", "left", "right"]}');
-    expect(screen).not.toContain('edges={["top", "left", "right", "bottom"]}');
+    // "bottom" must never appear in the edges — the tab bar handles its own inset.
+    expect(screen).not.toContain('"bottom"');
+    // The edges are now conditional: when a navigation header is present (header > 0)
+    // the top edge is omitted to prevent double-counting the safe area (issue #566).
+    expect(screen).toMatch(/header\s*>\s*0\s*\?\s*\["left",\s*"right"\]/);
+    // When no navigation header, the top edge is included for the status bar.
+    expect(screen).toMatch(/:\s*\["top",\s*"left",\s*"right"\]/);
   });
 });

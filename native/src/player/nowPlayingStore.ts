@@ -16,11 +16,10 @@ export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), loa
 onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).
 library.subscribe(() => {
-  const { id, status, index } = nowPlaying.state();
+  const { id, status, itemId } = nowPlaying.state();
   playAll.reset();
   if (id === "all" && status === "playing") {
-    const currentId = playAll.idAtClipIndex(index) ?? null;
-    void nowPlaying.play(playAll.jobFrom(currentId));
+    void nowPlaying.play(playAll.jobFrom(itemId || null));
   } else if (id === "all" && status === "stopped-mid") {
     nowPlaying.stop();
   } else if (id !== "all") {
@@ -44,7 +43,7 @@ const armWatchdog = () => {
   clearWatchdog();
   watchdogTimer = setTimeout(async () => {
     watchdogTimer = null;
-    const { id, status, index } = nowPlaying.state();
+    const { id, status, itemId } = nowPlaying.state();
     if (id !== "all" || status !== "playing") return;
     if (watchdogRebuilt) {
       console.warn("[playlist_stall]", { reason: "rebuild_failed" });
@@ -54,9 +53,8 @@ const armWatchdog = () => {
       watchdogRebuilt = true;
       console.warn("[playlist_stall]", { reason: "no_progress" });
       isWatchdogRebuilding = true;
-      const currentId = playAll.idAtClipIndex(index) ?? null;
       playAll.reset();
-      await nowPlaying.play(playAll.jobFrom(currentId));
+      await nowPlaying.play(playAll.jobFrom(itemId || null));
       isWatchdogRebuilding = false;
     }
   }, WATCHDOG_MS);

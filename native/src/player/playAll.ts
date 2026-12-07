@@ -10,8 +10,6 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   let ready: Promise<Prepared | null> | null = null;
   // Bumped by `reset`, so a build the Library has outdated stops copying and cannot replace the new build's names.
   let gen = 0;
-  // The clip-ordered items from the last completed build, so a library change can find the playing item's id.
-  let lastQueueItems: LoopItem<string>[] = [];
   const listeners = new Set<() => void>();
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
   //   - null → standard build from the first item.
@@ -26,10 +24,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const prevIdx = startId ? items.findIndex((i) => i.id === startId) : -1;
     const effectiveStart = prevIdx >= 0 ? items[(prevIdx + 1) % items.length].id : items[0].id;
     const q = loopQueue("all", items, effectiveStart, gapFile);
-    if (mine === gen) lastQueueItems = q.items;
     const at = (i: number) => {
       const n = Math.min(q.items.length, roundAt(i).round);
-      return { title: q.items[n - 1].title, position: n, total: q.items.length };
+      return { title: q.items[n - 1].title, position: n, total: q.items.length, itemId: q.items[n - 1].id };
     };
     let durationSec: number | undefined;
     let itemDurations: number[] | undefined;
@@ -64,10 +61,6 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   return {
     job,
     prepare: current,
-    /** The item id at clip index `i` in the last completed build's queue order, for finding the playing item. */
-    idAtClipIndex(clipIndex: number): string | undefined {
-      return lastQueueItems[Math.floor(Math.max(0, clipIndex) / 2)]?.id;
-    },
     /** A one-shot job that starts from the item after `prevPlayingId` in the new library.
      *  If `prevPlayingId` was deleted, starts from the first item. Shows the library-change
      *  note when nothing remains. */
@@ -103,8 +96,8 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           const clips = extended.slice(0, 2 * count - 1);
           const at = (i: number) => {
             const k = Math.floor(i / 2); // 0-indexed recording
-            const item = p.at(k % M * 2); // map to pass-local at() result for title
-            return { title: item.title, position: k + 1, total: count };
+            const item = p.at(k % M * 2); // map to pass-local at() result for title + itemId
+            return { title: item.title, position: k + 1, total: count, itemId: item.itemId };
           };
           return { clips, loop: false, at, warn, music: d.music };
         },

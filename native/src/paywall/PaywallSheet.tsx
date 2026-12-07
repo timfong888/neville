@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CreditsResponse } from "@/lib/api/client";
 import { isBestValue } from "@/lib/paywall";
-import { colors, radius, space, type as T } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme, type ThemeColors, type ThemeType } from "../appearanceContext";
 import type { PurchaseClient } from "./types";
 
 export interface PaywallSheetProps {
@@ -19,6 +20,8 @@ function packLabel(id: string): string {
 }
 
 export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: PaywallSheetProps) {
+  const { colors, type: T } = useTheme();
+  const s = makePaywallStyles(colors, T);
   const [buying, setBuying] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,84 +133,86 @@ export function PaywallSheet({ credits, purchaseClient, onClose, onPurchased }: 
   );
 }
 
-const s = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.6)",
-  },
-  sheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.md,
-    borderTopRightRadius: radius.md,
-    padding: space.xl,
-    gap: space.md,
-  },
-  title: {
-    ...T.h2,
-    marginBottom: space.sm,
-  },
-  pack: {
-    backgroundColor: colors.bg,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: space.md,
-  },
-  packBest: {
-    borderColor: colors.accent,
-  },
-  packRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  packName: {
-    ...T.body,
-  },
-  packDetail: {
-    ...T.muted,
-  },
-  packRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-  },
-  badge: {
-    backgroundColor: colors.accent,
-    color: colors.accentInk,
-    fontSize: 12,
-    fontWeight: "600",
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-    overflow: "hidden",
-  },
-  webMessage: {
-    ...T.body,
-    color: colors.muted,
-    textAlign: "center",
-    paddingVertical: space.sm,
-  },
-  error: {
-    color: colors.warn,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  restore: {
-    alignItems: "center",
-    paddingVertical: space.sm,
-  },
-  restoreText: {
-    ...T.muted,
-    textDecorationLine: "underline",
-  },
-  cancel: {
-    alignItems: "center",
-    paddingVertical: space.md,
-    marginTop: space.xs,
-  },
-  cancelText: {
-    ...T.muted,
-  },
-});
+function makePaywallStyles(colors: ThemeColors, T: ThemeType) {
+  return StyleSheet.create({
+    overlay: {
+      flex: 1,
+      justifyContent: "flex-end" as const,
+      backgroundColor: colors.overlay,
+    },
+    sheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radius.md,
+      borderTopRightRadius: radius.md,
+      padding: space.xl,
+      gap: space.md,
+    },
+    title: {
+      ...T.h2,
+      marginBottom: space.sm,
+    },
+    pack: {
+      backgroundColor: colors.bg,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderColor: colors.line,
+      padding: space.md,
+    },
+    packBest: {
+      borderColor: colors.accent,
+    },
+    packRow: {
+      flexDirection: "row" as const,
+      justifyContent: "space-between" as const,
+      alignItems: "center" as const,
+    },
+    packName: {
+      ...T.body,
+    },
+    packDetail: {
+      ...T.muted,
+    },
+    packRight: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      gap: space.sm,
+    },
+    badge: {
+      backgroundColor: colors.accent,
+      color: colors.accentInk,
+      fontSize: 12,
+      fontWeight: "600" as const,
+      borderRadius: radius.sm,
+      paddingHorizontal: space.sm,
+      paddingVertical: space.xs,
+      overflow: "hidden" as const,
+    },
+    webMessage: {
+      ...T.body,
+      color: colors.muted,
+      textAlign: "center" as const,
+      paddingVertical: space.sm,
+    },
+    error: {
+      color: colors.warn,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    restore: {
+      alignItems: "center" as const,
+      paddingVertical: space.sm,
+    },
+    restoreText: {
+      ...T.muted,
+      textDecorationLine: "underline" as const,
+    },
+    cancel: {
+      alignItems: "center" as const,
+      paddingVertical: space.md,
+      marginTop: space.sm,
+    },
+    cancelText: {
+      ...T.muted,
+    },
+  });
+}

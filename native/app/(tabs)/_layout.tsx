@@ -1,8 +1,8 @@
 import { Tabs } from "expo-router";
 import { Platform, Text, View } from "react-native";
-import { colors } from "../../src/theme";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
+import { useTheme } from "../../src/appearanceContext";
 
 const TABS = [
   { name: "create", title: "Create", glyph: "＋" },
@@ -15,6 +15,7 @@ const HOME_GLYPH = "⌂";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function LibraryGlyph({ color }: { color: any }) {
+  const { colors } = useTheme();
   const c: string | undefined = typeof color === "string" ? color : undefined;
   const np = useNowPlaying();
   return (
@@ -31,6 +32,7 @@ function LibraryGlyph({ color }: { color: any }) {
 // (create/_layout.tsx, library/_layout.tsx). Never add a detail screen as a hidden tab
 // (`href: null`): the navigator redirects a focused hidden tab to the first tab (#435, #516).
 export default function TabsLayout() {
+  const { colors } = useTheme();
   return (
     <Tabs
       screenOptions={{

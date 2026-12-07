@@ -6,7 +6,7 @@ import { useAccount } from "../../../src/accountStore";
 import { leave, newVariation, useCreate, updateMade } from "../../../src/create/session";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
-import { Button, Gate, s } from "../../../src/create/ui";
+import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { Screen } from "../../../src/ui/Screen";
@@ -15,12 +15,15 @@ import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rr
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
-import { colors, space } from "../../../src/theme";
+import { space } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 
 type RrStatus = { message: string; code?: string; refused: boolean } | null;
 
 // Create, step 2: review the generated script before recording. Edits are recorded exactly.
 export default function ReviewScript() {
+  const { colors } = useTheme();
+  const s = useCreateStyles();
   const c = useCreate();
   const signedIn = isSignedIn(useAccount());
   const router = useRouter();
