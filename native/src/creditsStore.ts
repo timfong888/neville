@@ -26,6 +26,9 @@ const snapshot = (): CreditsResponse | null => state.credits;
 export const useCredits = (): CreditsResponse | null =>
   useSyncExternalStore(subscribe, snapshot, snapshot);
 
+/** For tests: synchronously read the current credits value without subscribing. */
+export const _snapshotForTest = snapshot;
+
 /** Fetches latest credits from the server; silently keeps old value on error. */
 export async function refreshCredits(): Promise<void> {
   const mine = generation;

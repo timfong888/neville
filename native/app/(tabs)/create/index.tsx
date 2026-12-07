@@ -60,7 +60,7 @@ export default function Wish() {
       void load();
       void loadProfileName();
       refreshAccount().catch(() => undefined);
-      if (PAYWALL_ENABLED) refreshCredits().catch(() => setCreditsError(true));
+      if (PAYWALL_ENABLED) { setCreditsError(false); fetchCredits().catch(() => setCreditsError(true)); }
     }, []),
   );
 
@@ -106,7 +106,7 @@ export default function Wish() {
             {PAYWALL_ENABLED && c.paywallError?.type === "timeout" ? (
               <>
                 <Text style={s.muted}>
-                  {c.paywallError.creditReturned ? "Recording timed out. Your recording was returned." : "Recording timed out."}
+                  {c.paywallError.creditReturned ? "Recording timed out. Your recording balance was restored." : "Recording timed out."}
                 </Text>
                 <Button small label="Try again" onPress={retry} />
               </>

@@ -38,7 +38,7 @@ import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
@@ -92,7 +92,7 @@ export default function LibraryDetail() {
 
   useFocusEffect(
     useCallback(() => {
-      if (PAYWALL_ENABLED) void refreshCredits().catch(() => setCreditsError(true));
+      if (PAYWALL_ENABLED) { setCreditsError(false); void fetchCredits().catch(() => setCreditsError(true)); }
     }, []),
   );
 
@@ -265,7 +265,13 @@ export default function LibraryDetail() {
 
   const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
   const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
-  const failMessage = rrState.failReason ?? "";
+  const failMessage = (() => {
+    const base = rrState.failReason ?? "";
+    if (rrState.creditReturned && !base.includes("recording balance was restored")) {
+      return base ? `${base} Your recording balance was restored.` : "Your recording balance was restored.";
+    }
+    return base;
+  })();
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
