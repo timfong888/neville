@@ -60,20 +60,22 @@ const engine: MusicEngine = {
     /** Cancels an in-progress doCrossfade so its volume steps and swap callback are skipped. */
     let cancelCrossfade: (() => void) | null = null;
 
+    // Always keep loop=true as a safety floor: if the crossfade scheduler is ever missed
+    // (timer throttled, NaN duration after swap), the track loops natively rather than
+    // going silent. The crossfade is an optional equal-power enhancement on top (issue 596).
+    cur.loop = true;
+
     // Check duration immediately (available when player is already cached/loaded synchronously).
-    // If not yet known, start with native loop and poll until duration becomes available.
+    // If not yet known, poll until duration becomes available to schedule the crossfade.
     const knownDuration = Number.isFinite(cur.duration) && cur.duration > 0 ? cur.duration : null;
     if (knownDuration !== null) {
-      cur.loop = false;
       scheduleCrossfade(knownDuration);
     } else {
-      cur.loop = true; // native loop as fallback; upgraded once duration is known
       const pollId = setInterval(() => {
         if (removed) { clearInterval(pollId); return; }
         const d = cur.duration;
         if (Number.isFinite(d) && d > 0) {
           clearInterval(pollId);
-          cur.loop = false;
           scheduleCrossfade(d);
         }
       }, POLL_MS);
@@ -92,9 +94,28 @@ const engine: MusicEngine = {
       }, POLL_MS);
     }
 
+    /** Start poll-or-schedule for cur after a crossfade swap, mirroring initial setup. */
+    function rescheduleAfterSwap() {
+      const d = cur.duration;
+      if (Number.isFinite(d) && d > 0) {
+        scheduleCrossfade(d);
+      } else {
+        // Duration unknown (player just started decoding). Keep loop=true as floor and poll.
+        const pollId = setInterval(() => {
+          if (removed) { clearInterval(pollId); return; }
+          const d2 = cur.duration;
+          if (Number.isFinite(d2) && d2 > 0) {
+            clearInterval(pollId);
+            scheduleCrossfade(d2);
+          }
+        }, POLL_MS);
+      }
+    }
+
     function doCrossfade(fadeSec: number) {
       if (removed || paused) return;
       next = createAudioPlayer(src);
+      next.loop = true; // safety floor: never ends silently if the swap is interrupted
       next.volume = 0;
       next.play();
 
@@ -121,7 +142,10 @@ const engine: MusicEngine = {
           kill(cur);
           cur = next!;
           next = null;
-          scheduleCrossfade(cur.duration ?? 0); // reschedule for the new player
+          // Reschedule the next crossfade. `cur.duration` may be NaN right after the swap
+          // (player still decoding); rescheduleAfterSwap() polls until it is known, while
+          // cur.loop=true ensures the track loops natively in the meantime (issue 596).
+          rescheduleAfterSwap();
         }
       }, fadeSec * 1000 + stepMs);
     }
