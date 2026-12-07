@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "export:ios": "expo export --platform ios",
     "export:web": "expo export --platform web",
-    "test": "jest"
+    "test": "jest",
+    "rc:sync": "NODE_USE_ENV_PROXY=1 node ../scripts/rc-sync.mjs",
+    "eas-build-pre-install": "node scripts/check-rc-keys.mjs"
   },
   "dependencies": {
     "@better-auth/expo": "^1.7.27",
@@ -38,6 +40,7 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-gesture-handler": "~3.3.0",
+    "react-native-purchases": "^11.0.0",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",

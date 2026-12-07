@@ -103,7 +103,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
         return {
           clips: [src],
           loop: false,
-          at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1 }),
+          at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1, itemId: id }),
         };
       },
     });

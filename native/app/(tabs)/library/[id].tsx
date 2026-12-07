@@ -37,8 +37,8 @@ import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { refreshCredits, useCredits } from "../../../src/creditsStore";
-import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
@@ -100,7 +100,7 @@ export default function LibraryDetail() {
         (x) => live && !(deleting.current && !x) && setM(x),
         () => live && !deleting.current && setM(null),
       );
-    load();
+    void load();
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
@@ -145,19 +145,6 @@ export default function LibraryDetail() {
   const lines = m?.lines;
   const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
 
-  const [nextItemTitle, setNextItemTitle] = useState<string | null>(null);
-  useEffect(() => {
-    const nid = np.id === "all" ? playAll.idAtClipIndex(np.index + 2) : undefined;
-    if (!nid) { setNextItemTitle(null); return; }
-    setNextItemTitle(null);
-    let live = true;
-    void library.get(nid).then(
-      (item) => { if (live) setNextItemTitle(item?.title ?? null); },
-      () => { if (live) setNextItemTitle(null); },
-    );
-    return () => { live = false; };
-  }, [np.id, np.index]);
-
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -172,8 +159,8 @@ export default function LibraryDetail() {
 
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
-  // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
-  const playlistActive = inPlaylist && playAll.idAtClipIndex(np.index) === m.id && (np.status === "playing" || np.status === "stopped-mid");
+  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
+  const playlistActive = inPlaylist && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
   const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
@@ -200,7 +187,9 @@ export default function LibraryDetail() {
   // Queue strip data for playlist context (AT-3).
   const queuePos = inPlaylist ? np.position : null;
   const queueTotal = inPlaylist ? np.total : null;
-  const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
+  // Look up next item from the playing session's own Prepared — never from the prefetch queue.
+  const nextAt = inPlaylist ? nowPlaying.atIndex(np.index + 2) : null;
+  const hasNextItem = inPlaylist && ((np.loop && np.total > 1) || (queuePos !== null && queueTotal !== null && queuePos < queueTotal));
 
   // ─── Playback helpers ──────────────────────────────────────────────────────
 
@@ -233,7 +222,7 @@ export default function LibraryDetail() {
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
         const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
       },
     });
   };
@@ -241,8 +230,8 @@ export default function LibraryDetail() {
   // jobFrom(id) starts the queue from the item AFTER id; pass m.id to land on the next item.
   const skipToNext = () => { void nowPlaying.play(playAll.jobFrom(m.id)); };
   const skipToPrev = () => {
-    // Start from the item two positions back so jobFrom lands on the item immediately before this one.
-    const twoBeforeId = np.index >= 4 ? (playAll.idAtClipIndex(np.index - 4) ?? null) : null;
+    // Look up two items back in the playing session's own queue (not the prefetch snapshot).
+    const twoBeforeId = np.index >= 4 ? (nowPlaying.atIndex(np.index - 4)?.itemId ?? null) : null;
     void nowPlaying.play(playAll.jobFrom(twoBeforeId));
   };
 
@@ -278,7 +267,7 @@ export default function LibraryDetail() {
   const isRecording = rrState.status === "recording";
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={mockPurchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => setPaywallOpen(false)} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
   // ─── Edit screen (full script visible here only — AT-6) ───────────────────
@@ -333,7 +322,7 @@ export default function LibraryDetail() {
                 <Text style={s.chipText}>⏮</Text>
               </Pressable>
               <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
-              <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+              <Pressable style={[s.skipBtn, !hasNextItem && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!hasNextItem} onPress={skipToNext}>
                 <Text style={s.chipText}>⏭</Text>
               </Pressable>
             </View>
@@ -430,7 +419,7 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId && nextItemTitle ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemTitle}</Text></> : null}
+            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
           </View>
         ) : null}
 
@@ -475,7 +464,7 @@ export default function LibraryDetail() {
                   <View style={[s.row, s.spread]}>
                     <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
                     <TextInput style={[s.chipText, s.timeInput]} keyboardType="number-pad" returnKeyType="done" maxLength={4} value={String(sessionTarget)}
-                      onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
+                      onChangeText={(v) => { const n = Number.parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
                     <Text style={type.muted}>min</Text>
                     <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable>
                   </View>
