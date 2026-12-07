@@ -11,7 +11,8 @@ import { useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { OptionRow, SmallButton } from "../../../src/ui/OptionRow";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
-import { space, type } from "../../../src/theme";
+import { space } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 import { SHOW_VOICE_MODEL } from "../../../src/config";
 import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
@@ -38,6 +39,8 @@ export default function VoicePicker() {
     stop();
     router.back();
   };
+
+  const { type } = useTheme();
 
   return (
     <Screen title="Choose a voice" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>

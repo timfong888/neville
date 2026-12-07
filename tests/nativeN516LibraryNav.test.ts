@@ -28,33 +28,7 @@ vi.mock(
 
 // react-native is aliased to tests/stubs/react-native.ts for ESM imports, but
 // CJS requires inside node_modules bypass the alias. vi.mock overrides both.
-vi.mock("react-native", () => ({
-  Animated: {
-    Value: class {
-      setValue(_n: number) {}
-    },
-    createAnimatedComponent: <T>(C: T): T => C,
-    View: "AnimatedView",
-    timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
-    loop: () => ({ start: () => {}, stop: () => {} }),
-    sequence: () => ({}),
-  },
-  PanResponder: {
-    create: (handlers: unknown) => ({ panHandlers: handlers }),
-  },
-  View: "View",
-  Pressable: "Pressable",
-  Text: "Text",
-  StyleSheet: { create: <T>(s: T): T => s },
-  AccessibilityInfo: {
-    isReduceMotionEnabled: async () => false,
-    addEventListener: () => ({ remove: () => {} }),
-  },
-  Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
-  Modal: () => null,
-  ScrollView: "ScrollView",
-  Alert: { alert: () => {} },
-}));
+vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
 
 const mockM = {
   id: "m1",
@@ -69,13 +43,7 @@ const mockM = {
   updatedAt: 2000,
 };
 
-vi.mock("@/lib/script", () => ({
-  displayTitle: (t: string) => t ?? "Untitled",
-  neutralScript: () => [""],
-  scriptLines: () => [],
-  toYouStatement: (s: string) => s,
-  linesFromText: (t: string) => t.split("\n"),
-}));
+vi.mock("@/lib/script", async () => (await import("./helpers/native-screen-mocks")).libScriptMock);
 
 vi.mock("@/native/src/player/bellStore", () => ({
   useBell: () => false,
@@ -86,43 +54,8 @@ vi.mock("@/native/src/player/musicStore", () => ({
   MUSIC_ENABLED: false,
 }));
 
-vi.mock("@/native/src/player/nowPlayingStore", () => ({
-  useNowPlaying: () => ({
-    id: null,
-    status: "idle",
-    note: "",
-    title: "",
-    position: 0,
-    total: 0,
-    loop: false,
-    route: "/library",
-  }),
-  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn() },
-  playAll: {
-    job: {
-      prepare: async () => null,
-      at: (i: number) => ({ title: "", position: i, total: 0 }),
-    },
-    jobFixed: () => ({ prepare: async () => null }),
-    prepare: async () => {},
-    subscribe: () => () => {},
-    reset: vi.fn(),
-    idAtClipIndex: () => null,
-  },
-}));
-
-vi.mock("@/native/src/player/sessionStore", () => ({
-  DEFAULT_SESSION_MODE: "until-stopped",
-  DEFAULT_TIME: 10,
-  MAX_LOOPS: 10,
-  TIME_OPTIONS: [5, 10, 20],
-  makeSessionStore: () => ({
-    readMode: async () => "until-stopped",
-    readTarget: async () => 10,
-    writeMode: vi.fn(),
-    writeTarget: vi.fn(),
-  }),
-}));
+vi.mock("@/native/src/player/nowPlayingStore", async () => (await import("./helpers/native-screen-mocks")).nowPlayingStoreMock);
+vi.mock("@/native/src/player/sessionStore", async () => (await import("./helpers/native-screen-mocks")).sessionStoreMock);
 
 vi.mock("@/native/src/seams/kv", () => ({
   kv: { get: async () => null, set: async () => true, remove: async () => {} },
@@ -149,27 +82,20 @@ vi.mock("@/native/src/player/playlistOrder", () => ({
   writeOrder: async () => {},
 }));
 
-vi.mock("@/native/src/player/releaseReorder", () => ({
-  computeDropTarget: (index: number) => index,
-  ROW_HEIGHT: 72,
-}));
-
 vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
+vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 
 // Screen renders its children so the list is accessible to findAll.
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
 
 vi.mock("@/native/src/theme", () => ({
-  colors: {
-    bg: "#000",
-    text: "#fff",
-    card: "#111",
-    line: "#222",
-    accent: "#00f",
-    muted: "#888",
-    warn: "#f00",
-  },
+  colors: { bg: "#000", text: "#fff", card: "#111", line: "#222", accent: "#00f", muted: "#888", warn: "#f00" },
+  darkColors: { bg: "#000", text: "#fff", card: "#111", line: "#222", accent: "#00f", muted: "#888", warn: "#f00", overlay: "rgba(0,0,0,0.6)", accentFaint: "rgba(124,92,252,0.15)", appleBg: "#fff", appleInk: "#000" },
+  lightColors: { bg: "#fff", text: "#000", card: "#fff", line: "#ccc", accent: "#00f", muted: "#888", warn: "#f00", overlay: "rgba(0,0,0,0.4)", accentFaint: "rgba(108,70,255,0.12)", appleBg: "#fff", appleInk: "#000" },
+  darkGradients: { background: ["#000", "#000"], action: ["#00f", "#00f"], hero: ["#000", "#000"], danger: ["#f00", "#f00"] },
+  lightGradients: { background: ["#fff", "#fff"], action: ["#00f", "#00f"], hero: ["#fff", "#fff"], danger: ["#fff", "#fff"] },
+  gradients: { background: ["#000", "#000"], action: ["#00f", "#00f"], hero: ["#000", "#000"], danger: ["#f00", "#f00"] },
   radius: { md: 8, sm: 4 },
   space: { sm: 8, md: 12, lg: 16, xs: 4, xl: 20 },
   type: { body: {}, muted: {} },

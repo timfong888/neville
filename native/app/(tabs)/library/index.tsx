@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   Alert,
-  Animated,
   Modal,
   Pressable,
   type PressableInstance,
@@ -20,18 +19,19 @@ import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessio
 import { kv } from "../../../src/seams/kv";
 import { useLibrary } from "../../../src/seams/useLibrary";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
-import { computeDropTarget, ROW_HEIGHT } from "../../../src/player/releaseReorder";
 import { Button } from "../../../src/ui/Button";
+import { SortableList } from "../../../src/ui/SortableList";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, radius, space, type } from "../../../src/theme";
-import { lt } from "../../../src/ui/libraryTokens";
+import { radius, space } from "../../../src/theme";
+import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { LibraryRow } from "../../../src/ui/LibraryRow";
 
 const sessionStore = makeSessionStore(kv);
 
-// Everything saved on this device, in the user's chosen order. Playlists and account sync come in Phase 2.
 export default function LibraryScreen() {
+  const { colors, type } = useTheme();
+  const s = makeLibraryStyles(colors);
   const { lib, ready, error, reload } = useLibrary();
   const router = useRouter();
   const np = useNowPlaying();
@@ -52,84 +52,45 @@ export default function LibraryScreen() {
     void readOrder(kv).then(setSavedOrder);
   }, []);
 
-  // Derive display order from library + persisted order
   const allItems = applyOrder(lib.manifestations, savedOrder);
-  const items = allItems; // show all items; dragging reorders; link navigates
+  const items = allItems;
   const recordings = items.filter((m) => m.hasAudio);
 
-  // Drag state
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [insertIndex, setInsertIndex] = useState<number | null>(null);
-  const dragOffset = useRef(new Animated.Value(0)).current;
   const isDraggingRef = useRef(false);
-
-  // itemsRef lets gesture callbacks always see the latest items without being recreated.
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  // Stable gesture callbacks — created once; use refs to access current values.
-  // LibraryRow creates the PanResponder internally (once per row, via useRef) and
-  // calls these callbacks. Keeping them stable prevents the PanResponder from being
-  // recreated on every render, which would disrupt an in-flight drag gesture.
-  const handleDragGrant = useCallback((index: number) => {
+  const handleDragStart = useCallback(() => {
     isDraggingRef.current = true;
-    setDragIndex(index);
-    setInsertIndex(index);
-    dragOffset.setValue(0);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleDragMove = useCallback((dy: number, index: number) => {
-    dragOffset.setValue(dy);
-    const len = itemsRef.current.length;
-    const newInsert = Math.max(0, Math.min(len - 1, Math.round(index + dy / ROW_HEIGHT)));
-    setInsertIndex(newInsert);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleDragRelease = useCallback((latestDy: number, index: number) => {
-    const len = itemsRef.current.length;
-    const to = computeDropTarget(index, latestDy, len);
+  const handleDragEnd = useCallback(({ order }: { order: (arr: Manifestation[]) => Manifestation[] }) => {
     isDraggingRef.current = false;
-    setDragIndex(null);
-    setInsertIndex(null);
-    dragOffset.setValue(0);
-    if (to !== index) {
-      const next = reorder(itemsRef.current, index, to);
-      const ids = next.map((m) => m.id);
-      setSavedOrder(ids);
-      void writeOrder(kv, ids).then(() => playAll.reset());
-    }
+    const next = order(itemsRef.current);
+    const ids = next.map((m) => m.id);
+    const currentIds = itemsRef.current.map((m) => m.id);
+    if (ids.join(",") === currentIds.join(",")) return;
+    setSavedOrder(ids);
+    void writeOrder(kv, ids).then(() => playAll.reset());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleDragTerminate = useCallback(() => {
-    isDraggingRef.current = false;
-    setDragIndex(null);
-    setInsertIndex(null);
-    dragOffset.setValue(0);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The controller plays one thing at a time; this card shows it only when it is the Library loop.
   const now = np.id === "all" ? np : { ...np, status: "idle" as const, note: "" };
-  // Copy the recordings ahead, and again when the Library changes, so Play all starts straight from the tap.
   const key = recordings.map((m) => `${m.id}:${m.updatedAt}`).join(",");
-  // Play waits for the copies, so it starts inside the tap: on the web a wait after the tap loses its permission to play.
   const [copied, setCopied] = useState(false);
-  // Any Library change drops the copies, whether or not the recordings' key changed.
   const [made, setMade] = useState(0);
   useEffect(() => playAll.subscribe(() => setMade((n) => n + 1)), []);
   useEffect(() => {
     if (!key) return;
     let live = true;
     setCopied(false);
-    // A failed copy is tried again by the tap itself.
     const done = () => live && setCopied(true);
     playAll.prepare().then(done, done);
     return () => void (live = false);
   }, [key, made]);
 
-  // Scroll the playing row into view (#204).
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
-  const playingId = playingItemId(np, items, (i) => playAll.idAtClipIndex(i));
+  const playingId = playingItemId(np);
   const prevPlayingId = useRef<string | null>(null);
   useEffect(() => {
     if (playingId === prevPlayingId.current) return;
@@ -159,15 +120,15 @@ export default function LibraryScreen() {
         if (!p) return null;
         const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-        const M = p.at(0).total; // recordings per pass
+        const M = p.at(0).total;
         const totalRec = sessionLoops * M;
         const at = (i: number) => {
           const k = Math.floor(i / 2); // 0-indexed recording across all loops
-          return { title: p.at(k % M * 2).title, position: k + 1, total: totalRec };
+          const item = p.at(k % M * 2);
+          return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
         };
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
-      // time mode (issue 398): stop at the last recording whose cumulative time < limitSec.
       const p = await playAll.jobFixed(sessionTarget * 60).prepare();
       if (!p) return null;
       if (p.warn) {
@@ -179,6 +140,38 @@ export default function LibraryScreen() {
       return { ...p, music: MUSIC_ENABLED };
     },
   };
+
+  const renderRow = (m: Manifestation, index: number, dragHandle?: ReactNode) => {
+    const isPlaying = playingId === m.id;
+    const isPaused = isPlaying && np.status === "stopped-mid";
+    const moveUp = () => {
+      if (index === 0) return;
+      const next = reorder(items, index, index - 1);
+      const ids = next.map((x) => x.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    };
+    const moveDown = () => {
+      if (index === items.length - 1) return;
+      const next = reorder(items, index, index + 1);
+      const ids = next.map((x) => x.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    };
+    return (
+      <LibraryRow
+        m={m}
+        isPlaying={isPlaying}
+        isPaused={isPaused}
+        onPress={() => router.navigate(`/library/${m.id}`)}
+        onMoveUp={moveUp}
+        onMoveDown={moveDown}
+        rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+        dragHandle={dragHandle}
+      />
+    );
+  };
+
   const st = now.status;
   return (
     <Screen
@@ -214,7 +207,7 @@ export default function LibraryScreen() {
                   accessibilityLabel={st === "stopped-mid" ? "Resume" : "Stop"}
                   onPress={() => st === "stopped-mid" ? nowPlaying.resume() : nowPlaying.pause()}
                 >
-                  <Text style={s.playGlyph}>{st === "stopped-mid" ? "▶" : "■"}</Text>
+                  <Text style={s.stopGlyph}>{st === "stopped-mid" ? "▶" : "■"}</Text>
                 </Pressable>
               )}
               <View style={s.playInfo}>
@@ -262,7 +255,7 @@ export default function LibraryScreen() {
         onRequestClose={() => setShowSheet(false)}
       >
         <Pressable style={s.sheetOverlay} onPress={() => setShowSheet(false)}>
-          <Pressable style={s.sheet} onPress={() => {/* absorb taps */}}>
+          <Pressable style={s.sheet} onPress={(e) => e.stopPropagation()}>
             <View style={s.sheetGrabber} />
             <Text style={s.sheetTitle}>Playback options</Text>
             <Text style={[type.muted, { marginBottom: space.xs }]}>Session length</Text>
@@ -337,111 +330,77 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <View accessibilityRole="list" style={s.list}>
-          {items.map((m, index) => {
-            const isPlaying = playingId === m.id;
-            const isPaused = isPlaying && np.status === "stopped-mid";
-            const isDragged = dragIndex === index;
-            const isInsertTarget = insertIndex !== null && dragIndex !== null && insertIndex === index && dragIndex !== index;
-
-            const moveUp = () => {
-              if (index === 0) return;
-              const next = reorder(items, index, index - 1);
-              const ids = next.map((m) => m.id);
-              setSavedOrder(ids);
-              void writeOrder(kv, ids).then(() => playAll.reset());
-            };
-            const moveDown = () => {
-              if (index === items.length - 1) return;
-              const next = reorder(items, index, index + 1);
-              const ids = next.map((m) => m.id);
-              setSavedOrder(ids);
-              void writeOrder(kv, ids).then(() => playAll.reset());
-            };
-
-            return (
-              <LibraryRow
-                key={m.id}
-                m={m}
-                isDragged={isDragged}
-                isPlaying={isPlaying}
-                isPaused={isPaused}
-                isInsertTarget={isInsertTarget}
-                dragOffset={dragOffset}
-                index={index}
-                onDragGrant={handleDragGrant}
-                onDragMove={handleDragMove}
-                onDragRelease={handleDragRelease}
-                onDragTerminate={handleDragTerminate}
-                onPress={() => router.navigate(`/library/${m.id}`)}
-                onMoveUp={moveUp}
-                onMoveDown={moveDown}
-                rowRef={(r) => { rowRefs.current.set(m.id, r); }}
-              />
-            );
-          })}
+          <SortableList
+            items={items}
+            renderRow={renderRow}
+            gap={space.sm}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          />
         </View>
       )}
     </Screen>
   );
 }
 
-const s = StyleSheet.create({
-  list: { gap: space.sm },
-  // Play-all card
-  playCard: {
-    borderRadius: radius.md,
-    backgroundColor: lt.nightRaised,
-    borderWidth: 1,
-    borderColor: lt.violet,
-    padding: space.md,
-    gap: space.sm,
-  },
-  playCardRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  playMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: space.md },
-  playBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: lt.violet,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stopBtn: { backgroundColor: lt.nightRaised, borderWidth: 1, borderColor: lt.violet },
-  playGlyph: { color: lt.text, fontSize: 16 },
-  playInfo: { flex: 1 },
-  playTitle: { color: lt.text, fontSize: 15, fontWeight: "600" },
-  playMeta: { color: lt.muted, fontSize: 12 },
-  slidersBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  slidersGlyph: { color: lt.muted, fontSize: 20 },
-  startOverBtn: { paddingVertical: space.xs, alignItems: "center" },
-  startOverText: { color: lt.muted, fontSize: 13 },
-  // Session sheet
-  sheetOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
-  sheet: {
-    backgroundColor: lt.nightRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: space.xl,
-    paddingBottom: 40,
-    gap: space.md,
-    borderTopWidth: 1,
-    borderColor: lt.border,
-  },
-  sheetGrabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: lt.border, alignSelf: "center", marginBottom: space.sm },
-  sheetTitle: { color: lt.text, fontSize: 17, fontWeight: "600" },
-  doneBtn: {
-    marginTop: space.sm,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: lt.border,
-    alignItems: "center",
-  },
-  doneBtnText: { color: lt.text, fontSize: 15 },
-  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
-  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  chipOn: { borderColor: lt.violet, backgroundColor: "rgba(124,92,252,0.15)" },
-  chipText: { color: colors.text, fontSize: 14 },
-  card: { borderRadius: radius.md, borderWidth: 1, borderColor: lt.border, backgroundColor: lt.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
-});
+function makeLibraryStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    list: { gap: space.sm },
+    playCard: {
+      borderRadius: radius.md,
+      backgroundColor: colors.nightRaised,
+      borderWidth: 1,
+      borderColor: colors.violet,
+      padding: space.md,
+      gap: space.sm,
+    },
+    playCardRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
+    playMain: { flex: 1, flexDirection: "row" as const, alignItems: "center" as const, gap: space.md },
+    playBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: colors.violet,
+      alignItems: "center" as const,
+      justifyContent: "center" as const,
+    },
+    stopBtn: { backgroundColor: colors.nightRaised, borderWidth: 1, borderColor: colors.violet },
+    playGlyph: { color: colors.accentInk, fontSize: 16 },
+    stopGlyph: { color: colors.text, fontSize: 16 },
+    playInfo: { flex: 1 },
+    playTitle: { color: colors.text, fontSize: 15, fontWeight: "600" as const },
+    playMeta: { color: colors.muted, fontSize: 12 },
+    slidersBtn: { width: 36, height: 36, alignItems: "center" as const, justifyContent: "center" as const },
+    slidersGlyph: { color: colors.muted, fontSize: 20 },
+    startOverBtn: { paddingVertical: space.xs, alignItems: "center" as const },
+    startOverText: { color: colors.muted, fontSize: 13 },
+    sheetOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end" as const },
+    sheet: {
+      backgroundColor: colors.nightRaised,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      padding: space.xl,
+      paddingBottom: 40,
+      gap: space.md,
+      borderTopWidth: 1,
+      borderColor: colors.border,
+    },
+    sheetGrabber: { width: 36, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center" as const, marginBottom: space.sm },
+    sheetTitle: { color: colors.text, fontSize: 17, fontWeight: "600" as const },
+    doneBtn: {
+      marginTop: space.sm,
+      paddingVertical: space.sm,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center" as const,
+    },
+    doneBtnText: { color: colors.text, fontSize: 15 },
+    optRow: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.sm },
+    between: { flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: space.md },
+    chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
+    chipOn: { borderColor: colors.violet, backgroundColor: colors.accentFaint },
+    chipText: { color: colors.text, fontSize: 14 },
+    card: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
+  });
+}

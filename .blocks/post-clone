@@ -1,0 +1,6 @@
+#!/bin/bash
+set -e
+
+# Root dependencies: Next, Vitest, PGlite. Enough for typecheck and `npm test`.
+# native/ has its own install (`npm ci --prefix native`), needed only for the native project.
+npm ci --no-audit --no-fund

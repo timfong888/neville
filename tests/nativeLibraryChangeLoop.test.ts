@@ -71,11 +71,10 @@ function setup(items: { id: string }[]) {
 
 // Simulates what nowPlayingStore.ts does on library.subscribe (#237 fix).
 function handleLibraryChange(np: ReturnType<typeof makeNowPlaying>, pa: ReturnType<typeof makePlayAll>) {
-  const { id, status, index } = np.state();
+  const { id, status, itemId } = np.state();
   pa.reset();
   if (id === "all" && status === "playing") {
-    const currentId = pa.idAtClipIndex(index) ?? null;
-    return np.play(pa.jobFrom(currentId));
+    return np.play(pa.jobFrom(itemId || null));
   } else if (id !== "all") {
     np.stop();
   }
@@ -95,9 +94,9 @@ describe("playAll.jobFrom: queue-rebuild after library change", () => {
 
   it("continues from the item after the playing one when it still exists", async () => {
     const pa = makePA(() => items);
-    await pa.prepare(); // build; lastQueueItems = [a, b, c]
-    // Simulate: b is playing (clip index 2 = item index 1 = b)
-    expect(pa.idAtClipIndex(2)).toBe("b");
+    const prepared = await pa.prepare();
+    // Verify at() maps clip index 2 to item "b" (the second recording).
+    expect(prepared?.at(2).itemId).toBe("b");
     // After library change, library still has [a, b, c]. prevPlayingId = "b" → starts from c.
     const p = await pa.jobFrom("b").prepare();
     expect(p?.clips[0]).toBe("c.wav"); // starts from c
@@ -130,13 +129,13 @@ describe("playAll.jobFrom: queue-rebuild after library change", () => {
     expect(p?.clips[0]).toBe("a.wav");
   });
 
-  it("idAtClipIndex maps gap clips to the same item as the voice clip before them", async () => {
+  it("at() maps gap clip index to the same item as the voice clip before it", async () => {
     const pa = makePA(() => items);
-    await pa.prepare();
-    expect(pa.idAtClipIndex(0)).toBe("a"); // voice clip of a
-    expect(pa.idAtClipIndex(1)).toBe("a"); // gap after a → still "a"
-    expect(pa.idAtClipIndex(2)).toBe("b");
-    expect(pa.idAtClipIndex(4)).toBe("c");
+    const prepared = await pa.prepare();
+    expect(prepared?.at(0).itemId).toBe("a"); // voice clip of a
+    expect(prepared?.at(1).itemId).toBe("a"); // gap after a → still "a"
+    expect(prepared?.at(2).itemId).toBe("b");
+    expect(prepared?.at(4).itemId).toBe("c");
   });
 });
 
@@ -200,9 +199,9 @@ describe("library change during Play all (reproduces issue #237)", () => {
   it("FAIL on main: library change during the gap (odd clip index) — rebuild continues", async () => {
     const { np, pa, opens } = setup([{ id: "a" }, { id: "b" }, { id: "c" }]);
     await np.play(pa.job);
-    // Gap clip after a is index 1 (odd).
+    // Gap clip after a is index 1 (odd). np.itemId maps to "a" because at() covers gaps.
     opens[0].o.onState({ playing: true, index: 1, ended: false });
-    expect(pa.idAtClipIndex(1)).toBe("a"); // gap maps back to "a"
+    expect(np.state().itemId).toBe("a"); // gap maps back to "a" via at()
 
     h.manifestations = [makeItem("a"), makeItem("b")]; // c deleted
     h.uris = { a: "uri-a", b: "uri-b" };
@@ -272,16 +271,15 @@ describe("watchdog: position non-advancement", () => {
       clearW();
       watchdogTimer = setTimeout(async () => {
         watchdogTimer = null;
-        const { id, status, index } = np.state();
+        const { id, status, itemId } = np.state();
         if (id !== "all" || status !== "playing") return;
         if (watchdogRebuilt) {
           await np.play({ id: "all", title: "Neville", route: "/library", empty: "Playback stopped. The playlist did not advance.", prepare: async () => null });
         } else {
           watchdogRebuilt = true;
           isRebuilding = true;
-          const currentId = pa.idAtClipIndex(index) ?? null;
           pa.reset();
-          await np.play(pa.jobFrom(currentId));
+          await np.play(pa.jobFrom(itemId || null));
           isRebuilding = false;
         }
       }, WATCHDOG_MS);
