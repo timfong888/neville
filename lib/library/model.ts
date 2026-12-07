@@ -10,6 +10,18 @@ export const MAX_FOCUS = 120;
 /** Word budget (approximate spoken words) for each duration choice. */
 export const DURATION_WORD_BUDGET: Record<VariationDuration, number> = { 3: 360, 5: 600, 10: 1200 };
 
+/**
+ * A recording already in the account's storage, named by its key: the account
+ * library adopts it in place rather than uploading the bytes again, and a device
+ * library fetches it from `url`. /api/deepen hands one out when a recording is
+ * too long for a single response.
+ */
+export type StoredAudio = { key: string; url: string; mime: string };
+
+export function isStoredAudio(a: unknown): a is StoredAudio {
+  return !!a && typeof a === "object" && typeof (a as StoredAudio).key === "string" && typeof (a as StoredAudio).url === "string";
+}
+
 export type Manifestation = {
   id: string;
   /** Generated from the wish; editable. */

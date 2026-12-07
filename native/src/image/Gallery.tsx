@@ -1,10 +1,11 @@
 // Horizontal image gallery for one manifestation. Only rendered when EXPO_PUBLIC_IMAGES=1.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, ScrollView, Text, View } from "react-native";
 import { IMAGE_GUIDANCE, imageGate } from "@/lib/image/gate";
 import { imagePrompt } from "@/lib/image/prompt";
 import { mockProvider } from "@/lib/image/provider";
-import { colors, radius, space, type } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 // 9:16 tile at a small but readable size
 const TILE_W = 108;
@@ -24,6 +25,7 @@ function bytesToDataUri(bytes: Uint8Array, mime: string): string {
 
 /** A gallery that generates one image for `wish` and shows it inline. */
 export function ImageGallery({ wish, relaxed }: { wish: string; relaxed?: boolean }) {
+  const { colors, type } = useTheme();
   const [items, setItems] = useState<GalleryItem[]>([{ kind: "loading" }]);
 
   useEffect(() => {
@@ -53,16 +55,16 @@ export function ImageGallery({ wish, relaxed }: { wish: string; relaxed?: boolea
   if (items.length === 0) return null;
 
   return (
-    <View style={s.wrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
+    <View style={{ marginVertical: space.sm }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: 1 }}>
         {items.map((item, i) => (
-          <View key={i} style={s.tile}>
+          <View key={i} style={{ width: TILE_W, height: TILE_H, backgroundColor: colors.card, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
             {item.kind === "loading" ? (
               <ActivityIndicator color={colors.accent} />
             ) : item.kind === "image" ? (
-              <Image source={{ uri: item.uri }} style={s.img} resizeMode="cover" accessibilityLabel="Generated image for your wish" />
+              <Image source={{ uri: item.uri }} style={{ width: TILE_W, height: TILE_H }} resizeMode="cover" accessibilityLabel="Generated image for your wish" />
             ) : (
-              <Text style={[type.muted, s.withheld]}>{item.guidance}</Text>
+              <Text style={[type.muted, { textAlign: "center", paddingHorizontal: space.sm, fontSize: 12, lineHeight: 16 }]}>{item.guidance}</Text>
             )}
           </View>
         ))}
@@ -70,21 +72,3 @@ export function ImageGallery({ wish, relaxed }: { wish: string; relaxed?: boolea
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  wrap: { marginVertical: space.sm },
-  row: { gap: space.sm, paddingHorizontal: 1 },
-  tile: {
-    width: TILE_W,
-    height: TILE_H,
-    backgroundColor: colors.card,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  img: { width: TILE_W, height: TILE_H },
-  withheld: { textAlign: "center", paddingHorizontal: space.sm, fontSize: 12, lineHeight: 16 },
-});

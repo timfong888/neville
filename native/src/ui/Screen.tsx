@@ -3,7 +3,8 @@ import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance, St
 import { LinearGradient } from "expo-linear-gradient";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { colors, gradients, space, type } from "../theme";
+import { space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 /**
  * The page frame every screen uses: safe area, scroll, one column capped for wide browsers.
@@ -25,20 +26,23 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
   // The view measures the keyboard overlap from its parent's top, so a navigation header above it
   // must be added back. It is 0 on the tabs, which show no header.
   const header = useContext(HeaderHeightContext) ?? 0;
+  const theme = useTheme();
   return (
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
-      <LinearGradient colors={gradients.background} style={s.flex}>
-        <SafeAreaView style={s.flex} edges={["top", "left", "right"]}>
-          {hero ? <View style={s.heroWrap}>{hero}</View> : null}
+      <LinearGradient colors={theme.gradients.background} style={s.flex}>
+        {/* When a navigation header is above us, it already consumes the top safe-area inset.
+            Adding it again produces ~60 px of dead space (issue #566). */}
+        <SafeAreaView style={s.flex} edges={header > 0 ? ["left", "right"] : ["top", "left", "right"]}>
+          {hero ? <View style={[s.heroWrap, { borderBottomColor: theme.colors.border, backgroundColor: theme.colors.nightRaised }]}>{hero}</View> : null}
           {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
           <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
             <View style={s.col}>
-              {title ? <Text accessibilityRole="header" style={type.h1}>{title}</Text> : null}
+              {title ? <Text accessibilityRole="header" style={theme.type.h1}>{title}</Text> : null}
               {children}
             </View>
           </ScrollView>
           {footer ? (
-            <View style={s.footer}>
+            <View style={[s.footer, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.night }]}>
               <View style={s.col}>{footer}</View>
             </View>
           ) : null}
@@ -50,6 +54,7 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
 
 /** An empty screen that names its route. Each Phase 1 screen replaces one of these. */
 export function Placeholder({ title, note }: { title: string; note: string }) {
+  const { type } = useTheme();
   return (
     <Screen title={title}>
       <Text style={type.muted}>{note}</Text>
@@ -59,8 +64,8 @@ export function Placeholder({ title, note }: { title: string; note: string }) {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  heroWrap: { borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.nightRaised },
+  heroWrap: { borderBottomWidth: 1 },
   page: { flexGrow: 1, padding: space.xl },
-  footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.night },
+  footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: 1 },
   col: { width: "100%", maxWidth: 640, alignSelf: "center", gap: space.lg },
 });

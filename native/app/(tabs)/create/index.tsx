@@ -14,8 +14,8 @@ import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
-import { colors } from "../../../src/theme";
-import { Button, Gate, s } from "../../../src/create/ui";
+import { useTheme } from "../../../src/appearanceContext";
+import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
 
@@ -32,6 +32,8 @@ export default function Wish() {
   const note = freeNoteFor(access, signedIn, c.used);
   // Always call hook unconditionally; ignore result when paywall is off.
   const credits = useCredits();
+  const { colors } = useTheme();
+  const s = useCreateStyles();
   const firstName = useFirstName();
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
@@ -183,10 +185,10 @@ export default function Wish() {
               <Button key={e} small label={e} onPress={() => edit({ want: e })} />
             ))}
           </View>
-          <View style={s.row}>
+          <View style={s.scriptRow}>
             <Text style={s.muted}>Script</Text>
-            <Button small label="Enhance with AI" active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
-            <Button small label="Exactly my words" active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
+            <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
+            <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
           <VoiceSection
             voiceId={c.voiceId}
