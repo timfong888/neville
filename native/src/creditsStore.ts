@@ -7,6 +7,9 @@ type CreditsState = { credits: CreditsResponse | null };
 
 let state: CreditsState = { credits: null };
 const subs = new Set<() => void>();
+// Incremented by clearCredits(); any in-flight fetch that captured an older
+// generation discards its result so stale balances can never overwrite a clear.
+let generation = 0;
 
 function setState(next: CreditsState): void {
   state = next;
@@ -25,9 +28,10 @@ export const useCredits = (): CreditsResponse | null =>
 
 /** Fetches latest credits from the server; silently keeps old value on error. */
 export async function refreshCredits(): Promise<void> {
+  const mine = generation;
   try {
     const credits = await api.credits();
-    setState({ credits });
+    if (mine === generation) setState({ credits });
   } catch {
     // Keep old value on error.
   }
@@ -35,12 +39,14 @@ export async function refreshCredits(): Promise<void> {
 
 /** Same as refreshCredits but propagates the error — use when the caller handles it. */
 export async function fetchCredits(): Promise<void> {
+  const mine = generation;
   const credits = await api.credits();
-  setState({ credits });
+  if (mine === generation) setState({ credits });
 }
 
 /** Resets the credits cache to null — call on sign-out so the previous user's balance does not persist. */
 export function clearCredits(): void {
+  generation++;
   setState({ credits: null });
 }
 
@@ -57,12 +63,14 @@ export async function settleCreditsAfterPurchase(
   previousBalance: number,
   opts: { attempts?: number; intervalMs?: number; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<boolean> {
+  const mine = generation;
   const attempts = opts.attempts ?? SETTLE_POLL.attempts;
   const intervalMs = opts.intervalMs ?? SETTLE_POLL.intervalMs;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let i = 0; i < attempts; i++) {
     try {
       const credits = await api.credits();
+      if (mine !== generation) return false;
       setState({ credits });
       if (credits.balance > previousBalance) return true;
     } catch {
