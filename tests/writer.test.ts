@@ -538,3 +538,32 @@ describe("writeScript withheld term field (issue 215)", () => {
     expect(s.term).toBeUndefined();
   });
 });
+
+// ── writeVisualizationScript failure reason ───────────────────────────────
+
+async function writeViz(modelReply: Reply) {
+  vi.resetModules();
+  asked.length = 0;
+  // Both models return the given status so all retries exhaust.
+  plan = Object.fromEntries([M1, M2].map((m) => [m, [modelReply]]));
+  const { writeVisualizationScript } = await import("@/lib/server/writer");
+  return writeVisualizationScript({
+    key: KEY,
+    want: "my journey across Japan",
+    focus: "I am calm and present",
+    name: NAME,
+    durationMinutes: 5,
+    variant: 0,
+  });
+}
+
+describe("writeVisualizationScript failure reason (P3 fix)", () => {
+  it("reports writer_error (not no_model) when all models return 503", async () => {
+    const result = await writeViz("503");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // Before the fix this was always "no_model"; now it must reflect the real failure.
+    expect(result.reason).toBe("writer_error");
+    expect(result.reason).not.toBe("no_model");
+  });
+});

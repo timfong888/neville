@@ -439,7 +439,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+  | { ok: false; reason: string; model?: string; detail?: string };
 
 /**
  * Write a guided-visualization script.
@@ -486,7 +486,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}) };
   };
 
   try {

@@ -166,6 +166,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     if (scriptResult.reason === "withheld") {
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded." });
     }
+    alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id });
     if (scriptResult.reason === "word_budget") {
       return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus." });
     }
@@ -178,11 +179,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   if (state.timedOut) {
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
   if (voiceMs === null) {
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
   }
 

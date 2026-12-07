@@ -252,6 +252,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
     let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
     let usedId = voice.id;
+    let usedModel = voice.model;
 
     for (let i = 0; i < chain.length; i++) {
       const c = chain[i];
@@ -287,10 +288,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       }
       speech = s;
       usedId = c.id;
+      usedModel = c.model;
       if (s.ok) break;
     }
 
     if (!speech?.ok) {
+      log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
+      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
       return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
