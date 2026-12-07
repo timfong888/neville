@@ -123,7 +123,7 @@ export default function HomeScreen() {
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
         const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
       },
     });
   };
