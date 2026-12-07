@@ -63,10 +63,10 @@ suite(
     it("grants a purchase once when the same transaction arrives on 6 connections at once", async () => {
       const id = await newUser();
       const out = await Promise.all(
-        Array.from({ length: 6 }, () => run((d) => grantPurchase(d, { userId: id, productId: "pack10", eventId: `txn:${id}`, environment: "SANDBOX" }))),
+        Array.from({ length: 6 }, () => run((d) => grantPurchase(d, { userId: id, productId: "pack5", eventId: `txn:${id}`, environment: "SANDBOX" }))),
       );
       expect(out.filter((r) => r === "granted")).toHaveLength(1);
-      expect(await creditBalance(pool as unknown as Db, id)).toBe(10);
+      expect(await creditBalance(pool as unknown as Db, id)).toBe(5);
     });
 
     it("grants the free credit once across connections", async () => {
