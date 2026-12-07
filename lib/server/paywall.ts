@@ -29,8 +29,9 @@ export type Charged = {
   left: string | null;
   /** Gives the credit back; safe to call more than once. True once the credit is back (or there was nothing to give back), false if every try failed. */
   refund: () => Promise<boolean>;
-  /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response. */
-  fulfil: () => Promise<void>;
+  /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
+   * Pass `responseMeta` for Deepen with stored audio so a retry can get the stored result back. */
+  fulfil: (responseMeta?: Record<string, unknown>) => Promise<void>;
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
@@ -53,6 +54,22 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
       return spendCredit(db, user.id, c);
     });
     if (out.duplicate) {
+      if (out.duplicateStatus === "fulfilled") {
+        // The first attempt succeeded and the recording was delivered. Return the stored result
+        // (or a pointer to it) so the client doesn't start a new generation and isn't charged again.
+        const body: Record<string, unknown> = { code: "attempt_fulfilled", balance: out.balance };
+        if (out.responseMeta) Object.assign(body, out.responseMeta);
+        return { response: NextResponse.json(body, { status: 200 }) };
+      }
+      if (out.duplicateStatus === "refunded") {
+        return {
+          response: NextResponse.json(
+            { code: "attempt_refunded", error: "The previous recording for this request failed. Start a new recording to try again.", balance: out.balance },
+            { status: 409 },
+          ),
+        };
+      }
+      // inflight or unknown status: original request is still in progress
       return {
         response: NextResponse.json(
           { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again.", balance: out.balance },
@@ -72,10 +89,10 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     const spendId = out.spendId!;
     return {
       left: String(out.balance),
-      fulfil: async () => {
+      fulfil: async (responseMeta?: Record<string, unknown>) => {
         if (refunded) return; // already given back: this recording was not delivered
         try {
-          await markFulfilled(getPool() as unknown as Db, spendId);
+          await markFulfilled(getPool() as unknown as Db, spendId, responseMeta);
         } catch (e) {
           // The recording is delivered either way; an unmarked spend could at worst be refunded by reconciliation.
           console.error("[credits] could not mark spend fulfilled", JSON.stringify({ spendId }), e instanceof Error ? e.message : e);

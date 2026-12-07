@@ -6,7 +6,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
-import { creditBalance, grantPurchase, spendCredit } from "@/lib/server/creditsDb";
+import { creditBalance, grantPurchase, markFulfilled, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import type { Db } from "@/lib/server/libraryDb";
 
 let pg: PGlite;
@@ -122,5 +122,76 @@ describe("once_key dedup — attemptId cannot be replayed by the same user", () 
     const bobResult = await tx((d) => spendCredit(d, "bob", { ...MANIFEST, attemptId: "attempt-shared" }));
     expect(bobResult.ok).toBe(true);
     expect(bobResult.balance).toBe(1);
+  });
+});
+
+// Option B (#616, #617): retry after a completed attempt returns stored result, never debits again.
+describe("duplicate after completed attempt — returns result, no second debit", () => {
+  it("fulfilled attempt on retry: no second debit, duplicateStatus=fulfilled, responseMeta returned", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-xyz" }));
+    expect(r1.ok).toBe(true);
+    expect(r1.balance).toBe(2);
+    // Fulfil the spend with stored response metadata (Deepen large-audio pattern)
+    await markFulfilled(db, r1.spendId!, { audioKey: "audio/abc.mp3", audioUrl: "/api/deepen/audio?key=audio%2Fabc.mp3", mime: "audio/mpeg" });
+    // Retry with the same attempt id — must NOT debit again
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-xyz" }));
+    expect(r2.ok).toBe(false);
+    expect(r2.duplicate).toBe(true);
+    expect(r2.duplicateStatus).toBe("fulfilled");
+    expect(r2.balance).toBe(2); // balance unchanged — only one debit
+    // Stored result is returned so the caller can replay the response
+    expect(r2.responseMeta).toMatchObject({ audioKey: "audio/abc.mp3", mime: "audio/mpeg" });
+  });
+
+  it("fulfilled attempt on retry: no responseMeta when fulfil called without it", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-noop" }));
+    expect(r1.ok).toBe(true);
+    // Fulfil without metadata (manifest inline-audio pattern)
+    await markFulfilled(db, r1.spendId!);
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-noop" }));
+    expect(r2.ok).toBe(false);
+    expect(r2.duplicateStatus).toBe("fulfilled");
+    expect(r2.responseMeta).toBeNull();
+    expect(r2.balance).toBe(2);
+  });
+
+  it("refunded attempt on retry: no second debit, duplicateStatus=refunded", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-fail" }));
+    expect(r1.ok).toBe(true);
+    expect(r1.balance).toBe(2);
+    // Refund the spend (recording failed)
+    await refundCredit(db, "alice", M, r1.spendId!);
+    expect(await creditBalance(db, "alice")).toBe(3); // credit restored
+    // Retry with same id — once_key blocks a new spend; credit is NOT taken again
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-fail" }));
+    expect(r2.ok).toBe(false);
+    expect(r2.duplicate).toBe(true);
+    expect(r2.duplicateStatus).toBe("refunded");
+    expect(r2.balance).toBe(3); // balance still restored, not debited again
+  });
+
+  it("refunded attempt: a fresh attempt with a NEW id charges normally", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-old" }));
+    await refundCredit(db, "alice", M, r1.spendId!);
+    // Client mints a new attempt id after a failure — charges normally
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-new" }));
+    expect(r2.ok).toBe(true);
+    expect(r2.balance).toBe(2); // 3 - 1(old) + 1(refund) - 1(new) = 2
+  });
+
+  it("in-flight attempt on retry: duplicateStatus=inflight, ok:false, no second debit", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-flight" }));
+    expect(r1.ok).toBe(true);
+    // No fulfil/refund — still in-flight
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-flight" }));
+    expect(r2.ok).toBe(false);
+    expect(r2.duplicate).toBe(true);
+    expect(r2.duplicateStatus).toBe("inflight");
+    expect(r2.balance).toBe(2);
   });
 });
