@@ -1,0 +1,108 @@
+// Acceptance tests for issue #584 — Creating screen animated mark.
+// All four fail on build 199 (uses icon.png tile); they pass after this PR.
+import React from "react";
+import { render, screen, act } from "@testing-library/react-native";
+import { AccessibilityInfo, Animated } from "react-native";
+import { GeneratingScreen } from "../create/GeneratingScreen";
+
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+beforeEach(() => {
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+  jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+});
+afterEach(() => { jest.restoreAllMocks(); });
+
+const baseProps = {
+  wish: "I am wealthy and free",
+  making: true,
+  onRetry: jest.fn(),
+  onEditScript: jest.fn(),
+};
+
+// 1. No square tile behind the logo.
+it("renders a transparent logo mark and no image tile behind it", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  expect(screen.getByTestId("logo-mark")).toBeTruthy();
+  expect(screen.queryByTestId("logo-tile")).toBeNull();
+});
+
+// 2. Animation runs on mount and stops cleanly on unmount.
+it("starts animation on mount and unmounts without error", async () => {
+  jest.useFakeTimers();
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => { jest.advanceTimersByTime(3200); });
+  expect(() => screen.unmount()).not.toThrow();
+  jest.useRealTimers();
+});
+
+// 3. Reduce Motion on → no Animated.loop calls (scale, orbit, glow, sparkles all skip).
+it("starts no animation loops when Reduce Motion is enabled", async () => {
+  // useReduceMotion defaults to true (conservative), so the first render already has
+  // reduceMotion=true; with isReduceMotionEnabled resolving true, the state never flips
+  // to false, and Animated.loop is never called.
+  jest.restoreAllMocks();
+  const loopSpy = jest.spyOn(Animated, "loop");
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  expect(screen.queryByTestId("orbit-container")).toBeNull();
+  expect(screen.queryByTestId("sparkle-0")).toBeNull();
+  expect(screen.getByTestId("logo-mark")).toBeTruthy();
+  expect(loopSpy).not.toHaveBeenCalled();
+  loopSpy.mockRestore();
+});
+
+// 4. The four steps and the time line still render in the same positions.
+it("renders all four steps and the 30-60 seconds line", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  expect(screen.getByText("Understanding")).toBeTruthy();
+  expect(screen.getByText("Writing")).toBeTruthy();
+  expect(screen.getByText("Recording")).toBeTruthy();
+  expect(screen.getByText("Saving")).toBeTruthy();
+  expect(screen.getByText(/30.60 seconds/)).toBeTruthy();
+});
+
+// 6. No opaque disc wraps the logo-mark (AC #584: no background wrapper).
+//    Fails when a View with backgroundColor is inserted between orbWrap and LogoMark.
+it("logo-mark has no opaque background wrapper", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  const logoMark = screen.getByTestId("logo-mark");
+  const { StyleSheet } = require("react-native");
+  const parentStyle = StyleSheet.flatten(logoMark.parent?.props?.style ?? {});
+  expect(parentStyle.backgroundColor).toBeUndefined();
+});
+
+// 7. logoArea layout footprint is 120×120; orbit ring is absolutely positioned.
+//    Fails without the fix (logoArea was 200×200, shifting all sibling elements).
+it("logo-area layout footprint is 120×120 and orbit ring is absolutely positioned", async () => {
+  const { StyleSheet } = require("react-native");
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+
+  const logoArea = screen.getByTestId("logo-area");
+  const areaStyle = StyleSheet.flatten(logoArea.props.style ?? {});
+  expect(areaStyle.width).toBe(120);
+  expect(areaStyle.height).toBe(120);
+
+  const orbitContainer = screen.getByTestId("orbit-container");
+  const orbitStyle = StyleSheet.flatten(orbitContainer.props.style ?? {});
+  expect(orbitStyle.position).toBe('absolute');
+});
+
+// 5. Reduce Motion on → glow shows static opacity 0.35, not hidden (P1 fix).
+//    Before fix: glow.setValue(0) — glow disappears.
+//    After fix:  glow.setValue(0.35) — static glow shows.
+it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async () => {
+  jest.restoreAllMocks();
+  const setValueSpy = jest.spyOn(Animated.Value.prototype, 'setValue');
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+  render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  expect(setValueSpy).toHaveBeenCalledWith(0.35);
+  setValueSpy.mockRestore();
+});

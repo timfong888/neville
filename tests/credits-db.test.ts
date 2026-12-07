@@ -120,6 +120,18 @@ describe("spending", () => {
     await Promise.all([refundCredit(db, "alice", M, spent.spendId!), refundCredit(db, "alice", M, spent.spendId!)]);
     expect(await creditBalance(db, "alice")).toBe(1);
   });
+  it("does not charge twice when the same attemptId is used for two calls (AT-3 dedup)", async () => {
+    await tx((d) => ensureFreeCredit(d, "alice", 2));
+    const withAttempt = { ...M, attemptId: "attempt-abc-123" };
+    const first = await tx((d) => spendCredit(d, "alice", withAttempt));
+    expect(first.ok).toBe(true);
+    expect(first.balance).toBe(1);
+    const second = await tx((d) => spendCredit(d, "alice", withAttempt));
+    expect(second.ok).toBe(false);
+    expect(second.balance).toBe(1); // balance unchanged — only one charge
+    const rows = await db.query(`select count(*)::int as n from credit_ledger where user_id = 'alice' and reason = 'spend'`);
+    expect(rows.rows[0].n).toBe(1);
+  });
   it("logs a tester spend row that does not change the balance", async () => {
     await logTesterSpend(db, "alice", M);
     await logTesterSpend(db, "alice", M);

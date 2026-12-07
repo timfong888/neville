@@ -1,6 +1,6 @@
-// AT-323 (route): all adult models fail returns adult_writer_unavailable, not 200
-// AT-2: response carries code, reason, attemptId, supportCode; no script.
-// AT-6: fails on main (no_model currently falls through to standard writeScript → 200).
+// AT-323 (route): all adult models fail falls back to standard writer (issue #610).
+// AT-2: no_model returns 200 with audio from the standard writer.
+// AT-6 (accepted): no_model falls through to standard writeScript → 200.
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,49 +104,47 @@ const req = () =>
     body: JSON.stringify({ want: "intimate evening with my wife", name: "Alex" }),
   });
 
-describe("AT-2: all adult models fail → error response (AT-6: fails on main which returns 200)", () => {
-  it("AT-2a: no_model returns a non-200 status (not silently falling through to standard script)", async () => {
+describe("AT-2: all adult models fail → falls back to standard writer (issue #610)", () => {
+  it("AT-2a: no_model falls through to standard writer, returns 200 with audio", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).not.toBe(200);
+    expect(res.status).toBe(200);
+    const ct = res.headers.get("Content-Type") ?? "";
+    expect(ct).toMatch(/audio/);
   });
 
-  it("AT-2b: no_model response body contains code", async () => {
+  it("AT-2b: no_model response carries X-Attempt-Id header", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    const body = await res.json() as Record<string, unknown>;
-    expect(typeof body.code).toBe("string");
-    expect(body.code).toBeTruthy();
+    expect(res.headers.get("X-Attempt-Id")).toBeTruthy();
   });
 
-  it("AT-2c: no_model response body contains reason", async () => {
+  it("AT-2c: no_model response carries X-Script header (standard writer script used)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.reason).toBeTruthy();
+    expect(res.headers.get("X-Script")).toBeTruthy();
   });
 
-  it("AT-2d: no_model response body contains attemptId and supportCode", async () => {
+  it("AT-2d: no_model response does NOT carry X-Adult header (standard writer, not adult path)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.attemptId).toBeTruthy();
-    expect(body.supportCode).toBeTruthy();
+    expect(res.headers.get("X-Adult")).toBeNull();
   });
 
-  it("AT-2e: no_model response body has no lines or script (no auto-fallback to standard)", async () => {
+  it("AT-2e: no_model response is audio binary, not JSON with error code", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.lines).toBeUndefined();
-    expect(body.script).toBeUndefined();
+    expect(res.status).toBe(200);
+    const ct = res.headers.get("Content-Type") ?? "";
+    expect(ct).not.toContain("json");
   });
 
-  it("AT-2f: code is adult_writer_unavailable", async () => {
+  it("AT-2f: no_model uses writeScript (standard writer), not adult_writer_unavailable", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.code).toBe("adult_writer_unavailable");
+    expect(res.status).toBe(200);
+    // X-Script-Source confirms the standard writer ran
+    expect(res.headers.get("X-Script-Source")).toBe("model");
   });
 
   it("output_gate still refuses with 422 content_policy (unchanged)", async () => {

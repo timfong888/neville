@@ -283,17 +283,18 @@ describe("start / pause / resume / stop — new API (#184, issue 509 PR2)", () =
     expect(r.alive()).toHaveLength(1);
   });
 
-  // ── Regression test: failed load → start() retries the same target (issue 509 P1).
-  // Before the fix: rejection left hasSession=true, so start() took the no-op branch
-  // and never retried the load — music stayed silent for the rest of the session.
-  it("FAILS without fix: failed load → start() on same target retries the load", async () => {
+  // ── Regression test: failed load → start() retries the same target (issue 596 P1).
+  // Session stays alive after failure (hasSession=true, active=true) so setTarget() can retry.
+  // start() must also retry: when hasSession=true but nothing is loaded or loading, sync() is
+  // called again rather than taking the no-op branch.
+  it("failed load → start() on same target retries the load", async () => {
     const r = rig();
     const p = makeMusicPlayer(r.engine);
     p.setTarget(A);
     p.start(0);
     r.waiting[0].fail(); // first load fails
     await flush();
-    expect(p.view().active).toBe(false);
+    expect(p.view().active).toBe(true); // session preserved after failure
 
     // start() on the same target must retry (not take the hasSession no-op branch).
     p.start(0);

@@ -40,22 +40,22 @@ beforeEach(async () => {
 
 describe("AT-577-2: 1-credit Generate charges once even on retry", () => {
   it("AT-1: first call with 1 credit succeeds and balance drops to 0", async () => {
-    const r = await tx((d) => spendCredit(d, "alice", M, "attempt-abc"));
+    const r = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-abc" }));
     expect(r.ok).toBe(true);
     expect(r.balance).toBe(0);
   });
 
-  it("AT-2: same attempt id retried → still ok, balance stays 0 (not -1)", async () => {
-    await tx((d) => spendCredit(d, "alice", M, "attempt-abc"));
-    const r2 = await tx((d) => spendCredit(d, "alice", M, "attempt-abc"));
-    expect(r2.ok).toBe(true);
+  it("AT-2: same attempt id retried → signals duplicate, balance stays 0 (not -1)", async () => {
+    await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-abc" }));
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-abc" }));
+    expect(r2.duplicate).toBe(true); // duplicate signal — not a new charge
     expect(r2.balance).toBe(0);
     expect(await creditBalance(db, "alice")).toBe(0); // only 1 charge in ledger
   });
 
   it("AT-3: a different attempt id uses the remaining balance — none left means refused", async () => {
-    await tx((d) => spendCredit(d, "alice", M, "attempt-abc"));
-    const r2 = await tx((d) => spendCredit(d, "alice", M, "attempt-def"));
+    await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-abc" }));
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-def" }));
     expect(r2.ok).toBe(false); // balance was 0, refused
     expect(r2.balance).toBe(0);
   });

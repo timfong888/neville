@@ -154,7 +154,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // The last gate before anything is paid for: the guards above are the backstop, this is the account's quota.
   state.charging = true;
-  const charged = await charge(who, "manifest", attemptId).finally(() => {
+  const charged = await charge(who, "manifest", { attemptId }).finally(() => {
     state.charging = false;
   });
   if ("response" in charged) {
@@ -194,6 +194,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
   };
 
+  // Set by the no_model fallback path to cap writeScript at the remaining route budget.
+  let writeScriptTimeoutMs: number | undefined;
+
   if (isAdult) {
     let adultScript: Script | undefined;
     if (isExact) {
@@ -209,19 +212,16 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       const adultResult = await writeAdultScript({ key, want, name, variant, attemptId });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
-        await charged.refund();
-        await slot?.release();
         if (adultResult.reason === "output_gate") {
+          await charged.refund();
+          await slot?.release();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
-        // no_model: all adult models failed — do not silently fall through to a generic script.
-        // The client shows the error with a Retry button; "Get general script" is a second action.
-        alertFailure("adult_models_unavailable", { route: "manifest", attempt_id: attemptId });
-        return reply(attemptId, 503, {
-          code: "adult_writer_unavailable",
-          reason: "no_model",
-          error: "We couldn't write your script this time.",
-        });
+        // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
+        log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
+        // Cap the standard writer at whatever route budget remains so a slow adult chain cannot double the timeout.
+        writeScriptTimeoutMs = Math.max(5_000, 50_000 - (Date.now() - started));
+        // adultScript stays undefined; falls through to the standard writer path below.
       } else {
         adultScript = adultResult.script;
       }
@@ -252,6 +252,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
     let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
     let usedId = voice.id;
+    let usedModel = voice.model;
 
     for (let i = 0; i < chain.length; i++) {
       const c = chain[i];
@@ -287,10 +288,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       }
       speech = s;
       usedId = c.id;
+      usedModel = c.model;
       if (s.ok) break;
     }
 
     if (!speech?.ok) {
+      log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
+      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
       return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
@@ -331,7 +335,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       script = { lines, source: "exact", refrain };
     }
   } else {
-    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model });
+    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, ...(writeScriptTimeoutMs !== undefined ? { timeoutMs: writeScriptTimeoutMs } : {}) });
   }
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
