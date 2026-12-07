@@ -225,7 +225,7 @@ describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try
 
     await create_(root);
     const t = text(root);
-    expect(t).toContain("Your recording may already be in your library");
+    expect(t).toContain("We received your earlier request, but its recording did not arrive");
     expect(button(root, "Try again")).toBeUndefined();
     expect(button(root, "Try again anyway")).toBeDefined();
 
@@ -237,6 +237,20 @@ describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try
     expect(id1["X-Attempt-Id"]).toBeTruthy();
     expect(id2["X-Attempt-Id"]).toBeTruthy();
     expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("P1-web copy: 409 attempt_already_used shows the correct recovery text", () => {
+  it("shows 'We received your earlier request' — fails if old library-check copy is used", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ code: "attempt_already_used", error: "This recording request was already received." }),
+      { status: 409 },
+    ));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    await create_(root);
+    expect(text(root)).toContain("We received your earlier request, but its recording did not arrive");
+    expect(text(root)).not.toContain("already be in your library");
   });
 });
 

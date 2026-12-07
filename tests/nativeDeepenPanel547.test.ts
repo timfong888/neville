@@ -298,7 +298,7 @@ describe("P1-native: 409 attempt_already_used shows library-check message, not '
       await Promise.resolve();
     });
 
-    expect(JSON.stringify(root.toJSON())).toContain("already be in your library");
+    expect(JSON.stringify(root.toJSON())).toContain("We received your earlier request, but its recording did not arrive");
     expect(findButtonByLabel(root, "Try again")).toBeUndefined();
     expect(findButtonByLabel(root, "Try again anyway")).toBeDefined();
 
@@ -316,5 +316,30 @@ describe("P1-native: 409 attempt_already_used shows library-check message, not '
     expect(opts1.attemptId).toBeTruthy();
     expect(opts2.attemptId).toBeTruthy();
     expect(opts1.attemptId).not.toBe(opts2.attemptId);
+  });
+});
+
+// ── P1-native copy: recovery text for attempt_already_used ────────────────────
+
+describe("P1-native copy: 409 attempt_already_used shows the correct recovery text", () => {
+  it("shows 'We received your earlier request' — fails if old library-check copy is used", async () => {
+    const { ApiError } = await import("@/lib/api/client");
+    apiDeepen.mockRejectedValueOnce(
+      new ApiError("This recording request was already received.", { code: "attempt_already_used" })
+    );
+
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const json = JSON.stringify(root.toJSON());
+    expect(json).toContain("We received your earlier request, but its recording did not arrive");
+    expect(json).not.toContain("already be in your library");
   });
 });

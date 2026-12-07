@@ -100,7 +100,7 @@ export function DeepenPanel({
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string } | null;
         if (j?.code === "attempt_already_used") {
           setDupeUsed(true);
-          setError("Your recording may already be in your library. Check there before trying again.");
+          setError("We received your earlier request, but its recording did not arrive. Trying again uses a new recording.");
           setMsg("");
           return;
         }
