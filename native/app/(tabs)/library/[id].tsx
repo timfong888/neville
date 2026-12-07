@@ -64,6 +64,7 @@ export default function LibraryDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
+  const signedIn = isSignedIn(account);
   const toLibrary = () => router.dismissTo("/library");
   const [m, setM] = useState<Manifestation | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
@@ -425,7 +426,7 @@ export default function LibraryDetail() {
         ) : null}
 
         {/* Deepen — above Playback, gated for signed-in users with paywall (issue 540, SAT-577) */}
-        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || needsRecordingFirst(credits)) ? (
+        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || (signedIn && needsRecordingFirst(credits))) ? (
           <>
             {createDisabledWhileCreditsLoading(credits, signedIn, true) ? <Text style={type.muted}>Checking recordings…</Text> : null}
             <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
@@ -499,7 +500,7 @@ export default function LibraryDetail() {
         </View>
 
         {/* Edit script — gated same as Deepen: zero-recording users cannot edit (AT-6) */}
-        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || needsRecordingFirst(credits)) ? (
+        {PAYWALL_ENABLED && (createDisabledWhileCreditsLoading(credits, signedIn, true) || (signedIn && needsRecordingFirst(credits))) ? (
           <Button label="Edit script" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true)} onPress={() => setPaywallOpen(true)} />
         ) : (
           <Button label="Edit script" onPress={startEdit} disabled={isRecording} />

@@ -1,9 +1,5 @@
 // AT-577-1: Free user with zero recordings taps Generate.
-// Acceptance: upgrade sheet shows; no generation call is made; no charge.
-//
-// The fix adds needsRecordingFirst() and a pre-flight check in go() that opens
-// the PaywallSheet BEFORE create() is called when the user has no recordings left.
-// Without the fix needsRecordingFirst() does not exist — this file cannot even import it.
+// Acceptance (SAT-577): upgrade sheet shows; no generation call is made; no charge.
 import { describe, it, expect } from "vitest";
 import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import type { CreditsResponse } from "@/lib/api/client";
@@ -37,5 +33,20 @@ describe("AT-577-1: preflight entitlement check before Generate", () => {
 
   it("AT-5: needsRecordingFirst is false when credits is null", () => {
     expect(needsRecordingFirst(null)).toBe(false);
+  });
+});
+
+describe("AT-577-1 regression: sign-out stale-entitlement path", () => {
+  // After sign-out the credits store retains the previous user's balance until clearCredits() runs.
+  // create/index.tsx and library/[id].tsx gate needsRecordingFirst with signedIn so a signed-out
+  // user with stale zero balance reaches the sign-in flow, not the purchase sheet.
+  it("AT-6: stale null credits (after clearCredits on sign-out) returns false", () => {
+    expect(needsRecordingFirst(null)).toBe(false);
+  });
+
+  it("AT-7: stale zero balance returns true — callers must guard with signedIn before calling", () => {
+    // This confirms the caller guard is load-bearing: if signedIn is not checked first,
+    // a signed-out user with stale credits would incorrectly see the purchase sheet.
+    expect(needsRecordingFirst({ ...base(), balance: 0 })).toBe(true);
   });
 });

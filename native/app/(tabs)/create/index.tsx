@@ -75,7 +75,9 @@ export default function Wish() {
     // gate/sign-in flow must remain reachable. The button is also disabled in this state.
     if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED)) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
-    if (PAYWALL_ENABLED && needsRecordingFirst(credits)) {
+    // Guard with signedIn: a signed-out user may have stale credits from the previous session;
+    // they should reach the sign-in flow, not the purchase sheet.
+    if (PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits)) {
       setPreflightPaywall(true);
       return;
     }

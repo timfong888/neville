@@ -39,6 +39,11 @@ export async function fetchCredits(): Promise<void> {
   setState({ credits });
 }
 
+/** Resets the credits cache to null — call on sign-out so the previous user's balance does not persist. */
+export function clearCredits(): void {
+  setState({ credits: null });
+}
+
 /** How the balance is polled after a purchase: the webhook usually lands within a few seconds. */
 export const SETTLE_POLL = { attempts: 10, intervalMs: 1500 };
 

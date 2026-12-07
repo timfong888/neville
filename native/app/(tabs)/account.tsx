@@ -11,7 +11,7 @@ import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
 import { deviceData } from "../../src/deviceData";
-import { refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
+import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
 import { purchaseClient } from "../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { loadProfileName, saveProfileName, useFirstName } from "../../src/profileNameStore";
@@ -96,7 +96,7 @@ export default function Profile() {
     const r = await authClient.signOut().catch(() => null);
     setBusy("");
     const out = !!r && !r.error;
-    if (out) clearUser();
+    if (out) { clearUser(); clearCredits(); }
     setNote(out ? "" : "Could not sign out just now. Try again.");
     await refresh();
   };
@@ -116,6 +116,7 @@ export default function Profile() {
     }
     await authClient.signOut().catch(() => undefined);
     clearUser();
+    clearCredits();
     setBusy("");
     setNote(ACCOUNT_DELETED);
     await refresh();
