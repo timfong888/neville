@@ -246,16 +246,16 @@ export function createApi(opts: ApiOptions) {
     const attemptId = res.headers.get("X-Attempt-Id") ?? undefined;
     const build = res.headers.get("X-Build") ?? undefined;
     // Large Deepen recordings: route uploads to blob and returns JSON {audioUrl, mime, ...}.
-    // On a fulfilled-duplicate replay (option B) the JSON also carries lines and voiceId
-    // so we parse it before computing `script` to use those as a fallback.
+    // On a fulfilled-duplicate replay (option B) the JSON also carries lines, voiceId and
+    // scriptTitle so we parse it before computing `script` to use those as a fallback.
     const ct = res.headers.get("content-type") ?? "";
     let audio: ArrayBuffer;
     let mime: string;
-    let replayMeta: { lines?: string[]; voiceId?: string } | undefined;
+    let replayMeta: { lines?: string[]; voiceId?: string; scriptTitle?: string } | undefined;
     if (ct.includes("application/json")) {
-      const j = (await res.json()) as { audioUrl: string; mime: string; lines?: string[]; voiceId?: string };
+      const j = (await res.json()) as { audioUrl: string; mime: string; lines?: string[]; voiceId?: string; scriptTitle?: string };
       mime = j.mime;
-      if (j.lines || j.voiceId) replayMeta = j;
+      if (j.lines || j.voiceId || j.scriptTitle) replayMeta = j;
       // Strip the origin so call() can prepend the configured base and add auth
       // headers. The serving endpoint (/api/deepen/audio) authenticates the user.
       let audioPath: string;
@@ -272,6 +272,8 @@ export function createApi(opts: ApiOptions) {
     }
     const scriptHeader = res.headers.get("X-Script");
     const script = lines ?? (scriptHeader ? readScript(scriptHeader) : undefined) ?? replayMeta?.lines ?? [];
+    // On a fulfilled-duplicate replay the header is absent; fall back to the stored scriptTitle.
+    const resolvedTitle = title ?? replayMeta?.scriptTitle;
     return {
       audio,
       mime,
@@ -280,7 +282,7 @@ export function createApi(opts: ApiOptions) {
       requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
-      ...(title !== undefined ? { title } : {}),
+      ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
       ...(term !== undefined ? { term } : {}),
       starts: readStarts(res.headers.get("X-Line-Starts"), script.length),
       lineEnds: readEnds(res.headers.get("X-Line-Ends"), script.length),
@@ -333,7 +335,9 @@ export function createApi(opts: ApiOptions) {
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
       const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;
       const base = await recording(res, lines);
-      return { ...base, title: titleHeader, focus, durationMinutes };
+      // titleHeader is absent on a fulfilled-duplicate replay (JSON response, no headers);
+      // base.title may have been populated from replayMeta.scriptTitle in recording().
+      return { ...base, title: titleHeader ?? base.title, focus, durationMinutes };
     },
 
     async credits(): Promise<CreditsResponse> {
