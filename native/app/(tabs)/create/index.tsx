@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
-import { Link, useFocusEffect, useRouter } from "expo-router";
+import { Link, useFocusEffect, useRouter, useSegments } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../../src/accountStore";
@@ -43,15 +43,22 @@ export default function Wish() {
   // Set to true in go() when we push; reset when a gate block or paywall error navigates
   // us back, or when the user manually returns to Wish (via useFocusEffect below).
   const navigatingRef = useRef(false);
+  // Guard: only navigate back when we are still inside the Create tab.
+  // useSegments()[1] === 'create' is true whether Wish or Script is on top; it is false
+  // when the user switched to a different tab (Account, etc.) while Script was showing.
+  // Without this guard, a delayed gate-block or paywall result fires router.back() from
+  // the wrong tab and pops the user out of wherever they landed.
+  const segments: string[] = useSegments() as string[];
+  const inCreateTab = segments[1] === 'create';
   // Gate blocks and paywall errors (402/sign_in/timeout) must show their inline UI on
   // this screen, not on Script. If we eagerly navigated, pop back so the user sees the
   // reason here before Script's fallback redirect can fire.
   useEffect(() => {
-    if (PAYWALL_ENABLED && navigatingRef.current && (c.made?.gateBlock || c.paywallError)) {
+    if (PAYWALL_ENABLED && navigatingRef.current && inCreateTab && (c.made?.gateBlock || c.paywallError)) {
       navigatingRef.current = false;
       router.back();
     }
-  }, [c.made, c.paywallError, router]);
+  }, [c.made, c.paywallError, router, inCreateTab]);
   // When a 402 arrives before refreshCredits() completes, credits is still null and the
   // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
   // so credits loads and the sheet (or a meaningful message) can render.

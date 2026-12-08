@@ -7,6 +7,7 @@ const mockBack = jest.fn();
 const mockCreate = jest.fn();
 const mockUseCreate = jest.fn();
 const mockUseFocusEffect = jest.fn();
+const mockUseSegments = jest.fn();
 
 const DEFAULT_CREATE_STATE = {
   want: "I am calm", used: 0, making: false, gate: false, made: null as null,
@@ -21,6 +22,7 @@ jest.mock("expo-router", () => {
     Link: ({ children }: { children: React.ReactNode }) => mockReact.createElement(MockText, null, children),
     useFocusEffect: (...args: unknown[]) => mockUseFocusEffect(...args),
     useRouter: () => ({ push: mockPush, back: mockBack }),
+    useSegments: () => mockUseSegments(),
   };
 });
 jest.mock("@/lib/create", () => ({ EXAMPLES: ["A fulfilled wish"], MAX_WANT: 280 }));
@@ -75,6 +77,9 @@ beforeEach(() => {
   mockUseFocusEffect.mockReset();
   mockUseCreate.mockReset();
   mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE });
+  mockUseSegments.mockReset();
+  // Default: user is on the Create tab (Wish or Script on top).
+  mockUseSegments.mockReturnValue(['', 'create', 'index']);
 });
 
 it("navigates to Creating immediately while the generate request is pending", async () => {
@@ -215,4 +220,38 @@ it("does not navigate back for a paywall error present on mount without a prior 
 
   expect(mockBack).not.toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("does not navigate back for a gate block after the user switched away from the Create tab", async () => {
+  // P1 regression: user tapped Create (Script pushed, navigatingRef=true), then switched to
+  // the Account tab while Script was showing. useFocusEffect on Wish does NOT fire in this
+  // case (Wish was already unfocused when Script was pushed). A delayed gate-block result
+  // must NOT call router.back() from the Account tab.
+  mockCreate.mockReturnValue(true);
+  const { getByText, rerender } = await render(<Wish />);
+
+  // go() sets navigatingRef and pushes Script
+  await fireEvent.press(getByText("Create"));
+  expect(mockPush).toHaveBeenCalledWith("/create/script");
+
+  // User switches to a different tab — useSegments now reflects the Account tab
+  mockUseSegments.mockReturnValue(['', 'account']);
+
+  // Gate-block arrives while user is on Account tab
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    made: {
+      gateBlock: true as const,
+      note: "Not allowed.",
+      title: "Neville",
+      lines: [],
+      recording: null,
+      attemptId: "test-attempt",
+    },
+  });
+  await rerender(<Wish />);
+
+  // Must NOT navigate back — the user is not in the Create tab
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledTimes(1);
 });

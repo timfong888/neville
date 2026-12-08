@@ -25,6 +25,7 @@ const baseProps = {
 // 1. No square tile behind the logo.
 it("renders a transparent logo mark and no image tile behind it", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   expect(screen.getByTestId("logo-mark")).toBeTruthy();
   expect(screen.queryByTestId("logo-tile")).toBeNull();
 });
@@ -59,6 +60,7 @@ it("starts no animation loops when Reduce Motion is enabled", async () => {
 // 4. The four steps and the time line still render in the same positions.
 it("renders all four steps and the 30-60 seconds line", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   expect(screen.getByText("Understanding")).toBeTruthy();
   expect(screen.getByText("Writing")).toBeTruthy();
   expect(screen.getByText("Recording")).toBeTruthy();
@@ -70,6 +72,7 @@ it("renders all four steps and the 30-60 seconds line", async () => {
 //    Fails when a View with backgroundColor is inserted between orbWrap and LogoMark.
 it("logo-mark has no opaque background wrapper", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   const logoMark = screen.getByTestId("logo-mark");
   const { StyleSheet } = require("react-native");
   const parentStyle = StyleSheet.flatten(logoMark.parent?.props?.style ?? {});
@@ -101,7 +104,7 @@ it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async 
   const setValueSpy = jest.spyOn(Animated.Value.prototype, 'setValue');
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
-  render(<GeneratingScreen {...baseProps} />);
+  await render(<GeneratingScreen {...baseProps} />);
   await act(async () => {});
   expect(setValueSpy).toHaveBeenCalledWith(0.35);
   setValueSpy.mockRestore();
