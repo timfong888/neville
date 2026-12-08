@@ -296,4 +296,17 @@ describe("classifyScript — refuses blocked output", () => {
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("family_role");
   });
+
+  // N277 P1 — parent/parents missing from FAMILY_ROLE_OUT
+  it("refuses script containing 'parent'", () => {
+    const r = classifyScript(["Your parent enters the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'parents'", () => {
+    const r = classifyScript(["Her parents are watching.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
 });

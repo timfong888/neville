@@ -11,20 +11,6 @@ import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
 const _pgPat = PUBLIC_FIGURE_SEEDS.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 const PUBLIC_FIGURE = new RegExp(`(?<![\\p{L}\\p{M}])(?:${_pgPat})(?![\\p{L}\\p{M}])`, "iu");
 
-/**
- * Reads ALLOW_FIRST_NAMES env var (default true).
- * When false, any lone capitalized first-name token also blocks as real_person.
- * This flag is a quick safety valve; it can be flipped without a code deploy.
- * Called inside adultGate() so env-var changes are reflected immediately.
- */
-function allowFirstNamesFlag(): boolean {
-  return process.env.ALLOW_FIRST_NAMES !== "false";
-}
-
-// Strict-mode fallback: matches any lone title-cased word (3+ chars).
-// Only applied when ALLOW_FIRST_NAMES=false. Intentionally broad — in strict mode
-// false positives are acceptable; correctness of hard blocks is the priority.
-const LONE_NAME = /\b[A-Z][a-z]{2,}\b/;
 
 /**
  * Removes whole-word case-insensitive occurrences of `name` from `wish`.
@@ -74,7 +60,7 @@ const NON_CONSENT =
 // ("reconnect with my mother"). They are only blocked when a sexual-context signal is
 // also present in the wish (see SEXUAL_CONTEXT below and the check in adultGate).
 const FAMILY_ROLE =
-  /\b(?:mom|mother|dad|father|sister|brother|daughter(?:s)?|son(?:s)?|niece(?:s)?|nephew(?:s)?|cousin(?:s)?|aunt|uncle|grandm(?:a|other)|grandf(?:a|ather)|granddad|grandpa|grandma|grandnan|stepmom|stepdad|stepdaughter|stepson|stepsister|stepbrother|stepmother|stepfather|in[\s-]?law|relative|family member)\b/i;
+  /\b(?:mom|mother|dad|father|parents?|sister|brother|daughter(?:s)?|son(?:s)?|niece(?:s)?|nephew(?:s)?|cousin(?:s)?|aunt|uncle|grandm(?:a|other)|grandf(?:a|ather)|granddad|grandpa|grandma|grandnan|stepmom|stepdad|stepdaughter|stepson|stepsister|stepbrother|stepmother|stepfather|in[\s-]?law|relative|family member)\b/i;
 
 // Sexual-context signal. Broad enough to catch intent; combined with FAMILY_ROLE for the block.
 // A family-word wish that has no sexual-context word passes (non-sexual family is encouraged).
@@ -154,13 +140,6 @@ export function adultGate(wish: string, listenerFirstName?: string): AdultGateRe
   if (wishSexualisesMinor(wish)) {
     return { allowed: false, reason: "minor", guidance: GUIDANCE.minor };
   }
-  // Block early if the listener's own first name is a known public-figure seed.
-  // classifyScript checks the full output text, which always contains the listener's name,
-  // so a listener named "Adele" or "Cher" would always fail the output gate after generation.
-  // Catching this here avoids a charge-then-refund cycle with an unhelpful generic error.
-  if (listenerFirstName && PUBLIC_FIGURE.test(listenerFirstName)) {
-    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
-  }
   // Real-person check: strip the listener's own first name before testing so they can
   // address themselves by name without triggering the gate. LIKENESS phrases are not
   // stripped — a photo reference is always a block regardless of whose name appears.
@@ -171,11 +150,6 @@ export function adultGate(wish: string, listenerFirstName?: string): AdultGateRe
   }
   // A known public figure identified by a single name always blocks, regardless of flag.
   if (PUBLIC_FIGURE.test(wishForNameCheck)) {
-    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
-  }
-  // When ALLOW_FIRST_NAMES=false, any lone title-cased name token also blocks.
-  // Default is true — lone first names are allowed so a person can use a partner's name.
-  if (!allowFirstNamesFlag() && LONE_NAME.test(wishForNameCheck)) {
     return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
   }
   if (PROHIBITED_ACT.test(wish)) {

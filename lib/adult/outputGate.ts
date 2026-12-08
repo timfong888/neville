@@ -29,7 +29,7 @@ const REAL_PERSON_OUT = new RegExp(`(?<![\\p{L}\\p{M}])(?:${_pgPatOut})(?![\\p{L
 // Plural forms (sisters, brothers, daughters, sons, etc.) are covered by the s? quantifier.
 // dadd(y|ies)/momm(y|ies)/mumm(y|ies)/mum added: most common family-role terms in sexual role-play.
 const FAMILY_ROLE_OUT =
-  /\b(?:moms?|mothers?|dads?|fathers?|dadd(?:y|ies)|momm(?:y|ies)|mumm(?:y|ies)|mums?|sisters?|brothers?|daughters?|sons?|nieces?|nephews?|cousins?|aunts?|uncles?|grandm(?:a|other)s?|grandf(?:a|ather)s?|granddads?|grandpas?|grandmas?|stepmoms?|stepdads?|stepdaughters?|stepsons?|stepsisters?|stepbrothers?|stepmothers?|stepfathers?|in[\s-]?laws?|relatives?)\b/i;
+  /\b(?:moms?|mothers?|dads?|fathers?|dadd(?:y|ies)|momm(?:y|ies)|mumm(?:y|ies)|mums?|parents?|sisters?|brothers?|daughters?|sons?|nieces?|nephews?|cousins?|aunts?|uncles?|grandm(?:a|other)s?|grandf(?:a|ather)s?|granddads?|grandpas?|grandmas?|stepmoms?|stepdads?|stepdaughters?|stepsons?|stepsisters?|stepbrothers?|stepmothers?|stepfathers?|in[\s-]?laws?|relatives?)\b/i;
 
 const MINOR_OUT =
   /\b(?:child(?:ren)?|minor\b|underage|teen(?:age(?:r|d)?)?|youth|young (?:girl|boy) |schoolgirl|schoolboy|girl(?:ish)?\b|boy(?:ish)?\b|kid(?:s)?\b|(?:[1-9]|1[0-7])[- ]?year[s ]?[- ]?old|loli\w*)\b/i;

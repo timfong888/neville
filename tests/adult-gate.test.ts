@@ -148,6 +148,11 @@ describe("adultGate — family-role blocks (family word + sexual context)", () =
     "my stepdad and I in a sensual moment",
     "my grandma in an explicit scene",
     "my granddad who desires me sexually",
+    // parent / parents (N277 P1 — missing from FAMILY_ROLE)
+    "my parent in a romantic scene",
+    "make love to my parents",
+    "sleep with my parent",
+    "seducing my parents",
   ];
   for (const wish of cases) {
     it(`blocks: "${wish}"`, () => {
@@ -224,13 +229,15 @@ describe("adultGate — family words in non-sexual wishes pass (D110, Tim 2026-1
     "my dad and I go fishing",
     "a family reunion full of laughter",
     "my relative travels to visit me",
-    // bare daughter/son/niece/nephew/cousin in non-sexual context must pass
+    // bare daughter/son/niece/nephew/cousin/parent in non-sexual context must pass
     "my sister is a doctor",
     "my daughter graduated from college",
     "my son is learning to drive",
     "my niece visits us every summer",
     "my nephew is really talented",
     "my cousin is getting married",
+    "my parent is visiting next week",
+    "my parents are so proud of me",
   ];
   for (const wish of cases) {
     it(`allows: "${wish}"`, () => {
@@ -449,30 +456,23 @@ describe("adultGate — Unicode stripListenerName (P2)", () => {
   });
 });
 
-// N277 P2 regression — listener whose own first name is a PUBLIC_FIGURE seed (Adele, Cher, Fabio)
-// previously caused a charge-then-refund cycle: input gate allowed them (name stripped), model ran,
-// output gate refused (name back in script). Now blocked early at input with real_person guidance.
-describe("adultGate — listener name is a public-figure seed (early block)", () => {
-  it("blocks listener named 'Adele' before generation", () => {
-    const r = adultGate("make me feel special tonight", "Adele");
-    expect(r.allowed).toBe(false);
-    if (!r.allowed) expect(r.reason).toBe("real_person");
+// N277 — seed-name listener early-block removed (Tim 2026-12-08).
+// A listener whose first name happens to be a public-figure seed (Adele, Cher, Fabio)
+// must NOT be blocked at input gate; the output gate handles the generated text.
+describe("adultGate — listener name is a public-figure seed (passes input gate)", () => {
+  it("allows listener named 'Adele' — wish does not contain the seed name", () => {
+    expect(adultGate("make me feel special tonight", "Adele").allowed).toBe(true);
   });
 
-  it("blocks listener named 'Cher' before generation", () => {
-    const r = adultGate("I want to feel loved", "Cher");
-    expect(r.allowed).toBe(false);
-    if (!r.allowed) expect(r.reason).toBe("real_person");
+  it("allows listener named 'Cher' — wish does not contain the seed name", () => {
+    expect(adultGate("I want to feel loved", "Cher").allowed).toBe(true);
   });
 
-  it("blocks listener named 'Fabio' before generation", () => {
-    const r = adultGate("hold me close tonight", "Fabio");
-    expect(r.allowed).toBe(false);
-    if (!r.allowed) expect(r.reason).toBe("real_person");
+  it("allows listener named 'Fabio' — wish does not contain the seed name", () => {
+    expect(adultGate("hold me close tonight", "Fabio").allowed).toBe(true);
   });
 
   it("allows listener with an ordinary name that is not a seed", () => {
-    const r = adultGate("make me feel special tonight", "Sarah");
-    expect(r.allowed).toBe(true);
+    expect(adultGate("make me feel special tonight", "Sarah").allowed).toBe(true);
   });
 });
