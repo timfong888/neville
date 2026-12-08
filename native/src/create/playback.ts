@@ -57,12 +57,16 @@ export function play(made: Made, ev: Events, opts: PlayOptions = {}): Playback {
 function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, opts: PlayOptions) {
   let session: PlaySession | null = null;
   let dead = false;
+  // > 0 when this playFile instance started (and therefore owns) the music session; 0 or
+  // undefined means another session was already running and we are a guest — never stop it.
+  let myMcToken: number | undefined;
+  const mcStop = (fadeSec: number) => { if (myMcToken) opts.mc?.stop(fadeSec, myMcToken); };
   // The first status updates are the load, not a pause: only a stop after playing began is reported.
   let started = false;
   const onState = (st: PlayState) => {
     if (dead) return;
-    if (st.failed) { opts.mc?.stop(1); return ev.onError("The recording could not be played."); }
-    if (st.ended) { opts.mc?.stop(5); return ev.onEnd(); }
+    if (st.failed) { mcStop(1); return ev.onError("The recording could not be played."); }
+    if (st.ended) { mcStop(5); return ev.onEnd(); }
     if (st.playing) started = true;
     if (started) ev.onPlaying(st.playing);
     // Looping, the second clip is the pause between rounds: the lines follow only the recording.
@@ -83,15 +87,18 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
       if (dead) return;
       session = audio.open(clips, { title: made.title || "Neville", loop: opts.loop, onState });
       session.play();
-      opts.mc?.start(2);
+      // start() returns > 0 only when this caller created a new session; 0 means the Player
+      // already owned the music and we are a guest.  Only stop music we actually started.
+      const tok = opts.mc?.start(2) ?? 0;
+      if (tok > 0) myMcToken = tok;
     } catch {
-      if (!dead) { opts.mc?.stop(1); ev.onError("The recording could not be played."); }
+      if (!dead) { mcStop(1); ev.onError("The recording could not be played."); }
     }
   })();
   return {
     stop() {
       dead = true;
-      opts.mc?.stop(1);
+      mcStop(1);
       session?.stop();
       session = null;
     },
