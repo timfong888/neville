@@ -9,11 +9,19 @@ jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
+
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+  // Mock Animated primitives to prevent real timer leaks that cause test-suite hangs on CI.
+  jest.spyOn(Animated, "loop").mockImplementation(noopAnim as unknown as typeof Animated.loop);
+  jest.spyOn(Animated, "timing").mockImplementation(noopAnim as unknown as typeof Animated.timing);
+  jest.spyOn(Animated, "sequence").mockImplementation(noopAnim as unknown as typeof Animated.sequence);
+  jest.spyOn(Animated, "delay").mockImplementation(noopAnim as unknown as typeof Animated.delay);
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
 const baseProps = {
   wish: "I am wealthy and free",
@@ -25,17 +33,16 @@ const baseProps = {
 // 1. No square tile behind the logo.
 it("renders a transparent logo mark and no image tile behind it", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   expect(screen.getByTestId("logo-mark")).toBeTruthy();
   expect(screen.queryByTestId("logo-tile")).toBeNull();
 });
 
 // 2. Animation runs on mount and stops cleanly on unmount.
 it("starts animation on mount and unmounts without error", async () => {
-  jest.useFakeTimers();
   await render(<GeneratingScreen {...baseProps} />);
   await act(async () => { jest.advanceTimersByTime(3200); });
   expect(() => screen.unmount()).not.toThrow();
-  jest.useRealTimers();
 });
 
 // 3. Reduce Motion on → no Animated.loop calls (scale, orbit, glow, sparkles all skip).
@@ -44,7 +51,11 @@ it("starts no animation loops when Reduce Motion is enabled", async () => {
   // reduceMotion=true; with isReduceMotionEnabled resolving true, the state never flips
   // to false, and Animated.loop is never called.
   jest.restoreAllMocks();
-  const loopSpy = jest.spyOn(Animated, "loop");
+  // Re-apply animation mocks to prevent timer leaks, then track loop calls.
+  jest.spyOn(Animated, "timing").mockImplementation(noopAnim as unknown as typeof Animated.timing);
+  jest.spyOn(Animated, "sequence").mockImplementation(noopAnim as unknown as typeof Animated.sequence);
+  jest.spyOn(Animated, "delay").mockImplementation(noopAnim as unknown as typeof Animated.delay);
+  const loopSpy = jest.spyOn(Animated, "loop").mockImplementation(noopAnim as unknown as typeof Animated.loop);
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
   await render(<GeneratingScreen {...baseProps} />);
@@ -59,6 +70,7 @@ it("starts no animation loops when Reduce Motion is enabled", async () => {
 // 4. The four steps and the time line still render in the same positions.
 it("renders all four steps and the 30-60 seconds line", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   expect(screen.getByText("Understanding")).toBeTruthy();
   expect(screen.getByText("Writing")).toBeTruthy();
   expect(screen.getByText("Recording")).toBeTruthy();
@@ -70,6 +82,7 @@ it("renders all four steps and the 30-60 seconds line", async () => {
 //    Fails when a View with backgroundColor is inserted between orbWrap and LogoMark.
 it("logo-mark has no opaque background wrapper", async () => {
   await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
   const logoMark = screen.getByTestId("logo-mark");
   const { StyleSheet } = require("react-native");
   const parentStyle = StyleSheet.flatten(logoMark.parent?.props?.style ?? {});
@@ -98,10 +111,15 @@ it("logo-area layout footprint is 120×120 and orbit ring is absolutely position
 //    After fix:  glow.setValue(0.35) — static glow shows.
 it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async () => {
   jest.restoreAllMocks();
+  // Re-apply animation mocks to prevent timer leaks.
+  jest.spyOn(Animated, "loop").mockImplementation(noopAnim as unknown as typeof Animated.loop);
+  jest.spyOn(Animated, "timing").mockImplementation(noopAnim as unknown as typeof Animated.timing);
+  jest.spyOn(Animated, "sequence").mockImplementation(noopAnim as unknown as typeof Animated.sequence);
+  jest.spyOn(Animated, "delay").mockImplementation(noopAnim as unknown as typeof Animated.delay);
   const setValueSpy = jest.spyOn(Animated.Value.prototype, 'setValue');
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
-  render(<GeneratingScreen {...baseProps} />);
+  await render(<GeneratingScreen {...baseProps} />);
   await act(async () => {});
   expect(setValueSpy).toHaveBeenCalledWith(0.35);
   setValueSpy.mockRestore();

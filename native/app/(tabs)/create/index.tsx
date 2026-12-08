@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../../src/accountStore";
-import { create, clearPaywallError, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
+import { create, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
 import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
-import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { needsRecordingFirst } from "@/lib/paywall";
+import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { isActive } from "../../../src/player/nowPlaying";
@@ -39,22 +39,8 @@ export default function Wish() {
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
   const [creditsError, setCreditsError] = useState(false);
   const [preflightPaywall, setPreflightPaywall] = useState(false);
-  // A 402 has no result, so wait for one before leaving this screen. This keeps the
-  // paywall visible instead of briefly opening Script and being redirected back.
-  // Gate blocks stay on this screen so the user sees the reason inline.
-  useEffect(() => {
-    if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
-  }, [c.made, router]);
-  // When a 402 arrives before refreshCredits() completes, credits is still null and the
-  // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
-  // so credits loads and the sheet (or a meaningful message) can render.
-  useEffect(() => {
-    if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
-      setCreditsError(false);
-      fetchCredits().catch(() => setCreditsError(true));
-    }
-  }, [c.paywallError, credits]);
-  // Each visit: the draft, the count, the voice, and who is signed in may have changed.
+
+  // Each visit: reload the draft, count, voice, and account state.
   useFocusEffect(
     useCallback(() => {
       void load();
@@ -71,55 +57,25 @@ export default function Wish() {
   };
   const go = () => {
     // Never proceed while credits are still loading for a signed-in user.
-    // Signed-out users bypass this — their 401 from /api/credits leaves credits null but the
-    // gate/sign-in flow must remain reachable. The button is also disabled in this state.
     if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError)) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
-    // Guard with signedIn: a signed-out user may have stale credits from the previous session;
-    // they should reach the sign-in flow, not the purchase sheet.
     if (PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits)) {
       setPreflightPaywall(true);
       return;
     }
-    if (create() && !PAYWALL_ENABLED) router.push("/create/script");
-  };
-  // Retry: clear the paywall error state and re-submit. The user should not have to
-  // scroll past the error to find the Create button — a local Retry is clearer.
-  const retry = () => {
-    clearPaywallError();
-    setCreditsError(false);
-    if (PAYWALL_ENABLED) fetchCredits().catch(() => setCreditsError(true));
-    go();
+    // Start the progress screen as soon as generation is accepted.
+    if (create()) {
+      router.push("/create/script");
+    }
   };
 
   return (
     <>
-      {/* The Create button is the footer: it stays in sight and sits just above the keyboard (#149).
-          The gate shows with it, so a tap that is refused is answered where the tap was. */}
+      {/* The Create button is the footer: it stays in sight and sits just above the keyboard (#149). */}
       <Screen
         title="Type what you want. Hear it as already yours."
         footer={
           <>
-            {PAYWALL_ENABLED && c.paywallError?.type === "sign_in" ? (
-              <Text style={s.muted}>Sign in to continue recording.</Text>
-            ) : null}
-            {PAYWALL_ENABLED && c.paywallError?.type === "timeout" ? (
-              <>
-                <Text style={s.muted}>
-                  {c.paywallError.creditReturned ? "Recording timed out. Your recording balance was restored." : "Recording timed out."}
-                </Text>
-                <Button small label="Try again" onPress={retry} />
-              </>
-            ) : null}
-            {/* When credits haven't loaded yet, the PaywallSheet condition below is false and
-                the screen would appear frozen with no feedback. Show a fallback text so the
-                user knows a credit issue blocked the request and can retry once credits load. */}
-            {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
-              <>
-                <Text style={s.muted}>No recordings available. {credits === null ? (creditsError ? "Could not check your balance." : "Checking your balance…") : "Sign in or get recordings to continue."}</Text>
-                <Button small label="Try again" onPress={retry} />
-              </>
-            ) : null}
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
             <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making)} onPress={go} />
@@ -145,7 +101,6 @@ export default function Wish() {
             aria-labelledby="want"
             style={[s.input, s.area]}
             multiline
-            // Return ends typing and puts the keyboard away; a wish is one thought, not paragraphs.
             returnKeyType="done"
             submitBehavior="blurAndSubmit"
             value={c.want}
@@ -168,20 +123,6 @@ export default function Wish() {
               <Link href="/(tabs)/account" style={[s.link, { fontSize: 12 }]}>Set your name in Profile</Link>
             )}
           </View>
-          {/* Inline gate block error (#315): stays on this screen instead of navigating away. */}
-          {c.made?.gateBlock && c.made.note ? (
-            <View>
-              <Text
-                accessibilityRole="alert"
-                style={[s.muted, { fontSize: 12, color: colors.warn }]}
-              >
-                {c.made.note}{c.made.supportCode ? `  Code: ${c.made.supportCode}` : ""}
-              </Text>
-              {c.made.supportCode ? (
-                <Button small label={gateCopyLabel} onPress={() => void handleGateCopy(c.made!.supportCode!)} />
-              ) : null}
-            </View>
-          ) : null}
           <View style={s.row} accessibilityLabel="Examples">
             {EXAMPLES.map((e) => (
               <Button key={e} small label={e} onPress={() => edit({ want: e })} />
@@ -207,14 +148,6 @@ export default function Wish() {
           </View>
         </View>
       </Screen>
-      {PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits !== null && shouldShowPaywall(credits) ? (
-        <PaywallSheet
-          credits={credits}
-          purchaseClient={purchaseClient}
-          onClose={clearPaywallError}
-          onPurchased={() => { clearPaywallError(); void settleCreditsAfterPurchase(credits?.balance ?? 0); }}
-        />
-      ) : null}
       {PAYWALL_ENABLED && preflightPaywall && credits !== null ? (
         <PaywallSheet
           credits={credits}
