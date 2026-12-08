@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
@@ -39,11 +39,16 @@ export default function Wish() {
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
   const [creditsError, setCreditsError] = useState(false);
   const [preflightPaywall, setPreflightPaywall] = useState(false);
-  // A completed non-paywall result advances to Script. A 402 has no result and
-  // returns there after the progress screen has already acknowledged the tap.
-  // Gate blocks stay on this screen so the user sees the reason inline.
+  // Tracks whether go() has eagerly navigated to Script and a result is still expected.
+  // Set to true in go() when we push; reset when a gate block navigates us back.
+  const navigatingRef = useRef(false);
+  // Gate blocks must show their inline error on this screen, not on Script.
+  // If we eagerly navigated, pop back so the user sees the reason here.
   useEffect(() => {
-    if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
+    if (PAYWALL_ENABLED && c.made?.gateBlock && navigatingRef.current) {
+      navigatingRef.current = false;
+      router.back();
+    }
   }, [c.made, router]);
   // When a 402 arrives before refreshCredits() completes, credits is still null and the
   // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
@@ -83,7 +88,10 @@ export default function Wish() {
     }
     // Start the progress screen as soon as generation is accepted. Waiting for
     // the result leaves the form visibly stuck while the request is in flight.
-    if (create()) router.push("/create/script");
+    if (create()) {
+      navigatingRef.current = true;
+      router.push("/create/script");
+    }
   };
   // Retry: clear the paywall error state and re-submit. The user should not have to
   // scroll past the error to find the Create button — a local Retry is clearer.

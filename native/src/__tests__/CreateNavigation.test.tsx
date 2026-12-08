@@ -1,9 +1,17 @@
 import React from "react";
-import { fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import Wish from "../../app/(tabs)/create/index";
 
 const mockPush = jest.fn();
+const mockBack = jest.fn();
 const mockCreate = jest.fn();
+const mockUseCreate = jest.fn();
+
+const DEFAULT_CREATE_STATE = {
+  want: "I am calm", used: 0, making: false, gate: false, made: null as null,
+  paywallError: null, voiceId: "voice", voiceName: "Voice",
+  speedStep: "normal" as const, cadenceStep: "normal" as const, scriptMode: "enhance" as const,
+};
 
 jest.mock("expo-router", () => {
   const mockReact = require("react");
@@ -11,7 +19,7 @@ jest.mock("expo-router", () => {
   return {
     Link: ({ children }: { children: React.ReactNode }) => mockReact.createElement(MockText, null, children),
     useFocusEffect: jest.fn(),
-    useRouter: () => ({ push: mockPush }),
+    useRouter: () => ({ push: mockPush, back: mockBack }),
   };
 });
 jest.mock("@/lib/create", () => ({ EXAMPLES: ["A fulfilled wish"], MAX_WANT: 280 }));
@@ -29,7 +37,7 @@ jest.mock("../create/session", () => ({
   clearPaywallError: jest.fn(),
   create: (...args: unknown[]) => mockCreate(...args),
   edit: jest.fn(), load: jest.fn(), pickCadence: jest.fn(), pickSpeed: jest.fn(), pickVoice: jest.fn(), reset: jest.fn(), setScriptMode: jest.fn(),
-  useCreate: () => ({ want: "I am calm", used: 0, making: false, gate: false, made: null, paywallError: null, voiceId: "voice", voiceName: "Voice", speedStep: "normal", cadenceStep: "normal", scriptMode: "enhance" }),
+  useCreate: (...args: unknown[]) => mockUseCreate(...args),
 }));
 jest.mock("../profileNameStore", () => ({ loadProfileName: jest.fn(), useFirstName: () => "" }));
 jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
@@ -59,21 +67,81 @@ jest.mock("../ui/Screen", () => {
 
 beforeEach(() => {
   mockPush.mockReset();
+  mockBack.mockReset();
   mockCreate.mockReset();
+  mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE });
 });
 
 it("navigates to Creating immediately while the generate request is pending", async () => {
   let resolveGenerate!: () => void;
-  const generate = new Promise<void>((resolve) => { resolveGenerate = resolve; });
   mockCreate.mockImplementation(() => {
-    void generate;
+    // Simulate: create() kicks off async work but returns true immediately.
+    // The pending promise represents in-flight generation; navigation must not wait for it.
+    void new Promise<void>((resolve) => { resolveGenerate = resolve; });
     return true;
   });
 
   const { getByText } = await render(<Wish />);
   fireEvent.press(getByText("Create"));
 
+  // Push happens synchronously with the press — before resolveGenerate() is called below.
   expect(mockCreate).toHaveBeenCalledTimes(1);
   expect(mockPush).toHaveBeenCalledWith("/create/script");
+
+  // Resolve the pending work after asserting — confirms push was not gated on it.
   resolveGenerate();
+});
+
+it("navigates back to the wish form when generation is gate-blocked", async () => {
+  mockCreate.mockReturnValue(true);
+
+  const { getByText, rerender } = await render(<Wish />);
+  fireEvent.press(getByText("Create"));
+
+  // Eager navigation happened
+  expect(mockPush).toHaveBeenCalledWith("/create/script");
+  expect(mockBack).not.toHaveBeenCalled();
+
+  // Simulate a gate-blocked result arriving from the server
+  await act(async () => {
+    mockUseCreate.mockReturnValue({
+      ...DEFAULT_CREATE_STATE,
+      making: false,
+      made: {
+        gateBlock: true as const,
+        note: "This content is not allowed.",
+        title: "Neville",
+        lines: [],
+        recording: null,
+        attemptId: "test-attempt",
+      },
+    });
+    rerender(<Wish />);
+  });
+
+  // Component must navigate back so the inline error shows on the Wish form
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  // The original eager push must not be duplicated
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("does not navigate back for a gate block on a fresh render without a prior go()", async () => {
+  // If c.made already has a gate block when the component mounts (e.g. from a previous session),
+  // the effect must not call router.back() because we never navigated forward.
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    made: {
+      gateBlock: true as const,
+      note: "Pre-existing gate block.",
+      title: "Neville",
+      lines: [],
+      recording: null,
+      attemptId: "old-attempt",
+    },
+  });
+
+  await render(<Wish />);
+
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
 });
