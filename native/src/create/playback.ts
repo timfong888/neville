@@ -7,6 +7,7 @@ import { gapClip } from "@/lib/playerQueue";
 import { LOOP_GAP_MS, createGapName } from "../player/loop";
 import { audio } from "../seams/audio";
 import type { PlaySession, PlayState } from "../seams/types";
+import type { MusicController } from "../player/musicPlayer";
 
 export type Events = {
   onLine(i: number): void; onEnd(): void; onError(message: string): void; onPlaying(playing: boolean): void;
@@ -24,7 +25,7 @@ export type Playback = {
 };
 
 /** Optional: repeat the recording until stopped, and put the music player under it (#157, #163, #184). */
-export type PlayOptions = { loop?: boolean; /** A soft bell in the pause between rounds; only with `loop`. */ bell?: boolean; music?: boolean };
+export type PlayOptions = { loop?: boolean; /** A soft bell in the pause between rounds; only with `loop`. */ bell?: boolean; music?: boolean; /** Music controller to start/stop alongside the voice (#596). */ mc?: MusicController };
 
 /** Starts playback. No event fires after `stop`. */
 export function play(made: Made, ev: Events, opts: PlayOptions = {}): Playback {
@@ -60,8 +61,8 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
   let started = false;
   const onState = (st: PlayState) => {
     if (dead) return;
-    if (st.failed) return ev.onError("The recording could not be played.");
-    if (st.ended) return ev.onEnd();
+    if (st.failed) { opts.mc?.stop(1); return ev.onError("The recording could not be played."); }
+    if (st.ended) { opts.mc?.stop(5); return ev.onEnd(); }
     if (st.playing) started = true;
     if (started) ev.onPlaying(st.playing);
     // Looping, the second clip is the pause between rounds: the lines follow only the recording.
@@ -82,13 +83,15 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
       if (dead) return;
       session = audio.open(clips, { title: made.title || "Neville", loop: opts.loop, onState });
       session.play();
+      opts.mc?.start(2);
     } catch {
-      if (!dead) ev.onError("The recording could not be played.");
+      if (!dead) { opts.mc?.stop(1); ev.onError("The recording could not be played."); }
     }
   })();
   return {
     stop() {
       dead = true;
+      opts.mc?.stop(1);
       session?.stop();
       session = null;
     },
