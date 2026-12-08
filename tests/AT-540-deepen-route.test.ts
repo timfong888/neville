@@ -72,6 +72,7 @@ vi.mock("@/lib/server/paywall", () => ({
   runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) =>
     fn({ deadlineAt: Date.now() + 60_000 }),
   charge: async () => mockCharged(),
+  priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
   timeoutResponse: () => new Response("timeout", { status: 503 }),
   timeoutAnswer: () => new Response("timeout", { status: 503 }),

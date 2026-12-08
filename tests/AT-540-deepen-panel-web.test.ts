@@ -118,6 +118,26 @@ describe("AT-22: an account library adopts the stored recording by key", () => {
   });
 });
 
+describe("#616: a retry answered with the first try's recording keeps what was recorded", () => {
+  it("saves the focus and duration the server names, not the form's edited values", async () => {
+    const replay = storedReply(true);
+    replay.headers.set("X-Variation-Focus", "I am a natural early riser");
+    replay.headers.set("X-Variation-Duration", "3");
+    fetchMock.mockResolvedValueOnce(replay);
+    const { store, save } = fakeStore("account");
+    const { root } = await render(store);
+    // The form says something else by now: a 5-minute "I am calm".
+    await act(async () => { button(root, "5 min").props.onClick(); });
+    const input = root.root.findAll((n) => n.type === "input")[0];
+    await act(async () => { input.props.onChange({ target: { value: "I am calm" } }); });
+    await create_(root);
+    const [variation] = save.mock.calls[0];
+    expect(variation.focus).toBe("I am a natural early riser");
+    expect(variation.durationMinutes).toBe(3);
+    expect(variation.title).toBe("Early light");
+  });
+});
+
 describe("AT-23: a device library fetches the stream and keeps the bytes", () => {
   it("fetches audioUrl once and saves a Blob", async () => {
     fetchMock.mockResolvedValueOnce(storedReply(false)).mockResolvedValueOnce(audioReply());

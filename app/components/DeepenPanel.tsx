@@ -98,7 +98,7 @@ export function DeepenPanel({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string } | null;
-        if (j?.code === "attempt_already_used") {
+        if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
           setMsg("");
@@ -116,6 +116,11 @@ export function DeepenPanel({
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
+      // What was recorded, as the server says: a retry answered with the first try's recording (#616) keeps its
+      // own focus and duration even if the form was edited in between.
+      const usedFocus = res.headers.get("X-Variation-Focus") || normFocus;
+      const headerDuration = Number(res.headers.get("X-Variation-Duration"));
+      const usedDuration = VARIATION_DURATIONS.includes(headerDuration as VariationDuration) ? (headerDuration as VariationDuration) : duration;
       // A recording too long for one response is already in the account's storage and the
       // route answers with JSON instead of audio. A signed-in library adopts it by key, so
       // the bytes never come down and go back up; a device library fetches the stream.
@@ -135,7 +140,7 @@ export function DeepenPanel({
       }
       const variation: Manifestation = {
         id: crypto.randomUUID(),
-        title: scriptTitle || normFocus,
+        title: scriptTitle || usedFocus,
         want: m.want,
         firstName: m.firstName,
         lines,
@@ -145,8 +150,8 @@ export function DeepenPanel({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         parentId: m.id,
-        focus: normFocus,
-        durationMinutes: duration,
+        focus: usedFocus,
+        durationMinutes: usedDuration,
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.

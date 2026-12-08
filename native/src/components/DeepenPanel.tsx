@@ -118,9 +118,12 @@ export function DeepenPanel({
         variant: 0,
       }, { attemptId });
       const usedVoice = resolveVoice(r.voiceId);
+      // What was recorded, as the server says: a retry answered with the first try's recording (#616) keeps its
+      // own focus and duration even if the form was edited in between.
+      const usedFocus = r.focus || normFocus;
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
-        title: r.title || normFocus,
+        title: r.title || usedFocus,
         want: m.want,
         firstName: m.firstName,
         lines: r.lines,
@@ -130,8 +133,8 @@ export function DeepenPanel({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         parentId: m.id,
-        focus: normFocus,
-        durationMinutes: duration,
+        focus: usedFocus,
+        durationMinutes: r.durationMinutes ?? duration,
       };
       const audio = new Uint8Array(r.audio);
       pendingRef.current = { variation, audio, mime: r.mime };
@@ -150,7 +153,7 @@ export function DeepenPanel({
         // keep pending — onPendingChange stays true so the panel stays mounted
       } else {
         onPendingChange?.(false); // API failed before audio — not pending
-        const isAlreadyUsed = e instanceof ApiError && e.data?.code === "attempt_already_used";
+        const isAlreadyUsed = e instanceof ApiError && (e.data?.code === "attempt_already_used" || e.data?.code === "attempt_fulfilled_no_replay");
         if (isAlreadyUsed) {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");

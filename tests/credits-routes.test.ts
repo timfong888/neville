@@ -402,6 +402,15 @@ describe("POST /api/manifest with the paywall on", () => {
     expect((await callManifest()).status).toBe(503);
     expect(synth).not.toHaveBeenCalled();
   });
+  it("fulfilled duplicate returns 409 attempt_fulfilled_no_replay, not 200, and does not debit again", async () => {
+    const first = await callManifest("attempt-dup-1");
+    expect(first.status).toBe(200);
+    const second = await callManifest("attempt-dup-1");
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(synth).toHaveBeenCalledTimes(1); // voice never called on the duplicate
+    expect(await balance("alice")).toBe(0); // only one debit
+  });
 });
 
 describe("a spend cut off by a killed function heals on the account's next visit", () => {

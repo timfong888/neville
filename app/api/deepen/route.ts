@@ -2,9 +2,10 @@
 // Replace with the issue #300 single create pipeline in Phase 2.
 // This route reuses the same helpers as app/api/manifest/route.ts
 // and calls createVariationRequest from lib/server/variation.ts.
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { type Db, uploadRefusal } from "@/lib/server/libraryDb";
+import { type Db, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
 import { getPool } from "@/lib/server/db";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -18,7 +19,7 @@ import { forAttempt } from "@/lib/server/logger";
 import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
-import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
@@ -39,6 +40,27 @@ function withAttemptHeaders(res: Response, attemptId: string): Response {
   res.headers.set("X-Attempt-Id", attemptId);
   res.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
   return res;
+}
+
+/** The answer for a recording too long for one response: JSON naming the stored file, under the usual headers. */
+function storedAnswer(reply: StoredReply): Response {
+  return new NextResponse(JSON.stringify(reply.body), { headers: reply.headers });
+}
+
+/**
+ * The same answer again for a retry of a finished attempt (#616, #617), while the file can still be fetched: it is
+ * served only while blob_tombstone lists it as a pending upload, so once a library row adopts it, or the sweep
+ * removes it after ten minutes, there is nothing to send and the caller gets 409 attempt_fulfilled_no_replay.
+ */
+async function replayStored(reply: StoredReply): Promise<Response | null> {
+  const key = reply.body.audioKey;
+  if (typeof key !== "string" || !(await isPendingUpload(getPool() as unknown as Db, key))) return null;
+  return storedAnswer(reply);
+}
+
+/** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match. */
+function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number): string {
+  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant })).digest("hex").slice(0, 16);
 }
 
 function visitor(req: Request): string {
@@ -108,6 +130,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(undefined);
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -118,6 +141,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   const tester = isUnlimited(session);
   const relaxed = isFilterRelaxed(session);
+
+  // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
+  // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
+  const prior = await priorAttempt(session, attemptId, async (reply) => {
+    // Only replay when the stored recording was made for the same inputs (fix d).
+    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
+    return replayStored(reply);
+  });
+  if (prior) return withAttemptHeaders(prior, attemptId);
 
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
@@ -282,7 +314,39 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  if (!state.timedOut) await charged.fulfil();
+  const responseHeaders: Record<string, string> = {
+    "Cache-Control": "no-store",
+    "X-Attempt-Id": attemptId,
+    ...(build ? { "X-Build": build } : {}),
+    "X-Script-Lines": JSON.stringify(script.lines),
+    "X-Script-Source": script.source,
+    ...(script.title ? { "X-Script-Title": script.title } : {}),
+    "X-Script-Refrain": script.refrain,
+    "X-Voice-Id": voice.id,
+    "X-Variation-Parent": parentId,
+    "X-Variation-Focus": varReq.focus,
+    "X-Variation-Duration": String(durationMinutes),
+    ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
+    ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+  };
+  // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
+  // Only the headers the client needs for playback are stored; stale data (credits balance, build sha) is excluded (fix f).
+  const storedReply: StoredReply | undefined = stored && {
+    body: { ...stored, mime: speech.mime, inputHash: digest },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Script-Lines": JSON.stringify(script.lines),
+      "X-Script-Source": script.source,
+      "X-Script-Refrain": script.refrain,
+      "X-Voice-Id": voice.id,
+      "X-Variation-Focus": varReq.focus,
+      "X-Variation-Duration": String(durationMinutes),
+      ...(script.title ? { "X-Script-Title": script.title } : {}),
+      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+    },
+  };
+
+  if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
@@ -301,27 +365,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     elapsedMs: totalElapsedMs,
   });
 
-  const responseHeaders: Record<string, string> = {
-    "Cache-Control": "no-store",
-    "X-Attempt-Id": attemptId,
-    ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(script.lines),
-    "X-Script-Source": script.source,
-    ...(script.title ? { "X-Script-Title": script.title } : {}),
-    "X-Script-Refrain": script.refrain,
-    "X-Voice-Id": voice.id,
-    "X-Variation-Parent": parentId,
-    "X-Variation-Focus": varReq.focus,
-    "X-Variation-Duration": String(durationMinutes),
-    ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-    ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-  };
-
-  if (stored) {
-    return new NextResponse(JSON.stringify({ ...stored, mime: speech.mime }), {
-      headers: { ...responseHeaders, "Content-Type": "application/json" },
-    });
-  }
+  if (storedReply) return storedAnswer(storedReply);
   return new NextResponse(speech.audio, {
     headers: { ...responseHeaders, "Content-Type": speech.mime },
   });
