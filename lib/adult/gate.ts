@@ -35,7 +35,8 @@ const LONE_NAME = /\b[A-Z][a-z]{2,}\b/;
 function stripListenerName(wish: string, name: string): string {
   if (!name) return wish;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return wish.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "");
+  // Unicode lookarounds instead of ASCII \b so accented names (José, Zoë, Élodie) are stripped.
+  return wish.replace(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, "giu"), "");
 }
 
 export type BlockReason =

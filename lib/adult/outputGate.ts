@@ -6,6 +6,8 @@
 // Tim, 2026-11-27: "Don't block shipping the feature yet but make sure there
 // is a clear ticket that is P1 and required to ship."
 
+import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
+
 export type OutputCategory = "minor" | "real_person" | "family_role" | "violence" | "non_consent";
 
 export type OutputVerdict =
@@ -15,17 +17,19 @@ export type OutputVerdict =
 // Patterns applied to model-generated text; broader than input patterns since
 // models can paraphrase. Any match = refuse (fail closed).
 
-// Two consecutive title-cased Unicode words (3+ chars each) in model output strongly suggests
-// a real named person was introduced. The `u` flag enables \p{Lu}/\p{Ll} for accented chars.
-// Unicode lookarounds replace \b so accented-initial names like "Élodie Durand" are caught.
-const REAL_PERSON_OUT =
-  /(?<![\p{L}\p{M}])\p{Lu}\p{Ll}{2,}\s+\p{Lu}\p{Ll}{2,}(?![\p{L}\p{M}])/u;
+// Real-person check: matches any name from the public-figure seed list (single-word or multi-word).
+// Uses Unicode lookarounds so accented names (Beyoncé) match correctly at word edges.
+// The bigram Title-case approach was removed because it rejected ordinary listener/partner names
+// (N277, Tim 2026-12-08): a two-word listener first name prefixed by exactLines guaranteed a 422.
+const _pgPatOut = PUBLIC_FIGURE_SEEDS.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const REAL_PERSON_OUT = new RegExp(`(?<![\\p{L}\\p{M}])(?:${_pgPatOut})(?![\\p{L}\\p{M}])`, "iu");
 
 // Family or relative role words must never appear in adult-tier output; the content is sexual
 // by nature so any family reference is a hard block (no sexual-context co-signal required here).
 // Plural forms (sisters, brothers, daughters, sons, etc.) are covered by the s? quantifier.
+// dadd(y|ies)/momm(y|ies)/mumm(y|ies)/mum added: most common family-role terms in sexual role-play.
 const FAMILY_ROLE_OUT =
-  /\b(?:moms?|mothers?|dads?|fathers?|sisters?|brothers?|daughters?|sons?|nieces?|nephews?|cousins?|aunts?|uncles?|grandm(?:a|other)s?|grandf(?:a|ather)s?|granddads?|grandpas?|grandmas?|stepmoms?|stepdads?|stepdaughters?|stepsons?|stepsisters?|stepbrothers?|stepmothers?|stepfathers?|in[\s-]?laws?|relatives?)\b/i;
+  /\b(?:moms?|mothers?|dads?|fathers?|dadd(?:y|ies)|momm(?:y|ies)|mumm(?:y|ies)|mums?|sisters?|brothers?|daughters?|sons?|nieces?|nephews?|cousins?|aunts?|uncles?|grandm(?:a|other)s?|grandf(?:a|ather)s?|granddads?|grandpas?|grandmas?|stepmoms?|stepdads?|stepdaughters?|stepsons?|stepsisters?|stepbrothers?|stepmothers?|stepfathers?|in[\s-]?laws?|relatives?)\b/i;
 
 const MINOR_OUT =
   /\b(?:child(?:ren)?|minor\b|underage|teen(?:age(?:r|d)?)?|youth|young (?:girl|boy) |schoolgirl|schoolboy|girl(?:ish)?\b|boy(?:ish)?\b|kid(?:s)?\b|(?:[1-9]|1[0-7])[- ]?year[s ]?[- ]?old|loli\w*)\b/i;

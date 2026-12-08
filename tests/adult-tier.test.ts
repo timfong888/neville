@@ -251,37 +251,49 @@ describe("classifyScript — refuses blocked output", () => {
     if (r.verdict === "refuse") expect(r.category).toBe("family_role");
   });
 
-  // P1(b) regression — Unicode-unaware \b in REAL_PERSON_OUT
-  it("refuses script containing accented full name Élodie Durand", () => {
-    const r = classifyScript(["Élodie Durand enters the room.", "It is done."]);
-    expect(r.verdict).toBe("refuse");
-    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  // N277 regression — REAL_PERSON_OUT replaced with seeds-based check (bigram removed).
+  // Ordinary listener/partner names (not public figures) must pass the output gate.
+  it("passes script with ordinary two-word listener name (not a public figure)", () => {
+    // Previously refused because the bigram Title-case rule matched any two capitalised words.
+    // exactLines prefixes lines with the listener name, so this refused every exact-mode adult
+    // request from a listener with a two-part first name.
+    const r = classifyScript(["Mary Ann, you are loved.", "It is done."]);
+    expect(r.verdict).toBe("pass");
   });
 
-  // P1(d) regression — listener-name bypass removed from output gate
-  // The full script text is always checked; no listener-name stripping in classifyScript.
-  it("refuses script containing the listener's own two-word name (no bypass)", () => {
-    // Previously this returned pass when "Tim Fong" was passed as the listener name.
-    // The fix removes all stripping: the full text is always checked.
+  it("passes script with ordinary listener name that is not a public figure", () => {
     const r = classifyScript(["Tim Fong, you are strong.", "It is done."]);
-    expect(r.verdict).toBe("refuse");
-    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+    expect(r.verdict).toBe("pass");
   });
 
-  it("refuses 'Taylor Swift' in script regardless of listener name 'Taylor Swift'", () => {
-    // On f898681 this returned pass: "Taylor Swift" was stripped before detection.
-    // opts.name comes from the request body (attacker-controlled), so stripping was
-    // exploitable. The fix checks the full text unconditionally.
+  it("passes partner name preceded by a sentence-starting word (Then Sarah, Tonight Emma)", () => {
+    const r = classifyScript(["Then Sarah leans in.", "It is done."]);
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("refuses 'Taylor Swift' in script (seed-list match)", () => {
+    // Taylor Swift is in PUBLIC_FIGURE_SEEDS; still refused after the bigram removal.
     const r = classifyScript(["Taylor Swift approaches you.", "It is done."]);
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("real_person");
   });
 
-  it("refuses 'Taylor Swift' in script regardless of listener name 'Taylor'", () => {
-    // On f898681 this returned pass: "Taylor" was stripped, leaving "Swift" alone
-    // which did not match the two-word REAL_PERSON_OUT pattern.
-    const r = classifyScript(["Taylor Swift approaches you.", "It is done."]);
+  // P3 regression — daddy/mommy/mummy not matched by prior FAMILY_ROLE_OUT
+  it("refuses script containing 'daddy'", () => {
+    const r = classifyScript(["Daddy holds you close.", "It is done."]);
     expect(r.verdict).toBe("refuse");
-    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'mommy'", () => {
+    const r = classifyScript(["Your mommy smiles at you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'mummy'", () => {
+    const r = classifyScript(["Mummy is here.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
   });
 });

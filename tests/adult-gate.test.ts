@@ -433,3 +433,18 @@ describe("adultGate — partner first names allowed after kiss / be with / datin
     });
   }
 });
+
+// N277 — P2 regression: stripListenerName used ASCII \b, so accented names were never stripped.
+// A wish like "José Martinez feels desired tonight" with listenerFirstName="José" should allow,
+// because after stripping "José" only "Martinez" remains (single word, not a bigram).
+describe("adultGate — Unicode stripListenerName (P2)", () => {
+  it("strips accented listener name before PROPER_NAME check", () => {
+    const r = adultGate("José Martinez feels desired tonight", "José");
+    expect(r.allowed).toBe(true);
+  });
+
+  it("strips listener name with trailing accent (Zoë) before check", () => {
+    const r = adultGate("Zoë Anderson feels at peace", "Zoë");
+    expect(r.allowed).toBe(true);
+  });
+});

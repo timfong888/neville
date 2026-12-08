@@ -52,6 +52,9 @@ export const PUBLIC_FIGURE_SEEDS: readonly string[] = [
   "Beyoncé", "Beyonce", "Madonna", "Adele", "Rihanna", "Shakira",
   "Björk", "Bjork", "Lizzo", "Zendaya", "Eminem", "Pitbull",
   "Bono", "Oprah", "Liberace", "Fabio", "Cher",
+  // Full-name entries for celebrities widely known by first+last:
+  "Taylor Swift", "Britney Spears", "Ariana Grande", "Katy Perry",
+  "Justin Bieber", "Kim Kardashian", "Kanye West",
 ];
 
 export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; listenerName: string | null };
