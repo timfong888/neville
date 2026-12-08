@@ -92,7 +92,7 @@ function publicReason(f: Failure): string {
   return "writer_error";
 }
 
-export async function writeScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; relaxed?: boolean; attemptId?: string; voiceId?: string; voiceModel?: string }): Promise<Script> {
+export async function writeScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; relaxed?: boolean; attemptId?: string; voiceId?: string; voiceModel?: string; timeoutMs?: number }): Promise<Script> {
   const started = Date.now();
   // Where the last try got to, so a fallback can say why (#176).
   let attempt = 0;
@@ -170,7 +170,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     // (429, 5xx) hands over to the next configured model; a reply that is
     // unusable (too thin, or a stock phrase) is asked again for fresh wording.
     // The recording still needs the rest of the minute: the route allows 60 s.
-    const deadline = Date.now() + limits.scriptTimeoutMs;
+    const deadline = Date.now() + (opts.timeoutMs != null ? Math.min(limits.scriptTimeoutMs, opts.timeoutMs) : limits.scriptTimeoutMs);
     let m = 0;
     // Bumped only after an unusable reply, so a handover after a rate limit
     // still asks for the version the listener chose.
@@ -261,6 +261,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           model,
           costUsd: priced ? cost : null,
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
+          ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
         if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
@@ -356,19 +357,25 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         });
       } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms0 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms0 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms0 });
         continue;
       }
       if (!res.ok) {
         failure = { reason: "http_status", status: res.status };
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: Date.now() - tryStart }));
+        const ms1 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: ms1 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "http_status", status: res.status, elapsedMs: ms1 });
         if (res.status === 429 || res.status >= 500) continue;
         return template();
       }
       let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms2 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms2 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms2 });
         if (failure.reason !== "timeout") return template();
         continue;
       }
@@ -389,10 +396,15 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.
         const verdict = classifyScript(lines);
         if (verdict.verdict === "refuse") {
+          const msGate = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
+          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: Date.now() - tryStart }));
+        const msOk = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
         let titleForScript: string | undefined;
@@ -409,7 +421,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         return { ok: true, script };
       }
       failure = { reason: "unusable_reply", status: res.status };
-      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: Date.now() - tryStart }));
+      const msUn = Date.now() - tryStart;
+      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: msUn }));
+      captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
       variant++;
     }
     return template();
@@ -425,7 +439,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+  | { ok: false; reason: string; model?: string; detail?: string };
 
 /**
  * Write a guided-visualization script.
@@ -455,8 +469,11 @@ export async function writeVisualizationScript(opts: {
   const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
   const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
   const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
-  // Raise the max-script-chars ceiling proportionally to the word budget.
-  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  // Character ceiling for cleanLines: 8 chars/word gives enough headroom for
+  // speech text (~5-char words + spaces + punctuation). The old formula
+  // (maxScriptChars * wordBudget / 600) produced 480 chars for 3-min, which
+  // only fits ~80 words — well below the 306-word minimum. All durations failed.
+  const scaledMaxChars = wordBudget * 8;
   const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
   const scaledMinWords = minWords;
 
@@ -469,7 +486,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}) };
   };
 
   try {

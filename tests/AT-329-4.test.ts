@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 // ─── AT-5: /player route is a redirect shim ───────────────────────────────────
 
 describe("AT-5: /player/[id] redirects to /library/[id]", () => {
-  const playerFile = join(root, "native/app/(tabs)/player/[id].tsx");
+  const playerFile = join(root, "native/app/player/[id].tsx");
 
   it("player route file exists (redirect shim)", () => {
     let content = "";

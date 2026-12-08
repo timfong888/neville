@@ -143,7 +143,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // Taken before the first paid call (the vet); given back below unless a recording is made.
   state.charging = true;
-  const charged = await charge(who, "rerecord").finally(() => {
+  const charged = await charge(who, "rerecord", { attemptId }).finally(() => {
     state.charging = false;
   });
   if ("response" in charged) {
@@ -213,6 +213,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(vetLine !== null ? { vetLine } : {}),
       });
     }
+    alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
   // Checked again so the switch also stops a request already under way.

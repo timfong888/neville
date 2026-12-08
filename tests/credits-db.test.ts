@@ -1,5 +1,5 @@
 // The credits ledger on PGlite (#168): free once, atomic spend, purchase idempotency,
-// starter once per account, tester rows, and the migration on empty and populated databases.
+// once-per-account packs, tester rows, and the migration on empty and populated databases.
 import { PGlite } from "@electric-sql/pglite";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +15,7 @@ import {
   ensureFreeCredit,
   firstExistingUser,
   grantPurchase,
-  hasStarter,
+  hasFirstRecording,
   logTesterSpend,
   refundCredit,
   spendCredit,
@@ -75,11 +75,11 @@ describe("config helpers", () => {
     expect(paywallEnabled({ PAYWALL_ENABLED: " TRUE " })).toBe(true);
   });
   it("keeps the credit cost of each action in config", () => {
-    expect(CREDITS.costs).toEqual({ manifest: 1, rerecord: 1 });
+    expect(CREDITS.costs).toEqual({ manifest: 1, rerecord: 1, deepen: 1 });
   });
-  it("offers starter only while it has not been bought", () => {
-    expect(availablePacks(false).map((p) => p.id)).toEqual(["starter", "pack10"]);
-    expect(availablePacks(true).map((p) => p.id)).toEqual(["pack10"]);
+  it("offers first_recording only while it has not been bought", () => {
+    expect(availablePacks(false).map((p) => p.id)).toEqual(["first_recording", "pack5"]);
+    expect(availablePacks(true).map((p) => p.id)).toEqual(["pack5"]);
   });
 });
 
@@ -120,6 +120,18 @@ describe("spending", () => {
     await Promise.all([refundCredit(db, "alice", M, spent.spendId!), refundCredit(db, "alice", M, spent.spendId!)]);
     expect(await creditBalance(db, "alice")).toBe(1);
   });
+  it("does not charge twice when the same attemptId is used for two calls (AT-3 dedup)", async () => {
+    await tx((d) => ensureFreeCredit(d, "alice", 2));
+    const withAttempt = { ...M, attemptId: "attempt-abc-123" };
+    const first = await tx((d) => spendCredit(d, "alice", withAttempt));
+    expect(first.ok).toBe(true);
+    expect(first.balance).toBe(1);
+    const second = await tx((d) => spendCredit(d, "alice", withAttempt));
+    expect(second.ok).toBe(false);
+    expect(second.balance).toBe(1); // balance unchanged — only one charge
+    const rows = await db.query(`select count(*)::int as n from credit_ledger where user_id = 'alice' and reason = 'spend'`);
+    expect(rows.rows[0].n).toBe(1);
+  });
   it("logs a tester spend row that does not change the balance", async () => {
     await logTesterSpend(db, "alice", M);
     await logTesterSpend(db, "alice", M);
@@ -131,20 +143,20 @@ describe("spending", () => {
 
 describe("the cost of an action", () => {
   it("takes the configured cost, records route and action on the row, and refuses when the balance is short", async () => {
-    await tx((d) => grantPurchase(d, { userId: "alice", productId: "starter", eventId: "e", environment: null }));
-    const re = { cost: 2, route: "/api/rerecord", action: "rerecord" };
+    await tx((d) => grantPurchase(d, { userId: "alice", productId: "pack5", eventId: "e", environment: null }));
+    const re = { cost: 4, route: "/api/rerecord", action: "rerecord" };
     expect(await tx((d) => spendCredit(d, "alice", re))).toMatchObject({ ok: true, balance: 1 });
     expect(await tx((d) => spendCredit(d, "alice", re))).toEqual({ ok: false, balance: 1 });
     const row = await db.query(`select delta, route, action from credit_ledger where reason = 'spend'`);
-    expect(row.rows).toEqual([{ delta: -2, route: "/api/rerecord", action: "rerecord" }]);
+    expect(row.rows).toEqual([{ delta: -4, route: "/api/rerecord", action: "rerecord" }]);
   });
   it("refunds the same cost and labels the tester row", async () => {
     const re = { cost: 2, route: "/api/rerecord", action: "rerecord" };
-    await tx((d) => grantPurchase(d, { userId: "alice", productId: "pack10", eventId: "e", environment: null }));
+    await tx((d) => grantPurchase(d, { userId: "alice", productId: "pack5", eventId: "e", environment: null }));
     const spent = await tx((d) => spendCredit(d, "alice", re));
     await refundCredit(db, "alice", re, spent.spendId!);
     await logTesterSpend(db, "alice", re);
-    expect(await creditBalance(db, "alice")).toBe(10);
+    expect(await creditBalance(db, "alice")).toBe(5);
     const rows = await db.query(`select reason, delta, route, action from credit_ledger where route is not null order by id`);
     expect(rows.rows).toEqual([
       { reason: "spend", delta: -2, route: "/api/rerecord", action: "rerecord" },
@@ -226,19 +238,21 @@ describe("the cap on sandbox purchases", () => {
 
   it("stops sandbox grants once an account holds the capped total, and says so", async () => {
     expect(CREDITS.sandboxGrantCap).toBe(100);
-    for (let i = 0; i < 10; i++) expect(await buy("pack10", `sb${i}`, "SANDBOX")).toBe("granted");
+    for (let i = 0; i < 20; i++) expect(await buy("pack5", `sb${i}`, "SANDBOX")).toBe("granted");
     expect(await creditBalance(db, "alice")).toBe(100);
-    expect(await buy("pack10", "sb10", "SANDBOX")).toBe("sandbox_capped");
-    expect(await buy("pack10", "sb10", "SANDBOX")).toBe("duplicate"); // a retry of the capped event is still idempotent
+    expect(await buy("pack5", "sb20", "SANDBOX")).toBe("sandbox_capped");
+    expect(await buy("pack5", "sb20", "SANDBOX")).toBe("duplicate"); // a retry of the capped event is still idempotent
     expect(await creditBalance(db, "alice")).toBe(100);
   });
   it("never caps production grants", async () => {
-    for (let i = 0; i < 12; i++) expect(await buy("pack10", `pr${i}`, "PRODUCTION")).toBe("granted");
-    expect(await creditBalance(db, "alice")).toBe(120);
+    // 21 × 5 = 105, which exceeds sandboxGrantCap (100); proves production is truly uncapped
+    for (let i = 0; i < 21; i++) expect(await buy("pack5", `pr${i}`, "PRODUCTION")).toBe("granted");
+    expect(await creditBalance(db, "alice")).toBe(105);
   });
   it("counts only sandbox grants towards the sandbox cap", async () => {
-    for (let i = 0; i < 12; i++) await buy("pack10", `pr${i}`, "PRODUCTION");
-    expect(await buy("pack10", "sb0", "SANDBOX")).toBe("granted");
+    // 25 × 5 = 125 production credits; if production counted toward the sandbox cap the sandbox buy below would be capped
+    for (let i = 0; i < 25; i++) await buy("pack5", `pr${i}`, "PRODUCTION");
+    expect(await buy("pack5", "sb0", "SANDBOX")).toBe("granted");
   });
 });
 
@@ -247,42 +261,42 @@ describe("purchases", () => {
     tx((d) => grantPurchase(d, { userId, productId, eventId, environment: "PRODUCTION" }));
 
   it("adds the pack's credits once when the same event arrives twice", async () => {
-    expect(await buy("pack10", "evt_1")).toBe("granted");
-    expect(await buy("pack10", "evt_1")).toBe("duplicate");
-    expect(await creditBalance(db, "alice")).toBe(10);
+    expect(await buy("pack5", "evt_1")).toBe("granted");
+    expect(await buy("pack5", "evt_1")).toBe("duplicate");
+    expect(await creditBalance(db, "alice")).toBe(5);
   });
   it("adds credits once when the same event arrives at the same time", async () => {
-    const out = await Promise.all([buy("pack10", "evt_2"), buy("pack10", "evt_2"), buy("pack10", "evt_2")]);
+    const out = await Promise.all([buy("pack5", "evt_2"), buy("pack5", "evt_2"), buy("pack5", "evt_2")]);
     expect(out.filter((o) => o === "granted")).toHaveLength(1);
-    expect(await creditBalance(db, "alice")).toBe(10);
+    expect(await creditBalance(db, "alice")).toBe(5);
   });
-  it("grants the starter pack once per account; a second starter event adds nothing and is remembered", async () => {
-    expect(await buy("starter", "evt_a")).toBe("granted");
-    expect(await hasStarter(db, "alice")).toBe(true);
-    expect(await buy("starter", "evt_b")).toBe("already_owned");
-    expect(await buy("starter", "evt_b")).toBe("duplicate");
-    expect(await creditBalance(db, "alice")).toBe(3);
-    expect(await hasStarter(db, "bob")).toBe(false);
+  it("grants first_recording once per account; a second first_recording event adds nothing and is remembered", async () => {
+    expect(await buy("first_recording", "evt_a")).toBe("granted");
+    expect(await hasFirstRecording(db, "alice")).toBe(true);
+    expect(await buy("first_recording", "evt_b")).toBe("already_owned");
+    expect(await buy("first_recording", "evt_b")).toBe("duplicate");
+    expect(await creditBalance(db, "alice")).toBe(1);
+    expect(await hasFirstRecording(db, "bob")).toBe(false);
   });
-  it("keeps sandbox and production ownership of Starter apart: a sandbox Starter never blocks the real one", async () => {
+  it("keeps sandbox and production ownership of first_recording apart: a sandbox purchase never blocks the real one", async () => {
     const buyIn = (environment: string, eventId: string) =>
-      tx((d) => grantPurchase(d, { userId: "alice", productId: "starter", eventId, environment }));
+      tx((d) => grantPurchase(d, { userId: "alice", productId: "first_recording", eventId, environment }));
     expect(await buyIn("SANDBOX", "sb1")).toBe("granted");
-    expect(await hasStarter(db, "alice")).toBe(false); // the app still offers the real Starter
+    expect(await hasFirstRecording(db, "alice")).toBe(false); // the app still offers the real first_recording
     expect(await buyIn("SANDBOX", "sb2")).toBe("already_owned");
     expect(await buyIn("PRODUCTION", "pr1")).toBe("granted");
-    expect(await hasStarter(db, "alice")).toBe(true);
+    expect(await hasFirstRecording(db, "alice")).toBe(true);
     expect(await buyIn("PRODUCTION", "pr2")).toBe("already_owned");
-    expect(await creditBalance(db, "alice")).toBe(6);
+    expect(await creditBalance(db, "alice")).toBe(2);
   });
   it("treats an event with no environment as production", async () => {
-    await tx((d) => grantPurchase(d, { userId: "alice", productId: "starter", eventId: "n1", environment: null }));
-    expect(await hasStarter(db, "alice")).toBe(true);
+    await tx((d) => grantPurchase(d, { userId: "alice", productId: "first_recording", eventId: "n1", environment: null }));
+    expect(await hasFirstRecording(db, "alice")).toBe(true);
   });
-  it("lets pack10 be bought again and again", async () => {
-    await buy("pack10", "evt_x");
-    await buy("pack10", "evt_y");
-    expect(await creditBalance(db, "alice")).toBe(20);
+  it("lets pack5 be bought again and again", async () => {
+    await buy("pack5", "evt_x");
+    await buy("pack5", "evt_y");
+    expect(await creditBalance(db, "alice")).toBe(10);
   });
   it("ignores a product it does not sell", async () => {
     expect(await buy("gold", "evt_z")).toBe("unknown_product");

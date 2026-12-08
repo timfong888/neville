@@ -1,6 +1,7 @@
 // The app-level audio controller (#161): one session, owned here and not by a screen, so playback keeps
 // going while the listener moves between screens. A screen starts a job and reads the state; leaving the
 // screen changes nothing. Framework-free; the audio seam is passed in.
+import type { MusicController } from "./musicPlayer";
 import type { AudioSeam, PlaySession } from "../seams/types";
 
 export type NowPlayingState = {
@@ -19,10 +20,12 @@ export type NowPlayingState = {
   note: string;
   /** How far through the current clip, 0–1. 0 when idle. */
   progress: number;
+  /** The id of the Library item that is currently audible. Single source of truth for highlight and bar. */
+  itemId: string;
 };
-const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0 };
+const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" };
 
-export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number } };
+export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number; itemId: string } };
 /** What to play. `title` is the lock screen's; `at` gives the title and place shown for a position. */
 export type PlayJob = { id: string; title: string; route: string; empty: string; prepare(): Promise<Prepared | null> };
 
@@ -31,17 +34,23 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">, mc?: MusicController) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
   // Counts starts and stops, so a report from a session that was replaced or stopped is ignored.
   let run = 0;
+  let wrapPending: ReturnType<typeof setTimeout> | null = null;
+  // The Prepared from the session that is currently playing. Used by atIndex() so callers can
+  // look up prev/next items without touching the prefetch queue (which has a different snapshot).
+  let currentPrepared: Prepared | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
+    if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
     session = null;
+    currentPrepared = null;
     state = IDLE;
     set(patch);
   };
@@ -66,42 +75,95 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         const p = await job.prepare();
         if (mine !== run) return;
         // Another session opened while this one was preparing: the later request wins.
-        if (audio.opened() !== seen) return end();
+        if (audio.opened() !== seen) { mc?.stop(1); return end(); }
         if (!p) {
+          mc?.stop(1);
           logFail("no_audio");
           return end({ id: job.id, note: job.empty });
         }
+        // Last index from onState; used to detect wrap transitions (index changes during false).
+        let lastOnStateIndex: number | null = null;
+        // Wrap-detect: same logic as audio.native — 50 ms window to confirm wrap vs. real pause.
+        // Index changing during false → confirmed wrap (cancel timer). No change → real external
+        // pause → stopped-mid and mc.pause(). `mine !== run` guards stale timers after end().
         const s = audio.open(p.clips, {
           title: job.title,
           loop: p.loop,
-          music: p.music,
           onState: (st) => {
             if (mine !== run) return;
             if (st.failed) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+              mc?.stop(1);
               logFail("playback_failed");
               return end({ id: job.id, note: "This recording could not be played." });
             }
-            if (st.ended) return end(st.replaced ? {} : { id: job.id, note: "Finished." });
-            // External pause (lock screen, headphones) → stopped-mid; Resume button appears.
-            if (!st.playing) { set({ status: "stopped-mid" }); return; }
-            set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
+            if (st.ended) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+              mc?.stop(st.replaced ? 1 : 5); // stop music on replacement too (issue 519)
+              return end(st.replaced ? {} : { id: job.id, note: "Finished." });
+            }
+            const indexChanged = lastOnStateIndex !== null && lastOnStateIndex !== st.index;
+            if (st.playing) {
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+              // Resume music whenever voice is playing and music was paused. Using `else if`
+              // here skipped this call when a second playing=false re-armed wrapPending after
+              // the first timer fired mc.pause() — leaving music silently paused (issue 596).
+              if (state.status === "stopped-mid") mc?.resume(); // voice resumed externally
+              set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
+            } else if (indexChanged) {
+              // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
+              if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+            } else if (!wrapPending) {
+              // playing→false with same index: real external pause confirmed after 50 ms if no
+              // index-change event arrives. Lock screen, AirPods, phone call.
+              wrapPending = setTimeout(() => {
+                if (mine !== run) return;
+                wrapPending = null;
+                set({ status: "stopped-mid" });
+                mc?.pause();
+              }, 50);
+            }
+            lastOnStateIndex = st.index;
           },
         });
         session = s;
+        currentPrepared = p;
         set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
         s.play();
+        if (p.music) mc?.start(2);
+        else mc?.stop(1);
       } catch {
         if (mine === run) {
+          mc?.stop(1);
           logFail("prepare_error");
           end({ id: job.id, note: "Could not start playing." });
         }
       }
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */
-    pause: () => void (state.status === "playing" && (session?.pause(), set({ status: "stopped-mid" }))),
+    pause: () => void (state.status === "playing" && (session?.pause(), mc?.pause(), set({ status: "stopped-mid" }))),
     /** Resumes from stopped-mid. UI "Resume" action. */
-    resume: () => void (state.status === "stopped-mid" && (session?.play(), set({ status: "playing" }))),
+    resume() {
+      if (state.status !== "stopped-mid") return;
+      if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; } // prevent stale timer re-pausing
+      session?.play();
+      mc?.resume();
+      set({ status: "playing" });
+    },
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
-    stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && end()),
+    stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
+    /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
+     *  queue — always reflects what is audible right now. Returns null when nothing is playing or
+     *  when the index is past the end of a non-looping session. For looping sessions, wraps. */
+    atIndex(i: number) {
+      if (!currentPrepared) return null;
+      const len = currentPrepared.clips.length;
+      if (len === 0 || i < 0) return null;
+      if (i >= len) {
+        if (!currentPrepared.loop) return null;
+        i = i % len;
+      }
+      return currentPrepared.at(i);
+    },
   };
 }

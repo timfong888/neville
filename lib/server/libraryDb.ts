@@ -315,6 +315,12 @@ export async function oldestTombstones(db: Db, limit = 50, minAgeMinutes = 10): 
   return rows.map((r) => String(r.key));
 }
 
+/** True while `key` is reserved for an upload that no row has adopted yet. */
+export async function isPendingUpload(db: Db, key: string): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from blob_tombstone where key = $1 and kind = 'upload'`, [key]);
+  return rows.length > 0;
+}
+
 export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
   if (keys.length) await db.query(`delete from blob_tombstone where key = any($1::text[])`, [keys]);
 }

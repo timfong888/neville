@@ -98,6 +98,19 @@ jobs:
       - name: Acceptance tests
         run: npm run test:acceptance
 
+  osv-script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: OSV dedup script tests
+        run: node .github/scripts/osv-open-issues.test.mjs
+
   native:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -144,8 +157,11 @@ jobs:
         name: Type-check native/
         run: npm run typecheck --prefix native
       - if: steps.scope.outputs.run == 'true'
-        name: Native tests
+        name: Native tests (vitest)
         run: npx vitest run --project native
+      - if: steps.scope.outputs.run == 'true'
+        name: Native tests (jest)
+        run: npm test --prefix native
       - if: steps.scope.outputs.run == 'true'
         name: Web export (verify native/ builds for web)
         run: npx expo export --platform web

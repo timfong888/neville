@@ -33,6 +33,10 @@ export type CreditsResponse = {
   paywallEnabled: boolean;
   signInRequired: boolean;
   packs: PackInfo[];
+  /** How many recordings this account has made (spend rows in the ledger). */
+  madeCount?: number;
+  /** True when the account has at least one real purchase row in the ledger (delta > 0). */
+  hasPurchased?: boolean;
 };
 
 /** Safe fields retained from an unsuccessful API response. */
@@ -242,9 +246,30 @@ export function createApi(opts: ApiOptions) {
     const scriptModeHeader = res.headers.get("X-Script-Mode");
     const attemptId = res.headers.get("X-Attempt-Id") ?? undefined;
     const build = res.headers.get("X-Build") ?? undefined;
+    // Large Deepen recordings: route uploads to blob and returns JSON {audioUrl, mime}.
+    const ct = res.headers.get("content-type") ?? "";
+    let audio: ArrayBuffer;
+    let mime: string;
+    if (ct.includes("application/json")) {
+      const j = (await res.json()) as { audioUrl: string; mime: string };
+      mime = j.mime;
+      // Strip the origin so call() can prepend the configured base and add auth
+      // headers. The serving endpoint (/api/deepen/audio) authenticates the user.
+      let audioPath: string;
+      try {
+        const u = new URL(j.audioUrl);
+        audioPath = u.pathname + u.search;
+      } catch {
+        audioPath = j.audioUrl;
+      }
+      audio = await (await call(audioPath)).arrayBuffer();
+    } else {
+      audio = await res.arrayBuffer();
+      mime = ct || "audio/mpeg";
+    }
     return {
-      audio: await res.arrayBuffer(),
-      mime: res.headers.get("Content-Type") ?? "audio/mpeg",
+      audio,
+      mime,
       lines: script,
       voiceId: res.headers.get("X-Voice-Id") ?? "",
       requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,

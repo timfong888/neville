@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { lineForProgress } from "@/lib/create";
+import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
 import { lineStarts as mkLineStarts } from "@/lib/audio";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
@@ -32,14 +33,16 @@ import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { colors, radius, space, type } from "../../../src/theme";
+import { radius, space } from "../../../src/theme";
+import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { ImageGallery } from "../../../src/image/Gallery";
 import { useAccountView } from "../../../src/accountStore";
 import { PAYWALL_ENABLED } from "../../../src/config";
-import { refreshCredits, useCredits } from "../../../src/creditsStore";
-import { mockPurchaseClient } from "../../../src/paywall/mockPurchase";
+import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
@@ -56,9 +59,13 @@ const SESSION_LABEL: Record<SessionMode, string> = {
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
+  const { colors, type, scheme } = useTheme();
+  const tc = colors;
+  const s = useMemo(() => makeDetailStyles(colors), [colors]);
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { account } = useAccountView();
+  const signedIn = isSignedIn(account);
   const toLibrary = () => router.dismissTo("/library");
   const [m, setM] = useState<Manifestation | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
@@ -67,8 +74,11 @@ export default function LibraryDetail() {
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [creditsError, setCreditsError] = useState(false);
+  const [deepenIsActive, setDeepenIsActive] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const deleting = useRef(false);
+  const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
@@ -84,7 +94,7 @@ export default function LibraryDetail() {
 
   useFocusEffect(
     useCallback(() => {
-      if (PAYWALL_ENABLED) void refreshCredits().catch(() => undefined);
+      if (PAYWALL_ENABLED) { setCreditsError(false); void fetchCredits().catch(() => setCreditsError(true)); }
     }, []),
   );
 
@@ -95,7 +105,7 @@ export default function LibraryDetail() {
         (x) => live && !(deleting.current && !x) && setM(x),
         () => live && !deleting.current && setM(null),
       );
-    load();
+    void load();
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
@@ -135,6 +145,11 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
+  // Every hook sits above the early returns below. A hook after them runs only once the item
+  // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
+  const lines = m?.lines;
+  const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -147,11 +162,10 @@ export default function LibraryDetail() {
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
-  const starts = useMemo(() => mkLineStarts(m.lines), [m.lines]);
   const mine = np.id === m.id;
   const inPlaylist = np.id === "all";
-  // In playlist mode np.id is "all", so mine is always false; use clip index to identify the current item.
-  const playlistActive = inPlaylist && playAll.idAtClipIndex(np.index) === m.id && (np.status === "playing" || np.status === "stopped-mid");
+  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
+  const playlistActive = inPlaylist && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
   const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
   const active = playPhase !== "idle";
   const busy = mine && np.status === "preparing";
@@ -178,7 +192,9 @@ export default function LibraryDetail() {
   // Queue strip data for playlist context (AT-3).
   const queuePos = inPlaylist ? np.position : null;
   const queueTotal = inPlaylist ? np.total : null;
-  const nextItemId = inPlaylist ? playAll.idAtClipIndex(np.index + 2) : undefined;
+  // Look up next item from the playing session's own Prepared — never from the prefetch queue.
+  const nextAt = inPlaylist ? nowPlaying.atIndex(np.index + 2) : null;
+  const hasNextItem = inPlaylist && ((np.loop && np.total > 1) || (queuePos !== null && queueTotal !== null && queuePos < queueTotal));
 
   // ─── Playback helpers ──────────────────────────────────────────────────────
 
@@ -211,7 +227,7 @@ export default function LibraryDetail() {
           ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
           : buildQueue(v.src, gap, repeats);
         const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total }) };
+        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
       },
     });
   };
@@ -219,8 +235,8 @@ export default function LibraryDetail() {
   // jobFrom(id) starts the queue from the item AFTER id; pass m.id to land on the next item.
   const skipToNext = () => { void nowPlaying.play(playAll.jobFrom(m.id)); };
   const skipToPrev = () => {
-    // Start from the item two positions back so jobFrom lands on the item immediately before this one.
-    const twoBeforeId = np.index >= 4 ? (playAll.idAtClipIndex(np.index - 4) ?? null) : null;
+    // Look up two items back in the playing session's own queue (not the prefetch snapshot).
+    const twoBeforeId = np.index >= 4 ? (nowPlaying.atIndex(np.index - 4)?.itemId ?? null) : null;
     void nowPlaying.play(playAll.jobFrom(twoBeforeId));
   };
 
@@ -231,6 +247,9 @@ export default function LibraryDetail() {
   const losesAudio = scriptChanged && m.hasAudio;
 
   const startEdit = () => { setTitle(m.title); setScript(m.lines.join("\n")); setMsg(""); setEditing(true); };
+  const handleEditScript = () => {
+    if (PAYWALL_ENABLED && signedIn && isEditScriptGated(credits)) { setPaywallOpen(true); } else { startEdit(); }
+  };
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
@@ -249,14 +268,14 @@ export default function LibraryDetail() {
     catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 
-  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 credit" : "Record");
-  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
-  const failMessage = !rrState.failReason ? "" : rrState.creditReturned ? `${rrState.failReason} Your credit was returned.` : rrState.failReason;
+  const recordLabel = !PAYWALL_ENABLED ? "Record" : (credits?.paywallEnabled && !credits.unlimited ? "Record · 1 recording" : "Record");
+  const chargeMessage = rrState.balance === "unlimited" ? "Unlimited recordings." : rrState.balance !== null ? `1 recording used. ${rrState.balance} left.` : "1 recording used.";
+  const failMessage = computeFailMessage(rrState.failReason, rrState.creditReturned);
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={mockPurchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => setPaywallOpen(false)} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
   // ─── Edit screen (full script visible here only — AT-6) ───────────────────
@@ -297,8 +316,6 @@ export default function LibraryDetail() {
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
       </View>
-      {/* Script focus frame — only while playing (AT-6) */}
-      {currentLine !== null ? <CurrentLinePanel line={m.lines[currentLine] ?? ""} /> : null}
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
@@ -313,7 +330,7 @@ export default function LibraryDetail() {
                 <Text style={s.chipText}>⏮</Text>
               </Pressable>
               <View style={s.transportFlex}><Button label="Stop" onPress={() => nowPlaying.pause()} /></View>
-              <Pressable style={[s.skipBtn, !nextItemId && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!nextItemId} onPress={skipToNext}>
+              <Pressable style={[s.skipBtn, !hasNextItem && s.off]} accessibilityRole="button" accessibilityLabel="Next" disabled={!hasNextItem} onPress={skipToNext}>
                 <Text style={s.chipText}>⏭</Text>
               </Pressable>
             </View>
@@ -335,6 +352,21 @@ export default function LibraryDetail() {
           </View>
         )
       ) : null}
+      {/* Chips row — taps into existing accordions */}
+      <View style={s.chipsRow}>
+        <Pressable style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
+          accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Playback</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+        </Pressable>
+        <View style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
+          <Text style={[s.pChipLabel, { color: tc.muted }]}>Voice</Text>
+          <Text style={[s.pChipVal, { color: tc.text }]} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
+          {rrVoiceId && rrVoiceId !== m.voiceId ? (
+            <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
+          ) : null}
+        </View>
+      </View>
     </View>
   );
 
@@ -342,7 +374,27 @@ export default function LibraryDetail() {
 
   return (
     <>
-      <Screen hero={hero}>
+      <Stack.Screen options={{ title: m.title ?? "Recording" }} />
+      <Screen hero={hero} scrollRef={pageScrollRef}>
+        {m.title === FALLBACK_TITLE ? (
+          <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
+        ) : null}
+        {/* Full script — current line highlighted, full height, serif in light mode */}
+        <ScrollView style={s.scriptScroll} nestedScrollEnabled>
+          {m.lines.map((line, i) => (
+            <Text
+              key={i}
+              style={[
+                s.scriptLine,
+                { color: tc.text, fontFamily: scheme === "light" ? "serif" : undefined },
+                i === currentLine && [s.scriptCurrent, { backgroundColor: tc.nightRaised, borderLeftColor: tc.accent }],
+                currentLine !== null && i < currentLine && { color: tc.muted },
+              ]}
+            >
+              {line}
+            </Text>
+          ))}
+        </ScrollView>
         {/* Re-record state messages */}
         {rrState.status === "saved_not_recorded" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>Script saved. Record it to hear your edit.</Text>
@@ -363,7 +415,7 @@ export default function LibraryDetail() {
                 <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
               </View>
             ) : null}
-            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={startEdit} />}
+            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
           </>
         ) : rrState.status === "no_credits" && noCreditsMessage ? (
           <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
@@ -375,9 +427,19 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {nextItemId ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextItemId}</Text></> : null}
+            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
           </View>
         ) : null}
+
+        {/* Deepen — gated for signed-in users with paywall; kept mounted while active (busy or pending) (issue 540, SAT-577) */}
+        {shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, deepenIsActive) ? (
+          <>
+            {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
+            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
+          </>
+        ) : (
+          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenIsActive} />
+        )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
@@ -417,7 +479,7 @@ export default function LibraryDetail() {
                   <View style={[s.row, s.spread]}>
                     <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
                     <TextInput style={[s.chipText, s.timeInput]} keyboardType="number-pad" returnKeyType="done" maxLength={4} value={String(sessionTarget)}
-                      onChangeText={(v) => { const n = parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
+                      onChangeText={(v) => { const n = Number.parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
                     <Text style={type.muted}>min</Text>
                     <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable>
                   </View>
@@ -443,11 +505,8 @@ export default function LibraryDetail() {
           )}
         </View>
 
-        {/* Deepen (AT-1) */}
-        <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} onDone={(vid) => router.push(`/library/${vid}`)} />
-
-        {/* Edit script button — full script lives on edit screen only (AT-6) */}
-        <Button label="Edit script" onPress={startEdit} disabled={isRecording} />
+        {/* Edit script — gated for free users (never purchased); paid users keep local editing (issue 577) */}
+        <Button label="Edit script" onPress={handleEditScript} disabled={isRecording} />
 
         {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
 
@@ -486,37 +545,44 @@ export default function LibraryDetail() {
   );
 }
 
-const s = StyleSheet.create({
-  input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
-  area: { minHeight: 220, textAlignVertical: "top", lineHeight: 24 },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
-  warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
-  // Hero
-  hero: { padding: space.lg, gap: space.md },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
-  h1: { color: colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
-  progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
-  progressFill: { height: "100%", backgroundColor: colors.accentText, borderRadius: 1 },
-  transport: { flexDirection: "row", gap: space.sm, alignItems: "stretch" },
-  transportFlex: { flex: 1 },
-  skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  // Queue strip
-  queueStrip: { flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
-  queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600", flexShrink: 0 },
-  queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
-  queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
-  // Playback accordion
-  acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" },
-  accHeader: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md, backgroundColor: colors.card },
-  accTag: { flex: 1, textAlign: "right" },
-  accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
-  // Shared
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
-  spread: { justifyContent: "space-between" },
-  chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" },
-  chipText: { color: colors.text, fontSize: 16 },
-  timeInput: { minWidth: 56, textAlign: "center" },
-  on: { backgroundColor: colors.card, borderColor: colors.accentText },
-  off: { opacity: 0.5 },
-});
+function makeDetailStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    input: { color: colors.text, fontSize: 16, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.md, backgroundColor: colors.card },
+    area: { minHeight: 220, textAlignVertical: "top" as const, lineHeight: 24 },
+    acts: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: space.md },
+    warn: { color: colors.warn, fontSize: 14, lineHeight: 20 },
+    hero: { padding: space.lg, gap: space.md },
+    titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
+    dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
+    h1: { color: colors.text, fontSize: 20, fontWeight: "700" as const, flex: 1 },
+    progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
+    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 1 },
+    transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
+    transportFlex: { flex: 1 },
+    skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
+    queueStrip: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
+    queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600" as const, flexShrink: 0 },
+    queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
+    queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
+    acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
+    accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
+    accTag: { flex: 1, textAlign: "right" as const },
+    accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
+    row: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 10, alignItems: "center" as const },
+    spread: { justifyContent: "space-between" as const },
+    chip: { borderColor: colors.line, borderWidth: 1, borderRadius: 20, paddingVertical: 10, paddingHorizontal: 14, minHeight: 44, justifyContent: "center" as const },
+    chipText: { color: colors.text, fontSize: 16 },
+    timeInput: { minWidth: 56, textAlign: "center" as const },
+    on: { backgroundColor: colors.card, borderColor: colors.accentText },
+    off: { opacity: 0.5 },
+    chipsRow: { flexDirection: "row" as const, gap: space.sm },
+    pChip: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: space.sm, alignItems: "center" as const, backgroundColor: colors.nightRaised },
+    pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
+    pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
+    pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
+    scriptScroll: { maxHeight: 180 },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    scriptPast: { color: colors.muted },
+  });
+}

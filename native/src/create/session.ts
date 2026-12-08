@@ -195,7 +195,7 @@ async function generate(variant: number): Promise<void> {
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
       const why = isAbort
-        ? "This is taking too long. A credit may already have been used. Check your balance, then try again."
+        ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
         : !(e instanceof ApiError) ? "The recording could not be made just now."
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
@@ -210,6 +210,7 @@ async function generate(variant: number): Promise<void> {
         attemptId,
         ...(support ? { supportCode: support } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
+        ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
@@ -305,6 +306,17 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
   }
 }
 
+/** Updates the title of the in-memory recording and the saved library item when savedId is set. */
+export async function renameRecording(title: string): Promise<void> {
+  const made = state.made;
+  if (!made) return;
+  set({ made: { ...made, title } });
+  if (state.savedId) {
+    const existing = await library.get(state.savedId);
+    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
+  }
+}
+
 /** Keeps the result in the Library on this device and gives its id. Rejects with a message to show. */
 export async function save(): Promise<string> {
   const made = state.made;
@@ -313,7 +325,16 @@ export async function save(): Promise<string> {
   const id = newId();
   const audio = made.recording ? { bytes: new Uint8Array(made.recording.audio), mime: made.recording.mime } : null;
   await library.save(toManifestation(made, asked, id), audio);
-  // A new variation made while saving is not this saved one.
-  if (state.made === made) set({ savedId: id });
+  // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
+  // renameRecording creates a new state.made object but preserves attemptId, so the check survives a rename.
+  const currentMade = state.made;
+  if (currentMade != null && currentMade.attemptId === made.attemptId) {
+    set({ savedId: id });
+    // If renameRecording was called while save was in-flight, the saved title is stale.
+    if (currentMade.title !== made.title) {
+      const saved = await library.get(id);
+      if (saved) await library.save({ ...saved, title: currentMade.title, updatedAt: Date.now() });
+    }
+  }
   return id;
 }

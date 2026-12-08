@@ -6,22 +6,28 @@ import { ACCOUNT_DELETED, type DeviceData, deleteAccountPrompt } from "@/lib/dev
 import { validateFirstName, MAX_FIRST_NAME } from "@/lib/firstName";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { CREDITS } from "@/lib/credits";
+import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
 import { deviceData } from "../../src/deviceData";
-import { refreshCredits, useCredits } from "../../src/creditsStore";
+import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
+import { purchaseClient } from "../../src/paywall/purchaseClient";
+import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { loadProfileName, saveProfileName, useFirstName } from "../../src/profileNameStore";
 import { PAYWALL_ENABLED } from "../../src/config";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
-import { colors, radius, space, type } from "../../src/theme";
+import { radius, space } from "../../src/theme";
+import { useTheme, type ThemeColors, type ThemeType } from "../../src/appearanceContext";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 
 const WEB = Platform.OS === "web";
 
 export default function Profile() {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   const account = useAccount();
   const firstName = useFirstName();
   const credits = useCredits();
@@ -90,7 +96,7 @@ export default function Profile() {
     const r = await authClient.signOut().catch(() => null);
     setBusy("");
     const out = !!r && !r.error;
-    if (out) clearUser();
+    if (out) { clearUser(); clearCredits(); }
     setNote(out ? "" : "Could not sign out just now. Try again.");
     await refresh();
   };
@@ -110,6 +116,7 @@ export default function Profile() {
     }
     await authClient.signOut().catch(() => undefined);
     clearUser();
+    clearCredits();
     setBusy("");
     setNote(ACCOUNT_DELETED);
     await refresh();
@@ -219,13 +226,16 @@ type PlanCardProps = {
 };
 
 function PlanCard({ signedIn, credits }: PlanCardProps) {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   const freeCreations = FREE_ANON_GENERATIONS;
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   if (!signedIn) {
     return (
       <View style={s.card}>
         <Text accessibilityRole="header" style={s.h2}>Free on this device</Text>
-        <EntitlementRow label="Creations" value={`${freeCreations} to try, then sign in`} />
+        <EntitlementRow label="Recordings" value={`${freeCreations} to try, then sign in`} />
         <EntitlementRow label="Voices" value="Standard" />
         <EntitlementRow label="Music" value="Included" />
         <EntitlementRow label="Speed and cadence" value="Included" />
@@ -237,24 +247,50 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
 
   const paywallOn = PAYWALL_ENABLED && credits?.paywallEnabled;
   const balance = paywallOn && credits && !credits.unlimited ? credits.balance : null;
+  const madeCount = credits?.madeCount ?? 0;
+  const planLabel = credits?.unlimited ? "Unlimited" : (balance !== null ? `${balance} recording${balance !== 1 ? "s" : ""} left` : "Free");
 
   return (
-    <View style={s.card}>
-      <Text accessibilityRole="header" style={s.h2}>Plan: Free</Text>
-      {balance !== null ? (
-        <EntitlementRow label="Creations remaining" value={String(balance)} />
-      ) : (
-        <EntitlementRow label="Creations" value={`${CREDITS.freeCredits} included`} />
-      )}
-      <EntitlementRow label="Voices" value="Standard" />
-      <EntitlementRow label="Music" value="Included" />
-      <EntitlementRow label="Speed and cadence" value="Included" />
-      <EntitlementRow label="Library" value="Saved to your account" />
-    </View>
+    <>
+      <View style={s.card}>
+        <Text accessibilityRole="header" style={s.h2}>Plan: {planLabel}</Text>
+        {balance !== null ? (
+          <EntitlementRow label="Recordings left" value={String(balance)} />
+        ) : credits?.unlimited ? (
+          <EntitlementRow label="Recordings" value="Unlimited" />
+        ) : (
+          <EntitlementRow label="Recordings" value={`${CREDITS.freeCredits} included`} />
+        )}
+        {paywallOn && !credits?.unlimited ? <EntitlementRow label="Recordings made" value={String(madeCount)} /> : null}
+        <EntitlementRow label="Voices" value="Standard" />
+        <EntitlementRow label="Music" value="Included" />
+        <EntitlementRow label="Speed and cadence" value="Included" />
+        <EntitlementRow label="Library" value="Saved to your account" />
+        {paywallOn && shouldShowPaywall(credits) ? (
+          <Pressable
+            accessibilityRole="button"
+            style={[s.btn, { marginTop: space.sm }]}
+            onPress={() => setUpgradeOpen(true)}
+          >
+            <Text style={s.btnText}>Get recordings</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {upgradeOpen && credits !== null ? (
+        <PaywallSheet
+          credits={credits}
+          purchaseClient={purchaseClient}
+          onClose={() => setUpgradeOpen(false)}
+          onPurchased={() => { setUpgradeOpen(false); void settleCreditsAfterPurchase(credits.balance); }}
+        />
+      ) : null}
+    </>
   );
 }
 
 function EntitlementRow({ label, value }: { label: string; value: string }) {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
   return (
     <View style={s.row}>
       <Text style={s.entLabel}>{label}</Text>
@@ -263,26 +299,28 @@ function EntitlementRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  card: { gap: space.md, padding: space.lg, borderRadius: radius.md, backgroundColor: colors.card, borderColor: colors.line, borderWidth: 1 },
-  h2: type.h2,
-  p: type.body,
-  b: { fontWeight: "600" },
-  muted: type.muted,
-  hint: { ...type.muted, fontSize: 12 },
-  error: { color: colors.warn, fontSize: 14 },
-  apple: { height: 48, width: "100%" },
-  appleWeb: { backgroundColor: "#fff", borderColor: "#fff" },
-  appleWebText: { color: "#000", fontSize: 17, fontWeight: "600" },
-  input: { borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, color: colors.text, fontSize: 16, minHeight: 48 },
-  btn: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, alignItems: "center", justifyContent: "center" },
-  btnDisabled: { opacity: 0.5 },
-  btnText: { color: colors.text, fontSize: 16 },
-  danger: { backgroundColor: colors.warn, borderColor: colors.warn },
-  dangerText: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  dangerOutline: { borderColor: colors.warn },
-  dangerOutlineText: { color: colors.warn, fontSize: 16 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
-  entLabel: { ...type.muted, flex: 1 },
-  entValue: { ...type.body, flex: 1, textAlign: "right" },
-});
+function makeProfileStyles(colors: ThemeColors, type: ThemeType, radius: { sm: number; md: number; lg: number; pill: number }, space: { xs: number; sm: number; md: number; lg: number; xl: number }) {
+  return StyleSheet.create({
+    card: { gap: space.md, padding: space.lg, borderRadius: radius.md, backgroundColor: colors.card, borderColor: colors.line, borderWidth: 1 },
+    h2: type.h2,
+    p: type.body,
+    b: { fontWeight: "600" as const },
+    muted: type.muted,
+    hint: { ...type.muted, fontSize: 12 },
+    error: { color: colors.warn, fontSize: 14 },
+    apple: { height: 48, width: "100%" as const },
+    appleWeb: { backgroundColor: colors.appleBg, borderColor: colors.appleBg },
+    appleWebText: { color: colors.appleInk, fontSize: 17, fontWeight: "600" as const },
+    input: { borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, color: colors.text, fontSize: 16, minHeight: 48 },
+    btn: { minHeight: 48, borderColor: colors.line, borderWidth: 1, borderRadius: radius.sm, padding: space.md, alignItems: "center" as const, justifyContent: "center" as const },
+    btnDisabled: { opacity: 0.5 },
+    btnText: { color: colors.text, fontSize: 16 },
+    danger: { backgroundColor: colors.warn, borderColor: colors.warn },
+    dangerText: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
+    dangerOutline: { borderColor: colors.warn },
+    dangerOutlineText: { color: colors.warn, fontSize: 16 },
+    row: { flexDirection: "row" as const, justifyContent: "space-between" as const, alignItems: "center" as const, gap: space.sm },
+    entLabel: { ...type.muted, flex: 1 },
+    entValue: { ...type.body, flex: 1, textAlign: "right" as const },
+  });
+}

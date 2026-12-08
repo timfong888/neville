@@ -1,18 +1,28 @@
 import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { DEFAULT_PACE_ID, DEFAULT_TONE_ID, PACES, TONES } from "@/lib/delivery";
+import { DEFAULT_TONE_ID, TONES } from "@/lib/delivery";
+import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS } from "@/lib/voice/options";
 import { useVoices } from "../../src/seams/voiceList";
 import { useSample } from "../../src/create/useSample";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
+import type { AppearanceMode } from "../../src/seams/settingsCore";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
+import { musicPlayer } from "../../src/seams/music";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
-import { space, type } from "../../src/theme";
-import { SHOW_VOICE_MODEL } from "../../src/config";
+import { space } from "../../src/theme";
+import { useTheme } from "../../src/appearanceContext";
+import { appVersion, SHOW_VOICE_MODEL } from "../../src/config";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
+
+const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
+  { id: "system", label: "System", note: "Follows your device setting", isDefault: true },
+  { id: "dark", label: "Dark", note: "Deep space immersive" },
+  { id: "light", label: "Light", note: "Calm lavender air" },
+];
 
 // Voice, pace and tone: the same options, defaults and wording as the website's Settings page.
 export default function SettingsScreen() {
@@ -21,6 +31,7 @@ export default function SettingsScreen() {
   const [note, setNote] = useState("");
   const { playing, error, toggle, stop, clearError } = useSample();
   const np = useNowPlaying();
+  const [showMusicDiag, setShowMusicDiag] = useState(false);
   useFocusEffect(useCallback(() => stop, [stop]));
 
   const save = async (patch: Partial<Settings>, what: string) => {
@@ -37,13 +48,21 @@ export default function SettingsScreen() {
     defaultId,
   );
 
+  const { type } = useTheme();
+
   return (
     <Screen title="Settings" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
       <Text accessibilityRole="header" style={type.h2}>Delivery</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Pace" style={s.list}>
-        <Text style={type.muted}>Pace</Text>
-        {PACES.map((p) => (
-          <OptionRow key={p.id} label={p.label} note={p.note} isDefault={p.id === DEFAULT_PACE_ID} selected={chosen.pace === p.id} onPress={() => save({ pace: p.id }, `${p.label} pace is set`)} />
+      <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
+        <Text style={type.muted}>Speed</Text>
+        {SPEED_OPTIONS.map((sp) => (
+          <OptionRow key={sp.id} label={sp.label} isDefault={sp.id === DEFAULT_SPEED_STEP} selected={chosen.speedStep === sp.id} onPress={() => save({ speedStep: sp.id }, `${sp.label} speed is set`)} />
+        ))}
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
+        <Text style={type.muted}>Pauses</Text>
+        {CADENCE_OPTIONS.map((c) => (
+          <OptionRow key={c.id} label={c.label} isDefault={c.id === DEFAULT_CADENCE_STEP} selected={chosen.cadenceStep === c.id} onPress={() => save({ cadenceStep: c.id }, `${c.label} set`)} />
         ))}
       </View>
       <View accessibilityRole="radiogroup" accessibilityLabel="Tone" style={s.list}>
@@ -53,7 +72,7 @@ export default function SettingsScreen() {
         ))}
       </View>
       <Text style={type.muted}>
-        Pace and tone shape the next recording: how the script is written, how slowly it is read and how long the pauses are. Voices differ in how much they follow.
+        Speed and pauses shape how the recording is read. Tone shapes the script and voice character. Voices differ in how much they follow.
       </Text>
 
       <Text accessibilityRole="header" style={type.h2}>Language</Text>
@@ -91,8 +110,43 @@ export default function SettingsScreen() {
       <Text style={type.muted}>
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>
+
+      <Text onLongPress={() => setShowMusicDiag((v) => !v)} style={[type.muted, s.version]}>v{appVersion}</Text>
+      {showMusicDiag ? <MusicDiag /> : null}
+
+      <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
+        {APPEARANCE_OPTIONS.map((o) => (
+          <OptionRow
+            key={o.id}
+            label={o.label}
+            note={o.note}
+            isDefault={o.isDefault}
+            selected={chosen.appearance === o.id}
+            onPress={() => save({ appearance: o.id }, `${o.label} appearance set`)}
+          />
+        ))}
+      </View>
     </Screen>
   );
 }
 
-const s = StyleSheet.create({ list: { gap: space.sm } });
+function MusicDiag() {
+  const { colors } = useTheme();
+  const d = musicPlayer.diagnostics();
+  return (
+    <View style={[s.diag, { backgroundColor: colors.night }]}>
+      <Text style={[s.diagText, { color: colors.good }]}>{`hasSession=${d.hasSession} shouldPlay=${d.shouldPlay} loadedPlaying=${d.loadedPlaying} loading=${d.loading ?? "none"}`}</Text>
+      {d.events.slice(-10).map((e, i) => (
+        <Text key={i} style={[s.diagText, { color: colors.good }]}>{`${e.event} hs=${e.hasSession} sp=${e.shouldPlay} lp=${e.loadedPlaying} #${e.attempt}`}</Text>
+      ))}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  list: { gap: space.sm },
+  version: { textAlign: "center", marginTop: space.lg },
+  diag: { padding: space.sm, borderRadius: 6, gap: 2 },
+  diagText: { fontFamily: "monospace", fontSize: 10 },
+});
