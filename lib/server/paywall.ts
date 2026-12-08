@@ -4,7 +4,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { type Action, CREDITS, costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { type SignedIn, accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { type DuplicateStatus, attemptOutcome, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
+import { type AttemptOutcome, type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import type { Db } from "@/lib/server/libraryDb";
 
@@ -58,12 +58,21 @@ export async function priorAttempt(
   attemptId: string,
   replay: (reply: StoredReply) => Promise<Response | null>,
 ): Promise<Response | null> {
-  if (!paywallEnabled() || !session || !dbConfigured() || isUnlimited(session)) return null;
-  const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
+  if (!paywallEnabled() || !session || !dbConfigured()) return null;
+  // Approach (c): fail open when response_meta column is absent (migration 006 not yet applied).
+  // The once_key unique constraint still prevents any double charge; we just skip the replay path.
+  let prior: AttemptOutcome | null;
+  try {
+    prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
+  } catch {
+    return null;
+  }
   if (!prior) return null;
   if (prior.status === "fulfilled" && prior.responseMeta) {
     const sent = await replay(prior.responseMeta as StoredReply);
     if (sent) return sent;
+    // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
+    await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);
   }
   return duplicateAnswer(prior.status, prior.balance);
 }
@@ -76,8 +85,19 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
   if (c.cost <= 0) return nothing; // a free action
   try {
     if (isUnlimited(user)) {
-      await logTesterSpend(getPool() as unknown as Db, user.id, c);
-      return { left: "unlimited", refund: async () => true, fulfil: async () => undefined };
+      const testerRowId = await logTesterSpend(getPool() as unknown as Db, user.id, c);
+      return {
+        left: "unlimited",
+        refund: async () => true,
+        fulfil: async (reply?: StoredReply) => {
+          if (!testerRowId) return;
+          try {
+            await markFulfilled(getPool() as unknown as Db, testerRowId, reply);
+          } catch (e) {
+            console.error("[credits] could not mark tester spend fulfilled", JSON.stringify({ testerRowId }), e instanceof Error ? e.message : e);
+          }
+        },
+      };
     }
     const out = await withTx(async (db) => {
       // Heal first: a spend of this account's that a killed function left behind is refunded before the balance is read.

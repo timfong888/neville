@@ -2,6 +2,7 @@
 // Replace with the issue #300 single create pipeline in Phase 2.
 // This route reuses the same helpers as app/api/manifest/route.ts
 // and calls createVariationRequest from lib/server/variation.ts.
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { type Db, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
@@ -55,6 +56,11 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
   const key = reply.body.audioKey;
   if (typeof key !== "string" || !(await isPendingUpload(getPool() as unknown as Db, key))) return null;
   return storedAnswer(reply);
+}
+
+/** A short fingerprint of the request inputs that created a recording, so a replay is only served when inputs match. */
+function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string): string {
+  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId })).digest("hex").slice(0, 16);
 }
 
 function visitor(req: Request): string {
@@ -124,6 +130,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(undefined);
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -137,7 +144,11 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
-  const prior = await priorAttempt(session, attemptId, replayStored);
+  const prior = await priorAttempt(session, attemptId, async (reply) => {
+    // Only replay when the stored recording was made for the same inputs (fix d).
+    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
+    return replayStored(reply);
+  });
   if (prior) return withAttemptHeaders(prior, attemptId);
 
   const slot = tester ? null : await takeSlot(visitor(req));
@@ -319,7 +330,21 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
-  const storedReply: StoredReply | undefined = stored && { body: { ...stored, mime: speech.mime }, headers: { ...responseHeaders, "Content-Type": "application/json" } };
+  // Only the headers the client needs for playback are stored; stale data (credits balance, build sha) is excluded (fix f).
+  const storedReply: StoredReply | undefined = stored && {
+    body: { ...stored, mime: speech.mime, inputHash: digest },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Script-Lines": JSON.stringify(script.lines),
+      "X-Script-Source": script.source,
+      "X-Script-Refrain": script.refrain,
+      "X-Voice-Id": voice.id,
+      "X-Variation-Focus": varReq.focus,
+      "X-Variation-Duration": String(durationMinutes),
+      ...(script.title ? { "X-Script-Title": script.title } : {}),
+      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+    },
+  };
 
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();

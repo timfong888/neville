@@ -38,7 +38,8 @@ vi.mock("@/lib/server/accounts", () => ({
   storeAudio: async () => undefined,
   sweepStaleAudio: async () => 0,
 }));
-vi.mock("@/lib/credits", async (orig) => ({ ...(await orig<typeof import("@/lib/credits")>()), paywallEnabled: () => true, isUnlimited: () => false, isFilterRelaxed: () => false }));
+let unlimitedUser = false;
+vi.mock("@/lib/credits", async (orig) => ({ ...(await orig<typeof import("@/lib/credits")>()), paywallEnabled: () => true, isUnlimited: () => unlimitedUser, isFilterRelaxed: () => false }));
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: { maxWantChars: 280 },
   generationEnabled: () => true,
@@ -85,6 +86,7 @@ beforeEach(async () => {
   }
   user = { ...alice };
   voiceOk = true;
+  unlimitedUser = false;
   takeSlot.mockReset().mockResolvedValue({ refusal: null, release: async () => undefined });
   writeScript.mockReset().mockResolvedValue({
     ok: true,
@@ -100,8 +102,8 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     expect(sent).toMatchObject({ audioKey: `audio/alice/${UUID}.wav`, mime: "audio/wav" });
     expect(await balance("alice")).toBe(9);
 
-    // The form was edited before the retry: the answer is still the recording that was paid for.
-    const again = await deepen("a-1", "I am calm", 5);
+    // Same inputs retried: returns the original recording, nothing generated again.
+    const again = await deepen("a-1");
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual(sent);
     for (const h of ["X-Script-Lines", "X-Script-Title", "X-Voice-Id", "X-Variation-Focus", "X-Variation-Duration", "Content-Type"]) {
@@ -111,6 +113,16 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     expect(again.headers.get("X-Attempt-Id")).toBe("a-1");
     expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
     expect(takeSlot).toHaveBeenCalledTimes(1); // the retry was answered before the daily caps
+    expect(await balance("alice")).toBe(9); // one debit
+  });
+
+  it("returns 409 attempt_fulfilled_no_replay when the retry arrives with different inputs (fix d)", async () => {
+    expect((await deepen("a-6")).status).toBe(200);
+    const changed = await deepen("a-6", "I am calm", 5); // different focus and duration
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
+    expect(takeSlot).toHaveBeenCalledTimes(1); // replay was answered before the daily cap
     expect(await balance("alice")).toBe(9); // one debit
   });
 
@@ -153,5 +165,39 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     expect((await theirs.json()).audioKey).toBe(`audio/bob/${UUID}.wav`);
     expect(writeScript).toHaveBeenCalledTimes(2);
     expect(await balance("bob")).toBe(9);
+  });
+
+  it("nulls response_meta after the tombstone is gone so personal data does not persist on the ledger (fix f)", async () => {
+    expect((await deepen("a-7")).status).toBe(200);
+    await adopt(`audio/alice/${UUID}.wav`); // simulate library saving the file
+    const again = await deepen("a-7");
+    expect(again.status).toBe(409); // key gone: no replay
+    // clearResponseMeta was awaited inside priorAttempt, so the column is already nulled.
+    const row = await pg.query<{ response_meta: unknown }>(
+      `select response_meta from credit_ledger where user_id = 'alice' and once_key = 'attempt:a-7'`,
+    );
+    expect(row.rows[0]?.response_meta).toBeNull();
+  });
+});
+
+describe("unlimited users get the replay guarantee too (fix e)", () => {
+  it("a tester who retries a finished attempt gets the same answer, nothing generated again", async () => {
+    unlimitedUser = true;
+    const first = await deepen("u-1");
+    expect(first.status).toBe(200);
+    const sent = await first.json();
+    const again = await deepen("u-1");
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(sent);
+    expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated on retry
+  });
+
+  it("a tester retry with different inputs returns 409", async () => {
+    unlimitedUser = true;
+    expect((await deepen("u-2")).status).toBe(200);
+    const changed = await deepen("u-2", "I am calm", 5);
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(writeScript).toHaveBeenCalledTimes(1);
   });
 });
