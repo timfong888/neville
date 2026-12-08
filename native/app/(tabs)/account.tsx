@@ -62,7 +62,7 @@ export default function Profile() {
     useCallback(() => {
       void loadProfileName().then(() => { loaded.current = true; });
       void refresh();
-      if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
+      refreshCredits().catch(() => undefined);
       if (!WEB) AppleAuthentication.isAvailableAsync().then(setSheet).catch(() => setSheet(false));
     }, [refresh]),
   );
