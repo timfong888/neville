@@ -8,8 +8,10 @@ import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { CREDITS } from "@/lib/credits";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
-import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
+import { clearUser, currentView, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
+import { checkFirstSignIn, closeOnboarding, openOnboarding, useOnboardingOpen } from "../../src/onboardingStore";
+import { OnboardingSheet } from "../../src/ui/OnboardingSheet";
 import { deviceData } from "../../src/deviceData";
 import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
 import { purchaseClient } from "../../src/paywall/purchaseClient";
@@ -46,6 +48,7 @@ export default function Profile() {
   }, [firstName]);
 
 
+  const onboardingOpen = useOnboardingOpen();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [sheet, setSheet] = useState(false);
@@ -89,6 +92,11 @@ export default function Profile() {
     await refresh();
     // Bring across the device name on sign-in.
     void loadProfileName();
+    // Show onboarding the first time this account signs in on this device.
+    const userId = currentView().account?.user?.id;
+    if (userId) {
+      void checkFirstSignIn(userId).then((first) => { if (first) openOnboarding(); });
+    }
   };
 
   const signOut = async () => {
@@ -193,6 +201,14 @@ export default function Profile() {
       {busy ? <Text accessibilityLiveRegion="polite" style={s.muted}>{busy}</Text> : null}
       {note ? <Text accessibilityLiveRegion="polite" style={s.muted}>{note}</Text> : null}
 
+      {/* Onboarding — always visible so users can revisit the walkthrough */}
+      <View style={s.card}>
+        <Text accessibilityRole="header" style={s.h2}>How Neville works</Text>
+        <Pressable accessibilityRole="button" onPress={openOnboarding} style={s.btn}>
+          <Text style={s.btnText}>Onboarding</Text>
+        </Pressable>
+      </View>
+
       {user ? (
         <View style={s.card}>
           <Text accessibilityRole="header" style={s.h2}>Delete my account</Text>
@@ -216,6 +232,8 @@ export default function Profile() {
           )}
         </View>
       ) : null}
+
+      <OnboardingSheet visible={onboardingOpen} onClose={closeOnboarding} />
     </Screen>
   );
 }

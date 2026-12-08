@@ -17,7 +17,7 @@ function storage(): Storage | null {
  * Start both close it and are remembered. Afterwards a small "How it works"
  * button reopens it.
  */
-export default function Onboarding() {
+export default function Onboarding({ label = "How it works" }: { label?: string } = {}) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
@@ -58,7 +58,7 @@ export default function Onboarding() {
   if (!open) {
     return (
       <button type="button" className="chip howto" onClick={() => setOpen(true)}>
-        How it works
+        {label}
       </button>
     );
   }

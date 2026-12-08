@@ -26,6 +26,11 @@ export const STEPS: readonly OnboardingStep[] = [
 
 export const ONBOARDED_KEY = "nv_onboarded_v1";
 
+/** Per-account key so each account's first sign-in on this device shows onboarding. */
+export function accountOnboardedKey(userId: string): string {
+  return `${ONBOARDED_KEY}_${userId}`;
+}
+
 type KV = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const PROBE = "nv_probe";
@@ -52,5 +57,29 @@ export function markSeen(store: KV | null | undefined, how: "done" | "skipped", 
     store?.setItem(ONBOARDED_KEY, JSON.stringify({ how, at: now }));
   } catch {
     /* private mode or blocked storage: it may show again next visit */
+  }
+}
+
+/**
+ * True when onboarding should show for this account on this device.
+ * Returns false if storage is unavailable or already marked for this userId.
+ */
+export function shouldShowForAccount(userId: string, store: KV | null | undefined): boolean {
+  try {
+    if (!store || store.getItem(accountOnboardedKey(userId)) !== null) return false;
+    store.setItem(PROBE, "1");
+    store.removeItem(PROBE);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers that this account's first-sign-in onboarding has been shown on this device. */
+export function markSeenForAccount(userId: string, store: KV | null | undefined, how: "done" | "skipped", now = Date.now()): void {
+  try {
+    store?.setItem(accountOnboardedKey(userId), JSON.stringify({ how, at: now }));
+  } catch {
+    /* private mode or blocked storage */
   }
 }

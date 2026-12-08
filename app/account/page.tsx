@@ -10,6 +10,7 @@ import { getDeviceStore } from "@/lib/library/useLibrary";
 import { moveDeviceWork } from "@/lib/account/moveDeviceWork";
 import { clearDraft, hasDraft } from "@/lib/draftStore";
 import { deleteDevicePrompt, deviceDataSummary } from "@/lib/deviceDataCopy";
+import Onboarding from "@/app/components/Onboarding";
 
 export default function AccountPage() {
   const { account, ready } = useAccount();
@@ -194,6 +195,9 @@ export default function AccountPage() {
           {msg}
         </p>
       )}
+
+      <h2>How Neville works</h2>
+      <Onboarding label="Onboarding" />
 
       <h2>{signedIn ? "Delete my account" : "On this device"}</h2>
       {signedIn ? (
