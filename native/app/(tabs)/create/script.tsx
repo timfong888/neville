@@ -3,7 +3,7 @@ import { Share, Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { leave, newVariation, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, leave, newVariation, useCreate, updateMade } from "../../../src/create/session";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
@@ -17,6 +17,11 @@ import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
 import { space } from "../../../src/theme";
 import { useTheme } from "../../../src/appearanceContext";
+import { PAYWALL_ENABLED } from "../../../src/config";
+import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
+import { purchaseClient } from "../../../src/paywall/purchaseClient";
+import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
+import { shouldShowPaywall } from "@/lib/paywall";
 
 type RrStatus = { message: string; code?: string; refused: boolean } | null;
 
@@ -28,6 +33,8 @@ export default function ReviewScript() {
   const signedIn = isSignedIn(useAccount());
   const router = useRouter();
   const np = useNowPlaying();
+  const credits = useCredits();
+  const [creditsError, setCreditsError] = useState(false);
   // Fix #298: initialize from c.made if already set, "" if the screen was pushed before
   // generate() completed (non-paywall path). The useEffect below syncs when c.made populates.
   const [editScript, setEditScript] = useState(() => editScriptFromMade(c.made));
@@ -43,6 +50,18 @@ export default function ReviewScript() {
   useEffect(() => {
     if (c.made) setEditScript(editScriptFromMade(c.made));
   }, [c.made]);
+
+  // When a no_credits paywall error arrives but credits haven't loaded yet, kick a fresh
+  // fetch so the PaywallSheet (or fallback message) can render.
+  useEffect(() => {
+    if (PAYWALL_ENABLED && c.paywallError?.type === "no_credits" && credits === null) {
+      setCreditsError(false);
+      fetchCredits().catch(() => setCreditsError(true));
+    }
+  }, [c.paywallError, credits]);
+
+  // Cancel any in-flight request when Script is popped so stale results never surface.
+  useEffect(() => () => { leave(); }, []);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
@@ -61,11 +80,63 @@ export default function ReviewScript() {
     );
   }
 
-  // When a paywall error arrives, Wish's effect calls router.back() to return there.
-  // Skip the redirect to avoid a double navigation (back + replace) for the same result.
-  if (!c.made && !c.paywallError) return <Redirect href="/create" />;
-  // Brief pause while Wish's router.back() fires; show nothing to avoid a flash.
-  if (!c.made) return null;
+  // Paywall errors are shown inline on Script — no router.back() to Wish.
+  if (PAYWALL_ENABLED && c.paywallError) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "Creating…" }} />
+        <Screen
+          title="Couldn't create your recording"
+          footer={
+            <>
+              {c.paywallError.type === "sign_in" ? (
+                <Text style={s.muted}>Sign in to continue recording.</Text>
+              ) : null}
+              {c.paywallError.type === "timeout" ? (
+                <>
+                  <Text style={s.muted}>
+                    {c.paywallError.creditReturned
+                      ? "Recording timed out. Your recording balance was restored."
+                      : "Recording timed out."}
+                  </Text>
+                  <Button small label="Try again" onPress={() => { clearPaywallError(); newVariation(); }} />
+                </>
+              ) : null}
+              {c.paywallError.type === "no_credits" && (credits === null || !shouldShowPaywall(credits)) ? (
+                <>
+                  <Text style={s.muted}>
+                    No recordings available.{" "}
+                    {credits === null
+                      ? creditsError ? "Could not check your balance." : "Checking your balance…"
+                      : "Sign in or get recordings to continue."}
+                  </Text>
+                  <Button small label="Try again" onPress={() => { clearPaywallError(); }} />
+                </>
+              ) : null}
+              <Button small label="← Change my wish" onPress={() => { clearPaywallError(); leave(); router.back(); }} />
+            </>
+          }
+        >
+          <WaitingPhrases />
+        </Screen>
+        {PAYWALL_ENABLED && c.paywallError.type === "no_credits" && credits !== null && shouldShowPaywall(credits) ? (
+          <PaywallSheet
+            credits={credits}
+            purchaseClient={purchaseClient}
+            onClose={clearPaywallError}
+            onPurchased={() => {
+              clearPaywallError();
+              void settleCreditsAfterPurchase(credits?.balance ?? 0);
+              newVariation();
+            }}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  // No result, not in-flight, no paywall error → direct navigation without go(); send to Wish.
+  if (!c.made) return <Redirect href="/create" />;
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const over = charOverage(editScript);

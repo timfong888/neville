@@ -13,6 +13,7 @@ const DEFAULT_CREATE_STATE = {
   want: "I am calm", used: 0, making: false, gate: false, made: null as null,
   paywallError: null, voiceId: "voice", voiceName: "Voice",
   speedStep: "normal" as const, cadenceStep: "normal" as const, scriptMode: "enhance" as const,
+  variant: 0, picked: null, savedId: "", requestId: 0,
 };
 
 jest.mock("expo-router", () => {
@@ -102,7 +103,8 @@ it("navigates to Creating immediately while the generate request is pending", as
   resolveGenerate();
 });
 
-it("navigates back to the wish form when generation is gate-blocked", async () => {
+it("does NOT navigate back when gate-blocked (Script handles it inline)", async () => {
+  // New design: Script owns the result. Wish never calls router.back() for gate blocks.
   mockCreate.mockReturnValue(true);
 
   const { getByText, rerender } = await render(<Wish />);
@@ -112,7 +114,7 @@ it("navigates back to the wish form when generation is gate-blocked", async () =
   expect(mockPush).toHaveBeenCalledWith("/create/script");
   expect(mockBack).not.toHaveBeenCalled();
 
-  // Simulate a gate-blocked result arriving from the server
+  // Gate-blocked result arrives from the server
   mockUseCreate.mockReturnValue({
     ...DEFAULT_CREATE_STATE,
     making: false,
@@ -127,9 +129,8 @@ it("navigates back to the wish form when generation is gate-blocked", async () =
   });
   await rerender(<Wish />);
 
-  // Component must navigate back so the inline error shows on the Wish form
-  expect(mockBack).toHaveBeenCalledTimes(1);
-  // The original eager push must not be duplicated
+  // Wish must NOT navigate back — Script shows the inline error
+  expect(mockBack).not.toHaveBeenCalled();
   expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
@@ -189,9 +190,8 @@ it("does not navigate back when gate block arrives after user manually returned 
   expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
-it("navigates back when a paywall error arrives while still on Script", async () => {
-  // P2: a 402/sign_in/timeout result sets c.paywallError with c.made still null.
-  // Wish must call router.back() to return the user before Script's fallback redirect fires.
+it("does NOT navigate back when paywall error arrives (Script handles it inline)", async () => {
+  // New design: Script owns paywall errors. Wish never calls router.back() for them.
   mockCreate.mockReturnValue(true);
   const { getByText, rerender } = await render(<Wish />);
 
@@ -205,7 +205,8 @@ it("navigates back when a paywall error arrives while still on Script", async ()
   });
   await rerender(<Wish />);
 
-  expect(mockBack).toHaveBeenCalledTimes(1);
+  // Wish must NOT navigate back — Script shows the paywall inline
+  expect(mockBack).not.toHaveBeenCalled();
   expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
