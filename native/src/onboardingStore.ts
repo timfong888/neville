@@ -21,12 +21,14 @@ export const closeOnboarding = (): void => setState(false);
 
 /**
  * Returns true the first time this userId signs in on this device.
- * Sets the seen flag immediately so a second call returns false.
+ * Returns false immediately if the seen flag already exists OR if the write fails —
+ * a failed write means the flag won't persist, so we treat it as already-seen to
+ * prevent repeat nags on every subsequent sign-in.
  */
-export async function checkFirstSignIn(userId: string): Promise<boolean> {
+export async function checkFirstSignIn(userId: string, store = kv): Promise<boolean> {
   const key = accountOnboardedKey(userId);
-  const seen = await kv.get(key).catch(() => null);
+  const seen = await store.get(key).catch(() => null);
   if (seen !== null) return false;
-  await kv.set(key, JSON.stringify({ at: Date.now() })).catch(() => {});
-  return true;
+  const written = await store.set(key, JSON.stringify({ at: Date.now() })).catch(() => false);
+  return written;
 }
