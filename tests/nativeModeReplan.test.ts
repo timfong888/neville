@@ -31,7 +31,7 @@ function fakeAudio() {
 const prepared = (clips: string[]): Prepared => ({
   clips,
   loop: false,
-  at: (i) => ({ title: `item-${i}`, position: i + 1, total: clips.length }),
+  at: (i) => ({ title: `item-${i}`, position: i + 1, total: clips.length, itemId: clips[i] ?? "" }),
 });
 
 const baseJob = (clips = ["a.wav", "gap.wav", "b.wav"]): PlayJob => ({
@@ -259,6 +259,47 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     expect(openedWith).toHaveLength(2);
     // Full rotated queue — not just the suffix ["b.wav","gap2.wav","c.wav"]
     expect(openedWith[1]).toEqual(["b.wav", "gap2.wav", "c.wav", "a.wav", "gap.wav"]);
+    watcher.dispose();
+  });
+
+  it("cross-mode replan uses itemId to find current recording in new queue, not raw old-queue index", async () => {
+    // P1 regression: capturedIndex=2 in old queue maps to "b.wav" (itemId).
+    // New queue reorders clips so "b.wav" is at index 3. Without the fix the
+    // replan slices from raw capturedIndex=2 and starts on "gap4.wav" (a gap).
+    // With the fix the itemId lookup finds index 3 and starts on "b.wav".
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    const oldClips = ["a.wav", "gap.wav", "b.wav", "gap2.wav", "c.wav"];
+    await np.play(baseJob(oldClips));
+    // First position — watcher stores prevPosition and waits.
+    onStates[0]({ playing: true, index: 0, ended: false });
+
+    // User changes mode: register pending replan. New queue has "b.wav" at index 3
+    // (different position than index 2 in the old queue).
+    const newClips = ["gap3.wav", "x.wav", "gap4.wav", "b.wav", "gap5.wav", "a.wav"];
+    watcher.setPending({
+      id: "all", title: "Neville", route: "/library", empty: "",
+      prepare: async () => prepared(newClips),
+    });
+
+    // Boundary fires at index 2 → capturedIndex=2, capturedItemId="b.wav".
+    onStates[0]({ playing: true, index: 2, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onStates.length).toBeGreaterThan(1);
+    expect(openedWith).toHaveLength(2);
+    // Fix: itemId "b.wav" found at index 3 in new queue → slice(3) = ["b.wav","gap5.wav","a.wav"]
+    // Bug (raw index): slice(2) = ["gap4.wav","b.wav","gap5.wav","a.wav"] — starts on a gap
+    expect(openedWith[1]).toEqual(["b.wav", "gap5.wav", "a.wav"]);
     watcher.dispose();
   });
 });

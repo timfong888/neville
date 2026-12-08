@@ -16,7 +16,7 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
   let prevPosition = -1;
 
   const unsub = np.subscribe(() => {
-    const { id, status, position, index } = np.state();
+    const { id, status, position, index, itemId } = np.state();
     if (id !== "all") { prevPosition = -1; pendingJob = null; return; }
     // stopped-mid: preserve state so a resume followed by a boundary can still replan.
     if (status !== "playing" && status !== "stopped-mid") { prevPosition = -1; pendingJob = null; return; }
@@ -27,7 +27,8 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
     if (!pendingJob) return;
 
     const job = pendingJob;
-    const capturedIndex = index; // clip index of the recording that just started
+    const capturedIndex = index;
+    const capturedItemId = itemId; // stable id across queue rebuilds — used for cross-mode lookup
     pendingJob = null;
 
     // Build a job whose prepare() starts from the current recording.
@@ -39,8 +40,20 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
       ...job,
       prepare: async () => {
         const p = await job.prepare();
-        if (!p || capturedIndex <= 0) return p;
-        const safeIndex = Math.min(capturedIndex, p.clips.length - 1);
+        if (!p) return p;
+        // Resolve the start index: prefer itemId lookup so cross-mode replans find the
+        // right recording even when old-queue and new-queue orderings differ. Fall back
+        // to the raw capturedIndex (clamped) when itemId is absent or not in new queue.
+        let safeIndex = capturedIndex;
+        if (capturedItemId) {
+          let found = -1;
+          for (let i = 0; i < p.clips.length; i++) {
+            if (p.at(i).itemId === capturedItemId) { found = i; break; }
+          }
+          if (found >= 0) safeIndex = found;
+        }
+        safeIndex = Math.min(safeIndex, p.clips.length - 1);
+        if (safeIndex <= 0) return p;
         if (p.loop) {
           // Rotate: [safeIndex..end, 0..safeIndex-1] — full library, starting now.
           const rotatedClips = [...p.clips.slice(safeIndex), ...p.clips.slice(0, safeIndex)];

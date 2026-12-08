@@ -53,7 +53,7 @@ export const nowPlayingStoreMock = {
     id: null as null, status: "idle" as const, note: "", title: "",
     position: 0, total: 0, loop: false, route: "/library", itemId: "",
   }),
-  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), atIndex: () => null },
+  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), atIndex: () => null, subscribe: () => () => {} },
   playAll: {
     job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0, itemId: "" }) },
     jobFixed: () => ({ prepare: async () => null as null }),
