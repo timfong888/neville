@@ -66,7 +66,6 @@ export function isEditScriptGated(credits: CreditsResponse | null): boolean {
  * purely as a named invariant: calling it in the play path makes the rule explicit,
  * and the regression test N645 fails if this ever returns false for any user.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function isLibraryPlayAllowed(_credits: CreditsResponse | null): true {
   return true;
 }
