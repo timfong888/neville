@@ -66,11 +66,10 @@ describe("adultGate — real-person blocks", () => {
     "based on this selfie of me",
     "based on a selfie I took",
     "using this selfie",
-    // P1 fix — single-name celebrities via person-reference verbs
+    // P1 fix — single-name celebrities blocked via PUBLIC_FIGURE seed list
     "make love to Madonna",
     "kissing Beyoncé",
     "sleep with Rihanna",
-    "be like Scarlett",
     "pretend to be Cher",
     // P1 fix — accented full names (Unicode)
     "André Garcia in a romantic scene",
@@ -344,13 +343,12 @@ describe("adultGate — guidance never echoes the blocked term", () => {
   });
 });
 
-// ── Merge verification: SINGLE_NAME_CONTEXT + listenerFirstName stripping ────
-// Confirms that the SINGLE_NAME_CONTEXT block added by PR 277 still fires after
-// main's listener-name stripping (wishForNameCheck) is applied in the same check.
-describe("adultGate — SINGLE_NAME_CONTEXT fires after listener-name stripping (merge)", () => {
-  it("blocks a celebrity via context verb even when listener name is stripped from the wish", () => {
+// ── Merge verification: PUBLIC_FIGURE + listenerFirstName stripping ───────────
+// Confirms that known public figures still block after listener-name stripping.
+describe("adultGate — PUBLIC_FIGURE blocks after listener-name stripping", () => {
+  it("blocks a public-figure seed even when listener name is stripped from the wish", () => {
     // "Alex" (listener name) is stripped from the wish; "sleep with Rihanna" still
-    // matches SINGLE_NAME_CONTEXT and must block as real_person.
+    // matches PUBLIC_FIGURE and must block as real_person.
     const r = adultGate("sleep with Rihanna, Alex", "Alex");
     expect(r.allowed).toBe(false);
     if (!r.allowed) expect(r.reason).toBe("real_person");
@@ -372,8 +370,8 @@ describe("adultGate — Unicode-aware PROPER_NAME catches accented-initial names
   });
 });
 
-// P1(c) regression — SINGLE_NAME_CONTEXT /iu false positives
-describe("adultGate — SINGLE_NAME_CONTEXT does not block innocent lowercase words", () => {
+// P1(c) regression — verify innocent lowercase words are not blocked
+describe("adultGate — innocent lowercase words are not blocked", () => {
   it("allows 'kiss slowly under the stars'", () => {
     expect(adultGate("kiss slowly under the stars").allowed).toBe(true);
   });
@@ -391,8 +389,8 @@ describe("adultGate — SINGLE_NAME_CONTEXT does not block innocent lowercase wo
   });
 });
 
-// P3 regression — missing verb inflections in SINGLE_NAME_CONTEXT
-describe("adultGate — SINGLE_NAME_CONTEXT catches inflected verb forms", () => {
+// P3 regression — public-figure seeds block regardless of surrounding verb
+describe("adultGate — PUBLIC_FIGURE seed names block in any verb context", () => {
   it("blocks 'dating Madonna'", () => {
     const r = adultGate("dating Madonna");
     expect(r.allowed).toBe(false);
@@ -416,4 +414,22 @@ describe("adultGate — SINGLE_NAME_CONTEXT catches inflected verb forms", () =>
     expect(r.allowed).toBe(false);
     if (!r.allowed) expect(r.reason).toBe("real_person");
   });
+});
+
+// N277 — partner first names must pass (Title-case first-name blocker removed)
+describe("adultGate — partner first names allowed after kiss / be with / dating", () => {
+  const cases: string[] = [
+    "kiss Emma",
+    "kissing Emma",
+    "kissed Sarah",
+    "be with Jessica",
+    "I want to be with Emma",
+    "dating Sarah",
+    "I am dating Emma",
+  ];
+  for (const wish of cases) {
+    it(`allows: "${wish}"`, () => {
+      expect(adultGate(wish).allowed, wish).toBe(true);
+    });
+  }
 });
