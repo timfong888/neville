@@ -144,6 +144,16 @@ describe("POST /api/manifest — adult-tier exact mode (#282)", () => {
     expect(res.status).toBe(422);
     expect(writeAdultScriptCalled).toBe(false);
   });
+
+  it("exact mode 422s when translated script contains a family-role word", async () => {
+    // "I am with my sister" passes adultGate (family word without sexual context),
+    // but exactLines produces lines containing "sister" which FAMILY_ROLE_OUT catches.
+    // On f898681 this returned 200 — classifyScript was not called in exact mode.
+    // After this fix classifyScript runs on every exact-mode script before TTS.
+    const res = await POST(req({ want: "I am with my sister in this beautiful place", name: "", scriptMode: "exact" }));
+    expect(res.status).toBe(422);
+    expect(writeAdultScriptCalled).toBe(false);
+  });
 });
 
 describe("POST /api/manifest — adult-tier honours speedStep and cadenceStep (#289)", () => {

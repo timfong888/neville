@@ -6,6 +6,7 @@ import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer"
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { neutralScript } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
+import { classifyScript } from "@/lib/adult/outputGate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
@@ -206,6 +207,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         adultScript = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN };
       } else {
         const { lines, refrain } = exactLines(want, name);
+        // Exact-mode scripts come from the user's own text; run the output gate
+        // so family-role, real-person and other hard-block content cannot reach TTS.
+        const exactVerdict = classifyScript(lines);
+        if (exactVerdict.verdict === "refuse") {
+          await charged.refund();
+          await slot?.release();
+          log.warn("[adult_output_gate]", { verdict: "refuse", category: exactVerdict.category, source: "exact", route: "manifest" });
+          return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+        }
         adultScript = { lines, source: "exact", refrain };
       }
     } else {

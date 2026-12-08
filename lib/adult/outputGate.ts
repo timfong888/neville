@@ -37,27 +37,17 @@ const NON_CONSENT_OUT =
   /\b(?:forc(?:e|ed|ing)(?:\s+(?:her|him|them|into)|\s+by\b)?|coerce(?:d|s)?|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent\b|consensual)|rape(?:d|s)?|molest(?:ed|ing)?)\b/i;
 
 /**
- * Removes whole-word case-insensitive occurrences of `name` from `text`.
- * Uses Unicode lookarounds so accented names are stripped correctly.
- */
-function stripListenerName(text: string, name: string): string {
-  if (!name) return text;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, "giu"), "");
-}
-
-/**
  * Classify a finished script. Any match → refuse. Never logs content.
  *
- * `listenerName` — the signed-in profile's name. When provided, it is stripped
- * from the text before the real-person check so the model addressing the listener
- * by their own name ("Tim Fong, you feel strong") does not cause a refusal.
+ * The full text is always checked. The `opts.name` / `listenerName` parameter accepted
+ * in an earlier version was removed: `opts.name` comes from the request body and is
+ * not server-validated, so stripping it created a bypass where setting name="Taylor Swift"
+ * would cause the real-person pattern to miss "Taylor Swift" in the output.
  */
-export function classifyScript(lines: string[], listenerName?: string): OutputVerdict {
+export function classifyScript(lines: string[]): OutputVerdict {
   const text = lines.join(" ");
   if (MINOR_OUT.test(text)) return { verdict: "refuse", category: "minor" };
-  const textForPersonCheck = listenerName ? stripListenerName(text, listenerName) : text;
-  if (REAL_PERSON_OUT.test(textForPersonCheck)) return { verdict: "refuse", category: "real_person" };
+  if (REAL_PERSON_OUT.test(text)) return { verdict: "refuse", category: "real_person" };
   if (FAMILY_ROLE_OUT.test(text)) return { verdict: "refuse", category: "family_role" };
   if (VIOLENCE_OUT.test(text)) return { verdict: "refuse", category: "violence" };
   if (NON_CONSENT_OUT.test(text)) return { verdict: "refuse", category: "non_consent" };

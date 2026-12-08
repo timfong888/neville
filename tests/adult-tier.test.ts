@@ -258,20 +258,29 @@ describe("classifyScript — refuses blocked output", () => {
     if (r.verdict === "refuse") expect(r.category).toBe("real_person");
   });
 
-  // P1(d) regression — listener name exemption in output gate
-  it("passes script where only the listener's own name appears (listener name provided)", () => {
-    const r = classifyScript(["Tim Fong, you are strong.", "It is done."], "Tim Fong");
-    expect(r.verdict).toBe("pass");
-  });
-
-  it("refuses same script when no listener name is provided", () => {
+  // P1(d) regression — listener-name bypass removed from output gate
+  // The full script text is always checked; no listener-name stripping in classifyScript.
+  it("refuses script containing the listener's own two-word name (no bypass)", () => {
+    // Previously this returned pass when "Tim Fong" was passed as the listener name.
+    // The fix removes all stripping: the full text is always checked.
     const r = classifyScript(["Tim Fong, you are strong.", "It is done."]);
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("real_person");
   });
 
-  it("still refuses third-party name even when listener name is stripped", () => {
-    const r = classifyScript(["Tim Fong, Taylor Swift is here.", "It is done."], "Tim Fong");
+  it("refuses 'Taylor Swift' in script regardless of listener name 'Taylor Swift'", () => {
+    // On f898681 this returned pass: "Taylor Swift" was stripped before detection.
+    // opts.name comes from the request body (attacker-controlled), so stripping was
+    // exploitable. The fix checks the full text unconditionally.
+    const r = classifyScript(["Taylor Swift approaches you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  it("refuses 'Taylor Swift' in script regardless of listener name 'Taylor'", () => {
+    // On f898681 this returned pass: "Taylor" was stripped, leaving "Swift" alone
+    // which did not match the two-word REAL_PERSON_OUT pattern.
+    const r = classifyScript(["Taylor Swift approaches you.", "It is done."]);
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("real_person");
   });
