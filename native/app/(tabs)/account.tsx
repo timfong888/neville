@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as AppleAuthentication from "expo-apple-authentication";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { ACCOUNT_DELETED, type DeviceData, deleteAccountPrompt } from "@/lib/deviceDataCopy";
 import { validateFirstName, MAX_FIRST_NAME } from "@/lib/firstName";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { CREDITS } from "@/lib/credits";
 import { shouldShowPaywall } from "@/lib/paywall";
+import type { PurchaseItem } from "@/lib/api/client";
 import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
@@ -159,6 +160,9 @@ export default function Profile() {
       {/* Plan and entitlements */}
       <PlanCard signedIn={signedIn} credits={credits} />
 
+      {/* Purchase history */}
+      {signedIn ? <PurchasesCard purchases={credits?.purchases ?? null} /> : null}
+
       {/* Sign-in / sign-out */}
       {!account ? null : user ? (
         <View style={s.card}>
@@ -285,6 +289,53 @@ function PlanCard({ signedIn, credits }: PlanCardProps) {
         />
       ) : null}
     </>
+  );
+}
+
+function formatPurchaseDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  } catch {
+    return iso;
+  }
+}
+
+function productLabel(product: string): string {
+  if (product === "first_recording") return "First Recording";
+  if (product === "pack5") return "Pack of 5";
+  return product;
+}
+
+type PurchasesCardProps = { purchases: PurchaseItem[] | null };
+
+function PurchasesCard({ purchases }: PurchasesCardProps) {
+  const { colors, type } = useTheme();
+  const s = makeProfileStyles(colors, type, radius, space);
+
+  return (
+    <View style={s.card}>
+      <Text accessibilityRole="header" style={s.h2}>Purchases</Text>
+      {purchases === null ? (
+        <Text style={s.muted}>Loading…</Text>
+      ) : purchases.length === 0 ? (
+        <Text style={s.muted}>No purchases yet. Recordings you buy will appear here.</Text>
+      ) : (
+        <FlatList
+          data={purchases}
+          keyExtractor={(item) => item.id}
+          scrollEnabled={false}
+          renderItem={({ item }) => (
+            <View style={s.row}>
+              <View style={{ flex: 2 }}>
+                <Text style={s.entLabel}>{productLabel(item.product)}</Text>
+                <Text style={[s.entLabel, { fontSize: 12 }]}>{formatPurchaseDate(item.date)}</Text>
+              </View>
+              <Text style={s.entValue}>{item.price}</Text>
+            </View>
+          )}
+        />
+      )}
+    </View>
   );
 }
 
