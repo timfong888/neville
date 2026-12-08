@@ -35,19 +35,39 @@ export type DuplicateStatus = "inflight" | "fulfilled" | "refunded";
 /** What a retried attempt id finds in the ledger: how the first try ended, the reply it stored, and the balance now. */
 export type AttemptOutcome = { status: DuplicateStatus; responseMeta: Record<string, unknown> | null; balance: number; spendId: string };
 
+// Cached once per process (or per module load in tests) to choose the right query below.
+let _responseMetaReady: boolean | null = null;
+
+async function responseMetaReady(db: Db): Promise<boolean> {
+  if (_responseMetaReady !== null) return _responseMetaReady;
+  const { rows } = await db.query(
+    `select 1 from pg_attribute
+      where attrelid = 'credit_ledger'::regclass and attname = 'response_meta'
+        and attnum > 0 and not attisdropped limit 1`,
+  );
+  _responseMetaReady = rows.length > 0;
+  return _responseMetaReady;
+}
+
 /**
  * The prior spend for (userId, attemptId), or null when the id is new. One read, no lock.
  * A refund outranks a fulfil when both markers exist: a fulfil that raced the deadline's refund delivered nothing the
  * account still paid for, and reconciliation never refunds twice, so the ledger is consistent read this way.
+ * Tolerates a database without migration 006 (response_meta column): checks for the column once and uses the
+ * appropriate query throughout. All callers — priorAttempt and spendCredit — share this fallback automatically.
  */
 export async function attemptOutcome(db: Db, userId: string, attemptId: string): Promise<AttemptOutcome | null> {
+  const metaReady = await responseMetaReady(db);
+  const params = [userId, `attempt:${attemptId}`];
+  const tail = `from credit_ledger s where s.user_id = $1 and s.once_key = $2`;
+  const cols = `s.id::text as spend_id, s.fulfilled_at,
+                exists(select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text) as refunded,
+                (select coalesce(sum(delta), 0)::int from credit_ledger where user_id = $1) as balance`;
   const { rows } = await db.query(
-    `select s.id::text as spend_id, s.fulfilled_at, s.response_meta,
-            exists(select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text) as refunded,
-            (select coalesce(sum(delta), 0)::int from credit_ledger where user_id = $1) as balance
-       from credit_ledger s
-      where s.user_id = $1 and s.once_key = $2`,
-    [userId, `attempt:${attemptId}`],
+    metaReady
+      ? `select ${cols}, s.response_meta ${tail}`
+      : `select ${cols}, null::jsonb as response_meta ${tail}`,
+    params,
   );
   const p = rows[0];
   if (!p) return null;

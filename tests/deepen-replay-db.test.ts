@@ -60,12 +60,12 @@ vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => undefined, warn: () => undefined }) }));
 
-const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3) =>
+const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0) =>
   (await import("@/app/api/deepen/route")).POST(
     new Request("https://getneville.vercel.app/api/deepen", {
       method: "POST",
       headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", "x-attempt-id": attemptId },
-      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name: "Al", voiceId: "bram", durationMinutes }),
+      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant }),
     }),
   );
 const balance = async (id: string) =>
@@ -199,5 +199,46 @@ describe("unlimited users get the replay guarantee too (fix e)", () => {
     expect(changed.status).toBe(409);
     expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
     expect(writeScript).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("input fingerprint covers name and variant (fix d – complete)", () => {
+  it("returns 409 when name changes but focus and duration stay the same", async () => {
+    expect((await deepen("n-1")).status).toBe(200);
+    const changed = await deepen("n-1", "I am a natural early riser", 3, "Bob"); // different name
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(writeScript).toHaveBeenCalledTimes(1);
+    expect(await balance("alice")).toBe(9);
+  });
+
+  it("returns 409 when variant changes but all other inputs stay the same", async () => {
+    expect((await deepen("n-2")).status).toBe(200);
+    const changed = await deepen("n-2", "I am a natural early riser", 3, "Al", 7); // different variant
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(writeScript).toHaveBeenCalledTimes(1);
+    expect(await balance("alice")).toBe(9);
+  });
+});
+
+describe("when migration 006 (response_meta column) is absent (fix c – complete path)", () => {
+  it("a fresh attempt returns 200 and its retry returns 409, never 503", async () => {
+    // Drop the column before any request to simulate a pre-migration deployment.
+    await pg.query(`alter table credit_ledger drop column if exists response_meta`);
+
+    // Fresh attempt: generation runs, route returns 200.
+    const first = await deepen("m-1");
+    expect(first.status).toBe(200);
+    expect(await balance("alice")).toBe(9);
+    expect(writeScript).toHaveBeenCalledTimes(1);
+
+    // Retry: priorAttempt finds the fulfilled row (via reduced query), returns 409 — not 503.
+    // This covers both the priorAttempt path and the spendCredit duplicate path.
+    const again = await deepen("m-1");
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
+    expect(takeSlot).toHaveBeenCalledTimes(1);    // replay intercepted before the daily cap
   });
 });

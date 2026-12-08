@@ -58,9 +58,9 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
   return storedAnswer(reply);
 }
 
-/** A short fingerprint of the request inputs that created a recording, so a replay is only served when inputs match. */
-function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string): string {
-  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId })).digest("hex").slice(0, 16);
+/** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match. */
+function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number): string {
+  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant })).digest("hex").slice(0, 16);
 }
 
 function visitor(req: Request): string {
@@ -130,7 +130,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(undefined);
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId);
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {

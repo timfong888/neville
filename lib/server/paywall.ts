@@ -4,7 +4,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { type Action, CREDITS, costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { type SignedIn, accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { type AttemptOutcome, type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
+import { type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import type { Db } from "@/lib/server/libraryDb";
 
@@ -59,14 +59,7 @@ export async function priorAttempt(
   replay: (reply: StoredReply) => Promise<Response | null>,
 ): Promise<Response | null> {
   if (!paywallEnabled() || !session || !dbConfigured()) return null;
-  // Approach (c): fail open when response_meta column is absent (migration 006 not yet applied).
-  // The once_key unique constraint still prevents any double charge; we just skip the replay path.
-  let prior: AttemptOutcome | null;
-  try {
-    prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
-  } catch {
-    return null;
-  }
+  const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
   if (!prior) return null;
   if (prior.status === "fulfilled" && prior.responseMeta) {
     const sent = await replay(prior.responseMeta as StoredReply);
