@@ -3,8 +3,9 @@
 //
 // Before the fix, `playFile` ignored `opts.mc` entirely; `mc.start()` was never
 // called so `musicPlayer.hasSession` stayed false and no music loaded.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicController } from "@/native/src/player/musicPlayer";
+import { audio } from "@/native/src/seams/audio";
 
 type OnStateFn = (st: Partial<{ playing: boolean; ended: boolean; failed: boolean; progress: number; index: number }>) => void;
 
@@ -111,5 +112,93 @@ describe("Create recording music (issue 596)", () => {
     expect(mc.calls[1]).toBe("stop(1)");
     // Both calls happen; the music player itself guards the second (hasSession check).
     expect(mc.calls).toHaveLength(2);
+  });
+});
+
+// ── P1 regression: synchronous session.play() failure must not start music ──
+
+describe("Create recording music — P1 regression (Blocks review)", () => {
+  it("FAILS without fix: mc.start() is not called when session.play() fails synchronously", async () => {
+    const mc = makeMc();
+    // Override open once: return a session whose play() fires onState(failed) synchronously.
+    vi.mocked(audio.open).mockImplementationOnce((_srcs, opts) => {
+      h.onState = opts.onState as OnStateFn;
+      return {
+        play: vi.fn(() => opts.onState({ playing: false, index: 0, ended: false, failed: true })),
+        stop: vi.fn(),
+        pause: vi.fn(),
+      };
+    });
+    play(made, events(), { mc });
+    await tick();
+    // dead=true before mc.start(2) → no music started
+    expect(mc.calls.filter((c) => c.startsWith("start"))).toHaveLength(0);
+  });
+});
+
+// ── P2 regression: external pause/resume must mirror to mc ───────────────────
+
+// flush the IIFE's microtask chain (save + configure + open + play + mc.start)
+const drain = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+describe("Create recording music — P2 regression: external pause mirrors to mc", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("FAILS without fix: mc.pause() fires 50 ms after voice pauses externally", async () => {
+    const mc = makeMc();
+    play(made, events(), { mc });
+    await drain();
+    mc.calls.length = 0;
+
+    h.onState?.({ playing: true, index: 0, ended: false });
+    h.onState?.({ playing: false, index: 0, ended: false }); // lock screen / AirPods
+
+    expect(mc.calls).not.toContain("pause"); // debounce has not fired yet
+    vi.advanceTimersByTime(50);
+    expect(mc.calls).toContain("pause"); // FAILS without fix
+  });
+
+  it("FAILS without fix: mc.resume() fires when voice resumes after external pause", async () => {
+    const mc = makeMc();
+    play(made, events(), { mc });
+    await drain();
+
+    h.onState?.({ playing: true, index: 0, ended: false });
+    h.onState?.({ playing: false, index: 0, ended: false });
+    vi.advanceTimersByTime(50); // mc.pause() fires
+    mc.calls.length = 0;
+
+    h.onState?.({ playing: true, index: 0, ended: false }); // voice resumes
+    expect(mc.calls).toContain("resume"); // FAILS without fix
+  });
+
+  it("mc.pause() is NOT called during loop clip-wrap (index changes during pause)", async () => {
+    const mc = makeMc();
+    play(made, events(), { mc, loop: true });
+    await drain(); await Promise.resolve(); // extra hop for second save() in loop path
+
+    h.onState?.({ playing: true, index: 0, ended: false });
+    // Clip transition: playing=false with index change (loop wrap, not real pause)
+    h.onState?.({ playing: false, index: 0, ended: false });
+    h.onState?.({ playing: false, index: 1, ended: false }); // index changed → wrap detected
+    vi.advanceTimersByTime(50);
+
+    expect(mc.calls.filter((c) => c === "pause")).toHaveLength(0);
+  });
+
+  it("mc.pause() is not called after stop() clears the debounce timer", async () => {
+    const mc = makeMc();
+    const p = play(made, events(), { mc });
+    await drain();
+
+    h.onState?.({ playing: true, index: 0, ended: false });
+    h.onState?.({ playing: false, index: 0, ended: false }); // starts debounce
+    mc.calls.length = 0;
+
+    p.stop(); // clears wrapPending
+    vi.advanceTimersByTime(50); // timer was cleared — mc.pause() must NOT fire
+
+    expect(mc.calls.filter((c) => c === "pause")).toHaveLength(0);
   });
 });

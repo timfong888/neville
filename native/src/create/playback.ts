@@ -63,11 +63,41 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
   const mcStop = (fadeSec: number) => { if (myMcToken) opts.mc?.stop(fadeSec, myMcToken); };
   // The first status updates are the load, not a pause: only a stop after playing began is reported.
   let started = false;
+  let musicPaused = false;
+  let wrapPending: ReturnType<typeof setTimeout> | null = null;
+  let lastIndex: number | null = null;
   const onState = (st: PlayState) => {
     if (dead) return;
-    if (st.failed) { mcStop(1); return ev.onError("The recording could not be played."); }
-    if (st.ended) { mcStop(5); return ev.onEnd(); }
-    if (st.playing) started = true;
+    if (st.failed) {
+      if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+      mcStop(1);
+      return ev.onError("The recording could not be played.");
+    }
+    if (st.ended) {
+      if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+      mcStop(5);
+      return ev.onEnd();
+    }
+    const indexChanged = lastIndex !== null && st.index !== undefined && lastIndex !== st.index;
+    if (st.playing) {
+      if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+      if (musicPaused && myMcToken) { musicPaused = false; opts.mc?.resume(); }
+      started = true;
+    } else if (started) {
+      if (indexChanged) {
+        // Index changed during pause → wrap between clips, not a real external pause.
+        if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
+      } else if (!wrapPending) {
+        // playing → false with same index: real external pause confirmed after 50 ms if no
+        // index-change event arrives. Lock screen, AirPods, phone call.
+        wrapPending = setTimeout(() => {
+          if (dead) return;
+          wrapPending = null;
+          if (myMcToken && !musicPaused) { musicPaused = true; opts.mc?.pause(); }
+        }, 50);
+      }
+    }
+    lastIndex = st.index ?? lastIndex;
     if (started) ev.onPlaying(st.playing);
     // Looping, the second clip is the pause between rounds: the lines follow only the recording.
     if (st.progress !== undefined && st.playing && (!opts.loop || st.index === 0)) ev.onLine(lineAt(rec.starts, st.progress));
@@ -87,6 +117,8 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
       if (dead) return;
       session = audio.open(clips, { title: made.title || "Neville", loop: opts.loop, onState });
       session.play();
+      // synchronous onState(failed/ended) may have set dead=true before this point
+      if (dead) return;
       // start() returns > 0 only when this caller created a new session; 0 means the Player
       // already owned the music and we are a guest.  Only stop music we actually started.
       const tok = opts.mc?.start(2) ?? 0;
@@ -98,11 +130,15 @@ function playFile(made: Made, rec: NonNullable<Made["recording"]>, ev: Events, o
   return {
     stop() {
       dead = true;
+      if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
       mcStop(1);
       session?.stop();
       session = null;
     },
-    resume: () => session?.play(),
+    resume() {
+      if (myMcToken && musicPaused) { musicPaused = false; opts.mc?.resume(); }
+      session?.play();
+    },
   };
 }
 
