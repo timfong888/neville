@@ -57,3 +57,16 @@ export function isEditScriptGated(credits: CreditsResponse | null): boolean {
   if (!credits) return false;
   return credits.paywallEnabled && !credits.unlimited && (credits.balance ?? 1) <= 0 && !credits.hasPurchased;
 }
+
+/**
+ * Library playback is NEVER credit-gated. A fresh account with zero credits plays
+ * any pre-built library recording without an entitlement check.
+ *
+ * This function always returns true regardless of the credits state. It exists
+ * purely as a named invariant: calling it in the play path makes the rule explicit,
+ * and the regression test N645 fails if this ever returns false for any user.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function isLibraryPlayAllowed(_credits: CreditsResponse | null): true {
+  return true;
+}
