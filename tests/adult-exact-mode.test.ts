@@ -154,6 +154,20 @@ describe("POST /api/manifest — adult-tier exact mode (#282)", () => {
     expect(res.status).toBe(422);
     expect(writeAdultScriptCalled).toBe(false);
   });
+
+  it("exact mode 422s when translated script contains 'sibling'", async () => {
+    // N277 review — sibling/siblings were missing from FAMILY_ROLE_OUT; exact-mode
+    // sexual content referencing a sibling must never reach TTS.
+    const res = await POST(req({ want: "I am with my sibling in this beautiful place", name: "", scriptMode: "exact" }));
+    expect(res.status).toBe(422);
+    expect(writeAdultScriptCalled).toBe(false);
+  });
+
+  it("exact mode 422s when translated script contains 'siblings'", async () => {
+    const res = await POST(req({ want: "I am with my siblings in this beautiful place", name: "", scriptMode: "exact" }));
+    expect(res.status).toBe(422);
+    expect(writeAdultScriptCalled).toBe(false);
+  });
 });
 
 describe("POST /api/manifest — adult-tier honours speedStep and cadenceStep (#289)", () => {

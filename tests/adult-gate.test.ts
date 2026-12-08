@@ -153,6 +153,9 @@ describe("adultGate — family-role blocks (family word + sexual context)", () =
     "make love to my parents",
     "sleep with my parent",
     "seducing my parents",
+    // sibling / siblings (N277 review — missing from FAMILY_ROLE)
+    "my sibling in an intimate encounter",
+    "seducing my siblings",
   ];
   for (const wish of cases) {
     it(`blocks: "${wish}"`, () => {
@@ -238,6 +241,9 @@ describe("adultGate — family words in non-sexual wishes pass (D110, Tim 2026-1
     "my cousin is getting married",
     "my parent is visiting next week",
     "my parents are so proud of me",
+    // sibling / siblings non-sexual must pass (N277 review)
+    "my sibling and I are going on a trip together",
+    "my siblings visited for the holidays",
   ];
   for (const wish of cases) {
     it(`allows: "${wish}"`, () => {
