@@ -36,8 +36,18 @@ export class AccountStore implements LibraryStore {
     return this.put(m, audio ?? undefined);
   }
 
-  updateManifestation(m: Manifestation, audio?: Blob | null) {
-    return this.put(m, audio);
+  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void> {
+    await this.put(m, audio);
+    // A null audio means the script was edited (audio removed). Notify the server so it can
+    // increment the edit counter. editCount is the new target value (N445).
+    if (audio === null) {
+      const n = (m.editCount ?? 0) + 1;
+      await fetch(`/api/library/manifestations/${m.id}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
+      }).catch(() => undefined);
+    }
   }
 
   async deleteManifestation(id: string): Promise<void> {

@@ -42,6 +42,7 @@ import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } 
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { api } from "../../../src/api";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -253,12 +254,17 @@ export default function LibraryDetail() {
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
-    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now() };
+    const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
+    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       await library.save(next, undefined);
       setM(next);
       setEditing(false);
-      if (scriptChanged) { editSaved(id); setMsg(""); } else { setMsg("Saved."); }
+      if (scriptChanged) {
+        editSaved(id);
+        setMsg("");
+        void api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`).catch(() => undefined);
+      } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
@@ -403,7 +409,9 @@ export default function LibraryDetail() {
         ) : rrState.status === "charged" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
         ) : rrState.status === "done" ? (
-          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording done.</Text>
+          <Text accessibilityLiveRegion="polite" style={type.muted}>
+            {`Recording done.${m.editCount ? `  Edits: ${m.editCount}` : ""}`}
+          </Text>
         ) : rrState.status === "failed" ? (
           <>
             <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>

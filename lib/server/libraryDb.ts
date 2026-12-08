@@ -35,7 +35,7 @@ export async function ensureProfile(db: Db, userId: string): Promise<string> {
 export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   const m = await db.query(
     `select m.id, m.title, m.description, m.first_name, m.created_at, m.updated_at,
-            m.parent_id, m.focus, m.duration_minutes,
+            m.parent_id, m.focus, m.duration_minutes, m.edit_count,
             r.script, r.voice_id, r.voice_name, r.audio_key
        from manifestation m
        left join lateral (
@@ -73,6 +73,7 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
         ...(r.parent_id ? { parentId: String(r.parent_id) } : {}),
         ...(typeof r.focus === "string" && r.focus ? { focus: r.focus } : {}),
         ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+        ...(r.edit_count !== null && r.edit_count !== undefined ? { editCount: Number(r.edit_count) } : {}),
       };
     }),
     playlists: p.rows.map((r) => ({
@@ -157,6 +158,30 @@ export async function putManifestation(
     [m.id, JSON.stringify(m.lines), m.voiceId, m.voiceName, next?.key ?? null, next?.mime ?? null, next ? (next.bytes ?? 0) : 0],
   );
   return old.rows.map((r) => r.audio_key).filter((k): k is string => typeof k === "string" && k !== next?.key);
+}
+
+/**
+ * Idempotently increments the edit count for a manifestation owned by this profile.
+ * `editEventId` must be `edit:{id}:{N}` where N is the target count after increment.
+ * Returns the new edit_count, or the current count when the update was a no-op (N445).
+ * Returns null when the id belongs to a different profile.
+ */
+export async function notifyScriptEdit(db: Db, profileId: string, id: string, editEventId: string): Promise<number | null> {
+  const m = /^edit:[0-9a-f-]{36}:(\d+)$/.exec(editEventId);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  if (n < 1 || n > 100_000) return null;
+  const { rows } = await db.query(
+    `update manifestation set edit_count = $3
+     where id = $1 and profile_id = $2 and edit_count < $3
+     returning edit_count`,
+    [id, profileId, n],
+  );
+  if (rows.length) return Number(rows[0].edit_count);
+  // No update: either already >= n (idempotent) or wrong owner — distinguish:
+  const check = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
+  if (!check.rows.length) return null;
+  return Number(check.rows[0].edit_count);
 }
 
 // Per-account storage limits for recordings. Uploads are client-supplied and
@@ -323,4 +348,16 @@ export async function isPendingUpload(db: Db, key: string): Promise<boolean> {
 
 export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
   if (keys.length) await db.query(`delete from blob_tombstone where key = any($1::text[])`, [keys]);
+}
+
+/** Edit-count histogram for the admin chart (N445). */
+export async function editCountStats(db: Db): Promise<{ editCount: number; recordings: number }[]> {
+  const { rows } = await db.query(
+    `select edit_count, count(*)::int as recordings
+       from manifestation
+      group by edit_count
+      order by edit_count`,
+    [],
+  );
+  return rows.map((r) => ({ editCount: Number(r.edit_count), recordings: Number(r.recordings) }));
 }

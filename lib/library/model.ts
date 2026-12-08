@@ -58,6 +58,8 @@ export type Manifestation = {
   focus?: string;
   /** Duration choice that was used to generate this variation. */
   durationMinutes?: VariationDuration;
+  /** How many times the script has been edited. 0 for new items or items created before N445. */
+  editCount?: number;
 };
 
 /** A named, ordered set of manifestations. */

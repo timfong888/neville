@@ -137,7 +137,8 @@ export default function ManifestationPage() {
       setMsg("A title and at least one line are needed.");
       return;
     }
-    const next = { ...m, title: t, lines: newLines, updatedAt: Date.now() };
+    const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
+    const next = { ...m, title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       await store.updateManifestation(next, scriptChanged ? null : undefined);
       setEditing(false);
@@ -191,7 +192,7 @@ export default function ManifestationPage() {
       case "charged": return rrState.balance === "unlimited"
         ? "Unlimited recordings."
         : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
-      case "done": return "Recording done.";
+      case "done": return `Recording done.${m.editCount ? `  Edits: ${m.editCount}` : ""}`;
       case "failed": {
         const vetMsg = rrState.failCode === "not_recordable" && rrState.failVetCode
           ? (VET_REASON_MESSAGES[rrState.failVetCode as VetReasonCode] ?? null)
