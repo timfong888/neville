@@ -61,7 +61,11 @@ export default function ReviewScript() {
     );
   }
 
-  if (!c.made) return <Redirect href="/create" />;
+  // When a paywall error arrives, Wish's effect calls router.back() to return there.
+  // Skip the redirect to avoid a double navigation (back + replace) for the same result.
+  if (!c.made && !c.paywallError) return <Redirect href="/create" />;
+  // Brief pause while Wish's router.back() fires; show nothing to avoid a flash.
+  if (!c.made) return null;
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const over = charOverage(editScript);

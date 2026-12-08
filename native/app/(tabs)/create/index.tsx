@@ -54,9 +54,14 @@ export default function Wish() {
   // this screen, not on Script. If we eagerly navigated, pop back so the user sees the
   // reason here before Script's fallback redirect can fire.
   useEffect(() => {
-    if (PAYWALL_ENABLED && navigatingRef.current && inCreateTab && (c.made?.gateBlock || c.paywallError)) {
+    if (!PAYWALL_ENABLED || !navigatingRef.current || !inCreateTab) return;
+    if (c.made?.gateBlock || c.paywallError) {
       navigatingRef.current = false;
       router.back();
+    } else if (c.made) {
+      // Success: clear the marker so a subsequent variation gate block or paywall error
+      // does not pop Script — the variation flow is Script's responsibility from here.
+      navigatingRef.current = false;
     }
   }, [c.made, c.paywallError, router, inCreateTab]);
   // When a 402 arrives before refreshCredits() completes, credits is still null and the

@@ -222,6 +222,56 @@ it("does not navigate back for a paywall error present on mount without a prior 
   expect(mockPush).not.toHaveBeenCalled();
 });
 
+it("does not navigate back for a gate block that arrives after the original go() already succeeded", async () => {
+  // P1 regression: navigatingRef must be cleared when the first request succeeds so that
+  // a later newVariation() gate block does not pop Script back to Wish.
+  mockCreate.mockReturnValue(true);
+  const { getByText, rerender } = await render(<Wish />);
+
+  // go() pushes Script and sets navigatingRef
+  await fireEvent.press(getByText("Create"));
+  expect(mockPush).toHaveBeenCalledWith("/create/script");
+
+  // First request completes successfully
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    making: false,
+    made: {
+      gateBlock: false as unknown as true,
+      title: "Neville",
+      lines: ["I am free."],
+      recording: { uri: "file://rec.m4a" },
+      note: null,
+      supportCode: null,
+      creditReturned: false,
+      attemptId: "first",
+    },
+  });
+  await rerender(<Wish />);
+
+  // navigatingRef should be cleared by the success — no back() fired
+  expect(mockBack).not.toHaveBeenCalled();
+
+  // A variation request later returns a gate block (newVariation, not go())
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    making: false,
+    made: {
+      gateBlock: true as const,
+      note: "Not allowed.",
+      title: "Neville",
+      lines: [],
+      recording: null,
+      attemptId: "variation",
+    },
+  });
+  await rerender(<Wish />);
+
+  // navigatingRef was cleared by the earlier success, so back() must not fire
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
 it("does not navigate back for a gate block after the user switched away from the Create tab", async () => {
   // P1 regression: user tapped Create (Script pushed, navigatingRef=true), then switched to
   // the Account tab while Script was showing. useFocusEffect on Wish does NOT fire in this
