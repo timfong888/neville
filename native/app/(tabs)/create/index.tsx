@@ -39,8 +39,8 @@ export default function Wish() {
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
   const [creditsError, setCreditsError] = useState(false);
   const [preflightPaywall, setPreflightPaywall] = useState(false);
-  // A 402 has no result, so wait for one before leaving this screen. This keeps the
-  // paywall visible instead of briefly opening Script and being redirected back.
+  // A completed non-paywall result advances to Script. A 402 has no result and
+  // returns there after the progress screen has already acknowledged the tap.
   // Gate blocks stay on this screen so the user sees the reason inline.
   useEffect(() => {
     if (PAYWALL_ENABLED && c.made && !c.made.gateBlock) router.push("/create/script");
@@ -81,7 +81,9 @@ export default function Wish() {
       setPreflightPaywall(true);
       return;
     }
-    if (create() && !PAYWALL_ENABLED) router.push("/create/script");
+    // Start the progress screen as soon as generation is accepted. Waiting for
+    // the result leaves the form visibly stuck while the request is in flight.
+    if (create()) router.push("/create/script");
   };
   // Retry: clear the paywall error state and re-submit. The user should not have to
   // scroll past the error to find the Create button — a local Retry is clearer.
