@@ -1,6 +1,16 @@
 {
   "cli": { "version": ">= 13.2.0", "appVersionSource": "remote" },
   "build": {
+    "simulator": {
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_MUSIC": "1",
+        "EXPO_PUBLIC_PAYWALL": "0"
+      }
+    },
     "production": {
       "distribution": "store",
       "autoIncrement": true,
