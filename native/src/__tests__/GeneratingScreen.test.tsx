@@ -10,10 +10,11 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
 const baseProps = {
   wish: "I am wealthy and free",
@@ -32,11 +33,9 @@ it("renders a transparent logo mark and no image tile behind it", async () => {
 
 // 2. Animation runs on mount and stops cleanly on unmount.
 it("starts animation on mount and unmounts without error", async () => {
-  jest.useFakeTimers();
   await render(<GeneratingScreen {...baseProps} />);
   await act(async () => { jest.advanceTimersByTime(3200); });
   expect(() => screen.unmount()).not.toThrow();
-  jest.useRealTimers();
 });
 
 // 3. Reduce Motion on → no Animated.loop calls (scale, orbit, glow, sparkles all skip).
