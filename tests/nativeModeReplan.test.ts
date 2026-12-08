@@ -301,6 +301,70 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     watcher.dispose();
   });
 
+  it("fixed-time replan preserves pass position — loop count change on pass 2 does not restart from pass 1", async () => {
+    // P1 regression (replanWatcher.ts:51): multi-pass fixed-time queues repeat the same
+    // itemId every pass. The old code stopped at the first match, so a replan while on
+    // pass 2 always restarted from pass 1 — causing playback to exceed the selected count.
+    // Fix: count which occurrence we are on and find that same occurrence in the new queue.
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    // Build a multi-pass prepared: `recordings` × `passCount` with itemId cycling per pass.
+    // at(i).itemId for clip i = recordings[floor(i/2) % recordings.length].
+    // Gap clips inherit the adjacent recording's itemId so occurrence counting is consistent.
+    const makeMultiPass = (recordings: string[], passCount: number): Prepared => {
+      const M = recordings.length;
+      const clips: string[] = [];
+      for (let pass = 0; pass < passCount; pass++) {
+        for (let r = 0; r < M; r++) {
+          clips.push(recordings[r]);
+          if (!(pass === passCount - 1 && r === M - 1)) clips.push(`gap-${pass}-${r}`);
+        }
+      }
+      return {
+        clips,
+        loop: false,
+        at: (i) => {
+          const k = Math.floor(i / 2);
+          const recId = recordings[k % M];
+          return { title: recId, position: k + 1, total: passCount * M, itemId: recId };
+        },
+      };
+    };
+
+    const recordings = ["a.wav", "b.wav", "c.wav"];
+    // Old prepared: 2 passes. Index 6 = a.wav on pass 2 (occurrences of "a.wav": 0,1,6).
+    const oldPrepared = makeMultiPass(recordings, 2);
+    await np.play({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => oldPrepared });
+    onStates[0]({ playing: true, index: 0, ended: false }); // first position (a.wav pass 1)
+
+    // User changes loop count → new prepared has 3 passes; "a.wav" at indices 0, 6, 12.
+    const newPrepared = makeMultiPass(recordings, 3);
+    watcher.setPending({
+      id: "all", title: "Neville", route: "/library", empty: "",
+      prepare: async () => newPrepared,
+    });
+
+    // Position advances to pass 2, recording A (index 6 in old 2-pass queue).
+    onStates[0]({ playing: true, index: 6, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(onStates.length).toBeGreaterThan(1);
+    expect(openedWith).toHaveLength(2);
+
+    // Fix: 3rd occurrence of "a.wav" in new queue is at index 6 → slice(6).
+    // Bug: finds first "a.wav" at index 0 → slice(0) = full new queue (restarts pass 1).
+    expect(openedWith[1]).toEqual(newPrepared.clips.slice(6));
+  });
+
   it("cross-mode replan uses itemId to find current recording in new queue, not raw old-queue index", async () => {
     // P1 regression: capturedIndex=2 in old queue maps to "b.wav" (itemId).
     // New queue reorders clips so "b.wav" is at index 3. Without the fix the

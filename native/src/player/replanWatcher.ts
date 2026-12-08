@@ -31,6 +31,16 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
     const capturedItemId = itemId; // stable id across queue rebuilds — used for cross-mode lookup
     pendingJob = null;
 
+    // Track which occurrence (pass) of capturedItemId we are on. Multi-pass fixed-time
+    // queues repeat the same itemId every pass; without this, the new-queue search would
+    // always match pass 1 and restart playback from the beginning.
+    let capturedOccurrence = 0;
+    if (capturedItemId) {
+      for (let i = 0; i <= capturedIndex; i++) {
+        if (np.atIndex(i)?.itemId === capturedItemId) capturedOccurrence++;
+      }
+    }
+
     // Build a job whose prepare() starts from the current recording.
     // - Non-loop mode: slice from safeIndex (plays suffix, then stops).
     // - Loop mode ("Until stopped"): rotate the full clips array so the loop covers
@@ -41,19 +51,26 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
       prepare: async () => {
         const p = await job.prepare();
         if (!p) return p;
-        // Resolve the start index: prefer itemId lookup so cross-mode replans find the
-        // right recording even when old-queue and new-queue orderings differ. Fall back
-        // to the raw capturedIndex (clamped) when itemId is absent or not in new queue.
+        // Resolve the start index: prefer itemId + occurrence lookup so cross-mode and
+        // multi-pass replans find the right recording. Fall back to the raw capturedIndex
+        // (clamped) when itemId is absent.
         let safeIndex = capturedIndex;
         if (capturedItemId) {
+          let occ = 0;
           let found = -1;
+          let lastFound = -1;
           for (let i = 0; i < p.clips.length; i++) {
-            if (p.at(i).itemId === capturedItemId) { found = i; break; }
+            if (p.at(i).itemId === capturedItemId) {
+              occ++;
+              lastFound = i;
+              if (occ === capturedOccurrence) { found = i; break; }
+            }
           }
-          // When itemId is known but absent from the new queue (e.g. a fixed-time limit
-          // too short to reach the current recording), start from the top of the new queue
-          // rather than mapping the stale old-queue index onto a different queue shape.
-          safeIndex = found >= 0 ? found : 0;
+          // found: exact same occurrence (pass) in the new queue — use it.
+          // lastFound ≥ 0: new queue has fewer passes (limit shortened) — resume from the
+          //   last available occurrence rather than restarting from recording 1.
+          // neither: itemId absent entirely (e.g. fixed-time limit too short) — start over.
+          safeIndex = found >= 0 ? found : (lastFound >= 0 ? lastFound : 0);
         }
         safeIndex = Math.min(safeIndex, p.clips.length - 1);
         if (safeIndex <= 0) return p;
