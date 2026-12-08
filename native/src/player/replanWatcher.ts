@@ -50,7 +50,10 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
           for (let i = 0; i < p.clips.length; i++) {
             if (p.at(i).itemId === capturedItemId) { found = i; break; }
           }
-          if (found >= 0) safeIndex = found;
+          // When itemId is known but absent from the new queue (e.g. a fixed-time limit
+          // too short to reach the current recording), start from the top of the new queue
+          // rather than mapping the stale old-queue index onto a different queue shape.
+          safeIndex = found >= 0 ? found : 0;
         }
         safeIndex = Math.min(safeIndex, p.clips.length - 1);
         if (safeIndex <= 0) return p;
