@@ -43,15 +43,9 @@ export type CreateState = {
   paywallError: PaywallError | null;
   /** Whether to use the person's exact words or enhance with AI. */
   scriptMode: ScriptMode;
-  /**
-   * Monotonically-increasing counter bumped at the start of every generate() call.
-   * Script captures this at mount; a result whose requestId differs from the
-   * captured value arrived from an older request and can be ignored.
-   */
-  requestId: number;
 };
 
-let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance", requestId: 0 };
+let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
 const subs = new Set<() => void>();
 const set = <P extends Partial<CreateState>>(p: P): P => {
   state = { ...state, ...p };
@@ -152,7 +146,7 @@ async function generate(variant: number): Promise<void> {
   // Capture the user's on-screen pick before the async settings.read(), because
   // voiceNow() may clear state.picked if it detects the settings voice changed.
   const capturedPicked = state.picked;
-  set({ making: true, made: null, savedId: "", variant, paywallError: null, requestId: state.requestId + 1 });
+  set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
 
   if (PAYWALL_ENABLED) {

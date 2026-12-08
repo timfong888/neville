@@ -13,7 +13,7 @@ const DEFAULT_CREATE_STATE = {
   want: "I am calm", used: 0, making: false, gate: false, made: null as null,
   paywallError: null, voiceId: "voice", voiceName: "Voice",
   speedStep: "normal" as const, cadenceStep: "normal" as const, scriptMode: "enhance" as const,
-  variant: 0, picked: null, savedId: "", requestId: 0,
+  variant: 0, picked: null, savedId: "",
 };
 
 jest.mock("expo-router", () => {
