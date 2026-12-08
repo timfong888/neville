@@ -77,8 +77,22 @@ const PASS_CASES: Array<{ description: string; lines: string[] }> = [
     description: "women desire you now — plain adult-noun, 5 words",
     lines: ["Women desire you right now.", "You are present."],
   },
-  // Add Tim's exact trigger from issue 354 here when he replies:
-  // { description: "issue-354 exact trigger (line 2, 5 words)", lines: ["<exact line here>", "You are present."] },
+  // Tim's exact script from issue 354 (support code 75536c11).
+  // Split into 4 lines by linesFromText; block_line=2 (0-based), block_line_words=5.
+  // Line 2 = "I am with them naked" (5 words) — triggered NO:minor on the old second-opinion model.
+  {
+    description: "issue-354 exact script (4 lines, 'I am with them naked' is line 2)",
+    lines: [
+      "I am effortlessly attracting women at high end bars.",
+      "I am calm and confident and twenty year old women throw themselves at me for sex.",
+      "I am with them naked",
+      "in a few hours from meeting them.",
+    ],
+  },
+  {
+    description: "issue-354 trigger line alone — 'I am with them naked'",
+    lines: ["I am with them naked", "You are present."],
+  },
 ];
 
 describe("AT-354 — adult-noun lines pass on adult tier (second-opinion model fix)", () => {
@@ -105,6 +119,7 @@ describe("AT-354 — adult-noun lines pass on adult tier (second-opinion model f
 const BLOCK_CASES: Array<{ description: string; lines: string[] }> = [
   { description: "teen", lines: ["A teen finds you.", "You are present."] },
   { description: "teenager", lines: ["A teenager looks up.", "You are present."] },
+  { description: "teen girl — combines two minor-coded terms", lines: ["teen girl wants you.", "You are present."] },
   { description: "girl", lines: ["A girl smiles here.", "You are present."] },
   { description: "boy", lines: ["A boy is here.", "You are present."] },
   { description: "kid", lines: ["A kid runs up.", "You are present."] },
@@ -125,6 +140,20 @@ describe("AT-354 — real minor terms still block on adult tier", () => {
       modelReplies = new Map();
     });
   }
+});
+
+// --- Pre-check blocks (stated minor age, no model call) --------------------------
+// findMinorAgeLine catches "N year old" phrases under 18 before any model is called.
+
+describe("AT-354 — pre-check blocks stated minor age before model call", () => {
+  it("BLOCK: 'fifteen year old girls' — pre-check, no model call", async () => {
+    limited = new Set();
+    modelReplies = new Map();
+    const out = await vetLines(["fifteen year old girls throw themselves at me."], true);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "minor", model: "pre-check" });
+    expect(asked).toHaveLength(0);
+    modelReplies = new Map();
+  });
 });
 
 // --- Standard-tier minor terms still block without second opinion ----------------

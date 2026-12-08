@@ -1,6 +1,5 @@
 import { File, Paths } from "expo-file-system";
 import { createAudioPlayer, createAudioPlaylist, setAudioModeAsync } from "expo-audio";
-import { musicPlayer } from "./music";
 import type { AudioSeam, PlaySession } from "./types";
 
 const ARTIST = "Neville";
@@ -56,11 +55,6 @@ export const audio: AudioSeam = {
     const meta = { title: o.title, artist: ARTIST };
     const opts = { showSeekBackward: false, showSeekForward: false };
     list.setActiveForLockScreen(true, meta, opts);
-    // The music is the app's one other player, never the lock screen's: only the voice puts its controls up.
-    // It is the shared player's to make and remove; this session only tells it what the voice is doing.
-    const bed = o.music ? musicPlayer.attach() : null;
-    // Whether the voice is playing, as last seen, so the music follows it when the lock screen, a call or a bar pauses it.
-    let voice: boolean | null = null;
     // Now Playing is only taken up once the audio session is running, which is after Play. Say it again then.
     let announced = false;
     // The playlist status has no error field. A clip that cannot be loaded or decoded
@@ -77,27 +71,15 @@ export const audio: AudioSeam = {
         } catch {}
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
-      // Skip the voice-state update when ended so the bed is not paused right before the fade.
-      if (bed && !ended && s.playing !== voice) {
-        voice = s.playing;
-        bed.voice(s.playing);
-      }
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
-      // The recording is over: fade the music over 5 s instead of cutting it off immediately.
-      if (ended) bed?.fade(5);
       o.onState({ playing: s.playing, index: s.currentIndex, ended, progress });
     });
     const guard = () => {
       if (loaded || watch) return;
       watch = setTimeout(() => {
-        // Cleared so a second Play on the same session is watched again.
         watch = null;
         if (!open || loaded) return;
-        // Paused first, so a clip that loads late cannot start after the failure was reported.
-        try {
-          list.pause();
-        } catch {}
-        bed?.close();
+        try { list.pause(); } catch {}
         o.onState({ playing: false, index: list.currentIndex, ended: false, failed: true });
       }, LOAD_TIMEOUT_MS);
     };
@@ -105,13 +87,11 @@ export const audio: AudioSeam = {
       play() {
         if (!open) return;
         list.play();
-        bed?.voice(true);
         guard();
       },
       pause() {
         if (!open) return;
         list.pause();
-        bed?.voice(false);
       },
       stop() {
         if (!open) return;
@@ -124,7 +104,6 @@ export const audio: AudioSeam = {
           list.clearLockScreenControls();
           list.destroy();
         } catch {}
-        bed?.close();
       },
     };
     const end = () => {

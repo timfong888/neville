@@ -4,7 +4,8 @@
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS, type MusicChoice } from "@/lib/music";
 import { MUSIC_ENABLED, musicStore, useMusic, useMusicView } from "../player/musicStore";
-import { colors, radius, space, type } from "../theme";
+import { radius, space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 const CHOICES: { id: MusicChoice; label: string }[] = [{ id: "none", label: "Off" }, ...MUSIC_TRACKS.map((t) => ({ id: t.id, label: t.title }))];
 const STEP = 0.1;
@@ -13,6 +14,7 @@ type Toggle = { value: boolean; onChange(v: boolean): void; disabled?: boolean }
 
 /** `bell` is the soft bell between recordings when looping (#177); its own `disabled` adds to the screen's. `disabled` is for loop and bell, not music. */
 export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: Toggle; disabled?: boolean }) {
+  const { colors, type } = useTheme();
   const m = useMusic();
   // While a session holds the music, show what the player really has, not only what was saved: a refused write
   // or a track that did not load must not look like it is playing.
@@ -45,10 +47,10 @@ export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: To
                 accessibilityRole="radio"
                 accessibilityLabel={`Music ${c.label}`}
                 accessibilityState={{ selected: shown === c.id }}
-                style={[s.chip, shown === c.id && s.on]}
+                style={[s.chip, { borderColor: shown === c.id ? colors.accent : colors.line }, shown === c.id && { backgroundColor: colors.card }]}
                 onPress={() => void musicStore.write({ choice: c.id })}
               >
-                <Text style={s.chipText}>{c.label}</Text>
+                <Text style={{ color: colors.text, fontSize: 14 }}>{c.label}</Text>
               </Pressable>
             ))}
           </View>
@@ -56,11 +58,11 @@ export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: To
             <View style={s.spread}>
               <Text style={type.muted}>Volume {Math.round(volume * 100)}%</Text>
               <View style={s.row}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Music quieter" style={s.chip} onPress={() => nudge(-STEP)}>
-                  <Text style={s.chipText}>Quieter</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Music quieter" style={[s.chip, { borderColor: colors.line }]} onPress={() => nudge(-STEP)}>
+                  <Text style={{ color: colors.text, fontSize: 14 }}>Quieter</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Music louder" style={s.chip} onPress={() => nudge(STEP)}>
-                  <Text style={s.chipText}>Louder</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Music louder" style={[s.chip, { borderColor: colors.line }]} onPress={() => nudge(STEP)}>
+                  <Text style={{ color: colors.text, fontSize: 14 }}>Louder</Text>
                 </Pressable>
               </View>
             </View>
@@ -75,8 +77,5 @@ const s = StyleSheet.create({
   box: { gap: space.sm },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   spread: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
-  chip: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  on: { borderColor: colors.accent, backgroundColor: colors.card },
-  off: { opacity: 0.5 },
-  chipText: { color: colors.text, fontSize: 14 },
+  chip: { borderWidth: 1, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
 });

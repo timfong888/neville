@@ -1,24 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  DEFAULT_PACE_ID,
-  DEFAULT_TONE_ID,
-  PACES,
-  TONES,
-  type PaceId,
-  type ToneId,
-} from "@/lib/delivery";
-import { readPaceChoice, readToneChoice, writePaceChoice, writeToneChoice } from "@/lib/deliveryStore";
+import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
+import { readCadenceStepChoice, readSpeedStepChoice, readToneChoice, writeCadenceStepChoice, writeSpeedStepChoice, writeToneChoice } from "@/lib/deliveryStore";
+import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 
 export default function DeliveryPicker() {
-  const [pace, setPace] = useState<PaceId>(DEFAULT_PACE_ID);
+  const [speed, setSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
+  const [cadence, setCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [tone, setTone] = useState<ToneId>(DEFAULT_TONE_ID);
   const [note, setNote] = useState("");
 
-  // Stored choices are read after the page loads.
   useEffect(() => {
-    setPace(readPaceChoice());
+    setSpeed(readSpeedStepChoice());
+    setCadence(readCadenceStepChoice());
     setTone(readToneChoice());
   }, []);
 
@@ -32,25 +27,47 @@ export default function DeliveryPicker() {
   return (
     <>
       <fieldset className="voicelist">
-        <legend className="small muted">Pace</legend>
-        {PACES.map((p) => (
-          <div key={p.id} className={`voicerow${pace === p.id ? " on" : ""}`}>
+        <legend className="small muted">Speed</legend>
+        {SPEED_OPTIONS.map((s) => (
+          <div key={s.id} className={`voicerow${speed === s.id ? " on" : ""}`}>
             <label>
               <input
                 type="radio"
-                name="pace"
-                value={p.id}
-                checked={pace === p.id}
+                name="speed"
+                value={s.id}
+                checked={speed === s.id}
                 onChange={() => {
-                  setPace(p.id);
-                  saved(writePaceChoice(p.id), `${p.label} pace is set`);
+                  setSpeed(s.id);
+                  saved(writeSpeedStepChoice(s.id), `${s.label} speed is set`);
                 }}
               />
               <span className="vname">
-                {p.label}
-                {p.id === DEFAULT_PACE_ID && <span className="pill">Default</span>}
+                {s.label}
+                {s.id === DEFAULT_SPEED_STEP && <span className="pill">Default</span>}
               </span>
-              <span className="small muted">{p.note}</span>
+            </label>
+          </div>
+        ))}
+      </fieldset>
+      <fieldset className="voicelist">
+        <legend className="small muted">Pauses</legend>
+        {CADENCE_OPTIONS.map((c) => (
+          <div key={c.id} className={`voicerow${cadence === c.id ? " on" : ""}`}>
+            <label>
+              <input
+                type="radio"
+                name="cadence"
+                value={c.id}
+                checked={cadence === c.id}
+                onChange={() => {
+                  setCadence(c.id);
+                  saved(writeCadenceStepChoice(c.id), `${c.label} set`);
+                }}
+              />
+              <span className="vname">
+                {c.label}
+                {c.id === DEFAULT_CADENCE_STEP && <span className="pill">Default</span>}
+              </span>
             </label>
           </div>
         ))}
@@ -83,9 +100,9 @@ export default function DeliveryPicker() {
         {note}
       </p>
       <p className="small muted">
-        Pace and tone shape the next recording: how the script is written, how slowly it is read
-        and how long the pauses are. Voices differ in how much they follow; the pauses between
-        lines apply to every voice that can be stitched.
+        Speed and pauses shape how the recording is read. Tone shapes the script and voice
+        character. Voices differ in how much they follow; the pauses between lines apply to every
+        voice that can be stitched.
       </p>
     </>
   );

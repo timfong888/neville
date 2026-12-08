@@ -27,19 +27,31 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 }
 
 /** What a spend, refund or tester row paid for. */
-export type Charge = { cost: number; route: string; action: string };
+export type Charge = { cost: number; route: string; action: string; attemptId?: string };
 
-/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction. */
-export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
+/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
+ * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op (returns ok:false, duplicate:true). */
+export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string; duplicate?: true }> {
   await lock(db, userId);
+  const onceKey = c.attemptId ? `attempt:${c.attemptId}` : null;
   const { rows } = await db.query(
-    `insert into credit_ledger (user_id, delta, reason, route, action)
-     select $1::text, -($2::int), 'spend', $3::text, $4::text
+    `insert into credit_ledger (user_id, delta, reason, route, action, once_key)
+     select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
       where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
+     on conflict (user_id, once_key) do nothing
      returning id`,
-    [userId, c.cost, c.route, c.action],
+    [userId, c.cost, c.route, c.action, onceKey],
   );
-  return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
+  if (rows.length > 0) {
+    return { ok: true, balance: await creditBalance(db, userId), spendId: String(rows[0].id) };
+  }
+  if (onceKey) {
+    const { rows: prior } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = $2 limit 1`, [userId, onceKey]);
+    if (prior.length) {
+      return { ok: false, balance: await creditBalance(db, userId), duplicate: true };
+    }
+  }
+  return { ok: false, balance: await creditBalance(db, userId) };
 }
 
 /**
@@ -97,9 +109,36 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) Starter was bought. A sandbox Starter, from a TestFlight test, does not count. */
-export async function hasStarter(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'starter' limit 1`, [userId]);
+/** How many recordings this account has made: spend rows that were never refunded. */
+export async function countMade(db: Db, userId: string): Promise<number> {
+  const { rows } = await db.query(
+    `select count(*)::int as n
+     from credit_ledger l
+     where l.user_id = $1
+       and l.reason = 'spend'
+       and not exists (
+         select 1 from credit_ledger r
+         where r.source_id = 'refund:' || l.id::text
+       )`,
+    [userId],
+  );
+  return Number(rows[0].n);
+}
+
+/** True when the account has at least one real purchase row with delta > 0.
+ *  Covers all paid packs (first_recording, pack5, any future products).
+ *  Excludes sandbox-capped and already-owned zero-delta rows. Read-only. */
+export async function hasPurchased(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from credit_ledger where user_id = $1 and reason = 'purchase' and delta > 0 limit 1`,
+    [userId],
+  );
+  return rows.length > 0;
+}
+
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
+export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`, [userId]);
   return rows.length > 0;
 }
 

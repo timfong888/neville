@@ -52,3 +52,15 @@ export function resolveCadence(id: unknown): CadenceOption {
 export function voiceOptionLabel(voiceName: string, speed: SpeedStep, cadence: CadenceStep): string {
   return `${voiceName} · ${resolveSpeed(speed).label} · ${resolveCadence(cadence).label}`;
 }
+
+/** Maps speed + cadence steps to the pace id used for Gemini style instructions and X-Pace header.
+ *  slower + long → very-slow (Sleep mode / legacy nv_pace=very-slow)
+ *  slower + non-long → slow   (legacy nv_pace=slow keeps its "slow" Gemini instruction)
+ *  normal → slow
+ *  faster → brisk
+ */
+export function speedStepToPaceId(step: SpeedStep, cadence: CadenceStep): import("@/lib/delivery").PaceId {
+  if (step === "faster") return "brisk";
+  if (step === "slower" && cadence === "long") return "very-slow";
+  return "slow";
+}

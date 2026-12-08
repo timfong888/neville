@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import {
-  DEFAULT_LOOP, LOOP_GAP_MS, LOOP_KEY, LOOP_MODES, loopQueue, makeLoopStore, parseLoop,
+  DEFAULT_GAP_MS, DEFAULT_LOOP, LOOP_GAP_MS, LOOP_KEY, LOOP_MODES, loopQueue, makeLoopStore, parseLoop,
 } from "@/native/src/player/loop";
 import type { KV } from "@/native/src/seams/kv.types";
 import type { PlayState } from "@/native/src/seams/types";
@@ -88,12 +88,13 @@ describe("the queue for loop all (acceptance 2)", () => {
     expect(q.clips).toEqual(["tone.wav", "GAP"]);
   });
 
-  it("keeps the gap at 1.8 s or less, so the restart is within 2 s", () => {
+  it("the default gap is 4 s (normal setting); LOOP_GAP_MS is a backward-compat alias", () => {
+    expect(DEFAULT_GAP_MS).toBe(4000);
+    expect(LOOP_GAP_MS).toBe(DEFAULT_GAP_MS);
     const wav = new DataView(gapClip(true, LOOP_GAP_MS).buffer);
     const seconds = wav.getUint32(40, true) / 2 / wav.getUint32(24, true);
     expect(seconds).toBeGreaterThan(0);
-    expect(seconds).toBeLessThanOrEqual(1.8);
-    expect(LOOP_GAP_MS).toBeLessThanOrEqual(1800);
+    expect(Math.round(seconds * 1000)).toBe(DEFAULT_GAP_MS);
   });
 });
 

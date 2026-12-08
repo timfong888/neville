@@ -33,13 +33,21 @@ let server: Server;
 let POST: (req: Request) => Promise<Response>;
 let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; lines: string[]; refrain: string; source: string };
 let writeScriptCalled = false;
+let writeScriptReceivedTimeoutMs: number | undefined;
+let adultScriptDelayMs = 0;
 
 vi.mock("@/lib/server/writer", () => ({
-  writeScript: async () => {
+  writeScript: async (opts: { timeoutMs?: number; [k: string]: unknown }) => {
     writeScriptCalled = true;
+    writeScriptReceivedTimeoutMs = opts.timeoutMs;
     return { lines: ["You are enough."], refrain: "You are enough.", source: "model", model: "m", costUsd: 0.001 };
   },
-  writeAdultScript: async () => writeAdultScriptResult,
+  writeAdultScript: async () => {
+    if (adultScriptDelayMs > 0) {
+      await new Promise<void>((r) => setTimeout(r, adultScriptDelayMs));
+    }
+    return writeAdultScriptResult;
+  },
   scriptModels: async () => ["m"],
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
@@ -122,6 +130,8 @@ afterAll(() => {
 
 beforeEach(() => {
   writeScriptCalled = false;
+  writeScriptReceivedTimeoutMs = undefined;
+  adultScriptDelayMs = 0;
   writeAdultScriptResult = { ok: true, lines: ["OK"], refrain: "OK", source: "model" };
 });
 
@@ -133,13 +143,13 @@ const req = () =>
   });
 
 describe("POST /api/manifest — adult-tier script model fallback", () => {
-  it("no_model returns 503 adult_writer_unavailable — does NOT fall through to writeScript", async () => {
+  it("no_model falls back to standard writeScript, returns audio", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(503);
-    const j = await res.json() as { code: string };
-    expect(j.code).toBe("adult_writer_unavailable");
-    expect(writeScriptCalled).toBe(false);
+    expect(res.status).toBe(200);
+    expect(writeScriptCalled).toBe(true);
+    const ct = res.headers.get("Content-Type") ?? "";
+    expect(ct).toMatch(/audio/);
   });
 
   it("output_gate still refuses with 422 content_policy, does not fall through", async () => {
@@ -151,15 +161,36 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model and output_gate return different HTTP status codes (503 vs 422)", async () => {
+  it("no_model uses writeScript; output_gate returns 422 content_policy", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
-    const noModelStatus = (await POST(req())).status;
+    const noModelRes = await POST(req());
+    expect(noModelRes.status).toBe(200);
+    expect(writeScriptCalled).toBe(true);
 
+    writeScriptCalled = false;
     writeAdultScriptResult = { ok: false, reason: "output_gate" };
-    const outputGateStatus = (await POST(req())).status;
+    const outputGateRes = await POST(req());
+    expect(outputGateRes.status).toBe(422);
+    expect(writeScriptCalled).toBe(false);
+  });
 
-    expect(noModelStatus).not.toBe(outputGateStatus);
-    expect(noModelStatus).toBe(503);
-    expect(outputGateStatus).toBe(422);
+  it("no_model after slow adult chain: writeScript receives constrained timeoutMs", async () => {
+    vi.useFakeTimers();
+    writeAdultScriptResult = { ok: false, reason: "no_model" };
+    // Adult chain takes 35 s
+    adultScriptDelayMs = 35_000;
+
+    const responsePromise = POST(req());
+    // Advance fake time by 35 s to let the adult chain complete
+    await vi.advanceTimersByTimeAsync(35_000);
+    const res = await responsePromise;
+
+    expect(res.status).toBe(200);
+    expect(writeScriptCalled).toBe(true);
+    // timeoutMs must be defined and less than the full 36 s script budget
+    expect(writeScriptReceivedTimeoutMs).toBeDefined();
+    expect(writeScriptReceivedTimeoutMs!).toBeLessThan(50_000 - 35_000 + 1_000); // at most ~15 s + 1 s tolerance
+
+    vi.useRealTimers();
   });
 });

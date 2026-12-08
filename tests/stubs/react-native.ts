@@ -11,3 +11,14 @@ export const AppState = { addEventListener: () => ({ remove: () => {} }) };
 export const Platform = { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default };
 export const Share = { share: async () => ({ action: "sharedAction" }) };
 export const TextInput = (p: unknown) => p;
+export const AccessibilityInfo = { announceForAccessibility: (_msg: string) => {}, isReduceMotionEnabled: async () => false, addEventListener: () => ({ remove: () => {} }) };
+export const PanResponder = { create: (handlers: unknown) => ({ panHandlers: handlers }) };
+export const Animated = {
+  Value: class { constructor(public _val: number) {} setValue(_n: number) {} },
+  View: (p: unknown) => p,
+  createAnimatedComponent: <T>(C: T): T => C,
+  timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
+  loop: () => ({ start: () => {}, stop: () => {} }),
+  sequence: () => ({}),
+};
+export const ScrollView = (p: unknown) => p;

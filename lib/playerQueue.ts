@@ -6,9 +6,11 @@
 // so it keeps going with the phone locked.
 import { bell, wavFromPcm } from "@/lib/refrain";
 
-/** Silence between two plays of the recording. The bell (1.8 s) fits inside it. */
-export const GAP_MS = 3000;
+/** Default silence between two plays of the recording. */
+export const GAP_MS = 4000;
 export const GAP_RATE = 22050;
+/** Silence before the bell starts (ms). AT-1: ≥ 400 ms. */
+export const PRE_BELL_MS = 500;
 /** Used when the player cannot tell how long the recording is. */
 export const FALLBACK_VOICE_SECONDS = 30;
 /** A very short recording must not make a queue of hundreds of clips. */
@@ -22,13 +24,40 @@ export function repeatsFor(voiceSeconds: number, minutes: number, gapMs = GAP_MS
   return Math.min(MAX_REPEATS, Math.max(1, Math.ceil((minutes * 60) / round)));
 }
 
-/** The gap clip as a WAV file: silence, with the bell at its start when it is on. */
+/**
+ * The gap clip as a WAV file.
+ * Shape: PRE_BELL_MS silence | bell (lower gain, 15 ms soft attack, natural decay) | silence to fill gapMs.
+ * The first and last 25 ms ramp to zero at clip joins so there is no click (AT-2).
+ * Pass `rate` matching the voice clip (AT-5); channels are always mono.
+ */
 export function gapClip(bellOn: boolean, gapMs = GAP_MS, rate = GAP_RATE): Uint8Array {
-  const pcm = new Int16Array(Math.max(1, Math.round((rate * gapMs) / 1000)));
+  const totalSamples = Math.max(1, Math.round((rate * gapMs) / 1000));
+  const pcm = new Int16Array(totalSamples);
+
   if (bellOn) {
-    const b = bell(rate);
-    pcm.set(b.subarray(0, Math.min(b.length, pcm.length)));
+    // Bell at gain 0.25 (lower than refrain.ts default of 0.4).
+    const rawBell = bell(rate, 1800, 523.25, 0.25);
+    // Extend the soft attack from the bell's built-in 4 ms to 15 ms.
+    const attackSamples = Math.round(rate * 0.015);
+    for (let i = 0; i < Math.min(attackSamples, rawBell.length); i++) {
+      rawBell[i] = Math.round(rawBell[i] * (i / attackSamples));
+    }
+    const preSamples = Math.round((rate * PRE_BELL_MS) / 1000);
+    const startAt = Math.min(preSamples, totalSamples);
+    pcm.set(rawBell.subarray(0, Math.min(rawBell.length, totalSamples - startAt)), startAt);
   }
+
+  // 25 ms edge fades at join boundaries: forces the first and last samples to zero
+  // so the transition between voice and gap clips has no step (AT-2).
+  const fadeSamples = Math.round((rate * 0.025));
+  for (let i = 0; i < Math.min(fadeSamples, pcm.length); i++) {
+    pcm[i] = Math.round(pcm[i] * (i / fadeSamples));
+  }
+  for (let i = 0; i < Math.min(fadeSamples, pcm.length); i++) {
+    const j = pcm.length - 1 - i;
+    pcm[j] = Math.round(pcm[j] * (i / fadeSamples));
+  }
+
   return wavFromPcm(pcm, rate);
 }
 

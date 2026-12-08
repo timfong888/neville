@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountState } from "@/lib/api/client";
-import { canCreate, createAccess, freeNote, freeNoteFor, gateCard, isSignedIn, showResetDemo } from "@/lib/createGate";
+import { canCreate, createAccess, createDisabledWhileCreditsLoading, freeNote, freeNoteFor, gateCard, isSignedIn, showResetDemo } from "@/lib/createGate";
 
 const user = { id: "u1", name: "Tim", email: "t@example.com", image: null };
 const on = (u: AccountState["user"]): AccountState => ({ enabled: true, user: u });
@@ -95,5 +95,28 @@ describe("the free-creations line while the account is unknown (#164)", () => {
     expect(freeNoteFor("allowed", false, 1)).toBe(freeNote(false, 1));
     expect(freeNoteFor("blocked", false, 2)).toBe(freeNote(false, 2));
     expect(freeNoteFor("allowed", true, 5)).toBe("");
+  });
+});
+
+describe("createDisabledWhileCreditsLoading — fetch failure must never permanently lock (P1 fix)", () => {
+  it("returns false when fetch failed so user is never stuck with no way out", () => {
+    // fetchFailed=true means the credits API returned 503 or a network error; fall through
+    // to server-side charge() enforcement rather than leaving the button permanently disabled.
+    expect(createDisabledWhileCreditsLoading(null, true, true, true)).toBe(false);
+  });
+
+  it("returns true while still loading (fetch has not failed or resolved)", () => {
+    expect(createDisabledWhileCreditsLoading(null, true, true, false)).toBe(true);
+    expect(createDisabledWhileCreditsLoading(null, true, true)).toBe(true);
+  });
+
+  it("returns false once credits load successfully", () => {
+    const credits = { balance: 2, unlimited: false, paywallEnabled: true, signInRequired: false, packs: [] };
+    expect(createDisabledWhileCreditsLoading(credits, true, true)).toBe(false);
+  });
+
+  it("never blocks a signed-out user regardless of fetch status", () => {
+    expect(createDisabledWhileCreditsLoading(null, false, true, false)).toBe(false);
+    expect(createDisabledWhileCreditsLoading(null, false, true, true)).toBe(false);
   });
 });

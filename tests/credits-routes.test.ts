@@ -65,7 +65,7 @@ const purchase = (over: Record<string, unknown> = {}) => ({
   id: "evt-1",
   type: "NON_RENEWING_PURCHASE",
   app_user_id: "alice",
-  product_id: "pack10",
+  product_id: "pack5",
   environment: "SANDBOX",
   ...over,
 });
@@ -73,18 +73,18 @@ const callHook = async (req: Request) => (await import("@/app/api/revenuecat/web
 const balance = async (id: string) =>
   Number((await pg.query<{ b: number }>(`select coalesce(sum(delta),0)::int as b from credit_ledger where user_id = $1`, [id])).rows[0].b);
 
-const manifestReq = () =>
+const manifestReq = (attemptId?: string) =>
   new Request("https://getneville.vercel.app/api/manifest", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", ...(attemptId ? { "x-attempt-id": attemptId } : {}) },
     body: JSON.stringify({ want: "I am calm", name: "Al" }),
   });
-const callManifest = async () => (await import("@/app/api/manifest/route")).POST(manifestReq());
-const callRerecord = async () =>
+const callManifest = async (attemptId?: string) => (await import("@/app/api/manifest/route")).POST(manifestReq(attemptId));
+const callRerecord = async (attemptId?: string) =>
   (await import("@/app/api/rerecord/route")).POST(
     new Request("https://getneville.vercel.app/api/rerecord", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4" },
+      headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", ...(attemptId ? { "x-attempt-id": attemptId } : {}) },
       body: JSON.stringify({ lines: ["It is done."] }),
     }),
   );
@@ -152,16 +152,16 @@ describe("POST /api/revenuecat/webhook", () => {
     // A production purchase is unaffected, and a missing environment counts as production.
     await callHook(hook(purchase({ id: "pr-1", environment: "PRODUCTION" })));
     await callHook(hook(purchase({ id: "pr-2", environment: undefined })));
-    expect(await balance("alice")).toBe(20);
+    expect(await balance("alice")).toBe(10);
     vi.stubEnv("REVENUECAT_ACCEPT_SANDBOX", "true");
     await callHook(hook(purchase({ id: "sb-on", environment: "SANDBOX" })));
-    expect(await balance("alice")).toBe(30);
+    expect(await balance("alice")).toBe(15);
   });
-  it("adds 10 credits for a pack10 purchase, matched by the app user id", async () => {
+  it("adds 5 credits for a pack5 purchase, matched by the app user id", async () => {
     const res = await callHook(hook(purchase()));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, status: "granted" });
-    expect(await balance("alice")).toBe(10);
+    expect(await balance("alice")).toBe(5);
   });
   it("answers 200 and adds nothing when the same event is delivered twice", async () => {
     const a = await callHook(hook(purchase()));
@@ -169,50 +169,50 @@ describe("POST /api/revenuecat/webhook", () => {
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
     expect(await b.json()).toMatchObject({ ok: true, status: "duplicate" });
-    expect(await balance("alice")).toBe(10);
+    expect(await balance("alice")).toBe(5);
   });
-  it("adds nothing for a second starter purchase, with a different event id, and still answers 200", async () => {
-    await callHook(hook(purchase({ id: "s1", product_id: "starter" })));
-    const again = await callHook(hook(purchase({ id: "s2", product_id: "starter" })));
+  it("adds nothing for a second first_recording purchase, with a different event id, and still answers 200", async () => {
+    await callHook(hook(purchase({ id: "s1", product_id: "first_recording" })));
+    const again = await callHook(hook(purchase({ id: "s2", product_id: "first_recording" })));
     expect(again.status).toBe(200);
     expect(await again.json()).toMatchObject({ status: "already_owned" });
-    expect(await balance("alice")).toBe(3);
+    expect(await balance("alice")).toBe(1);
   });
   it("grants once when the same store transaction arrives under different event ids (a restore)", async () => {
-    const a = await callHook(hook(purchase({ id: "r1", product_id: "starter", transaction_id: "tx-100" })));
-    const b = await callHook(hook(purchase({ id: "r2", type: "INITIAL_PURCHASE", product_id: "starter", transaction_id: "tx-100" })));
+    const a = await callHook(hook(purchase({ id: "r1", product_id: "first_recording", transaction_id: "tx-100" })));
+    const b = await callHook(hook(purchase({ id: "r2", type: "INITIAL_PURCHASE", product_id: "first_recording", transaction_id: "tx-100" })));
     expect(await a.json()).toMatchObject({ status: "granted" });
     expect(await b.json()).toMatchObject({ status: "duplicate" });
-    expect(await balance("alice")).toBe(3);
+    expect(await balance("alice")).toBe(1);
   });
-  it("still adds nothing for a starter with a new transaction: the per-account check is the second guard", async () => {
-    await callHook(hook(purchase({ id: "r1", product_id: "starter", transaction_id: "tx-1" })));
-    const again = await callHook(hook(purchase({ id: "r3", product_id: "starter", transaction_id: "tx-2" })));
+  it("still adds nothing for a first_recording with a new transaction: the per-account check is the second guard", async () => {
+    await callHook(hook(purchase({ id: "r1", product_id: "first_recording", transaction_id: "tx-1" })));
+    const again = await callHook(hook(purchase({ id: "r3", product_id: "first_recording", transaction_id: "tx-2" })));
     expect(await again.json()).toMatchObject({ status: "already_owned" });
-    expect(await balance("alice")).toBe(3);
+    expect(await balance("alice")).toBe(1);
   });
-  it("a sandbox Starter does not stop the real Starter from granting", async () => {
-    await callHook(hook(purchase({ id: "sb", product_id: "starter", transaction_id: "t-sb", environment: "SANDBOX" })));
-    const real = await callHook(hook(purchase({ id: "pr", product_id: "starter", transaction_id: "t-pr", environment: "PRODUCTION" })));
+  it("a sandbox first_recording does not stop the real first_recording from granting", async () => {
+    await callHook(hook(purchase({ id: "sb", product_id: "first_recording", transaction_id: "t-sb", environment: "SANDBOX" })));
+    const real = await callHook(hook(purchase({ id: "pr", product_id: "first_recording", transaction_id: "t-pr", environment: "PRODUCTION" })));
     expect(await real.json()).toMatchObject({ status: "granted" });
-    expect(await balance("alice")).toBe(6);
+    expect(await balance("alice")).toBe(2);
   });
   it("answers 200 and adds nothing once a sandbox account is at the cap, and logs it", async () => {
-    for (let i = 0; i < 10; i++) await callHook(hook(purchase({ id: `c${i}`, environment: "SANDBOX", transaction_id: `t${i}` })));
-    const res = await callHook(hook(purchase({ id: "c10", environment: "SANDBOX", transaction_id: "t10" })));
+    for (let i = 0; i < 20; i++) await callHook(hook(purchase({ id: `c${i}`, environment: "SANDBOX", transaction_id: `t${i}` })));
+    const res = await callHook(hook(purchase({ id: "c20", environment: "SANDBOX", transaction_id: "t20" })));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "sandbox_capped" });
     expect(await balance("alice")).toBe(100);
     await callHook(hook(purchase({ id: "real", environment: "PRODUCTION", transaction_id: "treal" })));
-    expect(await balance("alice")).toBe(110);
+    expect(await balance("alice")).toBe(105);
   });
   it("handles INITIAL_PURCHASE too", async () => {
     await callHook(hook(purchase({ type: "INITIAL_PURCHASE", id: "i1" })));
-    expect(await balance("alice")).toBe(10);
+    expect(await balance("alice")).toBe(5);
   });
   it("finds the account through an alias when app_user_id is anonymous", async () => {
     await callHook(hook(purchase({ id: "a1", app_user_id: "$RCAnonymousID:zzz", aliases: ["$RCAnonymousID:zzz", "bob"] })));
-    expect(await balance("bob")).toBe(10);
+    expect(await balance("bob")).toBe(5);
   });
   it("answers 503 for a purchase by an unknown user so RevenueCat retries, and logs it once per event id", async () => {
     const warn = vi.mocked(console.warn);
@@ -227,7 +227,7 @@ describe("POST /api/revenuecat/webhook", () => {
     // The user shows up later (the account exists now): the retry is granted.
     await pg.query(`insert into "user" (id, name, email, "emailVerified") values ('late', 'late', 'late@x.test', true)`);
     expect((await callHook(hook({ ...unknown, app_user_id: "late" }))).status).toBe(200);
-    expect(await balance("late")).toBe(10);
+    expect(await balance("late")).toBe(5);
   });
   it("answers 200 and grants nothing for an unknown product or another event type", async () => {
     expect(await (await callHook(hook(purchase({ id: "p1", product_id: "gold" })))).json()).toMatchObject({ status: "ignored" });
@@ -261,20 +261,22 @@ describe("GET /api/credits", () => {
       unlimited: false,
       paywallEnabled: true,
       signInRequired: true,
+      madeCount: 0,
+      hasPurchased: false,
       packs: [
-        { id: "starter", credits: 3 },
-        { id: "pack10", credits: 10 },
+        { id: "first_recording", credits: 1, price: "$2.99" },
+        { id: "pack5", credits: 5, price: "$9.99" },
       ],
     });
     expect((await (await get()).json()).balance).toBe(1); // not given twice
   });
-  it("hides starter once it was bought for real, but not after a sandbox test purchase", async () => {
-    await callHook(hook(purchase({ id: "sb1", product_id: "starter", environment: "SANDBOX" })));
-    expect((await (await get()).json()).packs.map((p: { id: string }) => p.id)).toEqual(["starter", "pack10"]);
-    await callHook(hook(purchase({ id: "s1", product_id: "starter", environment: "PRODUCTION" })));
+  it("hides first_recording once it was bought for real, but not after a sandbox test purchase", async () => {
+    await callHook(hook(purchase({ id: "sb1", product_id: "first_recording", environment: "SANDBOX" })));
+    expect((await (await get()).json()).packs.map((p: { id: string }) => p.id)).toEqual(["first_recording", "pack5"]);
+    await callHook(hook(purchase({ id: "s1", product_id: "first_recording", environment: "PRODUCTION" })));
     const body = await (await get()).json();
-    expect(body.balance).toBe(7);
-    expect(body.packs).toEqual([{ id: "pack10", credits: 10 }]);
+    expect(body.balance).toBe(3); // 1 free + 1 sandbox + 1 prod
+    expect(body.packs).toEqual([{ id: "pack5", credits: 5, price: "$9.99" }]);
   });
   it("says unlimited for a listed, verified email, and never from anything the client sends", async () => {
     vi.stubEnv("UNLIMITED_USER_EMAILS", "alice@x.test");
@@ -390,10 +392,10 @@ describe("POST /api/manifest with the paywall on", () => {
   });
   it("uses a purchased pack once the free credit is gone", async () => {
     await callManifest();
-    await callHook(hook(purchase({ id: "p1", product_id: "starter" })));
+    await callHook(hook(purchase({ id: "p1", product_id: "pack5" })));
     const ok = await callManifest();
     expect(ok.status).toBe(200);
-    expect(ok.headers.get("x-credits-left")).toBe("2");
+    expect(ok.headers.get("x-credits-left")).toBe("4");
   });
   it("answers 503 and does not record when accounts are off", async () => {
     accountsOn = false;
