@@ -118,9 +118,12 @@ export function DeepenPanel({
         variant: 0,
       }, { attemptId });
       const usedVoice = resolveVoice(r.voiceId);
+      // What was recorded, as the server says: a retry answered with the first try's recording (#616) keeps its
+      // own focus and duration even if the form was edited in between.
+      const usedFocus = r.focus || normFocus;
       const variation: Manifestation = {
         id: r.id ?? crypto.randomUUID(),
-        title: r.title || normFocus,
+        title: r.title || usedFocus,
         want: m.want,
         firstName: m.firstName,
         lines: r.lines,
@@ -130,8 +133,8 @@ export function DeepenPanel({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         parentId: m.id,
-        focus: normFocus,
-        durationMinutes: duration,
+        focus: usedFocus,
+        durationMinutes: r.durationMinutes ?? duration,
       };
       const audio = new Uint8Array(r.audio);
       pendingRef.current = { variation, audio, mime: r.mime };

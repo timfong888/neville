@@ -29,13 +29,35 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 /** What a spend, refund or tester row paid for. */
 export type Charge = { cost: number; route: string; action: string; attemptId?: string };
 
-/** How the original attempt ended, returned when a retry hits a completed spend. */
+/** How a spend ended: delivered, given back, or still running. */
 export type DuplicateStatus = "inflight" | "fulfilled" | "refunded";
 
+/** What a retried attempt id finds in the ledger: how the first try ended, the reply it stored, and the balance now. */
+export type AttemptOutcome = { status: DuplicateStatus; responseMeta: Record<string, unknown> | null; balance: number };
+
+/**
+ * The prior spend for (userId, attemptId), or null when the id is new. One read, no lock.
+ * A refund outranks a fulfil when both markers exist: a fulfil that raced the deadline's refund delivered nothing the
+ * account still paid for, and reconciliation never refunds twice, so the ledger is consistent read this way.
+ */
+export async function attemptOutcome(db: Db, userId: string, attemptId: string): Promise<AttemptOutcome | null> {
+  const { rows } = await db.query(
+    `select s.fulfilled_at, s.response_meta,
+            exists(select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text) as refunded,
+            (select coalesce(sum(delta), 0)::int from credit_ledger where user_id = $1) as balance
+       from credit_ledger s
+      where s.user_id = $1 and s.once_key = $2`,
+    [userId, `attempt:${attemptId}`],
+  );
+  const p = rows[0];
+  if (!p) return null;
+  const status: DuplicateStatus = p.refunded ? "refunded" : p.fulfilled_at ? "fulfilled" : "inflight";
+  return { status, responseMeta: (p.response_meta ?? null) as Record<string, unknown> | null, balance: Number(p.balance) };
+}
+
 /** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
- * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op.
- * On duplicate the response includes `duplicateStatus` ("inflight" / "fulfilled" / "refunded") and,
- * when the spend was fulfilled with stored audio, `responseMeta` with the pointer. */
+ * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op: `duplicate` is true and
+ * `duplicateStatus` / `responseMeta` say how the first try ended (see attemptOutcome). */
 export async function spendCredit(
   db: Db,
   userId: string,
@@ -54,21 +76,8 @@ export async function spendCredit(
   if (rows.length > 0) {
     return { ok: true, balance: await creditBalance(db, userId), spendId: String(rows[0].id) };
   }
-  if (onceKey) {
-    const { rows: prior } = await db.query(
-      `select s.id, s.fulfilled_at, s.response_meta,
-              exists(select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text) as refunded
-         from credit_ledger s
-        where s.user_id = $1 and s.once_key = $2 limit 1`,
-      [userId, onceKey],
-    );
-    if (prior.length) {
-      const p = prior[0];
-      const duplicateStatus: DuplicateStatus = p.fulfilled_at ? "fulfilled" : p.refunded ? "refunded" : "inflight";
-      const responseMeta = (p.response_meta ?? null) as Record<string, unknown> | null;
-      return { ok: false, balance: await creditBalance(db, userId), duplicate: true, duplicateStatus, responseMeta };
-    }
-  }
+  const prior = c.attemptId ? await attemptOutcome(db, userId, c.attemptId) : null;
+  if (prior) return { ok: false, balance: prior.balance, duplicate: true, duplicateStatus: prior.status, responseMeta: prior.responseMeta };
   return { ok: false, balance: await creditBalance(db, userId) };
 }
 
@@ -90,8 +99,7 @@ export async function logTesterSpend(db: Db, userId: string, c: Charge): Promise
 }
 
 /** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it.
- * Pass `responseMeta` to store a pointer (e.g. `{ audioKey, audioUrl, mime }`) so a retry can get
- * the stored result back instead of a 409 attempt_already_used. */
+ * `responseMeta`, when given, is kept on the row so a retry of the same attempt can be answered with it (attemptOutcome). */
 export async function markFulfilled(db: Db, spendId: string, responseMeta?: Record<string, unknown>): Promise<void> {
   // Never on a spend that was already refunded: that recording was not delivered, and stamping it would hide it from reconciliation.
   await db.query(

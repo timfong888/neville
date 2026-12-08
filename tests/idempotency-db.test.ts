@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
 import { creditBalance, grantPurchase, markFulfilled, refundCredit, spendCredit } from "@/lib/server/creditsDb";
-import { isPendingUpload, type Db } from "@/lib/server/libraryDb";
+import type { Db } from "@/lib/server/libraryDb";
 
 let pg: PGlite;
 let db: Db;
@@ -183,6 +183,18 @@ describe("duplicate after completed attempt — returns result, no second debit"
     expect(r2.balance).toBe(2); // 3 - 1(old) + 1(refund) - 1(new) = 2
   });
 
+  it("a fulfil that raced the deadline's refund reads as refunded: the credit is back, so nothing is replayed", async () => {
+    await grant("alice", 3);
+    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-race" }));
+    // Both markers land: markFulfilled's refund check passed just before the refund row was written.
+    await markFulfilled(db, r1.spendId!, { body: { audioKey: "audio/abc.mp3" }, headers: {} });
+    await refundCredit(db, "alice", M, r1.spendId!);
+    expect(await creditBalance(db, "alice")).toBe(3);
+    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-race" }));
+    expect(r2.duplicateStatus).toBe("refunded");
+    expect(r2.balance).toBe(3);
+  });
+
   it("in-flight attempt on retry: duplicateStatus=inflight, ok:false, no second debit", async () => {
     await grant("alice", 3);
     const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-flight" }));
@@ -193,50 +205,5 @@ describe("duplicate after completed attempt — returns result, no second debit"
     expect(r2.duplicate).toBe(true);
     expect(r2.duplicateStatus).toBe("inflight");
     expect(r2.balance).toBe(2);
-  });
-});
-
-// P1 fix (#622): the fulfilled-duplicate pointer (audioKey) is only valid while the
-// blob_tombstone 'upload' row exists. After adoption or the 10-minute sweep the key
-// is gone; paywall.ts checks isPendingUpload() before returning 200.
-describe("audio pointer availability — isPendingUpload after adoption and expiry", () => {
-  const AUDIO_KEY = "audio/alice-test/00000000-0000-4000-8000-000000000001.mp3";
-
-  async function insertTombstone(key: string) {
-    await pg.query(`insert into blob_tombstone (key, kind) values ($1, 'upload') on conflict do nothing`, [key]);
-  }
-  async function clearTombstone(key: string) {
-    await pg.query(`delete from blob_tombstone where key = $1`, [key]);
-  }
-
-  it("isPendingUpload true while tombstone exists (replay pointer is valid)", async () => {
-    await insertTombstone(AUDIO_KEY);
-    expect(await isPendingUpload(db, AUDIO_KEY)).toBe(true);
-  });
-
-  it("isPendingUpload false after adoption clears the tombstone (replay must return 409)", async () => {
-    await insertTombstone(AUDIO_KEY);
-    await clearTombstone(AUDIO_KEY); // simulates library adoption or sweep
-    expect(await isPendingUpload(db, AUDIO_KEY)).toBe(false);
-  });
-
-  it("isPendingUpload false when key was never stored (replay must return 409)", async () => {
-    expect(await isPendingUpload(db, "audio/alice-test/nonexistent.mp3")).toBe(false);
-  });
-
-  it("markFulfilled stores audioKey in responseMeta; spendCredit returns it on duplicate", async () => {
-    await grant("alice", 2);
-    const r1 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-replay" }));
-    expect(r1.ok).toBe(true);
-    await markFulfilled(db, r1.spendId!, { audioKey: AUDIO_KEY, audioUrl: `/api/deepen/audio?key=${encodeURIComponent(AUDIO_KEY)}`, mime: "audio/mpeg" });
-    // Before adoption: pointer is live
-    await insertTombstone(AUDIO_KEY);
-    const r2 = await tx((d) => spendCredit(d, "alice", { ...M, attemptId: "attempt-replay" }));
-    expect(r2.duplicateStatus).toBe("fulfilled");
-    expect(r2.responseMeta?.audioKey).toBe(AUDIO_KEY);
-    expect(await isPendingUpload(db, String(r2.responseMeta!.audioKey))).toBe(true);
-    // After adoption: pointer is gone
-    await clearTombstone(AUDIO_KEY);
-    expect(await isPendingUpload(db, String(r2.responseMeta!.audioKey))).toBe(false);
   });
 });

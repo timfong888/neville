@@ -233,6 +233,30 @@ describe("10-min duration hidden in native panel (issue #593)", () => {
   });
 });
 
+// ── #616: a replayed recording keeps its own focus and duration ──────────────
+
+describe("#616-native: a retry answered with the first try's recording keeps what was recorded", () => {
+  it("saves the focus and duration the server names, falling back to the form only when it names none", async () => {
+    apiDeepen.mockResolvedValueOnce({
+      id: "v-1", lines: ["You wake before the light."], voiceId: "v1", title: "Early light", audio: new ArrayBuffer(0), mime: "audio/mpeg",
+      focus: "I am a natural early riser", durationMinutes: 3,
+    });
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
+    act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
+    act(() => { findButtonByLabel(root, "5 min")?.props.onClick?.(); }); // the form was edited before the retry
+    await act(async () => {
+      findButtonByLabel(root, "Create")?.props.onClick?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const [variation] = vi.mocked(library.save).mock.calls[0];
+    expect(variation.focus).toBe("I am a natural early riser");
+    expect(variation.durationMinutes).toBe(3);
+    expect(variation.title).toBe("Early light");
+  });
+});
+
 // ── P2-native: attempt ID cleared after pending-save success ──────────────────
 
 describe("P2-native: attempt ID cleared after a pending-save success", () => {
