@@ -16,6 +16,7 @@ export function SettingsFooter({ version, buildNumber, sha, style, onLongPress }
     <Pressable
       onPress={() => Clipboard.setStringAsync(label)}
       onLongPress={onLongPress}
+      accessibilityRole="button"
       accessibilityLabel="App version — tap to copy"
     >
       <Text style={style}>{label}</Text>
