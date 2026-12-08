@@ -15,7 +15,8 @@ import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 import { space } from "../../src/theme";
 import { useTheme } from "../../src/appearanceContext";
-import { appVersion, SHOW_VOICE_MODEL } from "../../src/config";
+import { appVersion, gitSha, nativeBuildVersion, SHOW_VOICE_MODEL } from "../../src/config";
+import { SettingsFooter } from "../../src/ui/SettingsFooter";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
 const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
@@ -111,7 +112,13 @@ export default function SettingsScreen() {
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>
 
-      <Text onLongPress={() => setShowMusicDiag((v) => !v)} style={[type.muted, s.version]}>v{appVersion}</Text>
+      <SettingsFooter
+        version={appVersion}
+        buildNumber={nativeBuildVersion}
+        sha={gitSha}
+        style={[type.muted, s.version]}
+        onLongPress={() => setShowMusicDiag((v) => !v)}
+      />
       {showMusicDiag ? <MusicDiag /> : null}
 
       <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
