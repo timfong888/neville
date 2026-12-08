@@ -154,6 +154,13 @@ export function adultGate(wish: string, listenerFirstName?: string): AdultGateRe
   if (wishSexualisesMinor(wish)) {
     return { allowed: false, reason: "minor", guidance: GUIDANCE.minor };
   }
+  // Block early if the listener's own first name is a known public-figure seed.
+  // classifyScript checks the full output text, which always contains the listener's name,
+  // so a listener named "Adele" or "Cher" would always fail the output gate after generation.
+  // Catching this here avoids a charge-then-refund cycle with an unhelpful generic error.
+  if (listenerFirstName && PUBLIC_FIGURE.test(listenerFirstName)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
   // Real-person check: strip the listener's own first name before testing so they can
   // address themselves by name without triggering the gate. LIKENESS phrases are not
   // stripped — a photo reference is always a block regardless of whose name appears.

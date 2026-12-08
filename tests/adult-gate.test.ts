@@ -448,3 +448,31 @@ describe("adultGate — Unicode stripListenerName (P2)", () => {
     expect(r.allowed).toBe(true);
   });
 });
+
+// N277 P2 regression — listener whose own first name is a PUBLIC_FIGURE seed (Adele, Cher, Fabio)
+// previously caused a charge-then-refund cycle: input gate allowed them (name stripped), model ran,
+// output gate refused (name back in script). Now blocked early at input with real_person guidance.
+describe("adultGate — listener name is a public-figure seed (early block)", () => {
+  it("blocks listener named 'Adele' before generation", () => {
+    const r = adultGate("make me feel special tonight", "Adele");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks listener named 'Cher' before generation", () => {
+    const r = adultGate("I want to feel loved", "Cher");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks listener named 'Fabio' before generation", () => {
+    const r = adultGate("hold me close tonight", "Fabio");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("allows listener with an ordinary name that is not a seed", () => {
+    const r = adultGate("make me feel special tonight", "Sarah");
+    expect(r.allowed).toBe(true);
+  });
+});
