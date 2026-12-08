@@ -201,4 +201,78 @@ describe("classifyScript — refuses blocked output", () => {
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("minor");
   });
+
+  // P1(a) regression — plural family roles
+  it("refuses script containing plural family role 'sisters'", () => {
+    const r = classifyScript(["Your sisters enter the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'brothers'", () => {
+    const r = classifyScript(["Your brothers are waiting.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'daughters'", () => {
+    const r = classifyScript(["His daughters smile at you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'sons'", () => {
+    const r = classifyScript(["Her sons enter the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'nieces'", () => {
+    const r = classifyScript(["Your nieces arrive.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'nephews'", () => {
+    const r = classifyScript(["Your nephews are there.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'cousins'", () => {
+    const r = classifyScript(["Your cousins appear.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'stepdaughters'", () => {
+    const r = classifyScript(["Your stepdaughters are here.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  // P1(b) regression — Unicode-unaware \b in REAL_PERSON_OUT
+  it("refuses script containing accented full name Élodie Durand", () => {
+    const r = classifyScript(["Élodie Durand enters the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  // P1(d) regression — listener name exemption in output gate
+  it("passes script where only the listener's own name appears (listener name provided)", () => {
+    const r = classifyScript(["Tim Fong, you are strong.", "It is done."], "Tim Fong");
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("refuses same script when no listener name is provided", () => {
+    const r = classifyScript(["Tim Fong, you are strong.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  it("still refuses third-party name even when listener name is stripped", () => {
+    const r = classifyScript(["Tim Fong, Taylor Swift is here.", "It is done."], "Tim Fong");
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
 });

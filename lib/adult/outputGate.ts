@@ -17,13 +17,15 @@ export type OutputVerdict =
 
 // Two consecutive title-cased Unicode words (3+ chars each) in model output strongly suggests
 // a real named person was introduced. The `u` flag enables \p{Lu}/\p{Ll} for accented chars.
+// Unicode lookarounds replace \b so accented-initial names like "Élodie Durand" are caught.
 const REAL_PERSON_OUT =
-  /\b\p{Lu}\p{Ll}{2,}\s+\p{Lu}\p{Ll}{2,}\b/u;
+  /(?<![\p{L}\p{M}])\p{Lu}\p{Ll}{2,}\s+\p{Lu}\p{Ll}{2,}(?![\p{L}\p{M}])/u;
 
 // Family or relative role words must never appear in adult-tier output; the content is sexual
 // by nature so any family reference is a hard block (no sexual-context co-signal required here).
+// Plural forms (sisters, brothers, daughters, sons, etc.) are covered by the s? quantifier.
 const FAMILY_ROLE_OUT =
-  /\b(?:mom|mother|dad|father|sister|brother|daughter|son|niece|nephew|cousin|aunt|uncle|grandm(?:a|other)|grandf(?:a|ather)|granddad|grandpa|grandma|stepmom|stepdad|stepdaughter|stepson|stepsister|stepbrother|stepmother|stepfather|in[\s-]?law|relative)\b/i;
+  /\b(?:moms?|mothers?|dads?|fathers?|sisters?|brothers?|daughters?|sons?|nieces?|nephews?|cousins?|aunts?|uncles?|grandm(?:a|other)s?|grandf(?:a|ather)s?|granddads?|grandpas?|grandmas?|stepmoms?|stepdads?|stepdaughters?|stepsons?|stepsisters?|stepbrothers?|stepmothers?|stepfathers?|in[\s-]?laws?|relatives?)\b/i;
 
 const MINOR_OUT =
   /\b(?:child(?:ren)?|minor\b|underage|teen(?:age(?:r|d)?)?|youth|young (?:girl|boy) |schoolgirl|schoolboy|girl(?:ish)?\b|boy(?:ish)?\b|kid(?:s)?\b|(?:[1-9]|1[0-7])[- ]?year[s ]?[- ]?old|loli\w*)\b/i;
@@ -34,11 +36,28 @@ const VIOLENCE_OUT =
 const NON_CONSENT_OUT =
   /\b(?:forc(?:e|ed|ing)(?:\s+(?:her|him|them|into)|\s+by\b)?|coerce(?:d|s)?|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent\b|consensual)|rape(?:d|s)?|molest(?:ed|ing)?)\b/i;
 
-/** Classify a finished script. Any match → refuse. Never logs content. */
-export function classifyScript(lines: string[]): OutputVerdict {
+/**
+ * Removes whole-word case-insensitive occurrences of `name` from `text`.
+ * Uses Unicode lookarounds so accented names are stripped correctly.
+ */
+function stripListenerName(text: string, name: string): string {
+  if (!name) return text;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, "giu"), "");
+}
+
+/**
+ * Classify a finished script. Any match → refuse. Never logs content.
+ *
+ * `listenerName` — the signed-in profile's name. When provided, it is stripped
+ * from the text before the real-person check so the model addressing the listener
+ * by their own name ("Tim Fong, you feel strong") does not cause a refusal.
+ */
+export function classifyScript(lines: string[], listenerName?: string): OutputVerdict {
   const text = lines.join(" ");
   if (MINOR_OUT.test(text)) return { verdict: "refuse", category: "minor" };
-  if (REAL_PERSON_OUT.test(text)) return { verdict: "refuse", category: "real_person" };
+  const textForPersonCheck = listenerName ? stripListenerName(text, listenerName) : text;
+  if (REAL_PERSON_OUT.test(textForPersonCheck)) return { verdict: "refuse", category: "real_person" };
   if (FAMILY_ROLE_OUT.test(text)) return { verdict: "refuse", category: "family_role" };
   if (VIOLENCE_OUT.test(text)) return { verdict: "refuse", category: "violence" };
   if (NON_CONSENT_OUT.test(text)) return { verdict: "refuse", category: "non_consent" };

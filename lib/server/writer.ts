@@ -394,7 +394,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.
-        const verdict = classifyScript(lines);
+        const verdict = classifyScript(lines, opts.name);
         if (verdict.verdict === "refuse") {
           const msGate = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));

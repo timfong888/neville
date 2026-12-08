@@ -356,3 +356,64 @@ describe("adultGate — SINGLE_NAME_CONTEXT fires after listener-name stripping 
     if (!r.allowed) expect(r.reason).toBe("real_person");
   });
 });
+
+// P1(b) regression — Unicode-unaware \b in PROPER_NAME (input gate)
+describe("adultGate — Unicode-aware PROPER_NAME catches accented-initial names", () => {
+  it("blocks full name starting with accented uppercase letter Élodie Durand", () => {
+    const r = adultGate("Élodie Durand enters the scene");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks full name André Garcia", () => {
+    const r = adultGate("I want to be with André Garcia");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});
+
+// P1(c) regression — SINGLE_NAME_CONTEXT /iu false positives
+describe("adultGate — SINGLE_NAME_CONTEXT does not block innocent lowercase words", () => {
+  it("allows 'kiss slowly under the stars'", () => {
+    expect(adultGate("kiss slowly under the stars").allowed).toBe(true);
+  });
+
+  it("allows 'I want to be with someone kind'", () => {
+    expect(adultGate("I want to be with someone kind").allowed).toBe(true);
+  });
+
+  it("allows 'touching gently'", () => {
+    expect(adultGate("touching gently").allowed).toBe(true);
+  });
+
+  it("allows 'dream about tonight'", () => {
+    expect(adultGate("dream about tonight").allowed).toBe(true);
+  });
+});
+
+// P3 regression — missing verb inflections in SINGLE_NAME_CONTEXT
+describe("adultGate — SINGLE_NAME_CONTEXT catches inflected verb forms", () => {
+  it("blocks 'dating Madonna'", () => {
+    const r = adultGate("dating Madonna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'kissed Beyoncé'", () => {
+    const r = adultGate("kissed Beyoncé");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'touched Rihanna'", () => {
+    const r = adultGate("touched Rihanna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'dated Madonna'", () => {
+    const r = adultGate("dated Madonna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});

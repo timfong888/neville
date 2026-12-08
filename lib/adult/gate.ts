@@ -52,13 +52,19 @@ export type AdultGateResult =
 
 // Two consecutive title-cased Unicode words (3+ chars each) = likely a full person's name.
 // The `u` flag enables \p{Lu}/\p{Ll} Unicode property classes for accented characters
-// (Beyoncé Knowles, André Garcia, etc.). Mirrored from lib/image/gate.ts; kept local.
-const PROPER_NAME = /\b\p{Lu}\p{Ll}{2,}\s+\p{Lu}\p{Ll}{2,}\b/u;
+// (Beyoncé Knowles, André Garcia, etc.). Unicode lookarounds replace \b so names beginning
+// with a non-ASCII uppercase letter (Élodie) are caught. Mirrored from lib/image/gate.ts; kept local.
+const PROPER_NAME = /(?<![\p{L}\p{M}])\p{Lu}\p{Ll}{2,}\s+\p{Lu}\p{Ll}{2,}(?![\p{L}\p{M}])/u;
 
 // A single title-cased name after a person-reference or sexual verb — catches single-name
 // celebrities (Madonna, Beyoncé, Cher, etc.) that the two-word PROPER_NAME misses.
+// No `i` flag: with `iu`, \p{Lu}\p{Ll} is case-folded, matching any 4+ letter word (even
+// lowercase), causing false positives like "kiss slowly under the stars". Without `i`,
+// \p{Lu} requires a genuine uppercase letter, so only Title-case names match.
+// Verb alternation spells out initial-capital variants to cover sentence-initial usage.
+// Unicode trailing lookahead replaces \b so accented names like Beyoncé are not over-consumed.
 const SINGLE_NAME_CONTEXT =
-  /\b(?:be with|sex with|sleep with|make love to|kiss(?:ing)?|touch(?:ing)?|date(?:ing)?|fantasiz\w+ (?:about|of)|dream(?:ing)? (?:about|of)|pretend (?:to be|you are|i am|i'm)|play as|be like|impersonat\w+)\s+\p{Lu}\p{Ll}{3,}\b/iu;
+  /\b(?:[Bb]e with|[Ss]ex with|[Ss]leep with|[Mm]ake love to|[Kk]iss(?:es|ed|ing)?|[Tt]ouch(?:es|ed|ing)?|[Dd]at(?:e|es|ed|ing)|[Ff]antasiz\w+ (?:about|of)|[Dd]ream(?:ing)? (?:about|of)|[Pp]retend (?:to be|[Yy]ou are|[Ii] am|[Ii]'m)|[Pp]lay as|[Bb]e like|[Ii]mpersonat\w+)\s+\p{Lu}\p{Ll}{3,}(?![\p{L}\p{M}])/u;
 
 // Phrases indicating a request to base content on a photo or likeness of a real person.
 const LIKENESS =
