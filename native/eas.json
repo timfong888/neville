@@ -8,14 +8,13 @@
       },
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
-        "EXPO_PUBLIC_PAYWALL": "0",
-        "EXPO_PUBLIC_GIT_SHA": ""
+        "EXPO_PUBLIC_PAYWALL": "0"
       }
     },
     "production": {
       "distribution": "store",
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_MUSIC": "1", "EXPO_PUBLIC_PAYWALL": "1", "EXPO_PUBLIC_GIT_SHA": "" }
+      "env": { "EXPO_PUBLIC_MUSIC": "1", "EXPO_PUBLIC_PAYWALL": "1" }
     },
     "testing": {
       "distribution": "internal",
@@ -23,8 +22,7 @@
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
         "EXPO_PUBLIC_SHOW_VOICE_MODEL": "1",
-        "EXPO_PUBLIC_PAYWALL": "1",
-        "EXPO_PUBLIC_GIT_SHA": ""
+        "EXPO_PUBLIC_PAYWALL": "1"
       }
     },
     "development": {
@@ -32,8 +30,7 @@
       "developmentClient": true,
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
-        "EXPO_PUBLIC_PAYWALL": "1",
-        "EXPO_PUBLIC_GIT_SHA": ""
+        "EXPO_PUBLIC_PAYWALL": "1"
       }
     }
   },
