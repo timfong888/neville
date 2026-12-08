@@ -4,6 +4,11 @@
 // Regression rule: isLibraryPlayAllowed() must return true for every possible
 // credit state. If this test fails, someone added a credit check to the play path.
 //
+// Production coverage: play() in [id].tsx calls isLibraryPlayAllowed(credits) as
+// its first guard (N645 regression guard comment). Changing that function to gate
+// on credits would both disable the Play button AND cause play() to return early —
+// and this test would catch it.
+//
 // Without the invariant function: this file cannot import isLibraryPlayAllowed.
 import { describe, it, expect } from "vitest";
 import { isLibraryPlayAllowed } from "@/lib/paywall";

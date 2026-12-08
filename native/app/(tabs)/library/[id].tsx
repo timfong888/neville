@@ -210,6 +210,7 @@ export default function LibraryDetail() {
   const pickTarget = (t: number) => { setSessionTarget(t); void sessionStore.writeTarget(t); };
 
   const play = () => {
+    if (!isLibraryPlayAllowed(credits)) return; // N645 regression guard — never true; test N645 fails if this ever blocks
     const v = voice.current;
     if (!v) return;
     const item = m;
