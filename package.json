@@ -17,7 +17,9 @@
     "eval:scripts": "NODE_USE_ENV_PROXY=1 vitest run --config evals/vitest.config.ts",
     "eval:compare": "NODE_USE_ENV_PROXY=1 vitest run --config evals/vitest.config.ts evals/scripts-compare.eval.ts",
     "eval:audio": "NODE_USE_ENV_PROXY=1 vitest run --config evals/vitest.config.ts evals/audio-length.eval.ts",
-    "eval:titles": "NODE_USE_ENV_PROXY=1 vitest run --config evals/vitest.config.ts evals/titles.eval.ts"
+    "eval:titles": "NODE_USE_ENV_PROXY=1 vitest run --config evals/vitest.config.ts evals/titles.eval.ts",
+    "e2e:build": "npm ci --prefix native && EXPO_PUBLIC_PAYWALL=1 npx expo export --platform web --working-directory native",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "dependencies": {
     "@better-auth/expo": "^1.7.29",
