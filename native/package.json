@@ -10,7 +10,7 @@
     "export:web": "expo export --platform web",
     "test": "jest",
     "rc:sync": "NODE_USE_ENV_PROXY=1 node ../scripts/rc-sync.mjs",
-    "eas-build-pre-install": "node scripts/check-rc-keys.mjs"
+    "eas-build-pre-install": "node scripts/check-rc-keys.mjs && node scripts/write-git-sha.mjs"
   },
   "dependencies": {
     "@better-auth/expo": "^1.7.27",
