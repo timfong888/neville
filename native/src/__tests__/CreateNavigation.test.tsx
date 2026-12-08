@@ -1,11 +1,12 @@
 import React from "react";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { cleanup, fireEvent, render } from "@testing-library/react-native";
 import Wish from "../../app/(tabs)/create/index";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockCreate = jest.fn();
 const mockUseCreate = jest.fn();
+const mockUseFocusEffect = jest.fn();
 
 const DEFAULT_CREATE_STATE = {
   want: "I am calm", used: 0, making: false, gate: false, made: null as null,
@@ -18,7 +19,7 @@ jest.mock("expo-router", () => {
   const { Text: MockText } = require("react-native");
   return {
     Link: ({ children }: { children: React.ReactNode }) => mockReact.createElement(MockText, null, children),
-    useFocusEffect: jest.fn(),
+    useFocusEffect: (...args: unknown[]) => mockUseFocusEffect(...args),
     useRouter: () => ({ push: mockPush, back: mockBack }),
   };
 });
@@ -32,7 +33,7 @@ jest.mock("@/lib/createGate", () => ({
   nameHintInfo: () => ({ hint: "", nameLabel: "" }),
   showResetDemo: () => false,
 }));
-jest.mock("../accountStore", () => ({ refreshAccount: jest.fn(), useAccountView: () => ({ account: {}, checked: true }) }));
+jest.mock("../accountStore", () => ({ refreshAccount: jest.fn(() => Promise.resolve()), useAccountView: () => ({ account: {}, checked: true }) }));
 jest.mock("../create/session", () => ({
   clearPaywallError: jest.fn(),
   create: (...args: unknown[]) => mockCreate(...args),
@@ -43,7 +44,7 @@ jest.mock("../profileNameStore", () => ({ loadProfileName: jest.fn(), useFirstNa
 jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
 jest.mock("../config", () => ({ PAYWALL_ENABLED: true }));
 jest.mock("@/lib/paywall", () => ({ needsRecordingFirst: () => false, shouldShowPaywall: () => false }));
-jest.mock("../creditsStore", () => ({ fetchCredits: jest.fn(), refreshCredits: jest.fn(), settleCreditsAfterPurchase: jest.fn(), useCredits: () => ({ paywallEnabled: true, balance: 1, unlimited: false }) }));
+jest.mock("../creditsStore", () => ({ fetchCredits: jest.fn(() => Promise.resolve()), refreshCredits: jest.fn(), settleCreditsAfterPurchase: jest.fn(), useCredits: () => ({ paywallEnabled: true, balance: 1, unlimited: false }) }));
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
@@ -65,10 +66,14 @@ jest.mock("../ui/Screen", () => {
   return { Screen: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => mockReact.createElement(MockView, null, children, footer) };
 });
 
+afterEach(() => cleanup());
+
 beforeEach(() => {
   mockPush.mockReset();
   mockBack.mockReset();
   mockCreate.mockReset();
+  mockUseFocusEffect.mockReset();
+  mockUseCreate.mockReset();
   mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE });
 });
 
@@ -82,7 +87,7 @@ it("navigates to Creating immediately while the generate request is pending", as
   });
 
   const { getByText } = await render(<Wish />);
-  fireEvent.press(getByText("Create"));
+  await fireEvent.press(getByText("Create"));
 
   // Push happens synchronously with the press — before resolveGenerate() is called below.
   expect(mockCreate).toHaveBeenCalledTimes(1);
@@ -96,28 +101,26 @@ it("navigates back to the wish form when generation is gate-blocked", async () =
   mockCreate.mockReturnValue(true);
 
   const { getByText, rerender } = await render(<Wish />);
-  fireEvent.press(getByText("Create"));
+  await fireEvent.press(getByText("Create"));
 
   // Eager navigation happened
   expect(mockPush).toHaveBeenCalledWith("/create/script");
   expect(mockBack).not.toHaveBeenCalled();
 
   // Simulate a gate-blocked result arriving from the server
-  await act(async () => {
-    mockUseCreate.mockReturnValue({
-      ...DEFAULT_CREATE_STATE,
-      making: false,
-      made: {
-        gateBlock: true as const,
-        note: "This content is not allowed.",
-        title: "Neville",
-        lines: [],
-        recording: null,
-        attemptId: "test-attempt",
-      },
-    });
-    rerender(<Wish />);
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    making: false,
+    made: {
+      gateBlock: true as const,
+      note: "This content is not allowed.",
+      title: "Neville",
+      lines: [],
+      recording: null,
+      attemptId: "test-attempt",
+    },
   });
+  await rerender(<Wish />);
 
   // Component must navigate back so the inline error shows on the Wish form
   expect(mockBack).toHaveBeenCalledTimes(1);
@@ -138,6 +141,74 @@ it("does not navigate back for a gate block on a fresh render without a prior go
       recording: null,
       attemptId: "old-attempt",
     },
+  });
+
+  await render(<Wish />);
+
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("does not navigate back when gate block arrives after user manually returned to Wish from Script", async () => {
+  // P1 regression: if the user pressed Back from Script while a request was in flight,
+  // navigatingRef must be cleared by useFocusEffect so a later gate-block result
+  // does not call router.back() a second time (which would pop them out of Create).
+  mockCreate.mockReturnValue(true);
+  const { getByText, rerender } = await render(<Wish />);
+
+  // go() pushes Script and sets navigatingRef
+  await fireEvent.press(getByText("Create"));
+  expect(mockPush).toHaveBeenCalledWith("/create/script");
+
+  // User manually presses Back from Script → Wish regains focus → useFocusEffect callback.
+  // Retrieve the callback that was passed to useFocusEffect and invoke it synchronously.
+  const focusCb = mockUseFocusEffect.mock.calls[mockUseFocusEffect.mock.calls.length - 1]?.[0] as (() => void) | undefined;
+  focusCb?.();
+
+  // Gate-block result arrives after the user is already back on Wish
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    made: {
+      gateBlock: true as const,
+      note: "Not allowed.",
+      title: "Neville",
+      lines: [],
+      recording: null,
+      attemptId: "test-attempt",
+    },
+  });
+  await rerender(<Wish />);
+
+  // navigatingRef was cleared by focus — back() must not fire
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("navigates back when a paywall error arrives while still on Script", async () => {
+  // P2: a 402/sign_in/timeout result sets c.paywallError with c.made still null.
+  // Wish must call router.back() to return the user before Script's fallback redirect fires.
+  mockCreate.mockReturnValue(true);
+  const { getByText, rerender } = await render(<Wish />);
+
+  await fireEvent.press(getByText("Create"));
+  expect(mockPush).toHaveBeenCalledWith("/create/script");
+  expect(mockBack).not.toHaveBeenCalled();
+
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    paywallError: { type: "no_credits" as const },
+  });
+  await rerender(<Wish />);
+
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("does not navigate back for a paywall error present on mount without a prior go()", async () => {
+  // Stale paywall error from a previous session must not trigger router.back().
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    paywallError: { type: "timeout" as const, creditReturned: false },
   });
 
   await render(<Wish />);

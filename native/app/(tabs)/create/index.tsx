@@ -40,16 +40,18 @@ export default function Wish() {
   const [creditsError, setCreditsError] = useState(false);
   const [preflightPaywall, setPreflightPaywall] = useState(false);
   // Tracks whether go() has eagerly navigated to Script and a result is still expected.
-  // Set to true in go() when we push; reset when a gate block navigates us back.
+  // Set to true in go() when we push; reset when a gate block or paywall error navigates
+  // us back, or when the user manually returns to Wish (via useFocusEffect below).
   const navigatingRef = useRef(false);
-  // Gate blocks must show their inline error on this screen, not on Script.
-  // If we eagerly navigated, pop back so the user sees the reason here.
+  // Gate blocks and paywall errors (402/sign_in/timeout) must show their inline UI on
+  // this screen, not on Script. If we eagerly navigated, pop back so the user sees the
+  // reason here before Script's fallback redirect can fire.
   useEffect(() => {
-    if (PAYWALL_ENABLED && c.made?.gateBlock && navigatingRef.current) {
+    if (PAYWALL_ENABLED && navigatingRef.current && (c.made?.gateBlock || c.paywallError)) {
       navigatingRef.current = false;
       router.back();
     }
-  }, [c.made, router]);
+  }, [c.made, c.paywallError, router]);
   // When a 402 arrives before refreshCredits() completes, credits is still null and the
   // PaywallSheet condition is false — the screen appears silent. Kick off a fresh fetch
   // so credits loads and the sheet (or a meaningful message) can render.
@@ -60,8 +62,11 @@ export default function Wish() {
     }
   }, [c.paywallError, credits]);
   // Each visit: the draft, the count, the voice, and who is signed in may have changed.
+  // Also clears navigatingRef so a gate-block or paywall result that arrives after the user
+  // has manually backed out of Script does not call router.back() a second time.
   useFocusEffect(
     useCallback(() => {
+      navigatingRef.current = false;
       void load();
       void loadProfileName();
       refreshAccount().catch(() => undefined);
