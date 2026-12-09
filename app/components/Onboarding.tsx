@@ -17,16 +17,19 @@ function storage(): Storage | null {
  * Start both close it and are remembered. Afterwards a small "How it works"
  * button reopens it.
  */
-export default function Onboarding({ label = "How it works" }: { label?: string } = {}) {
+export default function Onboarding({
+  label = "How it works",
+  manual = false,
+}: { label?: string; manual?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
   const dialog = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setOpen(shouldShow(storage()));
+    if (!manual) setOpen(shouldShow(storage()));
     setReady(true);
-  }, []);
+  }, [manual]);
 
   const close = useCallback((how: "done" | "skipped") => {
     markSeen(storage(), how);

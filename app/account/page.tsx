@@ -197,7 +197,7 @@ export default function AccountPage() {
       )}
 
       <h2>How Neville works</h2>
-      <Onboarding label="Onboarding" />
+      <Onboarding label="Onboarding" manual />
 
       <h2>{signedIn ? "Delete my account" : "On this device"}</h2>
       {signedIn ? (
