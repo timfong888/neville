@@ -21,7 +21,7 @@ export class AccountStore implements LibraryStore {
     return parseLibrary(await res.json());
   }
 
-  private async put(m: Manifestation, audio: Blob | StoredAudio | null | undefined): Promise<void> {
+  private async put(m: Manifestation, audio: Blob | StoredAudio | null | undefined, deferChanged = false): Promise<void> {
     const form = new FormData();
     form.set("meta", JSON.stringify(m));
     // A recording the server already holds is adopted by key; its bytes never travel again.
@@ -29,7 +29,7 @@ export class AccountStore implements LibraryStore {
     else if (audio) form.set("audio", audio, "audio");
     if (audio === null) form.set("removeAudio", "1");
     await ok(await fetch(`/api/library/manifestations/${m.id}`, { method: "PUT", body: form }));
-    changed();
+    if (!deferChanged) changed();
   }
 
   saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null) {
@@ -37,16 +37,18 @@ export class AccountStore implements LibraryStore {
   }
 
   async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void> {
-    await this.put(m, audio);
-    // A null audio means the script was edited (audio removed). Notify the server so it can
-    // increment the edit counter. editCount is the new target value (N445).
-    if (audio === null) {
+    // For script edits (audio === null) defer changed() until after the edit POST so a concurrent
+    // reload can't return a stale editCount and cause the next edit to reuse the same event id.
+    const isScriptEdit = audio === null;
+    await this.put(m, audio, isScriptEdit);
+    if (isScriptEdit) {
       const n = m.editCount ?? 0;
       await fetch(`/api/library/manifestations/${m.id}/edit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
       }).catch(() => undefined);
+      changed();
     }
   }
 

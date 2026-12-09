@@ -264,8 +264,9 @@ export default function LibraryDetail() {
         editSaved(id);
         setMsg("");
         if (signedIn) {
-          void api.library.putManifestation(next, undefined)
-            .then(() => api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`))
+          // Only count edits for items already on the server. Device-only items return 404
+          // (swallowed), keeping "Saved on this device only" items out of the server library.
+          void api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`)
             .catch(() => undefined);
         }
       } else { setMsg("Saved."); }

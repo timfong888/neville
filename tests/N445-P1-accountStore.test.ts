@@ -61,4 +61,25 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     const body = JSON.parse(editInit!.body as string);
     expect(body.editEventId).toBe(`edit:${ID}:3`);
   });
+
+  it("N445-P2: changed() fires after the edit POST, not between PUT and edit POST", async () => {
+    // If changed() fires before the edit POST, a concurrent reload can read the old editCount
+    // and the next edit reuses the already-applied event id — the increment is dropped.
+    const sequence: string[] = [];
+    vi.stubGlobal("window", {
+      dispatchEvent: vi.fn(() => { sequence.push("changed"); }),
+    });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
+      sequence.push(String(url).endsWith("/edit") ? "editPost" : "put");
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
+
+    const store = new AccountStore();
+    await store.updateManifestation(makeM(1), null);
+
+    const editIdx = sequence.indexOf("editPost");
+    const changedIdx = sequence.indexOf("changed");
+    expect(editIdx).toBeGreaterThanOrEqual(0);
+    expect(changedIdx).toBeGreaterThan(editIdx);
+  });
 });

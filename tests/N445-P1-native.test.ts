@@ -1,6 +1,6 @@
-// N445-P1 native: notifyScriptEdit returns null for a device-only recording that has no server row.
-// The fix in native/app/(tabs)/library/[id].tsx calls putManifestation first (upsert) so the row
-// exists before the edit counter is incremented.
+// N445-P1 native: device-only recordings are not silently uploaded to the server.
+// Native calls notifyScriptEdit directly (no putManifestation). Items already on the
+// server get counted; device-only items receive a 404 (swallowed in the client).
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -40,23 +40,21 @@ beforeAll(async () => {
 });
 
 describe("N445-P1 native: device-only recording edit count", () => {
-  it("N445-P1-native: notifyScriptEdit returns null when no row exists — the unfix path", async () => {
-    // Before the fix, native called notifyScriptEdit without first calling putManifestation.
-    // The row does not exist → returns null → the route would have returned 404 (swallowed).
+  it("N445-P1-native: notifyScriptEdit returns null for a device-only item — no row on server", async () => {
+    // Native calls notifyScriptEdit directly (no putManifestation). No row exists, returns null.
+    // The client swallows the 404; the device-only item is never uploaded to the server.
     const result = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
     expect(result).toBeNull();
   });
 
-  it("N445-P1-native: putManifestation then notifyScriptEdit records the edit — the fix path", async () => {
-    // The fix: native now calls putManifestation (upsert) before notifyScriptEdit.
-    // The row is created, then the edit counter is incremented successfully.
+  it("N445-P1-native: an item already on the server gets its edit counted", async () => {
+    // If the item was previously synced (e.g. via web), edits reach the server count normally.
     await putManifestation(db, profile, m(), undefined);
     const result = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
     expect(result).toBe(1);
   });
 
-  it("N445-P1-native: a second edit on the same recording also reaches the server", async () => {
-    // Row already exists from the previous test; second edit increments to 2.
+  it("N445-P1-native: a second edit on a server-synced item increments correctly", async () => {
     const result = await notifyScriptEdit(db, profile, ID, `edit:${ID}:2`);
     expect(result).toBe(2);
   });
