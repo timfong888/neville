@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
@@ -210,6 +210,7 @@ export default function LibraryDetail() {
   const pickTarget = (t: number) => { setSessionTarget(t); void sessionStore.writeTarget(t); };
 
   const play = () => {
+    if (!isLibraryPlayAllowed(credits)) return; // N645 regression guard — never true; test N645 fails if this ever blocks
     const v = voice.current;
     if (!v) return;
     const item = m;
@@ -348,7 +349,7 @@ export default function LibraryDetail() {
           </View>
         ) : (
           <View style={s.transport}>
-            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current} onPress={play} /></View>
+            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
           </View>
         )
       ) : null}
