@@ -12,7 +12,9 @@
       "expo-router",
       "expo-audio",
       "expo-secure-store",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      "@bacons/apple-targets",
+      "watch-connectivity"
     ],
     "ios": {
       "supportsTablet": true,

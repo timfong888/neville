@@ -13,6 +13,8 @@
     "eas-build-pre-install": "node scripts/check-rc-keys.mjs && node scripts/write-git-sha.mjs"
   },
   "dependencies": {
+    "@bacons/apple-targets": "^5.0.0",
+    "watch-connectivity": "file:./modules/watch-connectivity",
     "@better-auth/expo": "^1.7.27",
     "@expo-google-fonts/cormorant-garamond": "^0.4.1",
     "@expo-google-fonts/inter": "^0.4.2",
