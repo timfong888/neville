@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { STEPS, markSeen, shouldShow } from "@/lib/onboarding";
+import { STEPS, markSeen, markSeenForAccount, shouldShow, shouldShowForAccount } from "@/lib/onboarding";
 
 function storage(): Storage | null {
   try {
@@ -20,22 +20,34 @@ function storage(): Storage | null {
 export default function Onboarding({
   label = "How it works",
   manual = false,
-}: { label?: string; manual?: boolean } = {}) {
+  userId,
+}: { label?: string; manual?: boolean; userId?: string } = {}) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
   const dialog = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!manual) setOpen(shouldShow(storage()));
     setReady(true);
-  }, [manual]);
+    if (manual) return;
+    if (userId !== undefined) {
+      // Account mode: auto-open when userId is non-empty (signed-in), including
+      // after a redirect-based sign-in that reloads the page.
+      if (userId) setOpen(shouldShowForAccount(userId, storage()));
+    } else {
+      setOpen(shouldShow(storage()));
+    }
+  }, [manual, userId]);
 
   const close = useCallback((how: "done" | "skipped") => {
-    markSeen(storage(), how);
+    if (userId) {
+      markSeenForAccount(userId, storage(), how);
+    } else {
+      markSeen(storage(), how);
+    }
     setOpen(false);
     setI(0);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!open) return;

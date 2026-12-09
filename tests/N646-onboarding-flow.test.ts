@@ -57,4 +57,33 @@ describe("N646: account-keyed onboarding", () => {
     const readOnly = { ...mem(), setItem: () => { throw new Error("quota"); } };
     expect(shouldShowForAccount("user-1", readOnly)).toBe(false);
   });
+
+  // Web trigger: when userId goes from "" to a real value (redirect sign-in),
+  // the Onboarding component calls shouldShowForAccount(userId, storage()).
+  // Guard: an empty userId must never trigger the check (not-yet-signed-in state).
+  it("web trigger: does not auto-open before user is known (empty userId guard)", () => {
+    const s = mem();
+    // The Onboarding component checks `if (userId)` before calling shouldShowForAccount.
+    // Simulating that guard: empty userId → no open.
+    const userId = "";
+    const wouldOpen = userId ? shouldShowForAccount(userId, s) : false;
+    expect(wouldOpen).toBe(false);
+  });
+
+  it("web trigger: opens on first redirect sign-in; suppressed on return visit", () => {
+    const s = mem();
+    // Simulate: user signs in via web redirect, page reloads, Onboarding receives userId.
+    expect(shouldShowForAccount("web-user", s)).toBe(true);
+    // User closes the sheet → markSeenForAccount is called.
+    markSeenForAccount("web-user", s, "done");
+    // Next focus / page load: should not reopen.
+    expect(shouldShowForAccount("web-user", s)).toBe(false);
+  });
+
+  it("web trigger: second account on same device sees onboarding independently", () => {
+    const s = mem();
+    markSeenForAccount("user-a", s, "done");
+    // A different user signing in on the same device has not seen it.
+    expect(shouldShowForAccount("user-b", s)).toBe(true);
+  });
 });

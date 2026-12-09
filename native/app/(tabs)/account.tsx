@@ -63,7 +63,15 @@ export default function Profile() {
   useFocusEffect(
     useCallback(() => {
       void loadProfileName().then(() => { loaded.current = true; });
-      void refresh();
+      // On Expo-web, sign-in is a page redirect so the sign-in handler's
+      // post-await code never runs. Re-check first-sign-in here after every
+      // focus — checkFirstSignIn is idempotent (returns false once seen is set).
+      void refresh().then(() => {
+        if (WEB) {
+          const uid = currentView().account?.user?.id;
+          if (uid) void checkFirstSignIn(uid).then((first) => { if (first) openOnboarding(); });
+        }
+      });
       if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
       if (!WEB) AppleAuthentication.isAvailableAsync().then(setSheet).catch(() => setSheet(false));
     }, [refresh]),
