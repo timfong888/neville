@@ -90,12 +90,10 @@ describe("N445-4 Edit-count chart data", () => {
 });
 
 describe("N445 reject bad event ids", () => {
-  it("rejects an event id for a different recording", async () => {
-    // Event id whose embedded UUID doesn't match the target id
-    const other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    const count = await notifyScriptEdit(db, profile, ID, `edit:${other}:1`);
-    // Returns current count without changing anything (no match, falls through to SELECT)
-    expect(typeof count).toBe("number");
+  it("N445-P1-2: rejects an event id whose embedded UUID does not match the target recording", async () => {
+    // Event id embeds ID2 but targets ID — must be rejected
+    const count = await notifyScriptEdit(db, profile, ID, `edit:${ID2}:1`);
+    expect(count).toBeNull();
   });
 
   it("returns null for an id belonging to another profile", async () => {

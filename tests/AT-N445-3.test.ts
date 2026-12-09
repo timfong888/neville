@@ -1,11 +1,7 @@
 // N445-3 Edit count is displayed on the new recording screen.
 // When a new recording is created the result screen shows the edit count K for that recording.
 import { describe, expect, it } from "vitest";
-
-// Pure function: given an edit count and status "done", what message is shown?
-function doneMessage(editCount: number | undefined): string {
-  return `Recording done.${editCount ? `  Edits: ${editCount}` : ""}`;
-}
+import { doneMessage } from "@/lib/library/model";
 
 describe("N445-3 Edit count shown after new recording is created", () => {
   it("N445-3: shows 'Recording done.' with no suffix when edit count is 0", () => {

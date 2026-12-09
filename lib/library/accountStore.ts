@@ -41,7 +41,7 @@ export class AccountStore implements LibraryStore {
     // A null audio means the script was edited (audio removed). Notify the server so it can
     // increment the edit counter. editCount is the new target value (N445).
     if (audio === null) {
-      const n = (m.editCount ?? 0) + 1;
+      const n = m.editCount ?? 0;
       await fetch(`/api/library/manifestations/${m.id}/edit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

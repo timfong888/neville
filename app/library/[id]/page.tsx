@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useReducer, useState } from "react";
 import PlaylistPlayer from "@/app/components/PlaylistPlayer";
 import SharePanel from "@/app/components/SharePanel";
-import { addItem, cleanTitle, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
+import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
@@ -192,7 +192,7 @@ export default function ManifestationPage() {
       case "charged": return rrState.balance === "unlimited"
         ? "Unlimited recordings."
         : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
-      case "done": return `Recording done.${m.editCount ? `  Edits: ${m.editCount}` : ""}`;
+      case "done": return doneMessage(m.editCount);
       case "failed": {
         const vetMsg = rrState.failCode === "not_recordable" && rrState.failVetCode
           ? (VET_REASON_MESSAGES[rrState.failVetCode as VetReasonCode] ?? null)

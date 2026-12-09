@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
+import { MAX_TITLE, type Manifestation, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
@@ -410,7 +410,7 @@ export default function LibraryDetail() {
           <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
         ) : rrState.status === "done" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>
-            {`Recording done.${m.editCount ? `  Edits: ${m.editCount}` : ""}`}
+            {doneMessage(m.editCount)}
           </Text>
         ) : rrState.status === "failed" ? (
           <>
