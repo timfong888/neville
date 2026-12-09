@@ -46,11 +46,7 @@ check(
   plugins.some((p) => p === "@bacons/apple-targets" || (Array.isArray(p) && p[0] === "@bacons/apple-targets")),
   "add '@bacons/apple-targets' to expo.plugins"
 );
-check(
-  "watch-connectivity plugin in app.json",
-  plugins.some((p) => p === "watch-connectivity" || (Array.isArray(p) && p[0] === "watch-connectivity")),
-  "add 'watch-connectivity' to expo.plugins"
-);
+// watch-connectivity is a native module autolinked via podspec — no plugin entry needed
 
 // 4. watch target files exist
 const watchDir = join(root, "targets", "watch");
@@ -74,7 +70,7 @@ check(
 
 // 6. Watch module files exist
 const modDir = join(root, "modules", "watch-connectivity");
-for (const f of ["package.json", "expo-module.config.json", "WatchConnectivityModule.swift", "index.ts"]) {
+for (const f of ["package.json", "expo-module.config.json", "watch-connectivity.podspec", "WatchConnectivityModule.swift", "index.ts"]) {
   check(`modules/watch-connectivity/${f} exists`, existsSync(join(modDir, f)));
 }
 

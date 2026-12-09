@@ -1,6 +1,7 @@
 {
   "platforms": ["ios"],
   "ios": {
-    "modules": ["WatchConnectivityModule"]
+    "modules": ["WatchConnectivityModule"],
+    "swiftModuleInterfaces": true
   }
 }
