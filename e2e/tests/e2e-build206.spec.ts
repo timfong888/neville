@@ -61,8 +61,8 @@ test.describe("1 · app shell", () => {
       }),
     );
     await page.goto("/");
-    // The app should still render some UI (not crash).
-    await expect(page.locator("body")).not.toBeEmpty();
+    // The Profile tab is the sign-in entry point — its presence proves the tab bar rendered.
+    await expect(page.getByText("Profile")).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: `${SCREENSHOTS}/02-shell-signed-out.png`, fullPage: false });
   });
 });
@@ -77,9 +77,9 @@ test.describe("2 · library", () => {
     await seedLibrary(page);
     // Navigate to Library tab.
     await page.getByText("Library").click();
+    // The seeded item must be visible — proves the library hook read from localStorage.
+    await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: `${SCREENSHOTS}/03-library-tab.png`, fullPage: false });
-    // Any content renders — the tab itself loads.
-    await expect(page.locator("body")).not.toBeEmpty();
   });
 });
 
