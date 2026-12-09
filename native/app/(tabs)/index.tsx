@@ -51,7 +51,11 @@ export default function HomeScreen() {
   const quoteRef = useRef(quote);
   useEffect(() => { quoteRef.current = quote; }, [quote]);
 
-  const [reduceMotion, setReduceMotion] = useState(false);
+  // Conservative default: assume reduce motion is on until the async pref resolves.
+  // isReduceMotionEnabled() returns in < 1 ms; the first animation timer fires after
+  // durationMs + 2000 ms (≥ 6 s), so makeLoop restarts with the correct preference
+  // well before any animation would have played.
+  const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
