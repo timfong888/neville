@@ -263,7 +263,11 @@ export default function LibraryDetail() {
       if (scriptChanged) {
         editSaved(id);
         setMsg("");
-        void api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`).catch(() => undefined);
+        if (signedIn) {
+          void api.library.putManifestation(next, undefined)
+            .then(() => api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`))
+            .catch(() => undefined);
+        }
       } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
