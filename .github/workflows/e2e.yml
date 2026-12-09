@@ -44,27 +44,23 @@ jobs:
 
       # Root deps (Playwright is in the root devDependencies)
       - name: Install root dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # native/ deps (Expo CLI lives here)
       - name: Install native dependencies
-        run: npm ci --prefix native
+        run: npm ci --prefix native --ignore-scripts
 
       # Build the Expo web export.
       # Output lands in native/dist — the playwright.config.ts serves it from there.
       - name: Build Expo web export
         working-directory: native
-        run: npx expo export --platform web
+        run: ./node_modules/.bin/expo export --platform web
         env:
           EXPO_PUBLIC_PAYWALL: ${{ env.EXPO_PUBLIC_PAYWALL }}
 
       # Install Playwright browsers (Chromium only for speed).
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
-
-      # Install `serve` for the static file server used by playwright.config.ts webServer.
-      - name: Install serve
-        run: npm install -g serve
 
       # Run the suite.
       - name: Run E2E tests
