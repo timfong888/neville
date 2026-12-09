@@ -97,9 +97,24 @@ export async function mockSignedIn(
   );
 }
 
-/** Seed localStorage with a pre-built library item so Library and Recording screens have content. */
+/**
+ * Seed localStorage after page.goto() — use in tests that navigate via the tab bar.
+ * Do NOT call before page.goto(): localStorage is inaccessible on about:blank.
+ */
 export async function seedLibrary(page: Page): Promise<void> {
   await page.evaluate((m) => {
+    const lib = { manifestations: [m], playlists: [] };
+    localStorage.setItem("nv_library_v1", JSON.stringify(lib));
+  }, SEED_MANIFESTATION);
+}
+
+/**
+ * Seed localStorage via addInitScript, before the first page.goto().
+ * Use in tests that navigate directly to a detail route (/library/<id>) and need the
+ * library data to be present when the app mounts on that URL.
+ */
+export async function seedLibraryBeforeLoad(page: Page): Promise<void> {
+  await page.addInitScript((m) => {
     const lib = { manifestations: [m], playlists: [] };
     localStorage.setItem("nv_library_v1", JSON.stringify(lib));
   }, SEED_MANIFESTATION);
@@ -143,10 +158,8 @@ export async function mockPurchaseHistory(page: Page): Promise<void> {
  * N646 defines it.
  */
 export async function mockFirstSignIn(page: Page): Promise<void> {
+  // Sets up API route mocks only. A fresh page context starts with empty localStorage,
+  // so there is no onboarding-seen key to clear before the first goto. Any test that
+  // needs to manipulate localStorage should do so after page.goto().
   await mockSignedIn(page, { balance: 3 });
-  // Clear any onboarding-seen flag so the welcome screen shows.
-  await page.evaluate(() => {
-    // Key name TBD: update when N646 defines the storage format.
-    localStorage.removeItem("nv_onboarding_seen");
-  });
 }

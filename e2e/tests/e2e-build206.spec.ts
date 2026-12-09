@@ -17,6 +17,7 @@ import {
   mockPurchaseHistory,
   mockFirstSignIn,
   seedLibrary,
+  seedLibraryBeforeLoad,
   SEED_MANIFESTATION,
 } from "../helpers/mock-api";
 
@@ -61,8 +62,12 @@ test.describe("1 · app shell", () => {
       }),
     );
     await page.goto("/");
-    // The Profile tab is the sign-in entry point — its presence proves the tab bar rendered.
-    await expect(page.getByText("Profile")).toBeVisible({ timeout: 15_000 });
+    // Navigate to the Profile tab where sign-in is offered on web.
+    await page.getByText("Profile").click();
+    // "Continue with Apple" only renders on web when the user is signed out and canSignIn
+    // is true (account.enabled=true, providers includes "apple").
+    // This fails if: (a) app JS never loaded, (b) user is signed in, or (c) the entry point moved.
+    await expect(page.getByText("Continue with Apple")).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: `${SCREENSHOTS}/02-shell-signed-out.png`, fullPage: false });
   });
 });
@@ -93,8 +98,8 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     test.skip(true, `N645 not yet merged — ${TICKET[645]}`);
 
     await mockSignedIn(page, { balance: 0 });
-    await seedLibrary(page);
     await page.goto("/");
+    await seedLibrary(page);
     await page.getByText("Library").click();
     // Find the seeded item.
     await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible();
@@ -118,8 +123,8 @@ test.describe("4 · N644 · Upgrade to Record", () => {
     test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
 
     await mockSignedIn(page, { balance: 0 });
-    await seedLibrary(page);
-    // Navigate directly to the item detail screen.
+    // addInitScript seeds localStorage before the app mounts on the detail route.
+    await seedLibraryBeforeLoad(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
     await page.screenshot({
       path: `${SCREENSHOTS}/05-upgrade-to-record-button.png`,
@@ -135,7 +140,7 @@ test.describe("4 · N644 · Upgrade to Record", () => {
     test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
 
     await mockSignedIn(page, { balance: 3 });
-    await seedLibrary(page);
+    await seedLibraryBeforeLoad(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
     await page.screenshot({
       path: `${SCREENSHOTS}/06-record-with-credits.png`,
@@ -150,7 +155,7 @@ test.describe("4 · N644 · Upgrade to Record", () => {
     test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
 
     await mockSignedIn(page, { balance: 0 });
-    await seedLibrary(page);
+    await seedLibraryBeforeLoad(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
     await page.getByRole("button", { name: "Upgrade to Record" }).click();
     await page.screenshot({

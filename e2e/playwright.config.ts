@@ -31,14 +31,17 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      // Desktop Chrome sets its own 1280x720 viewport; override it to keep the
+      // mobile-form-factor intent stated in the top-level `use` block above.
+      use: { ...devices["Desktop Chrome"], viewport: { width: 390, height: 844 } },
     },
   ],
 
   webServer: {
+    // serve-spa.py is a minimal SPA server that falls back to index.html for unknown
+    // routes, so deep-link URLs like /library/<id> load the app rather than a 404.
     // python3 ships on all CI runners and needs no install.
-    // Run from the repo root; dist path is relative to the project root.
-    command: "python3 -m http.server 3337 -d native/dist",
+    command: "python3 e2e/serve-spa.py 3337 native/dist",
     url: "http://localhost:3337",
     cwd: __dirname.endsWith("/e2e") ? `${__dirname}/..` : __dirname,
     reuseExistingServer: !process.env.CI,
