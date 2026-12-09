@@ -43,6 +43,7 @@ import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
+import { ApiError } from "@/lib/api/client";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -264,10 +265,13 @@ export default function LibraryDetail() {
         editSaved(id);
         setMsg("");
         if (signedIn) {
-          // Only count edits for items already on the server. Device-only items return 404
-          // (swallowed), keeping "Saved on this device only" items out of the server library.
           void api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`)
-            .catch(() => undefined);
+            .then(() => kv.remove(`pendingEditCount:${id}`))
+            .catch((e) => {
+              if (e instanceof ApiError && e.status === 404) {
+                void kv.set(`pendingEditCount:${id}`, String(editCount));
+              }
+            });
         }
       } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }

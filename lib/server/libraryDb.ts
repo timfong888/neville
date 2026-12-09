@@ -173,7 +173,7 @@ export async function notifyScriptEdit(db: Db, profileId: string, id: string, ed
   const n = parseInt(m[2], 10);
   if (n < 1 || n > 100_000) return null;
   const { rows } = await db.query(
-    `update manifestation set edit_count = $3
+    `update manifestation set edit_count = edit_count + 1
      where id = $1 and profile_id = $2 and edit_count < $3
      returning edit_count`,
     [id, profileId, n],
