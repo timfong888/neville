@@ -89,14 +89,11 @@ test.describe("2 · library", () => {
 });
 
 // ─── 3. N645: pre-built library plays at zero credits ─────────────────────
-//    Blocked: https://github.com/timfong888/neville/issues/645
-//    Done when: a fresh account with zero credits can tap a pre-built recording's play
-//    button and the audio starts (no paywall gate on the free library).
+//    N645 merged via PR #650 (commit 0d084f1) — isLibraryPlayAllowed() always returns true.
+//    The play path never checks credits for pre-built library items.
 
 test.describe("3 · N645 · pre-built library plays free", () => {
   test("play button is enabled for a pre-built item when credits are zero", async ({ page }) => {
-    test.skip(true, `N645 not yet merged — ${TICKET[645]}`);
-
     await mockSignedIn(page, { balance: 0 });
     await page.goto("/");
     await seedLibrary(page);
