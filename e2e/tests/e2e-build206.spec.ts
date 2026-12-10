@@ -17,7 +17,6 @@ import {
   mockPurchaseHistory,
   mockFirstSignIn,
   seedLibrary,
-  seedLibraryBeforeLoad,
   seedLibraryBeforeLoadWithAudio,
   SEED_MANIFESTATION,
 } from "../helpers/mock-api";
@@ -99,8 +98,8 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     // Seed manifest + WAV blob before navigation so voice.current resolves.
     await seedLibraryBeforeLoadWithAudio(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
-    // Confirm we're on the detail screen.
-    await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
+    // Confirm we're on the detail screen: the transport container is unique to this route.
+    await expect(page.getByTestId("library-play-transport")).toBeVisible({ timeout: 15_000 });
     // After N645: the Play button in the library transport is enabled at zero credits.
     // Scoped to data-testid="library-play-transport" to avoid the home-tab hero button.
     const transport = page.getByTestId("library-play-transport");
@@ -114,56 +113,47 @@ test.describe("3 · N645 · pre-built library plays free", () => {
 });
 
 // ─── 4. N644: Upgrade to Record ────────────────────────────────────────────
-//    Blocked: https://github.com/timfong888/neville/issues/644
-//    Done when: at zero credits the button in library/[id] reads "Upgrade to Record"
-//    and tapping it opens the purchase sheet.
+//    Merged via PR #654 (commit 57586d5) — createButtonProps returns "Upgrade to Record"
+//    when PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits).
+//    The CTA lives on the Create screen (create/index.tsx), not library/[id].
 
 test.describe("4 · N644 · Upgrade to Record", () => {
-  test('record button reads "Upgrade to Record" at zero credits', async ({ page }) => {
-    test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
-
+  test('create button reads "Upgrade to Record" at zero credits', async ({ page }) => {
     await mockSignedIn(page, { balance: 0 });
-    // addInitScript seeds localStorage before the app mounts on the detail route.
-    await seedLibraryBeforeLoad(page);
-    await page.goto(`/library/${SEED_MANIFESTATION.id}`);
+    await page.goto("/create");
     await page.screenshot({
       path: `${SCREENSHOTS}/05-upgrade-to-record-button.png`,
       fullPage: false,
     });
-    // After N644: the record button label changes to "Upgrade to Record" when balance is 0.
-    await expect(page.getByRole("button", { name: "Upgrade to Record" })).toBeVisible();
-    // With credits it still reads the normal label (regression guard).
-    // (Tested separately below.)
+    // After N644: createButtonProps returns "Upgrade to Record" when balance ≤ 0.
+    await expect(page.getByRole("button", { name: "Upgrade to Record" })).toBeVisible({ timeout: 15_000 });
   });
 
-  test("record button reads normal label when credits are available", async ({ page }) => {
-    test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
-
+  test("create button reads normal label when credits are available", async ({ page }) => {
     await mockSignedIn(page, { balance: 3 });
-    await seedLibraryBeforeLoad(page);
-    await page.goto(`/library/${SEED_MANIFESTATION.id}`);
+    await page.goto("/create");
     await page.screenshot({
       path: `${SCREENSHOTS}/06-record-with-credits.png`,
       fullPage: false,
     });
     // Label is NOT "Upgrade to Record" when the user has credits.
-    await expect(page.getByRole("button", { name: "Upgrade to Record" })).not.toBeVisible();
-    await expect(page.getByRole("button", { name: /record/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upgrade to Record" })).not.toBeVisible({ timeout: 15_000 });
+    // Normal CTA is present (may be disabled while want is empty — visual check only).
+    await expect(page.getByRole("button", { name: "Create my manifestation" })).toBeVisible({ timeout: 15_000 });
   });
 
   test('tapping "Upgrade to Record" opens the purchase sheet', async ({ page }) => {
-    test.skip(true, `N644 not yet merged — ${TICKET[644]}`);
-
     await mockSignedIn(page, { balance: 0 });
-    await seedLibraryBeforeLoad(page);
-    await page.goto(`/library/${SEED_MANIFESTATION.id}`);
-    await page.getByRole("button", { name: "Upgrade to Record" }).click();
+    await page.goto("/create");
+    const upgradeBtn = page.getByRole("button", { name: "Upgrade to Record" });
+    await expect(upgradeBtn).toBeVisible({ timeout: 15_000 });
+    await upgradeBtn.click();
     await page.screenshot({
       path: `${SCREENSHOTS}/07-purchase-sheet-open.png`,
       fullPage: false,
     });
     // Web paywall sheet shows "Get recordings in the iOS app".
-    await expect(page.getByText(/Get recordings in the iOS app/i)).toBeVisible();
+    await expect(page.getByText(/Get recordings in the iOS app/i)).toBeVisible({ timeout: 15_000 });
   });
 });
 
