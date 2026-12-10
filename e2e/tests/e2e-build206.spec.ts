@@ -18,6 +18,7 @@ import {
   mockFirstSignIn,
   seedLibrary,
   seedLibraryBeforeLoad,
+  seedLibraryBeforeLoadWithAudio,
   SEED_MANIFESTATION,
 } from "../helpers/mock-api";
 
@@ -95,14 +96,16 @@ test.describe("2 · library", () => {
 test.describe("3 · N645 · pre-built library plays free", () => {
   test("play button is enabled for a pre-built item when credits are zero", async ({ page }) => {
     await mockSignedIn(page, { balance: 0 });
-    await page.goto("/");
-    await seedLibrary(page);
-    await page.getByText("Library").click();
-    // Find the seeded item.
-    await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible();
-    // After N645: the Play button for a pre-built item is enabled even at zero credits.
-    const playBtn = page.getByRole("button", { name: /play/i }).first();
-    await expect(playBtn).toBeEnabled();
+    // Seed manifest + WAV blob before navigation so voice.current resolves.
+    await seedLibraryBeforeLoadWithAudio(page);
+    await page.goto(`/library/${SEED_MANIFESTATION.id}`);
+    // Confirm we're on the detail screen.
+    await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
+    // After N645: the Play button in the library transport is enabled at zero credits.
+    // Scoped to data-testid="library-play-transport" to avoid the home-tab hero button.
+    const transport = page.getByTestId("library-play-transport");
+    const playBtn = transport.getByRole("button", { name: /play/i });
+    await expect(playBtn).toBeEnabled({ timeout: 15_000 });
     await playBtn.click();
     await page.screenshot({ path: `${SCREENSHOTS}/04-library-plays-free.png`, fullPage: false });
     // The app should start playback (not show a paywall).

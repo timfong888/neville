@@ -121,6 +121,56 @@ export async function seedLibraryBeforeLoad(page: Page): Promise<void> {
 }
 
 /**
+ * Seed localStorage AND IndexedDB via addInitScript, before the first page.goto().
+ * Use in tests that navigate directly to a detail route (/library/<id>) and need
+ * voice.current to load so the Play button is enabled.
+ *
+ * The minimal WAV blob seeds the "neville" IndexedDB (see lib/library/store.ts) so
+ * library.audioUri() resolves and audio.duration() can measure it.
+ */
+export async function seedLibraryBeforeLoadWithAudio(page: Page): Promise<void> {
+  await page.addInitScript((m) => {
+    // Seed manifest in localStorage (synchronous).
+    const lib = { manifestations: [m], playlists: [] };
+    localStorage.setItem("nv_library_v1", JSON.stringify(lib));
+
+    // Seed a minimal WAV blob into IndexedDB so audioUri() resolves.
+    // Schema mirrors lib/library/store.ts: DB="neville", store="audio", key=id.
+    const wav = new Uint8Array(46);
+    const dv = new DataView(wav.buffer);
+    wav.set([0x52, 0x49, 0x46, 0x46], 0);  // "RIFF"
+    dv.setUint32(4, 38, true);               // file size - 8
+    wav.set([0x57, 0x41, 0x56, 0x45], 8);   // "WAVE"
+    wav.set([0x66, 0x6D, 0x74, 0x20], 12);  // "fmt "
+    dv.setUint32(16, 16, true);              // fmt chunk size
+    dv.setUint16(20, 1, true);               // PCM
+    dv.setUint16(22, 1, true);               // mono
+    dv.setUint32(24, 22050, true);           // sample rate
+    dv.setUint32(28, 44100, true);           // byte rate
+    dv.setUint16(32, 2, true);               // block align
+    dv.setUint16(34, 16, true);              // bits per sample
+    wav.set([0x64, 0x61, 0x74, 0x61], 36);  // "data"
+    dv.setUint32(40, 2, true);               // data chunk size (1 silent sample)
+    const blob = new Blob([wav], { type: "audio/wav" });
+    void (async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open("neville", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("audio");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const tx = db.transaction("audio", "readwrite");
+      tx.objectStore("audio").put(blob, m.id);
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    })();
+  }, SEED_MANIFESTATION);
+}
+
+/**
  * Mock two completed purchases in /api/credits so the purchase-history row appears.
  * Used by the N643 test; the backend format is TBD — update when N643 defines the shape.
  */

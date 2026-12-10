@@ -348,7 +348,7 @@ export default function LibraryDetail() {
             )}
           </View>
         ) : (
-          <View style={s.transport}>
+          <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
           </View>
         )
