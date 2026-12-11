@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, AppState, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
 import { audio } from "../../src/seams/audio";
@@ -15,6 +15,7 @@ import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
 import { space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
+import { startQuoteCycle } from "@/lib/quoteCycle";
 import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
 
@@ -46,6 +47,20 @@ export default function HomeScreen() {
   const [quote, setQuote] = useState(() => QUOTES[Math.floor(Math.random() * QUOTES.length)]);
   const quoteStateRef = useRef<QuoteState>(emptyQuoteState());
   const fadeAnim = useRef(new Animated.Value(1)).current;
+  // quoteRef mirrors quote state so the loop can read it without re-running.
+  const quoteRef = useRef(quote);
+  useEffect(() => { quoteRef.current = quote; }, [quote]);
+
+  // Conservative default: assume reduce motion is on until the async pref resolves.
+  // isReduceMotionEnabled() returns in < 1 ms; the first animation timer fires after
+  // durationMs + 2000 ms (≥ 6 s), so makeLoop restarts with the correct preference
+  // well before any animation would have played.
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => sub.remove();
+  }, []);
 
   // Load audio URI + duration for hero so Play is instant on tap.
   useEffect(() => {
@@ -75,25 +90,62 @@ export default function HomeScreen() {
     return () => { live = false; };
   }, []);
 
-  // Neville quote cycling — fade out, swap, fade in.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const cycle = () => {
-      timer = setTimeout(() => {
-        Animated.timing(fadeAnim, { toValue: 0, duration: FADE_MS, useNativeDriver: true }).start(() => {
-          const { quote: next, nextState } = nextQuote(quoteStateRef.current, Math.random);
-          quoteStateRef.current = nextState;
-          setQuote(next);
-          Animated.timing(fadeAnim, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start(() => {
-            cycle();
-          });
-        });
-      }, quote.durationMs + 2000);
-    };
-    cycle();
-    return () => clearTimeout(timer);
+  // Neville quote cycling — one loop, ease in-out, pauses off-screen.
+  // isFocusedRef lets AppState restart the loop only when the screen is visible.
+  const isFocusedRef = useRef(false);
+  const stopLoopRef = useRef<(() => void) | null>(null);
+
+  const makeLoop = useCallback(() => startQuoteCycle({
+    getDuration: () => quoteRef.current.durationMs,
+    fadeOut: (onDone) => {
+      if (reduceMotion) { onDone(); return () => {}; }
+      const anim = Animated.timing(fadeAnim, { toValue: 0, duration: FADE_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: true });
+      anim.start(({ finished }) => { if (finished) onDone(); });
+      return () => anim.stop();
+    },
+    swapQuote: () => {
+      const { quote: next, nextState } = nextQuote(quoteStateRef.current, Math.random);
+      quoteStateRef.current = nextState;
+      quoteRef.current = next;
+      setQuote(next);
+    },
+    // One macrotask delay lets React render the new text before opacity rises.
+    nextTick: (fn) => { setTimeout(fn, 0); },
+    fadeIn: (onDone) => {
+      if (reduceMotion) { onDone(); return () => {}; }
+      const anim = Animated.timing(fadeAnim, { toValue: 1, duration: FADE_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: true });
+      anim.start(({ finished }) => { if (finished) onDone(); });
+      return () => anim.stop();
+    },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quote.durationMs]);
+  }), [reduceMotion]);
+
+  // Start loop on focus; stop on blur (tab switch or navigate away).
+  useFocusEffect(useCallback(() => {
+    isFocusedRef.current = true;
+    stopLoopRef.current?.();
+    stopLoopRef.current = makeLoop();
+    return () => {
+      isFocusedRef.current = false;
+      stopLoopRef.current?.();
+      stopLoopRef.current = null;
+    };
+  }, [makeLoop]));
+
+  // Pause when the app goes to the background; resume without a burst.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState: string) => {
+      if (nextState === "active" && isFocusedRef.current) {
+        stopLoopRef.current?.();
+        stopLoopRef.current = makeLoop();
+      } else if (nextState !== "active") {
+        stopLoopRef.current?.();
+        stopLoopRef.current = null;
+      }
+    });
+    return () => sub.remove();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [makeLoop]);
 
   const plan = (() => {
     const v = heroRef.current;

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, Touc
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
 import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
@@ -86,7 +86,7 @@ export default function LibraryDetail() {
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
   const picked = useRef(false);
-  const voice = useRef<{ src: string; seconds: number } | null>(null);
+  const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
   const credits = useCredits();
@@ -120,9 +120,9 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   useEffect(() => {
-    if (!m?.hasAudio) { voice.current = null; return; }
+    if (!m?.hasAudio) { setVoice(null); return; }
     let live = true;
-    voice.current = null;
+    setVoice(null);
     lastLineRef.current = 0;
     void audio.configure().catch(() => {});
     picked.current = false;
@@ -136,7 +136,7 @@ export default function LibraryDetail() {
       inOrder(() => (u && live ? audio.keep("player-voice", u) : Promise.resolve(null)));
     void (async () => {
       const src = await (demo ? demoAudioUri() : library.audioUri(m.id).then(own)).catch(() => null);
-      if (src) { const seconds = await audio.duration(src); if (live) voice.current = { src, seconds }; }
+      if (src) { const seconds = await audio.duration(src); if (live) setVoice({ src, seconds }); }
     })();
     return () => void (live = false);
   }, [m?.id, m?.hasAudio]);
@@ -177,7 +177,7 @@ export default function LibraryDetail() {
   const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   const plan = (() => {
-    const v = voice.current;
+    const v = voice;
     if (!v || sessionMode === "until-stopped") return null;
     const gapSec = LOOP_GAP_MS / 1000;
     return planSession([v.seconds + gapSec], sessionMode, sessionTarget, undefined, gapSec);
@@ -210,7 +210,8 @@ export default function LibraryDetail() {
   const pickTarget = (t: number) => { setSessionTarget(t); void sessionStore.writeTarget(t); };
 
   const play = () => {
-    const v = voice.current;
+    if (!isLibraryPlayAllowed(credits)) return; // N645 regression guard — never true; test N645 fails if this ever blocks
+    const v = voice;
     if (!v) return;
     const item = m;
     const looping = sessionMode === "until-stopped";
@@ -347,8 +348,8 @@ export default function LibraryDetail() {
             )}
           </View>
         ) : (
-          <View style={s.transport}>
-            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice.current} onPress={play} /></View>
+          <View style={s.transport} testID="library-play-transport">
+            <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
           </View>
         )
       ) : null}
@@ -491,7 +492,7 @@ export default function LibraryDetail() {
                   <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => pickTarget(Math.min(MAX_LOOPS, sessionTarget + 1))}><Text style={s.chipText}>+</Text></Pressable>
                 </View>
               ) : null}
-              {!active && plan && voice.current ? (
+              {!active && plan && voice ? (
                 <Text style={type.muted}>About {plan.loops} loop{plan.loops !== 1 ? "s" : ""}{plan.endsAt ? `, ends at ${plan.endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
               ) : null}
               <Text style={[type.muted, { marginTop: space.sm }]}>Sound</Text>

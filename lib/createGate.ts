@@ -108,8 +108,11 @@ export type CreateButtonProps = { label: string; disabled: boolean };
  * Returns the Create button's label and disabled state.
  * `making` = true while an API call is in flight; the button must disable and
  * show "Creating…" so the user sees feedback instead of a silent screen.
+ * `needsUpgrade` = true when the user has zero recordings left; the button
+ * switches to "Upgrade to Record" and stays tappable to open the paywall sheet.
  */
-export function createButtonProps(want: string, checking: boolean, making: boolean): CreateButtonProps {
+export function createButtonProps(want: string, checking: boolean, making: boolean, needsUpgrade?: boolean): CreateButtonProps {
+  if (needsUpgrade) return { label: "Upgrade to Record", disabled: false };
   return {
     label: making ? "Creating…" : "Create my manifestation",
     disabled: !want.trim() || checking || making,
