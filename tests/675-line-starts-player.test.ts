@@ -8,7 +8,7 @@
 // instead of always calling mkLineStarts.
 
 import { describe, expect, it } from "vitest";
-import { lineAt, lineForProgress } from "@/lib/create";
+import { lineAt, lineForProgress, resolveLineStarts } from "@/lib/create";
 import { lineStarts as estimateStarts } from "@/lib/audio";
 
 // Lines deliberately uneven: first line is ~70% of all characters, so the
@@ -68,17 +68,17 @@ describe("675: player uses m.lineStarts when present", () => {
     expect(lineForProgress(3, 0.5, REAL_STARTS)).toBeNull();
   });
 
-  it("falls back to estimate when lineStarts absent (old recording path)", () => {
-    const noLineStarts: number[] | undefined = undefined;
-    const starts = noLineStarts ?? estimateStarts(LINES);
-    // Matches estimate, not real starts, at the disagree point.
+  it("resolveLineStarts falls back to estimate when stored offsets absent (old recording)", () => {
+    const starts = resolveLineStarts(undefined, LINES);
+    // Falls back to estimate, not real starts, at the disagree point.
     expect(lineAt(starts, 0.4)).toBe(lineAt(ESTIMATED_STARTS, 0.4));
+    expect(lineAt(starts, 0.4)).toBe(0); // estimate: still on line 0 at 0.4
   });
 
-  it("uses real starts when lineStarts present (new recording path)", () => {
-    const lineStarts: number[] | undefined = REAL_STARTS;
-    const starts = lineStarts ?? estimateStarts(LINES);
-    expect(lineAt(starts, 0.4)).toBe(lineAt(REAL_STARTS, 0.4));
-    expect(lineAt(starts, 0.4)).toBe(1); // correct: line 1 is speaking at 0.4
+  it("resolveLineStarts uses stored offsets when present (new recording path)", () => {
+    const starts = resolveLineStarts(REAL_STARTS, LINES);
+    // Uses real offsets, so line 1 is active at 0.4 (not 0 as the estimate would say).
+    expect(lineAt(starts, 0.4)).toBe(1);
+    expect(lineAt(starts, 0.7)).toBe(2);
   });
 });

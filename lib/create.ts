@@ -200,6 +200,15 @@ export function lineForProgress(index: number, at: number, starts: number[]): nu
   return lineAt(starts, at);
 }
 
+/**
+ * The line-start offsets the player should use. Prefers stored real offsets from
+ * Manifestation.lineStarts; falls back to the character-proportion estimate for
+ * old recordings that pre-date the X-Line-Starts header.
+ */
+export function resolveLineStarts(stored: number[] | undefined, lines: string[]): number[] {
+  return stored ?? lineStarts(lines);
+}
+
 /** Label for the "go to playlist" button on the recording screen. */
 export const playlistLabel = (savedId: string): string =>
   savedId ? "My playlist" : "Save and open playlist";

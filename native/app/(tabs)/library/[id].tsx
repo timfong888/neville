@@ -6,8 +6,7 @@ import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { codeRef, copyLine } from "@/lib/attemptId";
-import { FALLBACK_TITLE, lineForProgress } from "@/lib/create";
-import { lineStarts as mkLineStarts } from "@/lib/audio";
+import { FALLBACK_TITLE, lineForProgress, resolveLineStarts } from "@/lib/create";
 import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
 import { planSession } from "@/lib/session/planSession";
 import { library } from "../../../src/seams/library";
@@ -148,7 +147,7 @@ export default function LibraryDetail() {
   // Every hook sits above the early returns below. A hook after them runs only once the item
   // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
   const lines = m?.lines;
-  const starts = useMemo(() => m?.lineStarts ?? mkLineStarts(lines ?? []), [m?.lineStarts, lines]);
+  const starts = useMemo(() => resolveLineStarts(m?.lineStarts, lines ?? []), [m?.lineStarts, lines]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
