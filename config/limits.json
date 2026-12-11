@@ -34,6 +34,7 @@
   "vetSecondOpinionModel": "meta-llama/llama-3.3-70b-instruct",
   "adultExplicitTtsProvider": null,
   "adultTtsFallback": [
+    { "id": "orpheus-tara", "model": "canopylabs/orpheus-3b-0.1-ft", "voice": "tara", "atomic": false },
     { "id": "gemini-sulafat", "model": "google/gemini-3.8-flash-lite-tts", "voice": "Sulafat", "atomic": true },
     { "id": "heygen-nadine", "model": "heygen/heygen-voice-1-turbo", "voice": "nadine", "atomic": false },
     { "id": "grok-eve", "model": "x-ai/grok-voice-tts-1.0", "voice": "eve", "atomic": false }
