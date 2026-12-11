@@ -25,7 +25,8 @@ export async function POST(req: Request, { params }: Ctx) {
   if (typeof editEventId !== "string") return NextResponse.json({ error: "editEventId required." }, { status: 400 });
   return asOwner(req, async (db, profileId) => {
     const editCount = await notifyScriptEdit(db, profileId, id, editEventId);
-    if (editCount === null) return NextResponse.json({ error: "Not found." }, { status: 404 });
+    if (editCount === "invalid") return NextResponse.json({ error: "Invalid edit event." }, { status: 400 });
+    if (editCount === "not-found") return NextResponse.json({ error: "Not found." }, { status: 404 });
     return NextResponse.json({ editCount });
   });
 }

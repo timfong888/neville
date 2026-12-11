@@ -43,7 +43,7 @@ import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
-import { ApiError } from "@/lib/api/client";
+import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -111,6 +111,11 @@ export default function LibraryDetail() {
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
+
+  // Recover a prior failed edit as soon as this recording is opened again.
+  useEffect(() => {
+    if (signedIn) void replayPendingEditCount(id, kv, api.library.notifyScriptEdit);
+  }, [id, signedIn]);
 
   useEffect(() => {
     if (m != null) {
@@ -265,13 +270,7 @@ export default function LibraryDetail() {
         editSaved(id);
         setMsg("");
         if (signedIn) {
-          void api.library.notifyScriptEdit(id, `edit:${id}:${editCount}`)
-            .then(() => kv.remove(`pendingEditCount:${id}`))
-            .catch((e) => {
-              if (e instanceof ApiError && e.status === 404) {
-                void kv.set(`pendingEditCount:${id}`, String(editCount));
-              }
-            });
+          void queueAndReplayEditCount(id, editCount, kv, api.library.notifyScriptEdit);
         }
       } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }

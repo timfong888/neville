@@ -140,7 +140,8 @@ export default function ManifestationPage() {
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
     const next = { ...m, title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
-      await store.updateManifestation(next, scriptChanged ? null : undefined);
+      const confirmedEditCount = await store.updateManifestation(next, scriptChanged ? null : undefined);
+      if (scriptChanged && confirmedEditCount !== undefined) next.editCount = confirmedEditCount;
       setEditing(false);
       if (scriptChanged) {
         dispatch({ type: "edit_saved" });

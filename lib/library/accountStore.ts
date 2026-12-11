@@ -36,20 +36,24 @@ export class AccountStore implements LibraryStore {
     return this.put(m, audio ?? undefined);
   }
 
-  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void> {
+  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<number | undefined> {
     // For script edits (audio === null) defer changed() until after the edit POST so a concurrent
     // reload can't return a stale editCount and cause the next edit to reuse the same event id.
     const isScriptEdit = audio === null;
     await this.put(m, audio, isScriptEdit);
     if (isScriptEdit) {
       const n = m.editCount ?? 0;
-      await fetch(`/api/library/manifestations/${m.id}/edit`, {
+      const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
-      }).catch(() => undefined);
+      }));
+      const body = (await res.json()) as { editCount?: unknown };
+      if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
       changed();
+      return body.editCount;
     }
+    return undefined;
   }
 
   async deleteManifestation(id: string): Promise<void> {

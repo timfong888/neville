@@ -32,6 +32,7 @@ beforeAll(async () => {
     "db/migrations/001_accounts_and_library.sql",
     "db/migrations/005_variation_parent.sql",
     "db/migrations/007_edit_count.sql",
+    "db/migrations/008_edit_events.sql",
   ]) {
     await pg.exec(readFileSync(f, "utf8"));
   }
@@ -93,13 +94,13 @@ describe("N445 reject bad event ids", () => {
   it("N445-P1-2: rejects an event id whose embedded UUID does not match the target recording", async () => {
     // Event id embeds ID2 but targets ID — must be rejected
     const count = await notifyScriptEdit(db, profile, ID, `edit:${ID2}:1`);
-    expect(count).toBeNull();
+    expect(count).toBe("invalid");
   });
 
   it("returns null for an id belonging to another profile", async () => {
     await db.query(`insert into "user" (id, name, email, "emailVerified") values ('u-other', 'O', 'o@o.test', true)`);
     const other = await ensureProfile(db, "u-other");
     const count = await notifyScriptEdit(db, other, ID, `edit:${ID}:10`);
-    expect(count).toBeNull();
+    expect(count).toBe("not-found");
   });
 });

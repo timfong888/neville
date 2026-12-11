@@ -63,7 +63,13 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
   const t = totals(rows);
   const on = generationEnabled();
   const db: Db = { query: (text, params) => getPool().query(text, params ?? []) as Promise<{ rows: Record<string, unknown>[] }> };
-  const editStats = await editCountStats(db).catch(() => []);
+  let editStats: { editCount: number; recordings: number }[] = [];
+  let editStatsError = false;
+  try {
+    editStats = await editCountStats(db);
+  } catch {
+    editStatsError = true;
+  }
 
   return (
     <>
@@ -133,7 +139,9 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
         </div>
       )}
       <h2>Script edits per recording</h2>
-      {editStats.length === 0 ? (
+      {editStatsError ? (
+        <p className="small danger" role="alert">Could not load edit data.</p>
+      ) : editStats.length === 0 ? (
         <p className="small muted">No edit data yet.</p>
       ) : (
         <div className="card">

@@ -144,6 +144,16 @@ export async function putManifestation(
     [m.id, profileId, m.title, m.want, m.firstName, m.parentId ?? null, m.focus ?? null, m.durationMinutes ?? null, m.createdAt],
   );
   if (!up.rows.length) return null;
+  // A native-only recording may have accumulated edit events before its
+  // manifestation is ever synced. Fold those events into the durable column
+  // without lowering an existing server count.
+  await db.query(
+    `update manifestation set edit_count = greatest(edit_count, (
+       select count(*)::int from manifestation_edit_event
+        where profile_id = $1 and manifestation_id = $2
+     )) where id = $2 and profile_id = $1`,
+    [profileId, m.id],
+  );
   const old = await db.query(`select id, audio_key, audio_mime, audio_bytes from rendition where manifestation_id = $1`, [m.id]);
   const current = old.rows[0];
   const keep =
@@ -163,26 +173,42 @@ export async function putManifestation(
 /**
  * Idempotently increments the edit count for a manifestation owned by this profile.
  * `editEventId` must be `edit:{id}:{N}` where N is the target count after increment.
- * Returns the new edit_count, or the current count when the update was a no-op (N445).
- * Returns null when the id belongs to a different profile.
+ * Returns "invalid" for a malformed/mismatched event, "not-found" when no
+ * matching manifestation or queued native event exists, otherwise its count.
  */
-export async function notifyScriptEdit(db: Db, profileId: string, id: string, editEventId: string): Promise<number | null> {
+export async function notifyScriptEdit(db: Db, profileId: string, id: string, editEventId: string): Promise<number | "invalid" | "not-found"> {
   const m = /^edit:([0-9a-f-]{36}):(\d+)$/.exec(editEventId);
-  if (!m) return null;
-  if (m[1] !== id) return null;
+  if (!m) return "invalid";
+  if (m[1] !== id) return "invalid";
   const n = parseInt(m[2], 10);
-  if (n < 1 || n > 100_000) return null;
-  const { rows } = await db.query(
-    `update manifestation set edit_count = edit_count + 1
-     where id = $1 and profile_id = $2 and edit_count < $3
-     returning edit_count`,
-    [id, profileId, n],
+  if (n < 1 || n > 100_000) return "invalid";
+  // A server manifestation owned by someone else must remain invisible. An id
+  // with no server row is a valid native-only recording and can be queued.
+  const owner = await db.query(`select profile_id from manifestation where id = $1`, [id]);
+  if (owner.rows.length && String(owner.rows[0].profile_id) !== profileId) return "not-found";
+  const event = await db.query(
+    `insert into manifestation_edit_event (profile_id, manifestation_id, event_id)
+     values ($1, $2, $3)
+     on conflict (profile_id, event_id) do nothing
+     returning event_id`,
+    [profileId, id, editEventId],
   );
-  if (rows.length) return Number(rows[0].edit_count);
-  // No update: either already >= n (idempotent) or wrong owner — distinguish:
-  const check = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
-  if (!check.rows.length) return null;
-  return Number(check.rows[0].edit_count);
+  const created = event.rows.length > 0;
+  const manifestation = created
+    ? await db.query(
+        `update manifestation set edit_count = edit_count + 1
+          where id = $1 and profile_id = $2
+          returning edit_count`,
+        [id, profileId],
+      )
+    : await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
+  if (manifestation.rows.length) return Number(manifestation.rows[0].edit_count);
+  const queued = await db.query(
+    `select count(*)::int as edit_count from manifestation_edit_event
+      where profile_id = $1 and manifestation_id = $2`,
+    [profileId, id],
+  );
+  return Number(queued.rows[0].edit_count);
 }
 
 // Per-account storage limits for recordings. Uploads are client-supplied and
@@ -354,10 +380,17 @@ export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
 /** Edit-count histogram for the admin chart (N445). */
 export async function editCountStats(db: Db): Promise<{ editCount: number; recordings: number }[]> {
   const { rows } = await db.query(
-    `select edit_count, count(*)::int as recordings
-       from manifestation
-      group by edit_count
-      order by edit_count`,
+    `select edit_count, count(*)::int as recordings from (
+       select m.id, m.edit_count
+         from manifestation m
+       union all
+       select e.manifestation_id, count(*)::int as edit_count
+         from manifestation_edit_event e
+        where not exists (select 1 from manifestation m where m.id = e.manifestation_id and m.profile_id = e.profile_id)
+        group by e.profile_id, e.manifestation_id
+     ) counted
+     group by edit_count
+     order by edit_count`,
     [],
   );
   return rows.map((r) => ({ editCount: Number(r.edit_count), recordings: Number(r.recordings) }));

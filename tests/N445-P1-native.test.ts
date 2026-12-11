@@ -31,6 +31,7 @@ beforeAll(async () => {
     "db/migrations/001_accounts_and_library.sql",
     "db/migrations/005_variation_parent.sql",
     "db/migrations/007_edit_count.sql",
+    "db/migrations/008_edit_events.sql",
   ]) {
     await pg.exec(readFileSync(f, "utf8"));
   }
@@ -40,11 +41,10 @@ beforeAll(async () => {
 });
 
 describe("N445-P1 native: device-only recording edit count", () => {
-  it("N445-P1-native: notifyScriptEdit returns null for a device-only item — no row on server", async () => {
-    // Native calls notifyScriptEdit directly (no putManifestation). No row exists, returns null.
-    // The client swallows the 404; the device-only item is never uploaded to the server.
+  it("N445-P1-native: notifyScriptEdit counts a device-only item without copying it into the server library", async () => {
+    // Native calls notifyScriptEdit directly. Its counter must not create a manifestation row.
     const result = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
-    expect(result).toBeNull();
+    expect(result).toBe(1);
   });
 
   it("N445-P1-native: an item already on the server gets its edit counted", async () => {

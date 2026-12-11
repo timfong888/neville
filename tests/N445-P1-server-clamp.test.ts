@@ -7,6 +7,7 @@ import { type Db, ensureProfile, notifyScriptEdit, putManifestation } from "@/li
 import type { Manifestation } from "@/lib/library/model";
 
 const ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const STALE_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 let db: Db;
 let profile: string;
@@ -30,6 +31,7 @@ beforeAll(async () => {
     "db/migrations/001_accounts_and_library.sql",
     "db/migrations/005_variation_parent.sql",
     "db/migrations/007_edit_count.sql",
+    "db/migrations/008_edit_events.sql",
   ]) {
     await pg.exec(readFileSync(f, "utf8"));
   }
@@ -37,6 +39,7 @@ beforeAll(async () => {
   await db.query(`insert into "user" (id, name, email, "emailVerified") values ('u-clamp', 'C', 'c@c.test', true)`);
   profile = await ensureProfile(db, "u-clamp");
   await putManifestation(db, profile, m(), null);
+  await putManifestation(db, profile, { ...m(), id: STALE_ID }, null);
 });
 
 describe("N445-P1 server: clamp edit count to stored + 1", () => {
@@ -62,5 +65,11 @@ describe("N445-P1 server: clamp edit count to stored + 1", () => {
     // Count is 3. Send N=4.
     const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:4`);
     expect(count).toBe(4);
+  });
+
+  it("N445-P1-server: a stale, previously unseen event is counted once", async () => {
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:50`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
   });
 });

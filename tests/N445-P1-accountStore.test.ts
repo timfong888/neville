@@ -31,7 +31,7 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       fetches.push([url, init]);
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).endsWith("/edit") ? { editCount: 1 } : {}) });
     }));
 
     const store = new AccountStore();
@@ -51,7 +51,7 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       fetches.push([url, init]);
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).endsWith("/edit") ? { editCount: 3 } : {}) });
     }));
 
     const store = new AccountStore();
@@ -71,7 +71,7 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
       sequence.push(String(url).endsWith("/edit") ? "editPost" : "put");
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).endsWith("/edit") ? { editCount: 1 } : {}) });
     }));
 
     const store = new AccountStore();
@@ -81,5 +81,16 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     const changedIdx = sequence.indexOf("changed");
     expect(editIdx).toBeGreaterThanOrEqual(0);
     expect(changedIdx).toBeGreaterThan(editIdx);
+  });
+
+  it("N445-P1: propagates a failed edit POST instead of reporting the edit as saved", async () => {
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(String(url).endsWith("/edit")
+        ? { ok: false, status: 500, json: () => Promise.resolve({ error: "Edit count unavailable." }) }
+        : { ok: true, json: () => Promise.resolve({}) }),
+    ));
+
+    await expect(new AccountStore().updateManifestation(makeM(1), null)).rejects.toThrow("Edit count unavailable.");
   });
 });
