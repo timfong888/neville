@@ -104,9 +104,15 @@ export function startDeepen(params: DeepenParams): void {
   void run_deepen(params, mine, storedAttemptId);
 }
 
-/** Retry with the same params and attempt ID so a duplicate cannot charge twice. */
+/** Retry the last Deepen.
+ *  Reuses the stored attempt ID for uncertain failures (network, local-save) so a
+ *  duplicate cannot charge twice.  Mints a fresh ID when the previous failure was a
+ *  confirmed credit refund — the server rejects refunded attempt IDs with 409. */
 export function retryDeepen(): void {
   if (!storedParams || !storedAttemptId) return;
+  if (state.creditReturned) {
+    storedAttemptId = newAttemptId();
+  }
   const mine = ++run;
   set({ making: true, wish: storedParams.want, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
   void run_deepen(storedParams, mine, storedAttemptId);
