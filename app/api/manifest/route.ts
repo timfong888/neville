@@ -244,6 +244,17 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsFallback,
     });
+    if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
+      // Do not send flagged material to the normal voice chain while no
+      // approved adult provider is configured. The vet call is refundable.
+      log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
+      await charged.refund();
+      await slot?.release();
+      return reply(attemptId, 422, {
+        code: "adult_voice_provider_unavailable",
+        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+      });
+    }
     const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;

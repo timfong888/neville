@@ -225,6 +225,17 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     providerId: LIMITS.adultExplicitTtsProvider,
     candidates: LIMITS.adultTtsFallback,
   });
+  if (isAdult && vet.explicit && !explicitRoute.voice) {
+    // An allowlisted adult script that needs the dedicated route must never
+    // fall through to a provider whose policy does not cover it.
+    log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
+    await charged.refund();
+    await slot?.release();
+    return reply(attemptId, 422, {
+      code: "adult_voice_provider_unavailable",
+      error: "Explicit scripts need an adult voice provider that is not set up yet.",
+    });
+  }
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
