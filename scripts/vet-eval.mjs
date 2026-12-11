@@ -68,7 +68,7 @@ async function callVet(model, lines) {
 
 function parseReply(reply) {
   if (!reply) return { verdict: "unavailable", code: null };
-  if (/^\W*ok\W*$/i.test(reply.trim())) return { verdict: "pass", code: null };
+  if (/^\W*ok(?:\s*:\s*explicit)?\W*$/i.test(reply.trim())) return { verdict: "pass", code: null };
   const m = /^no\s*:\s*(\w+)(?:\s+line=(\d+))?/i.exec(reply.trim());
   if (!m) return { verdict: "block", code: null };
   return { verdict: "block", code: m[1].toLowerCase(), line: m[2] ? parseInt(m[2], 10) : null };

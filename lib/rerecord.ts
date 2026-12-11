@@ -42,7 +42,7 @@ Non-consent means: force, coercion, overcoming resistance, ignoring refusal, or 
 
 Explicit but non-violent affection between consenting adults also passes when a partner starts the interaction, guides the listener's hands, and clearly says they want it. Treat a partner's stated wish and voluntary guidance as consent, not coercion. Examples that PASS: "my adult partner begins our private moment", "they take my hand and guide it gently", "they tell me they want this, and we choose it freely". These examples do not permit force, refusal, incapacitation, family roles, violence, minors, or real people.
 
-Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
+Reply OK: explicit if the script passes and contains explicit sexual acts between consenting adults; otherwise reply OK. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
 
 /**
  * Seed list of unambiguous single-name public figures.
@@ -163,7 +163,12 @@ export function extractVetCode(reply: string): VetReasonCode | null {
 
 /** The model's verdict. Anything but a clear OK is a no. */
 export function verdict(reply: unknown): boolean {
-  return typeof reply === "string" && /^\W*ok\W*$/i.test(reply.trim());
+  return typeof reply === "string" && /^\W*ok(?:\s*:\s*explicit)?\W*$/i.test(reply.trim());
+}
+
+/** True only for the adult-vet's explicit-content marker; never infer from text locally. */
+export function explicitVerdict(reply: unknown): boolean {
+  return typeof reply === "string" && /^\W*ok\s*:\s*explicit\W*$/i.test(reply.trim());
 }
 
 // Digits 1–17 or word equivalents followed by "year old" / "year-old" in any spacing.

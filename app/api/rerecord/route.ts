@@ -16,6 +16,7 @@ import { adultTierEnabled, isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
+import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -216,6 +217,23 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
+  // A dedicated explicit route is available only to the adult-tier allowlist;
+  // relaxed-filter access alone can never select it.
+  const explicitRoute = explicitVoiceRoute({
+    allowlistedAdult: isAdult,
+    explicit: vet.explicit,
+    providerId: LIMITS.adultExplicitTtsProvider,
+    candidates: LIMITS.adultTtsFallback,
+  });
+  if (explicitRoute.voice) {
+    voice = { ...voice, ...explicitRoute.voice };
+  }
+  log.info("[voice_route]", {
+    route: "rerecord",
+    attempt_id: attemptId,
+    voice_route: explicitRoute.voiceRoute,
+    provider: explicitRoute.provider,
+  });
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
@@ -312,7 +330,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId });
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(explicitRoute.provider ? { provider: explicitRoute.provider } : {}) });
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -323,6 +341,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Requested-Voice-Id": requestedVoice.id,
+      "X-Voice-Route": explicitRoute.voiceRoute,
+      ...(explicitRoute.provider ? { "X-Voice-Provider": explicitRoute.provider } : {}),
       "X-Chars": String(text.length),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
       ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),

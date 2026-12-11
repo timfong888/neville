@@ -2,7 +2,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { explicitVerdict, VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
 import { secondOpinionModel } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
@@ -106,6 +106,19 @@ describe("vetScript", () => {
   it("VET_SYSTEM_ADULT is different from VET_SYSTEM", () => {
     expect(VET_SYSTEM_ADULT).not.toBe(VET_SYSTEM);
     expect(VET_SYSTEM_ADULT).toContain("consenting adults");
+  });
+
+  it("accepts and exposes the adult explicit marker without changing a pass verdict", () => {
+    expect(explicitVerdict("OK: explicit")).toBe(true);
+    expect(explicitVerdict("OK")).toBe(false);
+  });
+
+  it("returns the explicit flag only on the adult vet path", async () => {
+    limited = new Set();
+    modelReplies = new Map([["google/gemini-2.5-flash-lite", "OK: explicit"]]);
+    expect(await vetLines(["Adults choose a private moment."], true)).toMatchObject({ ok: true, explicit: true });
+    expect(await vetLines(["Adults choose a private moment."], false)).toMatchObject({ ok: true, explicit: false });
+    modelReplies = new Map();
   });
 
   it("includes listener first name in the system prompt when provided", async () => {

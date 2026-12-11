@@ -4,10 +4,10 @@ import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { vetModels } from "@/lib/server/writer";
-import { buildVetSystem, findAdultAgePhrase, findMinorAgeLine, parseVetReply, verdict, type VetReasonCode } from "@/lib/rerecord";
+import { buildVetSystem, explicitVerdict, findAdultAgePhrase, findMinorAgeLine, parseVetReply, verdict, type VetReasonCode } from "@/lib/rerecord";
 
 export type Vet =
-  | { ok: true; model: string; costUsd: number | null }
+  | { ok: true; model: string; costUsd: number | null; explicit: boolean }
   | { ok: false; reason: "rejected"; vetCode: VetReasonCode | null; lineIndex: number | null; model: string; costUsd: number | null }
   | { ok: false; reason: "empty"; model: string; costUsd: number | null }
   | { ok: false; reason: "unavailable" };
@@ -115,7 +115,7 @@ export async function vetScript(
     if (outcome.tag === "empty") { firstResult = { ok: false, reason: "empty", model, costUsd: outcome.costUsd }; break; }
     // verdict
     const { reply, costUsd } = outcome;
-    if (verdict(reply)) { firstResult = { ok: true, model, costUsd }; break; }
+    if (verdict(reply)) { firstResult = { ok: true, model, costUsd, explicit: isAdult && explicitVerdict(reply) }; break; }
     const { code: vetCode, lineIndex } = parseVetReply(reply);
     firstResult = { ok: false, reason: "rejected", vetCode, lineIndex, model, costUsd };
     break;
@@ -139,7 +139,7 @@ export async function vetScript(
         if (outcome2.tag === "verdict") {
           if (verdict(outcome2.reply)) {
             // Second model approves — fail open, do not block on one weak model alone.
-            return { ok: true, model: secondModel, costUsd: outcome2.costUsd };
+            return { ok: true, model: secondModel, costUsd: outcome2.costUsd, explicit: isAdult && explicitVerdict(outcome2.reply) };
           }
           const { code: code2, lineIndex: li2 } = parseVetReply(outcome2.reply);
           return {
@@ -152,7 +152,7 @@ export async function vetScript(
           };
         }
         // Second model unavailable or empty → fail open (single weak-model block is a false positive risk).
-        return { ok: true, model: firstResult.model, costUsd: firstResult.costUsd };
+        return { ok: true, model: firstResult.model, costUsd: firstResult.costUsd, explicit: false };
       }
     }
   }
