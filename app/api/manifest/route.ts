@@ -249,7 +249,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       // approved adult provider is configured. The vet call is refundable.
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
       await charged.refund();
-      await slot?.release();
+      // Do not release the slot: the vet call already ran and the quota cost is real.
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
         error: "Explicit scripts need an adult voice provider that is not set up yet.",
