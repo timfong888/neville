@@ -148,7 +148,7 @@ export default function LibraryDetail() {
   // Every hook sits above the early returns below. A hook after them runs only once the item
   // has loaded, so React sees more hooks than on the first render and the screen crashes (#516).
   const lines = m?.lines;
-  const starts = useMemo(() => mkLineStarts(lines ?? []), [lines]);
+  const starts = useMemo(() => m?.lineStarts ?? mkLineStarts(lines ?? []), [m?.lineStarts, lines]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
