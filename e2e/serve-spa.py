@@ -16,7 +16,13 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=directory, **kwargs)
 
     def do_GET(self):
-        translated = self.translate_path(self.path)
+        # Resolve both the base directory and the requested path to real absolute
+        # paths before any filesystem check so path traversal is impossible.
+        base = os.path.realpath(os.path.abspath(directory))
+        translated = os.path.realpath(self.translate_path(self.path))
+        if not (translated == base or translated.startswith(base + os.sep)):
+            self.send_error(403)
+            return
         if os.path.isfile(translated) or (
             os.path.isdir(translated)
             and os.path.isfile(os.path.join(translated, "index.html"))
