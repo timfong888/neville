@@ -4,6 +4,9 @@ import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet,
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 import { useTheme, type ThemeColors } from "../appearanceContext";
+import { WaitingPhrases } from "./WaitingPhrases";
+import { MagicDust } from "./MagicDust";
+import { CopyCode } from "../ui/CopyCode";
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -145,6 +148,7 @@ export function GeneratingScreen({
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
   const orbColor = failed ? colors.danger : colors.accent;
   const errorMsg = failedNote ? primaryError(failedNote) : undefined;
+  const shortCode = supportCode ? supportCode.slice(0, 8) : undefined;
 
   return (
     <SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
@@ -164,6 +168,9 @@ export function GeneratingScreen({
             </Animated.View>
           )}
 
+          {/* Magic dust swirl — Reanimated particles; hidden with reduce motion or on failure */}
+          {!reduceMotion && !failed && <MagicDust color={colors.blue} />}
+
           {/* Sparkle dots */}
           {!reduceMotion && !failed && (
             <>
@@ -181,6 +188,9 @@ export function GeneratingScreen({
             }
           </Animated.View>
         </View>
+
+        {/* Neville phrases fading in and out while making */}
+        {making && <WaitingPhrases />}
 
         {/* Wish echo */}
         <View style={s.wishCard}>
@@ -200,10 +210,8 @@ export function GeneratingScreen({
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
             {creditReturned ? <Text style={s.creditNote}>Your recording balance was restored.</Text> : null}
-            {supportCode ? (
-              <Text style={s.supportCode} accessibilityLabel={`Support code: ${supportCode}`}>
-                Code: {supportCode}
-              </Text>
+            {shortCode && supportCode ? (
+              <CopyCode prefix="Code" code={shortCode} text={supportCode} />
             ) : null}
           </View>
         ) : null}
@@ -325,7 +333,6 @@ function makeStyles(c: ThemeColors) {
     },
     errorText: { color: c.text, fontSize: 15, lineHeight: 22 },
     creditNote: { color: c.muted, fontSize: 13 },
-    supportCode: { color: c.muted, fontSize: 12, marginTop: 4 },
     actions: { width: '100%', gap: 12 },
     btn: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
     btnPrimary: { backgroundColor: c.accent },
