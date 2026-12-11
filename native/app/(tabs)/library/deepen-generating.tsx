@@ -30,6 +30,7 @@ export default function DeepenGenerating() {
         supportCode={d.supportCode ?? undefined}
         creditReturned={d.creditReturned}
         onRetry={() => retryDeepen()}
+        onCancel={() => { cancelDeepen(); router.back(); }}
         onEditScript={() => { cancelDeepen(); router.back(); }}
       />
     </>

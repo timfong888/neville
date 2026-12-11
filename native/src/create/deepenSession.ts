@@ -36,6 +36,7 @@ let state: DeepenState = {
   savedId: null,
 };
 let storedParams: DeepenParams | null = null;
+let storedAttemptId: string | null = null;
 
 const subs = new Set<() => void>();
 const set = (p: Partial<DeepenState>): void => {
@@ -47,9 +48,10 @@ const snapshot = () => state;
 export const useDeepen = (): DeepenState => useSyncExternalStore(subscribe, snapshot, snapshot);
 
 let run = 0;
+let controller: AbortController | null = null;
 
-async function run_deepen(params: DeepenParams, mine: number): Promise<void> {
-  const attemptId = newAttemptId();
+async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
+  controller = new AbortController();
   try {
     const { api } = await import("../api");
     const r = await api.deepen(
@@ -62,7 +64,7 @@ async function run_deepen(params: DeepenParams, mine: number): Promise<void> {
         durationMinutes: params.durationMinutes,
         variant: 0,
       },
-      { attemptId },
+      { attemptId, signal: controller.signal },
     );
     if (run !== mine) return;
     const usedVoice = resolveVoice(r.voiceId);
@@ -96,19 +98,23 @@ async function run_deepen(params: DeepenParams, mine: number): Promise<void> {
 /** Start a Deepen API call. Call before navigating to the deepen-generating route. */
 export function startDeepen(params: DeepenParams): void {
   storedParams = params;
+  storedAttemptId = newAttemptId();
   const mine = ++run;
   set({ making: true, wish: params.want, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
-  void run_deepen(params, mine);
+  void run_deepen(params, mine, storedAttemptId);
 }
 
-/** Retry with the same params. */
+/** Retry with the same params and attempt ID so a duplicate cannot charge twice. */
 export function retryDeepen(): void {
-  if (!storedParams) return;
-  startDeepen(storedParams);
+  if (!storedParams || !storedAttemptId) return;
+  const mine = ++run;
+  set({ making: true, wish: storedParams.want, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
+  void run_deepen(storedParams, mine, storedAttemptId);
 }
 
-/** Cancel any in-flight call and reset state. */
+/** Cancel any in-flight call, abort the fetch, and reset state. */
 export function cancelDeepen(): void {
+  controller?.abort();
   run++;
   set({ making: false, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
 }

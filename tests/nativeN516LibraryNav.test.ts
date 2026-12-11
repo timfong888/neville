@@ -16,15 +16,10 @@ const { mockNavigate, mockPush } = vi.hoisted(() => ({
   mockPush: vi.fn(),
 }));
 
-// expo-router from library.tsx resolves to native/node_modules/expo-router.
-// Target the resolved path so the mock intercepts the same module instance.
-vi.mock(
-  "../native/node_modules/expo-router/build/index.js",
-  () => ({
-    useRouter: () => ({ navigate: mockNavigate, push: mockPush }),
-    useFocusEffect: (_fn: unknown) => {},
-  }),
-);
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: mockNavigate, push: mockPush }),
+  useFocusEffect: (_fn: unknown) => {},
+}));
 
 // react-native is aliased to tests/stubs/react-native.ts for ESM imports, but
 // CJS requires inside node_modules bypass the alias. vi.mock overrides both.
