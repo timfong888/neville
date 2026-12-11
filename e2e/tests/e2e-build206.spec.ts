@@ -101,6 +101,7 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     await mockSignedIn(page, { balance: 0 });
     // Seed manifest + WAV blob before navigation so voice.current resolves.
     await seedLibraryBeforeLoadWithAudio(page);
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
     // Confirm we're on the detail screen: the transport container is unique to this route.
     await expect(page.getByTestId("library-play-transport")).toBeVisible({ timeout: 15_000 });
@@ -148,6 +149,7 @@ test.describe("4 · N644 · Upgrade to Record", () => {
 
   test('tapping "Upgrade to Record" opens the purchase sheet', async ({ page }) => {
     await mockSignedIn(page, { balance: 0 });
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/create");
     const upgradeBtn = page.getByRole("button", { name: "Upgrade to Record" });
     await expect(upgradeBtn).toBeVisible({ timeout: 15_000 });
