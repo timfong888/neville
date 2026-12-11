@@ -1,15 +1,17 @@
-// Stand-in so native seam code resolves in the node test run; tests replace it with vi.mock.
-const unmocked = () => {
-  throw new Error("expo-router is not available in node tests; vi.mock it");
-};
-export const useRouter = unmocked;
-export const useLocalSearchParams = unmocked;
-export const useSegments = unmocked;
-export const usePathname = unmocked;
-export const useNavigation = unmocked;
-export const Link = unmocked;
-export const Redirect = unmocked;
-export const Stack = { Screen: unmocked };
-export const Tabs = { Screen: unmocked };
-export const Drawer = { Screen: unmocked };
-export const router = { push: unmocked, replace: unmocked, back: unmocked, navigate: unmocked };
+// Stand-in so native seam code resolves in the node test run.
+// Returns safe no-ops so tests that do not vi.mock("expo-router") do not throw.
+// Tests that need controlled router behaviour should vi.mock("expo-router", ...).
+const noop = (..._args: unknown[]): void => {};
+const noopRouter = { push: noop, replace: noop, back: noop, navigate: noop, dismissTo: noop };
+export const useRouter = () => noopRouter;
+export const useLocalSearchParams = <T extends Record<string, string>>(): T => ({} as T);
+export const useSegments = (): string[] => [];
+export const usePathname = (): string => "/";
+export const useNavigation = () => null;
+export const useFocusEffect = (_fn: unknown): void => {};
+export const Link = () => null;
+export const Redirect = () => null;
+export const Stack = { Screen: () => null };
+export const Tabs = { Screen: () => null };
+export const Drawer = { Screen: () => null };
+export const router = noopRouter;

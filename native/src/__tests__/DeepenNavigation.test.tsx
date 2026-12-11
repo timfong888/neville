@@ -277,3 +277,4 @@ it("unmounting deepen-generating cancels any in-flight request so the user is no
   await act(async () => {}); // flush useEffect cleanup
   expect(mockCancelDeepen).toHaveBeenCalled();
 });
+

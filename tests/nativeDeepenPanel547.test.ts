@@ -168,4 +168,3 @@ describe("10-min duration hidden in native panel (issue #593)", () => {
     expect(findButtonByLabel(root, "10 min")).toBeUndefined();
   });
 });
-

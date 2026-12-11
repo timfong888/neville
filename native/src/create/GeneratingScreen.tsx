@@ -19,6 +19,7 @@ export type GeneratingScreenProps = {
   creditReturned?: boolean;
   onRetry: () => void;
   onEditScript: () => void;
+  onCancel?: () => void;
 };
 
 function useReduceMotion() {
@@ -63,6 +64,7 @@ export function GeneratingScreen({
   creditReturned,
   onRetry,
   onEditScript,
+  onCancel,
 }: GeneratingScreenProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -235,7 +237,19 @@ export function GeneratingScreen({
             </Pressable>
           </View>
         ) : (
-          <Text style={s.hint}>This takes about 30–60 seconds.</Text>
+          <>
+            <Text style={s.hint}>This takes about 30–60 seconds.</Text>
+            {onCancel && (
+              <Pressable
+                accessibilityRole="button"
+                testID="btn-cancel"
+                style={[s.btn, s.btnSecondary]}
+                onPress={onCancel}
+              >
+                <Text style={s.btnSecondaryText}>Cancel</Text>
+              </Pressable>
+            )}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>

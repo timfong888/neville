@@ -1,7 +1,7 @@
 // Acceptance tests for issue #584 — Creating screen animated mark.
 // All four fail on build 199 (uses icon.png tile); they pass after this PR.
 import React from "react";
-import { render, screen, act } from "@testing-library/react-native";
+import { render, screen, act, fireEvent } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
 
@@ -138,7 +138,18 @@ it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async 
   setValueSpy.mockRestore();
 });
 
-// P1b: Reduce Motion on → MagicDust renders with reduceMotion=true (slow pulse, not hidden).
+// P1b (cancel): GeneratingScreen shows a Cancel button during the wait and calls onCancel.
+it("renders a Cancel button when making=true and onCancel is provided, and pressing it calls onCancel", async () => {
+  const mockOnCancel = jest.fn();
+  const { getByText } = await render(
+    <GeneratingScreen {...baseProps} onCancel={mockOnCancel} />,
+  );
+  await act(async () => {});
+  await fireEvent.press(getByText("Cancel"));
+  expect(mockOnCancel).toHaveBeenCalled();
+});
+
+// P1b (reduce-motion): Reduce Motion on → MagicDust renders with reduceMotion=true (slow pulse, not hidden).
 //      Before #672 fix: MagicDust was gated on !reduceMotion — calls=0 when motion reduced.
 it("renders MagicDust with reduceMotion=true when Reduce Motion is on (slow pulse instead of hiding)", async () => {
   jest.restoreAllMocks();
