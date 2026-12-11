@@ -221,3 +221,149 @@ describe("P1b — cancelDeepen aborts the in-flight fetch signal", () => {
     expect(getDeepenState().failedNote).toBeNull();
   });
 });
+
+// ── P1c: save recovery — pending result retained on save failure ──────────────
+
+describe("P1c — retryDeepen retries the save without a new API call after library.save fails", () => {
+  it("calls library.save again on retry but does not call api.deepen again", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    apiDeepen.mockResolvedValueOnce({
+      id: "rec1",
+      title: "Test",
+      lines: [],
+      voiceId: "v1",
+      audio: new ArrayBuffer(0),
+      mime: "audio/mp4",
+      focus: "peace",
+      durationMinutes: 5,
+    });
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("Storage full"));
+
+    const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    expect(getDeepenState().failedNote).toBeTruthy();
+    expect(apiDeepen).toHaveBeenCalledTimes(1);
+
+    // Retry — save now succeeds
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+
+    retryDeepen();
+    await flushPromises();
+
+    // No additional API call — save-only retry
+    expect(apiDeepen).toHaveBeenCalledTimes(1);
+    expect(getDeepenState().savedId).toBeTruthy();
+    expect(getDeepenState().failedNote).toBeNull();
+  });
+
+  it("retains the same savedId after a save-only retry", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    apiDeepen.mockResolvedValueOnce({
+      id: "rec-fixed-id",
+      title: "Test",
+      lines: [],
+      voiceId: "v1",
+      audio: new ArrayBuffer(0),
+      mime: "audio/mp4",
+      focus: "peace",
+      durationMinutes: 5,
+    });
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("disk error"));
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+
+    const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    retryDeepen();
+    await flushPromises();
+
+    expect(getDeepenState().savedId).toBe("rec-fixed-id");
+  });
+});
+
+// ── P1 clipboard: attemptId stored separately from supportCode ────────────────
+
+describe("P1 clipboard — attemptId and supportCode stored independently in failed state", () => {
+  it("stores supportCode and attemptId as separate fields when both are returned", async () => {
+    const { ApiError } = await import("@/lib/api/client");
+
+    apiDeepen.mockRejectedValueOnce(
+      new (ApiError as new (msg: string, data: Record<string, unknown>) => InstanceType<typeof ApiError>)(
+        "voice failed",
+        { supportCode: "sc123456", attemptId: "attempt-full-id-12345" },
+      ),
+    );
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    const st = getDeepenState();
+    expect(st.supportCode).toBe("sc123456");
+    expect(st.attemptId).toBe("attempt-full-id-12345");
+  });
+
+  it("stores null supportCode and the attemptId when server sends only attemptId", async () => {
+    const { ApiError } = await import("@/lib/api/client");
+
+    apiDeepen.mockRejectedValueOnce(
+      new (ApiError as new (msg: string, data: Record<string, unknown>) => InstanceType<typeof ApiError>)(
+        "timeout",
+        { attemptId: "attempt-only-id" },
+      ),
+    );
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    const st = getDeepenState();
+    expect(st.supportCode).toBeNull();
+    expect(st.attemptId).toBe("attempt-only-id");
+  });
+});
+
+// ── P1 stale run: paid result saved silently when superseded ──────────────────
+
+describe("P1 stale run — paid result saved silently when a newer startDeepen supersedes the old one", () => {
+  it("calls library.save for the stale result even though run was superseded", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    let resolveOldDeepen!: (value: unknown) => void;
+
+    apiDeepen.mockImplementationOnce(() => new Promise((resolve) => { resolveOldDeepen = resolve; }));
+    apiDeepen.mockRejectedValueOnce(new Error("second fail"));
+
+    const { startDeepen } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);  // run = 1
+    await flushPromises();
+
+    startDeepen(TEST_PARAMS);  // run = 2 — supersedes the first
+    await flushPromises();
+
+    // Resolve the first (stale) request after the second has started
+    resolveOldDeepen({
+      id: "stale-rec",
+      title: "Stale",
+      lines: [],
+      voiceId: "v1",
+      audio: new ArrayBuffer(0),
+      mime: "audio/mp4",
+      focus: "peace",
+      durationMinutes: 5,
+    });
+    await flushPromises();
+
+    // library.save must have been called at least once for the stale result
+    expect(library.save).toHaveBeenCalled();
+  });
+});

@@ -28,6 +28,7 @@ export default function DeepenGenerating() {
         making={d.making}
         failedNote={failed ? (d.failedNote ?? undefined) : undefined}
         supportCode={d.supportCode ?? undefined}
+        attemptId={d.attemptId ?? undefined}
         creditReturned={d.creditReturned}
         onRetry={() => retryDeepen()}
         onCancel={() => { cancelDeepen(); router.back(); }}

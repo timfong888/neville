@@ -22,7 +22,10 @@ export type DeepenState = {
   /** Wish text passed to GeneratingScreen. */
   wish: string;
   failedNote: string | null;
+  /** Short display code from the server (≤ 8 chars). */
   supportCode: string | null;
+  /** Full attempt ID — copied to clipboard; separate from the short supportCode. */
+  attemptId: string | null;
   creditReturned: boolean;
   savedId: string | null;
 };
@@ -32,11 +35,15 @@ let state: DeepenState = {
   wish: "",
   failedNote: null,
   supportCode: null,
+  attemptId: null,
   creditReturned: false,
   savedId: null,
 };
 let storedParams: DeepenParams | null = null;
 let storedAttemptId: string | null = null;
+
+/** Retained when api.deepen succeeds but library.save fails so retry can re-save without a new API call. */
+let pendingResult: { variation: Manifestation; bytes: Uint8Array; mime: string } | null = null;
 
 const subs = new Set<() => void>();
 const set = (p: Partial<DeepenState>): void => {
@@ -66,7 +73,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       },
       { attemptId, signal: controller.signal },
     );
-    if (run !== mine) return;
+    // Build the result now so a superseded run can still save it.
     const usedVoice = resolveVoice(r.voiceId);
     const variation: Manifestation = {
       id: r.id ?? crypto.randomUUID(),
@@ -83,15 +90,25 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       focus: r.focus || params.focus,
       durationMinutes: r.durationMinutes ?? params.durationMinutes,
     };
-    await library.save(variation, { bytes: new Uint8Array(r.audio), mime: r.mime });
+    const bytes = new Uint8Array(r.audio);
+    // A newer run superseded ours while we were in flight — save silently so the paid result is not lost.
+    if (run !== mine) {
+      void library.save(variation, { bytes, mime: r.mime }).catch(() => {});
+      return;
+    }
+    // Retain the result so a save failure can be retried without another API call.
+    pendingResult = { variation, bytes, mime: r.mime };
+    await library.save(variation, { bytes, mime: r.mime });
+    pendingResult = null;
     if (run !== mine) return;
     set({ making: false, savedId: variation.id });
   } catch (e) {
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
-    const sc = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+    const sc = e instanceof ApiError ? e.data?.supportCode : undefined;
+    const aid = e instanceof ApiError ? e.data?.attemptId : undefined;
     const creditReturned = e instanceof ApiError ? !!(e.data?.creditReturned) : false;
-    set({ making: false, failedNote: reason, supportCode: sc ?? null, creditReturned });
+    set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, creditReturned });
   }
 }
 
@@ -99,30 +116,54 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
 export function startDeepen(params: DeepenParams): void {
   storedParams = params;
   storedAttemptId = newAttemptId();
+  pendingResult = null;
   const mine = ++run;
-  set({ making: true, wish: params.want, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
+  set({ making: true, wish: params.want, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
   void run_deepen(params, mine, storedAttemptId);
 }
 
 /** Retry the last Deepen.
- *  Reuses the stored attempt ID for uncertain failures (network, local-save) so a
- *  duplicate cannot charge twice.  Mints a fresh ID when the previous failure was a
- *  confirmed credit refund — the server rejects refunded attempt IDs with 409. */
+ *  When a previous API call succeeded but library.save failed, retries the save only —
+ *  no new API call, no new charge.  Otherwise reuses the stored attempt ID for uncertain
+ *  failures (network, 5xx) to prevent double-charging, and mints a fresh ID only when
+ *  the previous failure was a confirmed credit refund (server rejects refunded IDs with 409). */
 export function retryDeepen(): void {
   if (!storedParams || !storedAttemptId) return;
+
+  // Retry the save only — API call already succeeded and was paid for.
+  if (pendingResult) {
+    const mine = ++run;
+    const pending = pendingResult;
+    set({ making: true, wish: storedParams.want, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
+    void (async () => {
+      try {
+        await library.save(pending.variation, { bytes: pending.bytes, mime: pending.mime });
+        if (run !== mine) return;
+        pendingResult = null;
+        set({ making: false, savedId: pending.variation.id });
+      } catch (e) {
+        if (run !== mine) return;
+        const reason = e instanceof Error ? e.message : "Could not save the recording.";
+        set({ making: false, failedNote: reason, supportCode: null, attemptId: null, creditReturned: false });
+      }
+    })();
+    return;
+  }
+
   if (state.creditReturned) {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ making: true, wish: storedParams.want, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
+  set({ making: true, wish: storedParams.want, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
 /** Cancel any in-flight call, abort the fetch, and reset state. */
 export function cancelDeepen(): void {
   controller?.abort();
+  pendingResult = null;
   run++;
-  set({ making: false, failedNote: null, supportCode: null, creditReturned: false, savedId: null });
+  set({ making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
 }
 
 /** Exposed for tests. */
