@@ -245,7 +245,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       candidates: LIMITS.adultTtsFallback,
     });
     const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
-    log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: explicitRoute.voiceRoute, provider: explicitRoute.provider });
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
     const text = recorded.join("\n\n");
@@ -322,6 +321,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const effectiveVoiceRoute: "standard" | "adult" =
       explicitRoute.voiceRoute === "adult" && usedId === routedVoice.id ? "adult" : "standard";
     const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+    log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
     if (!state.timedOut) await charged.fulfil();
     return new NextResponse(speech.audio, {
       headers: {

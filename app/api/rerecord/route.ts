@@ -228,12 +228,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
-  log.info("[voice_route]", {
-    route: "rerecord",
-    attempt_id: attemptId,
-    voice_route: explicitRoute.voiceRoute,
-    provider: explicitRoute.provider,
-  });
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
@@ -336,6 +330,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const effectiveVoiceRoute: "standard" | "adult" =
     explicitRoute.voiceRoute === "adult" && voice.id === explicitRoute.voice.id ? "adult" : "standard";
   const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+  log.info("[voice_route]", { route: "rerecord", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
   captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
   return new NextResponse(speech.audio, {
     headers: {
