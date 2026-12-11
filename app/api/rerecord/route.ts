@@ -16,6 +16,7 @@ import { adultTierEnabled, isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
+import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -216,6 +217,17 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
+  // A dedicated explicit route is available only to the adult-tier allowlist;
+  // relaxed-filter access alone can never select it.
+  const explicitRoute = explicitVoiceRoute({
+    allowlistedAdult: isAdult,
+    explicit: vet.explicit,
+    providerId: LIMITS.adultExplicitTtsProvider,
+    candidates: LIMITS.adultTtsFallback,
+  });
+  if (explicitRoute.voice) {
+    voice = { ...voice, ...explicitRoute.voice };
+  }
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
@@ -312,7 +324,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId });
+  // Derive route attribution from the voice that actually produced the audio.
+  // If the configured adult voice failed and the default fallback succeeded,
+  // report "standard" so telemetry and the client agree with the actual provider.
+  const effectiveVoiceRoute: "standard" | "adult" =
+    explicitRoute.voiceRoute === "adult" && voice.id === explicitRoute.voice.id ? "adult" : "standard";
+  const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+  log.info("[voice_route]", { route: "rerecord", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -323,6 +342,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Requested-Voice-Id": requestedVoice.id,
+      "X-Voice-Route": effectiveVoiceRoute,
+      ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
       "X-Chars": String(text.length),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
       ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),

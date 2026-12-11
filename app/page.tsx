@@ -46,6 +46,7 @@ type Made = {
   url: string;
   voiceId: string;
   voiceName: string;
+  voiceRoute?: "adult";
   source: string;
   /** 2–5 word title from the model, via X-Title. Absent for templates and fallbacks. */
   title?: string;
@@ -455,6 +456,7 @@ export default function DemoPage() {
           voiceId: resolveVoice(res.headers.get("X-Voice-Id")).id,
           voiceName: resolveVoice(res.headers.get("X-Voice-Id")).name,
           source: scriptSource,
+          ...(res.headers.get("X-Voice-Route") === "adult" ? { voiceRoute: "adult" as const } : {}),
           ...(serverTitle ? { title: serverTitle } : {}),
         };
         // Programming mode: the server recorded the refrain after the script.
@@ -506,6 +508,7 @@ export default function DemoPage() {
           ? `${why} Here is your script in your device's own voice.`
           : `${why} Here is a general version in your device's own voice.`
         : [
+            next.voiceRoute === "adult" ? "Using the adult voice for this recording." : "",
             next.source === "template" ? noteForReason(scriptReason) : next.source === "exact" ? "Your words, spoken to you." : "",
             noLoop === "voice"
               ? `${next.voiceName}'s recordings cannot be looped, so this plays without the repetition. Choose another voice in Settings to repeat it.`
