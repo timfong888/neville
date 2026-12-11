@@ -8,6 +8,15 @@ import { GeneratingScreen } from "../create/GeneratingScreen";
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+jest.mock("../create/MagicDust", () => ({ MagicDust: () => null }));
+jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
+jest.mock("../ui/CopyCode", () => ({
+  CopyCode: ({ code, prefix }: { code: string; prefix: string }) => {
+    const mockReact = require("react");
+    const { Text } = require("react-native");
+    return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
+  },
+}));
 
 const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
 
