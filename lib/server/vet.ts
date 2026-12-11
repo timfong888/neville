@@ -18,6 +18,22 @@ type CallOutcome =
   | { tag: "empty"; costUsd: number | null }
   | { tag: "verdict"; reply: string; costUsd: number | null };
 
+/**
+ * Chooses an independent model for a second opinion.  The configured model is
+ * preferred, but a deployment may have used it for the first verdict already.
+ * In that case, use another configured vet model rather than silently skipping
+ * the second opinion.
+ */
+export function secondOpinionModel(
+  firstModel: string,
+  configuredModel: string | undefined,
+  configuredVetModels: readonly string[],
+): string | null {
+  return [configuredModel, ...configuredVetModels].find(
+    (model): model is string => Boolean(model) && model !== firstModel,
+  ) ?? null;
+}
+
 async function callOnce(
   key: string,
   model: string,
@@ -114,8 +130,9 @@ export async function vetScript(
     firstResult.reason === "rejected" &&
     (firstResult.vetCode === "nonconsent" || (firstResult.vetCode === "minor" && isAdult))
   ) {
-    const secondModel = (limits as unknown as { vetSecondOpinionModel?: string }).vetSecondOpinionModel;
-    if (secondModel && secondModel !== firstResult.model) {
+    const configuredSecondModel = (limits as unknown as { vetSecondOpinionModel?: string }).vetSecondOpinionModel;
+    const secondModel = secondOpinionModel(firstResult.model, configuredSecondModel, models);
+    if (secondModel) {
       const left = deadline - Date.now();
       if (left >= 2_000) {
         const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left), adultAgePhrase ?? undefined);

@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { secondOpinionModel } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
 
@@ -58,6 +59,13 @@ async function vetLines(lines: string[], isAdult?: boolean) {
 }
 
 describe("vetScript", () => {
+  it("uses another configured vet model when the preferred second opinion made the first verdict", () => {
+    expect(secondOpinionModel("meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct", [
+      "google/gemini-2.5-flash-lite",
+      "meta-llama/llama-3.3-70b-instruct",
+    ])).toBe("google/gemini-2.5-flash-lite");
+  });
+
   it("asks the next configured model when the first is rate-limited", async () => {
     limited = new Set(["google/gemini-2.5-flash-lite"]);
     const out = await vet();
