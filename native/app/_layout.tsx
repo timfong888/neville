@@ -8,6 +8,7 @@ import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
 import { useAccountView } from "../src/accountStore";
 import { clearCredits, refreshCredits } from "../src/creditsStore";
+import { checkFirstOpen, openOnboarding } from "../src/onboardingStore";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
@@ -52,6 +53,11 @@ function ThemedStack() {
       if (userId) refreshCredits().catch(() => {});
     }
   }, [checked, userId]);
+
+  // Show onboarding on the very first app open on this device (#646).
+  useEffect(() => {
+    void checkFirstOpen().then((first) => { if (first) openOnboarding(); });
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

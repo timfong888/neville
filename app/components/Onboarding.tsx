@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { STEPS, markSeen, markSeenForAccount, shouldShow, shouldShowForAccount } from "@/lib/onboarding";
+import { STEPS, markSeen, shouldShow } from "@/lib/onboarding";
 
 function storage(): Storage | null {
   try {
@@ -13,15 +13,13 @@ function storage(): Storage | null {
 }
 
 /**
- * The first-run walkthrough (issue #14). Opens once per device; Skip and
- * Start both close it and are remembered. Afterwards a small "How it works"
- * button reopens it.
+ * The first-run walkthrough (issue #14). Opens once per device on first visit;
+ * Skip and Start both close it and are remembered. Afterwards a small button reopens it.
  */
 export default function Onboarding({
   label = "How it works",
   manual = false,
-  userId,
-}: { label?: string; manual?: boolean; userId?: string } = {}) {
+}: { label?: string; manual?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
@@ -30,24 +28,14 @@ export default function Onboarding({
   useEffect(() => {
     setReady(true);
     if (manual) return;
-    if (userId !== undefined) {
-      // Account mode: auto-open when userId is non-empty (signed-in), including
-      // after a redirect-based sign-in that reloads the page.
-      if (userId) setOpen(shouldShowForAccount(userId, storage()));
-    } else {
-      setOpen(shouldShow(storage()));
-    }
-  }, [manual, userId]);
+    setOpen(shouldShow(storage()));
+  }, [manual]);
 
   const close = useCallback((how: "done" | "skipped") => {
-    if (userId) {
-      markSeenForAccount(userId, storage(), how);
-    } else {
-      markSeen(storage(), how);
-    }
+    markSeen(storage(), how);
     setOpen(false);
     setI(0);
-  }, [userId]);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

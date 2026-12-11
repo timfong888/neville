@@ -8,9 +8,9 @@ import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { CREDITS } from "@/lib/credits";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
-import { clearUser, currentView, refreshAccount, useAccount } from "../../src/accountStore";
+import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
-import { checkFirstSignIn, closeOnboarding, openOnboarding, useOnboardingOpen } from "../../src/onboardingStore";
+import { closeOnboarding, openOnboarding, useOnboardingOpen } from "../../src/onboardingStore";
 import { OnboardingSheet } from "../../src/ui/OnboardingSheet";
 import { deviceData } from "../../src/deviceData";
 import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
@@ -63,15 +63,7 @@ export default function Profile() {
   useFocusEffect(
     useCallback(() => {
       void loadProfileName().then(() => { loaded.current = true; });
-      // On Expo-web, sign-in is a page redirect so the sign-in handler's
-      // post-await code never runs. Re-check first-sign-in here after every
-      // focus — checkFirstSignIn is idempotent (returns false once seen is set).
-      void refresh().then(() => {
-        if (WEB) {
-          const uid = currentView().account?.user?.id;
-          if (uid) void checkFirstSignIn(uid).then((first) => { if (first) openOnboarding(); });
-        }
-      });
+      void refresh();
       if (PAYWALL_ENABLED) refreshCredits().catch(() => undefined);
       if (!WEB) AppleAuthentication.isAvailableAsync().then(setSheet).catch(() => setSheet(false));
     }, [refresh]),
@@ -100,11 +92,6 @@ export default function Profile() {
     await refresh();
     // Bring across the device name on sign-in.
     void loadProfileName();
-    // Show onboarding the first time this account signs in on this device.
-    const userId = currentView().account?.user?.id;
-    if (userId) {
-      void checkFirstSignIn(userId).then((first) => { if (first) openOnboarding(); });
-    }
   };
 
   const signOut = async () => {

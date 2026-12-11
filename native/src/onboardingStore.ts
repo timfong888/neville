@@ -1,7 +1,7 @@
 // Controls whether the onboarding sheet is visible. Shared by Profile (button)
-// and the sign-in trigger (first-sign-in auto-open).
+// and the first-open trigger.
 import { useSyncExternalStore } from "react";
-import { accountOnboardedKey } from "@/lib/onboarding";
+import { ONBOARDED_KEY } from "@/lib/onboarding";
 import { kv } from "./seams/kv";
 
 let open = false;
@@ -20,15 +20,13 @@ export const openOnboarding = (): void => setState(true);
 export const closeOnboarding = (): void => setState(false);
 
 /**
- * Returns true the first time this userId signs in on this device.
- * Returns false immediately if the seen flag already exists OR if the write fails —
- * a failed write means the flag won't persist, so we treat it as already-seen to
- * prevent repeat nags on every subsequent sign-in.
+ * Returns true the first time the app opens on this device (regardless of sign-in state).
+ * Returns false if the flag already exists OR if the write fails — a failed write means the
+ * flag won't persist, so we treat it as already-seen to prevent nags on every subsequent open.
  */
-export async function checkFirstSignIn(userId: string, store = kv): Promise<boolean> {
-  const key = accountOnboardedKey(userId);
-  const seen = await store.get(key).catch(() => null);
+export async function checkFirstOpen(store = kv): Promise<boolean> {
+  const seen = await store.get(ONBOARDED_KEY).catch(() => null);
   if (seen !== null) return false;
-  const written = await store.set(key, JSON.stringify({ at: Date.now() })).catch(() => false);
+  const written = await store.set(ONBOARDED_KEY, JSON.stringify({ at: Date.now() })).catch(() => false);
   return written;
 }
