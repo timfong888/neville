@@ -92,7 +92,7 @@ it("renders all four steps and the leave hint", async () => {
   expect(screen.getByText("Writing")).toBeTruthy();
   expect(screen.getByText("Recording")).toBeTruthy();
   expect(screen.getByText("Saving")).toBeTruthy();
-  expect(screen.getByText(/You can leave/)).toBeTruthy();
+  expect(screen.getByText(/It will finish in your Library/)).toBeTruthy();
 });
 
 // 6. No opaque disc wraps the logo-mark (AC #584: no background wrapper).

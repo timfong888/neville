@@ -115,8 +115,21 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       return;
     }
     // Retain the result so a save failure can be retried without another API call.
-    pendingResult = { variation, bytes, mime: r.mime };
-    await library.save(variation, { bytes, mime: r.mime });
+    const activeSave = { variation, bytes, mime: r.mime };
+    pendingResult = activeSave;
+    try {
+      await library.save(activeSave.variation, { bytes: activeSave.bytes, mime: activeSave.mime });
+    } catch (saveErr) {
+      if (run !== mine) {
+        // Superseded during save — salvage to stale queue so the paid result isn't lost
+        // even if pendingResult was already cleared by a concurrent startDeepen/cancelDeepen.
+        staleSaveQueue.push(activeSave);
+        pendingResult = null;
+        set({ staleSavePending: true });
+        return;
+      }
+      throw saveErr;
+    }
     pendingResult = null;
     if (run !== mine) return;
     set({ making: false, savedId: variation.id });
@@ -125,7 +138,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
     const sc = e instanceof ApiError ? e.data?.supportCode : undefined;
     const aid = e instanceof ApiError ? e.data?.attemptId : undefined;
-    const creditReturned = e instanceof ApiError ? !!(e.data?.creditReturned) : false;
+    const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
     set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, creditReturned });
   }
 }
