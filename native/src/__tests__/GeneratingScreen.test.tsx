@@ -13,8 +13,11 @@ jest.mock("../create/MagicDust", () => ({
   MagicDust: (props: unknown) => mockMagicDust(props),
 }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
+const mockCopyCode = jest.fn((_: unknown) => null);
 jest.mock("../ui/CopyCode", () => ({
-  CopyCode: ({ code, prefix }: { code: string; prefix: string }) => {
+  CopyCode: (props: unknown) => {
+    mockCopyCode(props);
+    const { code, prefix } = props as { code: string; prefix: string };
     const mockReact = require("react");
     const { Text } = require("react-native");
     return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
@@ -26,6 +29,7 @@ const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })
 beforeEach(() => {
   jest.useFakeTimers();
   mockMagicDust.mockClear();
+  mockCopyCode.mockClear();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
   // Mock Animated primitives to prevent real timer leaks that cause test-suite hangs on CI.
@@ -167,4 +171,43 @@ it("renders MagicDust with reduceMotion=true when Reduce Motion is on (slow puls
     ([p]) => (p as { reduceMotion?: boolean }).reduceMotion === true,
   );
   expect(reducedCalls.length).toBeGreaterThan(0);
+});
+
+// P1 clipboard: CopyCode receives the full attemptId as `text`, not just the short supportCode.
+it("passes full attemptId as text to CopyCode when both supportCode and attemptId are provided", async () => {
+  await render(
+    <GeneratingScreen
+      {...baseProps}
+      making={false}
+      failedNote="Something went wrong"
+      supportCode="sc123456"
+      attemptId="attempt-full-id-123456789"
+      onRetry={jest.fn()}
+      onEditScript={jest.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(mockCopyCode).toHaveBeenCalled();
+  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
+  // code is the short display value; text is the full attempt ID for copying
+  expect(lastCall.text).toBe("attempt-full-id-123456789");
+  expect(lastCall.code).toBe("sc123456".slice(0, 8));
+});
+
+// P1 clipboard: CopyCode renders with attemptId slice as display code when only attemptId is present.
+it("renders CopyCode using attemptId when supportCode is absent", async () => {
+  await render(
+    <GeneratingScreen
+      {...baseProps}
+      making={false}
+      failedNote="Something went wrong"
+      attemptId="attempt-only-id-999"
+      onRetry={jest.fn()}
+      onEditScript={jest.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(screen.getByTestId("copy-code")).toBeTruthy();
+  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
+  expect(lastCall.text).toBe("attempt-only-id-999");
 });

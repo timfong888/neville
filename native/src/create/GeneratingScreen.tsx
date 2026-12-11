@@ -14,7 +14,10 @@ export type GeneratingScreenProps = {
   making: boolean;
   /** Note from the failed Made result — present when making is false and recording is null. */
   failedNote?: string;
+  /** Short display code from the server (≤ 8 chars). Shown in the UI but not what gets copied. */
   supportCode?: string;
+  /** Full attempt ID written to the clipboard when the user taps Copy. */
+  attemptId?: string;
   /** True only when the failure path confirmed no credit was consumed. Never set for client timeout. */
   creditReturned?: boolean;
   onRetry: () => void;
@@ -61,6 +64,7 @@ export function GeneratingScreen({
   making,
   failedNote,
   supportCode,
+  attemptId,
   creditReturned,
   onRetry,
   onEditScript,
@@ -150,6 +154,7 @@ export function GeneratingScreen({
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
   const orbColor = failed ? colors.danger : colors.accent;
   const errorMsg = failedNote ? primaryError(failedNote) : undefined;
+  // Display the short support code (≤ 8 chars); copy the full attempt ID as required by SAT-672.
   const shortCode = supportCode ? supportCode.slice(0, 8) : undefined;
 
   return (
@@ -212,8 +217,12 @@ export function GeneratingScreen({
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
             {creditReturned ? <Text style={s.creditNote}>Your recording balance was restored.</Text> : null}
-            {shortCode && supportCode ? (
-              <CopyCode prefix="Code" code={shortCode} text={supportCode} />
+            {(shortCode || attemptId) ? (
+              <CopyCode
+                prefix="Code"
+                code={shortCode ?? attemptId!.slice(0, 8)}
+                text={attemptId ?? supportCode ?? ''}
+              />
             ) : null}
           </View>
         ) : null}
