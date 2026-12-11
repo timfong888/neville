@@ -60,11 +60,11 @@ jobs:
 
       # Install Playwright browsers (Chromium only for speed).
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: node_modules/.bin/playwright install --with-deps chromium
 
       # Run the suite.
       - name: Run E2E tests
-        run: npx playwright test --config e2e/playwright.config.ts
+        run: node_modules/.bin/playwright test --config e2e/playwright.config.ts
         env:
           CI: "true"
 

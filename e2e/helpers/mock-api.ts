@@ -11,7 +11,7 @@ export const TEST_USER = {
 
 export const TEST_SESSION = {
   id: "e2e-test-session-id",
-  token: "e2e-test-token",
+  token: "e2e-test-token", // NOSONAR — not a real credential; mock value for Playwright tests only
   userId: TEST_USER.id,
   expiresAt: "2027-12-31T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
