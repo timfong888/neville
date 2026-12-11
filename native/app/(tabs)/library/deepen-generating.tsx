@@ -10,6 +10,9 @@ export default function DeepenGenerating() {
   const d = useDeepen();
   const failed = !d.making && d.failedNote !== undefined;
 
+  // Cancel any in-flight request if the user leaves before it completes.
+  useEffect(() => () => { cancelDeepen(); }, []);
+
   // Navigate to the new recording when it is saved.
   useEffect(() => {
     if (d.savedId) {

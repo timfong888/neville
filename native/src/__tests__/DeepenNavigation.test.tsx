@@ -265,3 +265,15 @@ it("GeneratingScreen does not show WaitingPhrases when making is false", async (
   await act(async () => {});
   expect(queryByText("neville-phrase")).toBeNull();
 });
+
+// ─── P1a: unmount cancels in-flight request ────────────────────────────────────
+
+it("unmounting deepen-generating cancels any in-flight request so the user is not billed", async () => {
+  mockUseDeepen.mockReturnValue({ ...IDLE_STATE, making: true, wish: "I want peace" });
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+  const { unmount } = await render(<DeepenGenerating />);
+  await act(async () => {});
+  unmount();
+  await act(async () => {}); // flush useEffect cleanup
+  expect(mockCancelDeepen).toHaveBeenCalled();
+});
