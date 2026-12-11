@@ -60,10 +60,30 @@ async function vetLines(lines: string[], isAdult?: boolean) {
 
 describe("vetScript", () => {
   it("uses another configured vet model when the preferred second opinion made the first verdict", () => {
-    expect(secondOpinionModel("meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct", [
+    expect(secondOpinionModel(new Set(["meta-llama/llama-3.3-70b-instruct"]), "meta-llama/llama-3.3-70b-instruct", [
       "google/gemini-2.5-flash-lite",
       "meta-llama/llama-3.3-70b-instruct",
     ])).toBe("google/gemini-2.5-flash-lite");
+  });
+
+  it("excludes rate-limited attempted models from second-opinion selection", () => {
+    // Both catalog models were attempted (one rate-limited, one gave a verdict); no eligible second opinion.
+    expect(secondOpinionModel(
+      new Set(["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"]),
+      undefined,
+      ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"],
+    )).toBeNull();
+  });
+
+  it("does not fail open when the second opinion model is also rate-limited", async () => {
+    // Gemini (first in catalog) is rate-limited; gpt-4.1-nano rejects nonconsent; meta-llama
+    // (configured second-opinion) is also rate-limited — no independent model approved.
+    limited = new Set(["google/gemini-2.5-flash-lite", "meta-llama/llama-3.3-70b-instruct"]);
+    modelReplies = new Map([["openai/gpt-4.1-nano", "NO: nonconsent"]]);
+    const out = await vetLines(["You take what you want.", "She has no say."], false);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "nonconsent" });
+    limited = new Set();
+    modelReplies = new Map();
   });
 
   it("asks the next configured model when the first is rate-limited", async () => {

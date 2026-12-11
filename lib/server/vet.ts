@@ -20,17 +20,17 @@ type CallOutcome =
 
 /**
  * Chooses an independent model for a second opinion.  The configured model is
- * preferred, but a deployment may have used it for the first verdict already.
- * In that case, use another configured vet model rather than silently skipping
- * the second opinion.
+ * preferred, but excludes every model in `usedModels` (all models attempted in
+ * the first pass, including those that were rate-limited) so a 429-skipped model
+ * is never re-selected and given another chance to silently approve.
  */
 export function secondOpinionModel(
-  firstModel: string,
+  usedModels: ReadonlySet<string>,
   configuredModel: string | undefined,
   configuredVetModels: readonly string[],
 ): string | null {
   return [configuredModel, ...configuredVetModels].find(
-    (model): model is string => Boolean(model) && model !== firstModel,
+    (model): model is string => model !== undefined && !usedModels.has(model),
   ) ?? null;
 }
 
@@ -105,10 +105,12 @@ export async function vetScript(
   // over to the next configured one, at most two, within about 12 s in all.
   const deadline = Date.now() + 12_000;
   let firstResult: Vet | null = null;
+  const attemptedModels = new Set<string>();
 
   for (const model of models.slice(0, 2)) {
     const left = deadline - Date.now();
     if (left < 2_000) break;
+    attemptedModels.add(model);
     const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(10_000, left), adultAgePhrase ?? undefined);
     if (outcome.tag === "retry") continue;
     if (outcome.tag === "unavailable") { firstResult = { ok: false, reason: "unavailable" }; break; }
@@ -131,7 +133,7 @@ export async function vetScript(
     (firstResult.vetCode === "nonconsent" || (firstResult.vetCode === "minor" && isAdult))
   ) {
     const configuredSecondModel = (limits as unknown as { vetSecondOpinionModel?: string }).vetSecondOpinionModel;
-    const secondModel = secondOpinionModel(firstResult.model, configuredSecondModel, models);
+    const secondModel = secondOpinionModel(attemptedModels, configuredSecondModel, models);
     if (secondModel) {
       const left = deadline - Date.now();
       if (left >= 2_000) {
@@ -151,8 +153,8 @@ export async function vetScript(
             costUsd: outcome2.costUsd,
           };
         }
-        // Second model unavailable or empty → fail open (single weak-model block is a false positive risk).
-        return { ok: true, model: firstResult.model, costUsd: firstResult.costUsd, explicit: false };
+        // Second model unavailable or empty — no independent approval received; preserve the rejection.
+        return firstResult;
       }
     }
   }
