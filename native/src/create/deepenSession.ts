@@ -55,10 +55,8 @@ const snapshot = () => state;
 export const useDeepen = (): DeepenState => useSyncExternalStore(subscribe, snapshot, snapshot);
 
 let run = 0;
-let controller: AbortController | null = null;
 
 async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
-  controller = new AbortController();
   try {
     const { api } = await import("../api");
     const r = await api.deepen(
@@ -71,7 +69,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
         durationMinutes: params.durationMinutes,
         variant: 0,
       },
-      { attemptId, signal: controller.signal },
+      { attemptId },
     );
     // Build the result now so a superseded run can still save it.
     const usedVoice = resolveVoice(r.voiceId);
@@ -158,9 +156,12 @@ export function retryDeepen(): void {
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
-/** Cancel any in-flight call, abort the fetch, and reset state. */
+/** Cancel the current Deepen: resets UI immediately and marks the run stale.
+ *  The in-flight api.deepen request is NOT aborted — the server does not observe the
+ *  AbortSignal and may already have charged; aborting the fetch would lose that paid
+ *  result.  When the stale request eventually completes, run_deepen saves it silently
+ *  via the `run !== mine` path so no credit is wasted. */
 export function cancelDeepen(): void {
-  controller?.abort();
   pendingResult = null;
   run++;
   set({ making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
