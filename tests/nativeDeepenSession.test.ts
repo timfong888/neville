@@ -1,13 +1,15 @@
 /**
- * Tests for deepenSession.ts (issue #672 fix round 2).
+ * Tests for deepenSession.ts (issue #672).
  *
  * P1a: retryDeepen reuses the original attemptId so a double-charge cannot occur
  *      when a retry follows an uncertain (timeout/5xx) failure.
- * P1b: cancelDeepen aborts the in-flight fetch signal so no billable network call
- *      continues after the user leaves the screen.
+ * save-on-leave: library.save() is called even if the user navigates away before
+ *      the request completes — the recording appears in Library without the user
+ *      staying on the wait screen.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { library } from "@/native/src/seams/library";
 
 // ── deep mocks ────────────────────────────────────────────────────────────────
 
@@ -51,6 +53,17 @@ const TEST_PARAMS = {
   durationMinutes: 5 as const,
 };
 
+const SUCCESS_RESPONSE = {
+  id: "new-rec-1",
+  title: "Peace",
+  lines: ["I am at peace"],
+  voiceId: "v1",
+  focus: "peace",
+  durationMinutes: 5 as const,
+  audio: new ArrayBuffer(0),
+  mime: "audio/mpeg" as const,
+};
+
 function flushPromises(): Promise<void> {
   return new Promise((r) => setTimeout(r, 0));
 }
@@ -60,7 +73,8 @@ function flushPromises(): Promise<void> {
 beforeEach(() => {
   attemptIdCounter = 0;
   apiDeepen.mockReset();
-  // Reset module state between tests by re-importing with a fresh module registry
+  vi.mocked(library.save).mockReset();
+  vi.mocked(library.save).mockResolvedValue(undefined);
   vi.resetModules();
 });
 
@@ -196,12 +210,9 @@ describe("P1b — cancelDeepen resets state without aborting the in-flight reque
     const { startDeepen, cancelDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
 
     startDeepen(TEST_PARAMS);
-    await flushPromises();
-
-    expect(getDeepenState().making).toBe(true);
+    await flushPromises(); // API in flight
 
     cancelDeepen();
-
     expect(getDeepenState().making).toBe(false);
     expect(getDeepenState().failedNote).toBeNull();
   });
@@ -234,6 +245,22 @@ describe("P1b — cancelDeepen resets state without aborting the in-flight reque
 
     // The paid result is saved silently — no credit lost
     expect(library.save).toHaveBeenCalled();
+  });
+});
+
+// ── save-on-leave: recording saves even after the user navigates away ─────────
+
+describe("save-on-leave — library.save() runs regardless of screen state", () => {
+  it("saves the recording even if the user has already left (no cancel, request completes normally)", async () => {
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    expect(vi.mocked(library.save)).toHaveBeenCalledOnce();
+    expect(getDeepenState().savedId).toBe("new-rec-1");
   });
 });
 

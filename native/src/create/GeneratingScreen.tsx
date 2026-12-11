@@ -22,7 +22,8 @@ export type GeneratingScreenProps = {
   creditReturned?: boolean;
   onRetry: () => void;
   onEditScript: () => void;
-  onCancel?: () => void;
+  /** Navigate away; the in-flight request keeps running and saves on completion. */
+  onLeave?: () => void;
 };
 
 function useReduceMotion() {
@@ -68,7 +69,7 @@ export function GeneratingScreen({
   creditReturned,
   onRetry,
   onEditScript,
-  onCancel,
+  onLeave,
 }: GeneratingScreenProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -247,15 +248,15 @@ export function GeneratingScreen({
           </View>
         ) : (
           <>
-            <Text style={s.hint}>This takes about 30–60 seconds.</Text>
-            {onCancel && (
+            <Text style={s.hint}>You can leave — it will be in your Library when ready.</Text>
+            {onLeave && (
               <Pressable
                 accessibilityRole="button"
-                testID="btn-cancel"
+                testID="btn-leave"
                 style={[s.btn, s.btnSecondary]}
-                onPress={onCancel}
+                onPress={onLeave}
               >
-                <Text style={s.btnSecondaryText}>Cancel</Text>
+                <Text style={s.btnSecondaryText}>Leave</Text>
               </Pressable>
             )}
           </>
