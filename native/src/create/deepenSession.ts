@@ -28,6 +28,8 @@ export type DeepenState = {
   attemptId: string | null;
   creditReturned: boolean;
   savedId: string | null;
+  /** True when a background (stale) save failed all retries — user can call retryStaleSaves(). */
+  staleSavePending: boolean;
 };
 
 let state: DeepenState = {
@@ -38,12 +40,16 @@ let state: DeepenState = {
   attemptId: null,
   creditReturned: false,
   savedId: null,
+  staleSavePending: false,
 };
 let storedParams: DeepenParams | null = null;
 let storedAttemptId: string | null = null;
 
 /** Retained when api.deepen succeeds but library.save fails so retry can re-save without a new API call. */
 let pendingResult: { variation: Manifestation; bytes: Uint8Array; mime: string } | null = null;
+
+/** Paid results whose background save failed all retries — flushed by retryStaleSaves(). */
+const staleSaveQueue: Array<{ variation: Manifestation; bytes: Uint8Array; mime: string }> = [];
 
 const subs = new Set<() => void>();
 const set = (p: Partial<DeepenState>): void => {
@@ -89,9 +95,23 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       durationMinutes: r.durationMinutes ?? params.durationMinutes,
     };
     const bytes = new Uint8Array(r.audio);
-    // A newer run superseded ours while we were in flight — save silently so the paid result is not lost.
+    // A newer run superseded ours while we were in flight — retry the save (bounded) so
+    // the paid result is not lost.  Errors are never swallowed: on final failure the item
+    // is queued for the next user-triggered retry via retryStaleSaves().
     if (run !== mine) {
-      void library.save(variation, { bytes, mime: r.mime }).catch(() => {});
+      void (async () => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) await new Promise<void>(res => setTimeout(res, attempt * 1_000));
+          try {
+            await library.save(variation, { bytes, mime: r.mime });
+            return;
+          } catch {
+            // last attempt — fall through to queue
+          }
+        }
+        staleSaveQueue.push({ variation, bytes, mime: r.mime });
+        set({ staleSavePending: true });
+      })();
       return;
     }
     // Retain the result so a save failure can be retried without another API call.
@@ -110,11 +130,35 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   }
 }
 
+/** Retry all saves that failed their background retries.
+ *  Call when the user taps "Retry" on the stale-save banner, or on the next startDeepen. */
+export function retryStaleSaves(): void {
+  const queue = staleSaveQueue.splice(0);
+  if (queue.length === 0) return;
+  void (async () => {
+    const failed: typeof queue = [];
+    for (const item of queue) {
+      try {
+        await library.save(item.variation, { bytes: item.bytes, mime: item.mime });
+      } catch {
+        failed.push(item);
+      }
+    }
+    if (failed.length > 0) {
+      staleSaveQueue.push(...failed);
+      set({ staleSavePending: true });
+    } else {
+      set({ staleSavePending: false });
+    }
+  })();
+}
+
 /** Start a Deepen API call. Call before navigating to the deepen-generating route. */
 export function startDeepen(params: DeepenParams): void {
   storedParams = params;
   storedAttemptId = newAttemptId();
   pendingResult = null;
+  if (staleSaveQueue.length > 0) retryStaleSaves();
   const mine = ++run;
   set({ making: true, wish: params.want, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
   void run_deepen(params, mine, storedAttemptId);
@@ -164,8 +208,10 @@ export function retryDeepen(): void {
 export function cancelDeepen(): void {
   pendingResult = null;
   run++;
+  // staleSavePending is intentionally preserved — the queued item still needs retrying.
   set({ making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null });
 }
 
 /** Exposed for tests. */
 export const getDeepenState = () => state;
+export const getStaleSaveQueueLength = () => staleSaveQueue.length;
