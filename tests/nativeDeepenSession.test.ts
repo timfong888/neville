@@ -182,31 +182,16 @@ describe("P1a — retryDeepen mints a fresh ID after a confirmed refund", () => 
   });
 });
 
-// ── P1b: AbortController on cancel ───────────────────────────────────────────
+// ── P1b: cancel resets state; in-flight result is saved silently ──────────────
+//
+// cancelDeepen does NOT abort the api.deepen fetch. The server does not observe an
+// AbortSignal and may already have charged; aborting the fetch would lose that paid
+// result. Instead, the run counter is incremented so the eventual response is handled
+// by the `run !== mine` stale path, which saves silently.
 
-describe("P1b — cancelDeepen aborts the in-flight fetch signal", () => {
-  it("signal.aborted is true after cancelDeepen is called while making", async () => {
-    let capturedSignal: AbortSignal | undefined;
-    apiDeepen.mockImplementation((_req: unknown, opts: { signal?: AbortSignal } = {}) => {
-      capturedSignal = opts.signal;
-      return new Promise(() => {}); // never resolves — simulates in-flight request
-    });
-
-    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
-
-    startDeepen(TEST_PARAMS);
-    await flushPromises();
-
-    expect(capturedSignal).toBeDefined();
-    expect(capturedSignal!.aborted).toBe(false);
-
-    cancelDeepen();
-
-    expect(capturedSignal!.aborted).toBe(true);
-  });
-
-  it("state resets to idle after cancelDeepen", async () => {
-    apiDeepen.mockImplementation(() => new Promise(() => {}));
+describe("P1b — cancelDeepen resets state without aborting the in-flight request", () => {
+  it("state resets to idle immediately after cancelDeepen", async () => {
+    apiDeepen.mockImplementation(() => new Promise(() => {})); // never resolves
 
     const { startDeepen, cancelDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
 
@@ -219,6 +204,36 @@ describe("P1b — cancelDeepen aborts the in-flight fetch signal", () => {
 
     expect(getDeepenState().making).toBe(false);
     expect(getDeepenState().failedNote).toBeNull();
+  });
+
+  it("when the stale request completes after cancelDeepen, library.save is called silently", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    let resolveDeepen!: (value: unknown) => void;
+
+    apiDeepen.mockImplementation(() => new Promise((resolve) => { resolveDeepen = resolve; }));
+
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    cancelDeepen(); // marks run as stale; does not abort the fetch
+
+    // Simulate the server eventually responding after cancel
+    resolveDeepen({
+      id: "rec-after-cancel",
+      title: "Stale",
+      lines: [],
+      voiceId: "v1",
+      audio: new ArrayBuffer(0),
+      mime: "audio/mp4",
+      focus: "peace",
+      durationMinutes: 5,
+    });
+    await flushPromises();
+
+    // The paid result is saved silently — no credit lost
+    expect(library.save).toHaveBeenCalled();
   });
 });
 

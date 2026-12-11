@@ -200,13 +200,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     await slot?.release();
     log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
     if (scriptResult.reason === "withheld") {
-      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"" });
+      return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned: true });
     }
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id });
     if (scriptResult.reason === "word_budget") {
-      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus." });
+      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned: true });
     }
-    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again." });
+    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again.", creditReturned: true });
   }
 
   const script = scriptResult.script;
@@ -274,7 +274,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     await charged.refund();
     await slot?.release();
     alertFailure("voice_failed", { route: "deepen", model: voice.model, voice: voice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(script.source === "model" ? { lines: script.lines } : {}) });
+    return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned: true, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
   // Audio over the response cap goes into the private store the library already uses,
@@ -296,7 +296,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
           await charged.refund();
           await slot?.release();
           log.warn("[deepen_storage_full]", { duration: durationMinutes, voice: voice.id, bytes: speech.audio.byteLength });
-          return reply(attemptId, 413, { code: "storage_full", error: refusal });
+          return reply(attemptId, 413, { code: "storage_full", error: refusal, creditReturned: true });
         }
         key = await reserveAudioKey(session.id, mime);
       } else {
@@ -307,7 +307,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       await charged.refund();
       await slot?.release();
       log.warn("[deepen_store_fail]", { elapsedMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
-      return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver." });
+      return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver.", creditReturned: true });
     }
     stored = { audioUrl: `/api/deepen/audio?key=${encodeURIComponent(key)}`, ...(session ? { audioKey: key } : {}) };
     // Files from earlier Deepens that were never saved are removed after the response is sent.
