@@ -316,6 +316,12 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
     const usedVoice = resolveVoice(usedId);
+    // Derive route attribution from the voice that actually produced the audio.
+    // If the configured adult voice failed and a standard fallback succeeded,
+    // report "standard" so the client and telemetry agree with the actual provider.
+    const effectiveVoiceRoute: "standard" | "adult" =
+      explicitRoute.voiceRoute === "adult" && usedId === routedVoice.id ? "adult" : "standard";
+    const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
     if (!state.timedOut) await charged.fulfil();
     return new NextResponse(speech.audio, {
       headers: {
@@ -329,8 +335,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
         ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
         ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Voice-Route": explicitRoute.voiceRoute, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
-        ...(explicitRoute.provider ? { "X-Voice-Provider": explicitRoute.provider } : {}),
+        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Voice-Route": effectiveVoiceRoute, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
+        ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
         ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),

@@ -330,7 +330,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(explicitRoute.provider ? { provider: explicitRoute.provider } : {}) });
+  // Derive route attribution from the voice that actually produced the audio.
+  // If the configured adult voice failed and the default fallback succeeded,
+  // report "standard" so telemetry and the client agree with the actual provider.
+  const effectiveVoiceRoute: "standard" | "adult" =
+    explicitRoute.voiceRoute === "adult" && voice.id === explicitRoute.voice.id ? "adult" : "standard";
+  const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -341,8 +347,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Requested-Voice-Id": requestedVoice.id,
-      "X-Voice-Route": explicitRoute.voiceRoute,
-      ...(explicitRoute.provider ? { "X-Voice-Provider": explicitRoute.provider } : {}),
+      "X-Voice-Route": effectiveVoiceRoute,
+      ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
       "X-Chars": String(text.length),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
       ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
