@@ -8,6 +8,8 @@ import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
 import { useAccountView } from "../src/accountStore";
 import { clearCredits, refreshCredits } from "../src/creditsStore";
+import { checkFirstOpen, closeOnboarding, openOnboarding, useOnboardingOpen } from "../src/onboardingStore";
+import { OnboardingSheet } from "../src/ui/OnboardingSheet";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
@@ -53,6 +55,13 @@ function ThemedStack() {
     }
   }, [checked, userId]);
 
+  // Show onboarding on the very first app open on this device (#646).
+  useEffect(() => {
+    void checkFirstOpen().then((first) => { if (first) openOnboarding(); });
+  }, []);
+
+  const onboardingOpen = useOnboardingOpen();
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style={scheme === "light" ? "dark" : "light"} />
@@ -69,6 +78,7 @@ function ThemedStack() {
         <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="spike" options={{ title: "Audio spike" }} />
       </Stack>
+      <OnboardingSheet visible={onboardingOpen} onClose={closeOnboarding} />
     </GestureHandlerRootView>
   );
 }

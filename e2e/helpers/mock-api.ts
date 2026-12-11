@@ -203,13 +203,24 @@ export async function mockPurchaseHistory(page: Page): Promise<void> {
 }
 
 /**
- * Mock the state for a first-time sign-in: account exists, onboarding not yet seen.
- * Used by the N646 test; the onboarding-seen flag storage location is TBD — update when
- * N646 defines it.
+ * Seed the onboarding-seen flag in localStorage BEFORE the page loads (addInitScript).
+ * Call after mockSignedIn / route setup but before page.goto().
+ *
+ * Use this in every test that starts at "/" and must NOT see the onboarding overlay.
+ * The key matches ONBOARDED_KEY in lib/onboarding.ts.
+ */
+export async function seedOnboardingSeenBeforeLoad(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem("nv_onboarded_v1", JSON.stringify({ how: "done", at: 1 }));
+  });
+}
+
+/**
+ * Mock the state for a fresh device (onboarding not yet seen).
+ * Sets up signed-in API mocks but does NOT seed the onboarding flag —
+ * the app will show onboarding on first load.
  */
 export async function mockFirstSignIn(page: Page): Promise<void> {
-  // Sets up API route mocks only. A fresh page context starts with empty localStorage,
-  // so there is no onboarding-seen key to clear before the first goto. Any test that
-  // needs to manipulate localStorage should do so after page.goto().
   await mockSignedIn(page, { balance: 3 });
+  // Do NOT call seedOnboardingSeenBeforeLoad — fresh device has no flag in storage.
 }

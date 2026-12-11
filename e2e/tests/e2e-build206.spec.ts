@@ -18,6 +18,7 @@ import {
   mockFirstSignIn,
   seedLibrary,
   seedLibraryBeforeLoadWithAudio,
+  seedOnboardingSeenBeforeLoad,
   SEED_MANIFESTATION,
 } from "../helpers/mock-api";
 
@@ -36,6 +37,7 @@ const SCREENSHOTS = "e2e/screenshots";
 test.describe("1 · app shell", () => {
   test("app renders navigation tabs", async ({ page }) => {
     await mockSignedIn(page);
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
     // The Expo web bundle loads and shows the bottom tab bar.
     await expect(page.getByText("Home")).toBeVisible({ timeout: 15_000 });
@@ -61,6 +63,7 @@ test.describe("1 · app shell", () => {
         body: JSON.stringify({ balance: 0, unlimited: false, paywallEnabled: false, signInRequired: true, packs: [] }),
       }),
     );
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
     // Navigate to the Profile tab where sign-in is offered on web.
     await page.getByText("Profile").click();
@@ -77,6 +80,7 @@ test.describe("1 · app shell", () => {
 test.describe("2 · library", () => {
   test("library tab is reachable and renders", async ({ page }) => {
     await mockSignedIn(page);
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
     // Seed the library after navigation so localStorage is accessible.
     await seedLibrary(page);
@@ -97,6 +101,7 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     await mockSignedIn(page, { balance: 0 });
     // Seed manifest + WAV blob before navigation so voice.current resolves.
     await seedLibraryBeforeLoadWithAudio(page);
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto(`/library/${SEED_MANIFESTATION.id}`);
     // Confirm we're on the detail screen: the transport container is unique to this route.
     await expect(page.getByTestId("library-play-transport")).toBeVisible({ timeout: 15_000 });
@@ -144,6 +149,7 @@ test.describe("4 · N644 · Upgrade to Record", () => {
 
   test('tapping "Upgrade to Record" opens the purchase sheet', async ({ page }) => {
     await mockSignedIn(page, { balance: 0 });
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/create");
     const upgradeBtn = page.getByRole("button", { name: "Upgrade to Record" });
     await expect(upgradeBtn).toBeVisible({ timeout: 15_000 });
@@ -182,65 +188,57 @@ test.describe("5 · N643 · purchase history", () => {
 });
 
 // ─── 6. N646: onboarding ───────────────────────────────────────────────────
-//    Blocked: https://github.com/timfong888/neville/issues/646
-//    Done when:
-//      - first sign-in shows the onboarding screen
-//      - returning user does NOT see it again
-//      - Profile button always opens it
+//    Merged: N646 retargeted onboarding to first device open (not first sign-in).
+//    - Fresh device sees onboarding on first visit regardless of sign-in state.
+//    - Returning device does NOT see it again.
+//    - Profile "Onboarding" button always reopens it.
 
 test.describe("6 · N646 · onboarding", () => {
-  test("onboarding screen appears at first sign-in", async ({ page }) => {
-    test.skip(true, `N646 not yet merged — ${TICKET[646]}`);
-
+  test("fresh device sees onboarding on first visit", async ({ page }) => {
+    // Fresh device: no nv_onboarded_v1 key — mockFirstSignIn does NOT seed the flag.
     await mockFirstSignIn(page);
     await page.goto("/");
     await page.screenshot({
-      path: `${SCREENSHOTS}/09-onboarding-first-signin.png`,
+      path: `${SCREENSHOTS}/09-onboarding-first-visit.png`,
       fullPage: false,
     });
-    // After N646: an onboarding screen is shown — look for welcome copy or a "Get started" CTA.
-    await expect(page.getByText(/welcome|get started|how it works/i)).toBeVisible();
+    // The onboarding sheet shows on first visit — step counter is visible.
+    await expect(page.getByText("Step 1 of 4")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Say what you want")).toBeVisible({ timeout: 15_000 });
   });
 
-  test("returning user does NOT see onboarding again unprompted", async ({ page }) => {
-    test.skip(true, `N646 not yet merged — ${TICKET[646]}`);
-
+  test("returning device does NOT see onboarding again unprompted", async ({ page }) => {
     await mockSignedIn(page);
-    // Mark onboarding as already seen (storage key TBD — update when N646 defines it).
+    // Seed the seen flag before load — simulates a device that already finished onboarding.
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
-    await page.evaluate(() => {
-      localStorage.setItem("nv_onboarding_seen", "1");
-    });
-    await page.reload();
     await page.screenshot({
       path: `${SCREENSHOTS}/10-no-onboarding-returning.png`,
       fullPage: false,
     });
-    // The onboarding welcome copy should NOT appear.
-    await expect(page.getByText(/welcome|get started|how it works/i)).not.toBeVisible();
+    // Onboarding step counter must NOT appear.
+    await expect(page.getByText("Step 1 of 4")).not.toBeVisible({ timeout: 10_000 });
   });
 
-  test('Profile "Show Onboarding" button reopens onboarding', async ({ page }) => {
-    test.skip(true, `N646 not yet merged — ${TICKET[646]}`);
-
+  test('Profile "Onboarding" button reopens onboarding', async ({ page }) => {
     await mockSignedIn(page);
+    // Already seen on this device — the overlay is suppressed.
+    await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
-    await page.evaluate(() => {
-      localStorage.setItem("nv_onboarding_seen", "1");
-    });
     await page.getByText("Profile").click();
     await page.screenshot({
       path: `${SCREENSHOTS}/11-profile-onboarding-button.png`,
       fullPage: false,
     });
-    // After N646: Profile shows an "Onboarding" or "How it works" button.
-    const btn = page.getByRole("button", { name: /onboarding|how it works/i });
-    await expect(btn).toBeVisible();
+    // Profile shows an "Onboarding" button (label set in account/page.tsx).
+    const btn = page.getByRole("button", { name: /^onboarding$/i });
+    await expect(btn).toBeVisible({ timeout: 15_000 });
     await btn.click();
     await page.screenshot({
       path: `${SCREENSHOTS}/12-onboarding-reopened.png`,
       fullPage: false,
     });
-    await expect(page.getByText(/welcome|get started|how it works/i)).toBeVisible();
+    // Onboarding sheet re-opens from the button press.
+    await expect(page.getByText("Step 1 of 4")).toBeVisible({ timeout: 15_000 });
   });
 });

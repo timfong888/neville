@@ -10,6 +10,7 @@ import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
+import { openOnboarding } from "../../src/onboardingStore";
 import { deviceData } from "../../src/deviceData";
 import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
 import { purchaseClient } from "../../src/paywall/purchaseClient";
@@ -193,6 +194,14 @@ export default function Profile() {
       {busy ? <Text accessibilityLiveRegion="polite" style={s.muted}>{busy}</Text> : null}
       {note ? <Text accessibilityLiveRegion="polite" style={s.muted}>{note}</Text> : null}
 
+      {/* Onboarding — always visible so users can revisit the walkthrough */}
+      <View style={s.card}>
+        <Text accessibilityRole="header" style={s.h2}>How Neville works</Text>
+        <Pressable accessibilityRole="button" onPress={openOnboarding} style={s.btn}>
+          <Text style={s.btnText}>Onboarding</Text>
+        </Pressable>
+      </View>
+
       {user ? (
         <View style={s.card}>
           <Text accessibilityRole="header" style={s.h2}>Delete my account</Text>
@@ -216,6 +225,7 @@ export default function Profile() {
           )}
         </View>
       ) : null}
+
     </Screen>
   );
 }
