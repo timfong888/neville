@@ -317,9 +317,8 @@ export function createApi(opts: ApiOptions) {
     },
 
     /** Creates a guided-visualization variation of a recording. */
-    async deepen(req: DeepenRequest, opts: { attemptId?: string; signal?: AbortSignal } = {}): Promise<VariationRecording> {
-      const { attemptId, signal } = opts;
-      const res = await call("/api/deepen", { ...withAttemptId(json(req), attemptId), ...(signal ? { signal } : {}) });
+    async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
+      const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
       const linesHeader = res.headers.get("X-Script-Lines");
       const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;

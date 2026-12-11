@@ -1,5 +1,6 @@
 // Shared creation wait screen for the Deepen flow (issue #672).
 // DeepenPanel starts the job and navigates here; this screen shows GeneratingScreen.
+// The in-flight request continues even if the user leaves — the recording saves to Library.
 import { useEffect } from "react";
 import { Stack, useRouter } from "expo-router";
 import { useDeepen, retryDeepen, cancelDeepen } from "../../../src/create/deepenSession";
@@ -9,9 +10,6 @@ export default function DeepenGenerating() {
   const router = useRouter();
   const d = useDeepen();
   const failed = !d.making && d.failedNote !== undefined;
-
-  // Cancel any in-flight request if the user leaves before it completes.
-  useEffect(() => () => { cancelDeepen(); }, []);
 
   // Navigate to the new recording when it is saved.
   useEffect(() => {
@@ -31,7 +29,7 @@ export default function DeepenGenerating() {
         attemptId={d.attemptId ?? undefined}
         creditReturned={d.creditReturned}
         onRetry={() => retryDeepen()}
-        onCancel={() => { cancelDeepen(); router.back(); }}
+        onLeave={() => router.back()}
         onEditScript={() => { cancelDeepen(); router.back(); }}
       />
     </>

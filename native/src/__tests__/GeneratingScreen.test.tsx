@@ -84,15 +84,15 @@ it("starts no animation loops when Reduce Motion is enabled", async () => {
   loopSpy.mockRestore();
 });
 
-// 4. The four steps and the time line still render in the same positions.
-it("renders all four steps and the 30-60 seconds line", async () => {
+// 4. The four steps and the leave hint render in the same positions.
+it("renders all four steps and the leave hint", async () => {
   await render(<GeneratingScreen {...baseProps} />);
   await act(async () => {});
   expect(screen.getByText("Understanding")).toBeTruthy();
   expect(screen.getByText("Writing")).toBeTruthy();
   expect(screen.getByText("Recording")).toBeTruthy();
   expect(screen.getByText("Saving")).toBeTruthy();
-  expect(screen.getByText(/30.60 seconds/)).toBeTruthy();
+  expect(screen.getByText(/You can leave/)).toBeTruthy();
 });
 
 // 6. No opaque disc wraps the logo-mark (AC #584: no background wrapper).
@@ -142,15 +142,15 @@ it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async 
   setValueSpy.mockRestore();
 });
 
-// P1b (cancel): GeneratingScreen shows a Cancel button during the wait and calls onCancel.
-it("renders a Cancel button when making=true and onCancel is provided, and pressing it calls onCancel", async () => {
-  const mockOnCancel = jest.fn();
+// Leave: GeneratingScreen shows a Leave button during the wait and calls onLeave.
+it("renders a Leave button when making=true and onLeave is provided, and pressing it calls onLeave", async () => {
+  const mockOnLeave = jest.fn();
   const { getByText } = await render(
-    <GeneratingScreen {...baseProps} onCancel={mockOnCancel} />,
+    <GeneratingScreen {...baseProps} onLeave={mockOnLeave} />,
   );
   await act(async () => {});
-  await fireEvent.press(getByText("Cancel"));
-  expect(mockOnCancel).toHaveBeenCalled();
+  await fireEvent.press(getByText("Leave"));
+  expect(mockOnLeave).toHaveBeenCalled();
 });
 
 // P1b (reduce-motion): Reduce Motion on → MagicDust renders with reduceMotion=true (slow pulse, not hidden).

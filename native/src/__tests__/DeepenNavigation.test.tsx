@@ -266,15 +266,16 @@ it("GeneratingScreen does not show WaitingPhrases when making is false", async (
   expect(queryByText("neville-phrase")).toBeNull();
 });
 
-// ─── P1a: unmount cancels in-flight request ────────────────────────────────────
+// ─── Leave: navigating away does NOT cancel in-flight request ─────────────────
 
-it("unmounting deepen-generating cancels any in-flight request so the user is not billed", async () => {
+it("pressing Leave calls router.back() without calling cancelDeepen (request keeps running)", async () => {
   mockUseDeepen.mockReturnValue({ ...IDLE_STATE, making: true, wish: "I want peace" });
   const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
-  const { unmount } = await render(<DeepenGenerating />);
+  const { getByText } = await render(<DeepenGenerating />);
   await act(async () => {});
-  unmount();
-  await act(async () => {}); // flush useEffect cleanup
-  expect(mockCancelDeepen).toHaveBeenCalled();
+
+  await fireEvent.press(getByText("Leave"));
+  expect(mockBack).toHaveBeenCalled();
+  expect(mockCancelDeepen).not.toHaveBeenCalled();
 });
 
