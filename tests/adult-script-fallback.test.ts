@@ -34,6 +34,7 @@ let POST: (req: Request) => Promise<Response>;
 let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; lines: string[]; refrain: string; source: string };
 let writeScriptCalled = false;
 let writeScriptReceivedTimeoutMs: number | undefined;
+let writeAdultScriptReceivedTimeoutMs: number | undefined;
 let adultScriptDelayMs = 0;
 
 vi.mock("@/lib/server/writer", () => ({
@@ -42,7 +43,8 @@ vi.mock("@/lib/server/writer", () => ({
     writeScriptReceivedTimeoutMs = opts.timeoutMs;
     return { lines: ["You are enough."], refrain: "You are enough.", source: "model", model: "m", costUsd: 0.001 };
   },
-  writeAdultScript: async () => {
+  writeAdultScript: async (opts: { timeoutMs?: number }) => {
+    writeAdultScriptReceivedTimeoutMs = opts.timeoutMs;
     if (adultScriptDelayMs > 0) {
       await new Promise<void>((r) => setTimeout(r, adultScriptDelayMs));
     }
@@ -131,6 +133,7 @@ afterAll(() => {
 beforeEach(() => {
   writeScriptCalled = false;
   writeScriptReceivedTimeoutMs = undefined;
+  writeAdultScriptReceivedTimeoutMs = undefined;
   adultScriptDelayMs = 0;
   writeAdultScriptResult = { ok: true, lines: ["OK"], refrain: "OK", source: "model" };
 });
@@ -187,9 +190,11 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
 
     expect(res.status).toBe(200);
     expect(writeScriptCalled).toBe(true);
-    // timeoutMs must be defined and less than the full 36 s script budget
-    expect(writeScriptReceivedTimeoutMs).toBeDefined();
-    expect(writeScriptReceivedTimeoutMs!).toBeLessThan(50_000 - 35_000 + 1_000); // at most ~15 s + 1 s tolerance
+    // Both writer paths get the same 10 s cap. Before the budget reservation,
+    // the standard fallback was given almost every remaining millisecond and
+    // could leave no time for the voice.
+    expect(writeAdultScriptReceivedTimeoutMs).toBe(10_000);
+    expect(writeScriptReceivedTimeoutMs).toBe(10_000);
 
     vi.useRealTimers();
   });

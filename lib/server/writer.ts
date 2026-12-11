@@ -169,7 +169,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     // Up to two tries within the time box (config/limits.json scriptTimeoutMs). A model that is rate-limited or down
     // (429, 5xx) hands over to the next configured model; a reply that is
     // unusable (too thin, or a stock phrase) is asked again for fresh wording.
-    // The recording still needs the rest of the minute: the route allows 60 s.
+    // The caller may reserve a separate window for speech.
     const deadline = Date.now() + (opts.timeoutMs != null ? Math.min(limits.scriptTimeoutMs, opts.timeoutMs) : limits.scriptTimeoutMs);
     let m = 0;
     // Bumped only after an unusable reply, so a handover after a rate limit
@@ -315,7 +315,7 @@ export type AdultScriptResult =
  * Falls back to ok:false/"no_model" when no adult model is configured.
  * Tries every model in adultScriptModels in order within the script time budget.
  */
-export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string }): Promise<AdultScriptResult> {
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
   const models = await adultScriptModels();
   if (!models.length) return { ok: false, reason: "no_model" };
 
@@ -331,11 +331,15 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
   };
 
   try {
-    const deadline = Date.now() + limits.scriptTimeoutMs;
+    // The caller reserves a separate window for speech.  Adult fallback models
+    // must never consume that window just because each one is healthy enough to
+    // wait until the general script timeout.
+    const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
+    const deadline = Date.now() + timeoutMs;
     let variant = opts.variant;
     for (let m = 0; m < models.length; m++) {
       const left = deadline - Date.now();
-      if (left < limits.scriptTimeoutMs / 10) break;
+      if (left < Math.min(1_000, timeoutMs / 10)) break;
       model = models[m];
       const tryStart = Date.now();
       let res: Response;
