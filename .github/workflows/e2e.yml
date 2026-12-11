@@ -1,0 +1,97 @@
+name: E2E (web)
+
+# Playwright suite against the Expo web export.
+#
+# No secrets: all API calls are intercepted with page.route() inside the tests.
+# RevenueCat Test Store: the web purchaseClient is a no-op; no SDK key is needed.
+# EXPO_PUBLIC_PAYWALL=1 is a build-time feature flag, not a secret.
+#
+# Artifacts: screenshots of each step uploaded as CI artifacts.
+# macOS/Maestro: see the separate simulator ticket for native-only paths.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  # Enables the paywall UI so N644/N643 tests have the right UI to assert.
+  # Not a secret — it is a public feature flag baked into the web bundle.
+  EXPO_PUBLIC_PAYWALL: "1"
+
+jobs:
+  e2e-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # Root deps (Playwright is in the root devDependencies)
+      - name: Install root dependencies
+        run: npm ci --ignore-scripts
+
+      # native/ deps (Expo CLI lives here)
+      - name: Install native dependencies
+        run: npm ci --prefix native --ignore-scripts
+
+      # Build the Expo web export.
+      # Output lands in native/dist — the playwright.config.ts serves it from there.
+      - name: Build Expo web export
+        working-directory: native
+        run: ./node_modules/.bin/expo export --platform web
+        env:
+          EXPO_PUBLIC_PAYWALL: ${{ env.EXPO_PUBLIC_PAYWALL }}
+
+      # Install Playwright browsers (Chromium only for speed).
+      - name: Install Playwright browsers
+        run: node_modules/.bin/playwright install --with-deps chromium
+
+      # Run the suite.
+      - name: Run E2E tests
+        run: node_modules/.bin/playwright test --config e2e/playwright.config.ts
+        env:
+          CI: "true"
+
+      # Always upload screenshots so passing and failing steps are visible in the
+      # PR checks page, even on a test failure.
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-screenshots
+          path: e2e/screenshots/
+          if-no-files-found: ignore
+
+      # Upload the full Playwright HTML report on failure for deeper debugging.
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: e2e/report/
+          if-no-files-found: ignore
+
+      # Upload traces on failure (one trace per failing test).
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-traces
+          path: e2e/test-results/
+          if-no-files-found: ignore
