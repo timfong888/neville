@@ -270,7 +270,7 @@ export function GeneratingScreen({
           </View>
         ) : (
           <>
-            <Text style={s.hint}>You can leave — it will be in your Library when ready.</Text>
+            <Text style={s.hint}>It will finish in your Library.</Text>
             {onLeave && (
               <Pressable
                 accessibilityRole="button"

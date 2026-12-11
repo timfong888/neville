@@ -410,6 +410,73 @@ describe("P1 stale run — paid result saved silently when a newer startDeepen s
   });
 });
 
+// ── P1 active-save superseded — data loss fix ────────────────────────────────
+//
+// When library.save fails in the active path AFTER startDeepen has cleared
+// pendingResult (concurrent supersede), the catch block must still queue the
+// paid result via the local activeSave reference — not silently drop it.
+
+describe("P1 active-save superseded — paid result queued when save fails mid-flight", () => {
+  it("pushes to staleSaveQueue when library.save fails after the run is superseded", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    // First API call returns successfully
+    apiDeepen.mockResolvedValueOnce(SUCCESS_RESPONSE);
+    // Second API call (the superseding run) fails fast
+    apiDeepen.mockRejectedValueOnce(new Error("second fail"));
+
+    // Make library.save stall so we can supersede the run before it resolves
+    let rejectSave!: (err: Error) => void;
+    (library.save as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise<void>((_, reject) => { rejectSave = reject; }),
+    );
+
+    const { startDeepen, getDeepenState, getStaleSaveQueueLength } =
+      await import("@/native/src/create/deepenSession");
+
+    // Run 1: API in flight
+    startDeepen(TEST_PARAMS);
+    await flushPromises(); // API resolves; library.save is now pending
+
+    // Supersede: run 2 clears pendingResult
+    startDeepen(TEST_PARAMS);
+    await flushPromises(); // second API fails
+
+    // Now the original save fails — run 1 is stale
+    rejectSave(new Error("storage error"));
+    await flushPromises();
+
+    // Paid result must be salvaged to the stale queue, not silently dropped
+    expect(getStaleSaveQueueLength()).toBe(1);
+    expect(getDeepenState().staleSavePending).toBe(true);
+  });
+});
+
+// ── P1 creditReturned strict boolean ─────────────────────────────────────────
+//
+// creditReturned must only be true when the server explicitly sends boolean true.
+// A truthy non-boolean (e.g. 1, "yes") must NOT be treated as a confirmed refund.
+
+describe("P1 creditReturned — strict boolean check prevents assumed refunds", () => {
+  it("does not set creditReturned:true when server returns a non-boolean truthy value", async () => {
+    const { ApiError } = await import("@/lib/api/client");
+
+    apiDeepen.mockRejectedValueOnce(
+      new (ApiError as new (msg: string, data: Record<string, unknown>) => InstanceType<typeof ApiError>)(
+        "failed",
+        { creditReturned: 1 }, // number 1, not boolean true
+      ),
+    );
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    expect(getDeepenState().creditReturned).toBe(false);
+  });
+});
+
 // ── stale-save retry — bounded retries protect paid audio ────────────────────
 //
 // When the stale (superseded/cancelled) path's library.save fails, the error must
