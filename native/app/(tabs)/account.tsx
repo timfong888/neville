@@ -16,13 +16,14 @@ import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } 
 import { purchaseClient } from "../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../src/paywall/PaywallSheet";
 import { loadProfileName, saveProfileName, useFirstName } from "../../src/profileNameStore";
-import { PAYWALL_ENABLED } from "../../src/config";
+import { appVersion, gitSha, nativeBuildVersion, PAYWALL_ENABLED } from "../../src/config";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
 import { radius, space } from "../../src/theme";
 import { useTheme, type ThemeColors, type ThemeType } from "../../src/appearanceContext";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
+import { SettingsFooter } from "../../src/ui/SettingsFooter";
 
 const WEB = Platform.OS === "web";
 
@@ -226,6 +227,13 @@ export default function Profile() {
         </View>
       ) : null}
 
+      <SettingsFooter
+        version={appVersion}
+        buildNumber={nativeBuildVersion}
+        sha={gitSha}
+        style={s.version}
+      />
+
     </Screen>
   );
 }
@@ -316,6 +324,7 @@ function makeProfileStyles(colors: ThemeColors, type: ThemeType, radius: { sm: n
     p: type.body,
     b: { fontWeight: "600" as const },
     muted: type.muted,
+    version: { ...type.muted, textAlign: "center" as const, marginTop: space.sm },
     hint: { ...type.muted, fontSize: 12 },
     error: { color: colors.warn, fontSize: 14 },
     apple: { height: 48, width: "100%" as const },
