@@ -168,8 +168,8 @@ export function GeneratingScreen({
             </Animated.View>
           )}
 
-          {/* Magic dust swirl — Reanimated particles; hidden with reduce motion or on failure */}
-          {!reduceMotion && !failed && <MagicDust color={colors.blue} />}
+          {/* Magic dust swirl — particles normally; slow pulse when Reduce Motion is on; hidden on failure */}
+          {!failed && <MagicDust color={colors.blue} reduceMotion={reduceMotion} />}
 
           {/* Sparkle dots */}
           {!reduceMotion && !failed && (

@@ -1,7 +1,7 @@
-// Magic dust swirl — 8 Reanimated particles orbiting the logo area.
+// Magic dust swirl — 8 Reanimated particles orbiting the logo area, or a slow pulse when Reduce Motion is on.
 // Isolated here so tests can mock this file without touching Reanimated's native code.
-import { useEffect } from "react";
-import { View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, View } from "react-native";
 import { useSharedValue, withRepeat, withTiming, withDelay, useAnimatedStyle, Easing } from "react-native-reanimated";
 import Reanimated from "react-native-reanimated";
 
@@ -53,8 +53,30 @@ function DustParticle({ radius, duration, delay, color }: {
   );
 }
 
-/** Orbiting magic dust swirl — hidden when Reduce Motion is on or generation has failed. */
-export function MagicDust({ color }: { color: string }) {
+/** Slow breathing pulse shown instead of particles when Reduce Motion is enabled. */
+function SlowPulse({ color }: { color: string }) {
+  const opacity = useRef(new Animated.Value(0.18)).current;
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.42, duration: 2800, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.18, duration: 2800, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [opacity]);
+  return (
+    <Animated.View
+      testID="slow-pulse"
+      style={{ position: 'absolute', width: 80, height: 80, borderRadius: 40, backgroundColor: color, opacity }}
+    />
+  );
+}
+
+/** Orbiting magic dust swirl (or slow pulse when Reduce Motion is on). Hidden on failure. */
+export function MagicDust({ color, reduceMotion }: { color: string; reduceMotion?: boolean }) {
+  if (reduceMotion) return <SlowPulse color={color} />;
   return (
     <>
       {DUST_CONFIGS.map((cfg, i) => (

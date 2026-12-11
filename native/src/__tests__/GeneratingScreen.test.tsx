@@ -8,7 +8,10 @@ import { GeneratingScreen } from "../create/GeneratingScreen";
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock("../create/MagicDust", () => ({ MagicDust: () => null }));
+const mockMagicDust = jest.fn((_: unknown) => null);
+jest.mock("../create/MagicDust", () => ({
+  MagicDust: (props: unknown) => mockMagicDust(props),
+}));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../ui/CopyCode", () => ({
   CopyCode: ({ code, prefix }: { code: string; prefix: string }) => {
@@ -22,6 +25,7 @@ const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() })
 
 beforeEach(() => {
   jest.useFakeTimers();
+  mockMagicDust.mockClear();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
   // Mock Animated primitives to prevent real timer leaks that cause test-suite hangs on CI.
@@ -132,4 +136,24 @@ it("sets glow to static 0.35 (not hidden) when Reduce Motion is enabled", async 
   await act(async () => {});
   expect(setValueSpy).toHaveBeenCalledWith(0.35);
   setValueSpy.mockRestore();
+});
+
+// P1b: Reduce Motion on → MagicDust renders with reduceMotion=true (slow pulse, not hidden).
+//      Before #672 fix: MagicDust was gated on !reduceMotion — calls=0 when motion reduced.
+it("renders MagicDust with reduceMotion=true when Reduce Motion is on (slow pulse instead of hiding)", async () => {
+  jest.restoreAllMocks();
+  jest.spyOn(Animated, "loop").mockImplementation(noopAnim as unknown as typeof Animated.loop);
+  jest.spyOn(Animated, "timing").mockImplementation(noopAnim as unknown as typeof Animated.timing);
+  jest.spyOn(Animated, "sequence").mockImplementation(noopAnim as unknown as typeof Animated.sequence);
+  jest.spyOn(Animated, "delay").mockImplementation(noopAnim as unknown as typeof Animated.delay);
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, "addEventListener").mockReturnValue({ remove: jest.fn() } as ReturnType<typeof AccessibilityInfo.addEventListener>);
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  // MagicDust must render (non-zero calls) even with reduceMotion=true,
+  // and the flag must be passed through so MagicDust can show a slow pulse.
+  const reducedCalls = mockMagicDust.mock.calls.filter(
+    ([p]) => (p as { reduceMotion?: boolean }).reduceMotion === true,
+  );
+  expect(reducedCalls.length).toBeGreaterThan(0);
 });
