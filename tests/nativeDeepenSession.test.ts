@@ -409,3 +409,106 @@ describe("P1 stale run — paid result saved silently when a newer startDeepen s
     expect(library.save).toHaveBeenCalled();
   });
 });
+
+// ── stale-save retry — bounded retries protect paid audio ────────────────────
+//
+// When the stale (superseded/cancelled) path's library.save fails, the error must
+// never be silently swallowed.  Up to 3 attempts are made; on final failure the
+// item is queued and staleSavePending is set so the user can trigger a retry.
+
+describe("stale-save retry — bounded retries protect paid audio", () => {
+  // These tests use fake timers to control the retry backoff delays.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("retries the stale save when it fails once and succeeds on the second attempt", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    (library.save as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(new Error("transient disk error"))
+      .mockResolvedValueOnce(undefined);
+
+    let resolveApi!: (val: unknown) => void;
+    apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
+
+    const { startDeepen, cancelDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0); // flush module imports
+
+    cancelDeepen(); // mark stale — request keeps running
+
+    resolveApi(SUCCESS_RESPONSE);
+    // Attempt 0: immediate save call → rejects
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Advance past the 1 s delay before attempt 1
+    await vi.advanceTimersByTimeAsync(1_001);
+
+    // Attempt 1 succeeds; staleSavePending stays false
+    expect(library.save).toHaveBeenCalledTimes(2);
+    expect(getDeepenState().staleSavePending).toBe(false);
+  });
+
+  it("sets staleSavePending when all 3 save attempts fail — user sees the retry option", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage full"));
+
+    let resolveApi!: (val: unknown) => void;
+    apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
+
+    const { startDeepen, cancelDeepen, getDeepenState, getStaleSaveQueueLength } =
+      await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+
+    cancelDeepen();
+
+    resolveApi(SUCCESS_RESPONSE);
+    await vi.advanceTimersByTimeAsync(0);    // attempt 0 fails
+    await vi.advanceTimersByTimeAsync(1_001); // attempt 1 (1 s delay)
+    await vi.advanceTimersByTimeAsync(2_001); // attempt 2 (2 s delay)
+
+    expect(library.save).toHaveBeenCalledTimes(3);
+    expect(getDeepenState().staleSavePending).toBe(true);
+    expect(getStaleSaveQueueLength()).toBe(1);
+  });
+
+  it("retryStaleSaves flushes the queue and clears staleSavePending when save succeeds", async () => {
+    const { library } = await import("@/native/src/seams/library");
+
+    // All retries fail during the stale path
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage full"));
+
+    let resolveApi!: (val: unknown) => void;
+    apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
+
+    const { startDeepen, cancelDeepen, retryStaleSaves, getDeepenState, getStaleSaveQueueLength } =
+      await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+    cancelDeepen();
+    resolveApi(SUCCESS_RESPONSE);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_001);
+    await vi.advanceTimersByTimeAsync(2_001);
+
+    expect(getDeepenState().staleSavePending).toBe(true);
+
+    // Storage recovers — now retryStaleSaves should succeed
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    retryStaleSaves();
+    await vi.advanceTimersByTimeAsync(0); // flush async save
+
+    expect(getDeepenState().staleSavePending).toBe(false);
+    expect(getStaleSaveQueueLength()).toBe(0);
+  });
+});

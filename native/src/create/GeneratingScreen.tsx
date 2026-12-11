@@ -24,6 +24,10 @@ export type GeneratingScreenProps = {
   onEditScript: () => void;
   /** Navigate away; the in-flight request keeps running and saves on completion. */
   onLeave?: () => void;
+  /** True when a previous stale save failed all auto-retries. */
+  staleSavePending?: boolean;
+  /** Called when the user taps "Retry" on the stale-save banner. */
+  onRetryStaleSaves?: () => void;
 };
 
 function useReduceMotion() {
@@ -70,6 +74,8 @@ export function GeneratingScreen({
   onRetry,
   onEditScript,
   onLeave,
+  staleSavePending,
+  onRetryStaleSaves,
 }: GeneratingScreenProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -212,6 +218,22 @@ export function GeneratingScreen({
             <StepRow key={step.name} step={step} failed={failed} colors={colors} s={s} />
           ))}
         </View>
+
+        {/* Stale-save banner — shown when a background save failed all auto-retries */}
+        {staleSavePending && (
+          <View style={s.staleSaveBanner} testID="stale-save-banner">
+            <Text style={s.staleSaveText}>A paid recording failed to save.</Text>
+            {onRetryStaleSaves && (
+              <Pressable
+                accessibilityRole="button"
+                testID="btn-retry-stale"
+                onPress={onRetryStaleSaves}
+              >
+                <Text style={s.staleSaveRetry}>Tap to retry</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
         {/* Error info */}
         {failed && errorMsg ? (
@@ -364,5 +386,13 @@ function makeStyles(c: ThemeColors) {
     btnPrimaryText: { color: c.accentInk, fontSize: 16, fontWeight: '600' },
     btnSecondaryText: { color: c.muted, fontSize: 16 },
     hint: { color: c.muted, fontSize: 13, textAlign: 'center', paddingHorizontal: 8 },
+    staleSaveBanner: {
+      width: '100%', backgroundColor: c.card,
+      borderRadius: 10, padding: 12, gap: 6,
+      borderWidth: 1, borderColor: c.danger + '44',
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    },
+    staleSaveText: { color: c.muted, fontSize: 13, flex: 1 },
+    staleSaveRetry: { color: c.accent, fontSize: 13, fontWeight: '600' },
   });
 }

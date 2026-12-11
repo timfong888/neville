@@ -3,7 +3,7 @@
 // The in-flight request continues even if the user leaves — the recording saves to Library.
 import { useEffect } from "react";
 import { Stack, useRouter } from "expo-router";
-import { useDeepen, retryDeepen, cancelDeepen } from "../../../src/create/deepenSession";
+import { useDeepen, retryDeepen, cancelDeepen, retryStaleSaves } from "../../../src/create/deepenSession";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 
 export default function DeepenGenerating() {
@@ -31,6 +31,8 @@ export default function DeepenGenerating() {
         onRetry={() => retryDeepen()}
         onLeave={() => router.back()}
         onEditScript={() => { cancelDeepen(); router.back(); }}
+        staleSavePending={d.staleSavePending}
+        onRetryStaleSaves={() => retryStaleSaves()}
       />
     </>
   );
