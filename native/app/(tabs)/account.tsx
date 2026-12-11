@@ -10,8 +10,7 @@ import { shouldShowPaywall } from "@/lib/paywall";
 import { api } from "../../src/api";
 import { clearUser, refreshAccount, useAccount } from "../../src/accountStore";
 import { appleCodeForDeletion, authClient, signInWithApple, signInWithAppleOnWeb } from "../../src/auth";
-import { closeOnboarding, openOnboarding, useOnboardingOpen } from "../../src/onboardingStore";
-import { OnboardingSheet } from "../../src/ui/OnboardingSheet";
+import { openOnboarding } from "../../src/onboardingStore";
 import { deviceData } from "../../src/deviceData";
 import { clearCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } from "../../src/creditsStore";
 import { purchaseClient } from "../../src/paywall/purchaseClient";
@@ -48,7 +47,6 @@ export default function Profile() {
   }, [firstName]);
 
 
-  const onboardingOpen = useOnboardingOpen();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [sheet, setSheet] = useState(false);
@@ -228,7 +226,6 @@ export default function Profile() {
         </View>
       ) : null}
 
-      <OnboardingSheet visible={onboardingOpen} onClose={closeOnboarding} />
     </Screen>
   );
 }
