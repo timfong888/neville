@@ -11,6 +11,7 @@ const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ID2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NATIVE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const STALE_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const ATOMIC_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 let db: Db;
 let profile: string;
@@ -75,6 +76,24 @@ describe("N445-2 Duplicate edit is stored exactly once", () => {
 });
 
 describe("N445 stale and native edit delivery", () => {
+  it("rolls back the event when its atomic counter write fails, so a retry counts once", async () => {
+    await putManifestation(db, profile, m(ATOMIC_ID), null);
+    let fail = true;
+    const interrupted: Db = {
+      query: async (text, params) => {
+        if (fail && text.includes("with inserted as")) {
+          fail = false;
+          throw new Error("interrupted write");
+        }
+        return db.query(text, params);
+      },
+    };
+    const event = `edit:${ATOMIC_ID}:occurrence-a`;
+    await expect(notifyScriptEdit(interrupted, profile, ATOMIC_ID, event)).rejects.toThrow("interrupted write");
+    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe(1);
+  });
+
   it("counts a previously unseen event from a stale client, then deduplicates its retry", async () => {
     await putManifestation(db, profile, m(STALE_ID), null);
     await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:50`)).resolves.toBe(1);

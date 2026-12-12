@@ -43,11 +43,12 @@ export class AccountStore implements LibraryStore {
     await this.put(m, audio, isScriptEdit);
     if (isScriptEdit) {
       const n = m.editCount ?? 0;
+      const eventId = `edit:${m.id}:${crypto.randomUUID()}`;
       const postEdit = async () => {
         const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
+          body: JSON.stringify({ editEventId: eventId }),
         }));
         const body = (await res.json()) as { editCount?: unknown };
         if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
@@ -65,6 +66,10 @@ export class AccountStore implements LibraryStore {
           confirmed = (await this.load()).manifestations.find((x) => x.id === m.id)?.editCount ?? 0;
         } catch {
           // The changed event below still lets an active view retry its reload.
+        }
+        if (confirmed >= n) {
+          changed();
+          return confirmed;
         }
         if (confirmed < n) {
           try {

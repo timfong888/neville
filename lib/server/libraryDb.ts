@@ -172,35 +172,33 @@ export async function putManifestation(
 
 /**
  * Idempotently increments the edit count for a manifestation owned by this profile.
- * `editEventId` must be `edit:{id}:{N}` where N is the target count after increment.
+ * `editEventId` must begin `edit:{id}:` and identify one occurrence.
  * Returns "invalid" for a malformed/mismatched event, "not-found" when no
  * matching manifestation or queued native event exists, otherwise its count.
  */
 export async function notifyScriptEdit(db: Db, profileId: string, id: string, editEventId: string): Promise<number | "invalid" | "not-found"> {
-  const m = /^edit:([0-9a-f-]{36}):(\d+)$/.exec(editEventId);
+  const m = /^edit:([0-9a-f-]{36}):([0-9a-z-]{1,80})$/i.exec(editEventId);
   if (!m) return "invalid";
   if (m[1] !== id) return "invalid";
-  const n = Number.parseInt(m[2], 10);
-  if (n < 1 || n > 100_000) return "invalid";
   // A server manifestation owned by someone else must remain invisible. An id
   // with no server row is a valid native-only recording and can be queued.
   const owner = await db.query(`select profile_id from manifestation where id = $1`, [id]);
   if (owner.rows.length && String(owner.rows[0].profile_id) !== profileId) return "not-found";
+  // One statement is essential: if its update cannot commit, its event insert
+  // cannot commit either, so retrying the same occurrence remains countable.
   const event = await db.query(
-    `insert into manifestation_edit_event (profile_id, manifestation_id, event_id)
-     values ($1, $2, $3)
-     on conflict (profile_id, event_id) do nothing
-     returning event_id`,
+    `with inserted as (
+       insert into manifestation_edit_event (profile_id, manifestation_id, event_id)
+       values ($1, $2, $3)
+       on conflict (profile_id, event_id) do nothing
+       returning event_id
+     )
+     update manifestation set edit_count = edit_count + 1
+      where id = $2 and profile_id = $1 and exists (select 1 from inserted)
+     returning edit_count`,
     [profileId, id, editEventId],
   );
-  const created = event.rows.length > 0;
-  if (created) {
-    await db.query(
-      `update manifestation set edit_count = edit_count + 1
-        where id = $1 and profile_id = $2`,
-      [id, profileId],
-    );
-  }
+  if (event.rows.length) return Number(event.rows[0].edit_count);
   const manifestation = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
   if (manifestation.rows.length) return Number(manifestation.rows[0].edit_count);
   const queued = await db.query(

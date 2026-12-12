@@ -1,6 +1,4 @@
-// N445-P1-1 AccountStore sends the caller-provided editCount as the event-id target.
-// The web page already increments editCount before calling updateManifestation;
-// the store must NOT add another +1.
+// N445 browser saves use a per-occurrence event id, retained across retries.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountStore } from "@/lib/library/accountStore";
 import type { Manifestation } from "@/lib/library/model";
@@ -25,8 +23,8 @@ function makeM(editCount: number): Manifestation {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe("N445-P1-1 AccountStore edit-event target count", () => {
-  it("N445-P1-1: when editCount=1 is passed, the edit endpoint receives edit:{id}:1 not edit:{id}:2", async () => {
+describe("N445 AccountStore edit occurrences", () => {
+  it("sends an occurrence id for the edited recording", async () => {
     const fetches: Array<[string, RequestInit | undefined]> = [];
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -35,18 +33,15 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     }));
 
     const store = new AccountStore();
-    // Caller (web page) already incremented editCount from 0 → 1
     await store.updateManifestation(makeM(1), null);
 
     const [editUrl, editInit] = fetches.find(([u]) => u.endsWith("/edit")) ?? [];
     expect(editUrl).toBeDefined();
     const body = JSON.parse(editInit!.body as string);
-    // Before fix: (1 ?? 0) + 1 = 2 → "edit:{id}:2"
-    // After fix:  1 ?? 0 = 1     → "edit:{id}:1"
-    expect(body.editEventId).toBe(`edit:${ID}:1`);
+    expect(body.editEventId).toMatch(new RegExp(`^edit:${ID}:`));
   });
 
-  it("N445-P1-1: when editCount=3 is passed, the edit endpoint receives edit:{id}:3 not edit:{id}:4", async () => {
+  it("gives two tabs distinct occurrence ids despite a shared cached count", async () => {
     const fetches: Array<[string, RequestInit | undefined]> = [];
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -54,12 +49,10 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
       return Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).endsWith("/edit") ? { editCount: 3 } : {}) });
     }));
 
-    const store = new AccountStore();
-    await store.updateManifestation(makeM(3), null);
+    await Promise.all([new AccountStore().updateManifestation(makeM(3), null), new AccountStore().updateManifestation(makeM(3), null)]);
 
-    const [, editInit] = fetches.find(([u]) => u.endsWith("/edit")) ?? [];
-    const body = JSON.parse(editInit!.body as string);
-    expect(body.editEventId).toBe(`edit:${ID}:3`);
+    const ids = fetches.filter(([u]) => u.endsWith("/edit")).map(([, init]) => JSON.parse(init!.body as string).editEventId);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("N445-P2: changed() fires after the edit POST, not between PUT and edit POST", async () => {
@@ -99,5 +92,21 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
 
     await expect(new AccountStore().updateManifestation(makeM(1), null)).resolves.toBe(1);
     expect(editPosts).toBe(2);
+  });
+
+  it("N445-P2: accepts a lost response when reconciliation confirms the edit", async () => {
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    let editPosts = 0;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
+      if (String(url).endsWith("/edit")) {
+        editPosts += 1;
+        return Promise.reject(new Error("response lost"));
+      }
+      if (String(url) === "/api/library") return Promise.resolve({ ok: true, json: () => Promise.resolve({ manifestations: [makeM(1)], playlists: [] }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
+
+    await expect(new AccountStore().updateManifestation(makeM(1), null)).resolves.toBe(1);
+    expect(editPosts).toBe(1);
   });
 });
