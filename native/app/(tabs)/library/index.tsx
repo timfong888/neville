@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import {
   Alert,
   Modal,
@@ -15,6 +15,7 @@ import { playingItemId } from "@/lib/playingItemId";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED } from "../../../src/player/musicStore";
 import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { makeReplanWatcher } from "../../../src/player/replanWatcher";
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../../src/player/sessionStore";
 import { kv } from "../../../src/seams/kv";
 import { useLibrary } from "../../../src/seams/useLibrary";
@@ -41,16 +42,18 @@ export default function LibraryScreen() {
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
   const [showSheet, setShowSheet] = useState(false);
-  useEffect(() => {
-    void sessionStore.readMode().then((m) => {
-      setSessionMode(m);
-      void sessionStore.readTarget(m).then((t) => {
-        if (m === "loops") setSessionLoops(t);
-        else if (m === "time") setSessionTarget(t);
+  useFocusEffect(
+    useCallback(() => {
+      void sessionStore.readMode().then((m) => {
+        setSessionMode(m);
+        void sessionStore.readTarget(m).then((t) => {
+          if (m === "loops") setSessionLoops(t);
+          else if (m === "time") setSessionTarget(t);
+        });
       });
-    });
-    void readOrder(kv).then(setSavedOrder);
-  }, []);
+      void readOrder(kv).then(setSavedOrder);
+    }, []),
+  );
 
   const allItems = applyOrder(lib.manifestations, savedOrder);
   const items = allItems;
@@ -141,6 +144,26 @@ export default function LibraryScreen() {
     },
   };
 
+  const st = now.status;
+
+  // AT-4: changing session mode during play takes effect at the next recording boundary.
+  const playJobRef = useRef(playJob);
+  playJobRef.current = playJob;
+  const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
+  useEffect(() => {
+    const watcher = makeReplanWatcher(nowPlaying);
+    replanWatcherRef.current = watcher;
+    return watcher.dispose;
+  }, []);
+  // Read st via ref so the settings effect does not re-run on status transitions.
+  const stRef = useRef(st);
+  stRef.current = st;
+  useEffect(() => {
+    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
+      replanWatcherRef.current?.setPending(playJobRef.current);
+    }
+  }, [sessionMode, sessionLoops, sessionTarget]);
+
   const renderRow = (m: Manifestation, index: number, dragHandle?: ReactNode) => {
     const isPlaying = playingId === m.id;
     const isPaused = isPlaying && np.status === "stopped-mid";
@@ -172,7 +195,6 @@ export default function LibraryScreen() {
     );
   };
 
-  const st = now.status;
   return (
     <Screen
       title="My manifestations"
