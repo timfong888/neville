@@ -408,6 +408,7 @@ export default function LibraryDetail() {
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
+      {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} onEditScript={handleEditScript} onCopy={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} /> : null}
       <VoiceSection contained voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
     </View>

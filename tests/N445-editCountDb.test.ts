@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Db, editCountStats, ensureProfile, notifyScriptEdit, putManifestation } from "@/lib/server/libraryDb";
+import { queueAndReplayEditCount } from "@/lib/library/editCountSync";
 import type { Manifestation } from "@/lib/library/model";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -12,6 +13,7 @@ const ID2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NATIVE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const STALE_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ATOMIC_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const REPLAY_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
 let db: Db;
 let profile: string;
@@ -76,6 +78,23 @@ describe("N445-2 Duplicate edit is stored exactly once", () => {
 });
 
 describe("N445 stale and native edit delivery", () => {
+  it("replays a committed-but-lost response once, then delivers the next edit", async () => {
+    await putManifestation(db, profile, m(REPLAY_ID), null);
+    const values = new Map<string, string>();
+    const kv = { get: async (k: string) => values.get(k) ?? null, set: async (k: string, v: string) => (values.set(k, v), true), remove: async (k: string) => void values.delete(k) };
+    let lost = true;
+    const notify = async (id: string, event: string) => {
+      const count = await notifyScriptEdit(db, profile, id, event);
+      if (typeof count !== "number") throw new Error("unexpected response");
+      if (lost) { lost = false; throw new Error("response lost"); }
+      return count;
+    };
+    await queueAndReplayEditCount(REPLAY_ID, 1, kv, notify);
+    await queueAndReplayEditCount(REPLAY_ID, 1, kv, notify);
+    await queueAndReplayEditCount(REPLAY_ID, 2, kv, notify);
+    await expect(notifyScriptEdit(db, profile, REPLAY_ID, `edit:${REPLAY_ID}:2`)).resolves.toBe(2);
+  });
+
   it("rolls back the event when its atomic counter write fails, so a retry counts once", async () => {
     await putManifestation(db, profile, m(ATOMIC_ID), null);
     let fail = true;
@@ -91,13 +110,13 @@ describe("N445 stale and native edit delivery", () => {
     const event = `edit:${ATOMIC_ID}:1`;
     await expect(notifyScriptEdit(interrupted, profile, ATOMIC_ID, event)).rejects.toThrow("interrupted write");
     await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event, true)).resolves.toBe(1);
-    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe("stale");
+    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe(1);
   });
 
-  it("rejects a stale new occurrence while accepting a retry of the recorded occurrence", async () => {
+  it("returns the same result for an already-recorded occurrence", async () => {
     await putManifestation(db, profile, m(STALE_ID), null);
     await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(1);
-    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe("stale");
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(1);
     await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`, true)).resolves.toBe(1);
   });
 

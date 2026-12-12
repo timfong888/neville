@@ -206,7 +206,9 @@ export async function notifyScriptEdit(db: Db, profileId: string, id: string, ed
   const manifestation = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
   if (manifestation.rows.length) {
     const seen = await db.query(`select 1 from manifestation_edit_event where profile_id = $1 and event_id = $2`, [profileId, editEventId]);
-    if (seen.rows.length && !retry) return "stale";
+    // A recorded deterministic id is always a successful replay. A distinct
+    // stale event cannot pass the count predicate in the atomic statement.
+    if (seen.rows.length) return Number(manifestation.rows[0].edit_count);
     return Number(manifestation.rows[0].edit_count);
   }
   const queued = await db.query(

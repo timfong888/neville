@@ -33,5 +33,7 @@ it("renders re-record progress and recovery feedback in the Voice tab", () => {
   const voice = screen.slice(screen.indexOf('selectedTab === "voice"'), screen.indexOf('selectedTab === "edit"'));
   expect(voice).toContain('rrState.status === "recording"');
   expect(voice).toContain('rrState.status === "charged"');
+  expect(voice).toContain('rrState.status === "done"');
+  expect(voice).toContain("doneMessage(recording.editCount)");
   expect(voice).toContain('rrState.status === "failed"');
 });
