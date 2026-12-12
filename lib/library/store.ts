@@ -20,7 +20,8 @@ export interface LibraryStore {
   /** `audio` is the recording's bytes, or one already in the account's storage (StoredAudio). */
   saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null): Promise<void>;
   /** Replaces the record. `audio: null` removes the stored recording. */
-  updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void>;
+  /** Returns the server-confirmed edit count when this was a script edit. */
+  updateManifestation(m: Manifestation, audio?: Blob | null): Promise<number | undefined>;
   deleteManifestation(id: string): Promise<void>;
   getAudio(id: string): Promise<Blob | null>;
   savePlaylist(p: Playlist): Promise<void>;
@@ -110,7 +111,7 @@ export class DeviceStore implements LibraryStore {
     this.write({ ...lib, manifestations: [{ ...m, hasAudio }, ...lib.manifestations.filter((x) => x.id !== m.id)] });
   }
 
-  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<void> {
+  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<number | undefined> {
     let hasAudio = m.hasAudio;
     if (audio === null) {
       await audioOp("readwrite", (s) => s.delete(m.id)).catch(() => undefined);
@@ -121,6 +122,7 @@ export class DeviceStore implements LibraryStore {
     }
     const lib = this.read();
     this.write({ ...lib, manifestations: lib.manifestations.map((x) => (x.id === m.id ? { ...m, hasAudio } : x)) });
+    return undefined;
   }
 
   async deleteManifestation(id: string): Promise<void> {

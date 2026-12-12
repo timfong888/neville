@@ -72,6 +72,8 @@ beforeAll(async () => {
   const pg = new PGlite();
   await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/005_variation_parent.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/007_edit_count.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/008_edit_events.sql", "utf8"));
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   await db.query(
     `insert into "user" (id, name, email, "emailVerified") values ($1, $1, $1 || '@test', true)`,

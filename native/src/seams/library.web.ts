@@ -24,7 +24,7 @@ export const library: DeviceLibrary = {
     if (audio !== undefined) urls.forget(m.id);
     const old = (await store.load()).manifestations.find((x) => x.id === m.id);
     if (!old) return store.saveManifestation(m, audio ? blob(audio) : null);
-    return store.updateManifestation({ ...m, hasAudio: old.hasAudio }, audio ? blob(audio) : audio);
+    await store.updateManifestation({ ...m, hasAudio: old.hasAudio }, audio ? blob(audio) : audio);
   },
   async remove(id) {
     urls.forget(id);

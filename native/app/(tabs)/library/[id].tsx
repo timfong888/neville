@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
+import { MAX_TITLE, type Manifestation, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
@@ -42,6 +42,8 @@ import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } 
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { api } from "../../../src/api";
+import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
@@ -118,6 +120,11 @@ export default function LibraryDetail() {
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
+
+  // Recover a prior failed edit as soon as this recording is opened again.
+  useEffect(() => {
+    if (signedIn) void replayPendingEditCount(id, kv, api.library.notifyScriptEdit);
+  }, [id, signedIn]);
 
   useEffect(() => {
     if (m != null) {
@@ -264,12 +271,19 @@ export default function LibraryDetail() {
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
-    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now() };
+    const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
+    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       await library.save(next, undefined);
       setM(next);
       setEditing(false);
-      if (scriptChanged) { editSaved(id); setMsg(""); } else { setMsg("Saved."); }
+      if (scriptChanged) {
+        editSaved(id);
+        setMsg("");
+        if (signedIn) {
+          void queueAndReplayEditCount(id, editCount, kv, api.library.notifyScriptEdit);
+        }
+      } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
@@ -394,6 +408,7 @@ export default function LibraryDetail() {
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
+      {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} onEditScript={handleEditScript} onCopy={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} /> : null}
       <VoiceSection contained voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
     </View>
@@ -412,7 +427,7 @@ export default function LibraryDetail() {
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
       <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive} fill>
         {tabPanel}
-        {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
+        {deepenIsActive ? <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
         {false ? <>
         {recording.title === FALLBACK_TITLE ? (
           <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
@@ -441,7 +456,9 @@ export default function LibraryDetail() {
         ) : rrState.status === "charged" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
         ) : rrState.status === "done" ? (
-          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording done.</Text>
+          <Text accessibilityLiveRegion="polite" style={type.muted}>
+            {doneMessage(recording.editCount)}
+          </Text>
         ) : rrState.status === "failed" ? (
           <>
             <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>

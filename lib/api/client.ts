@@ -371,6 +371,15 @@ export function createApi(opts: ApiOptions) {
       async deleteManifestation(id: string): Promise<void> {
         await call(`/api/library/manifestations/${encodeURIComponent(id)}`, { method: "DELETE" });
       },
+      /** Idempotently increments the edit count for `id`. Returns the new count (N445). */
+      async notifyScriptEdit(id: string, editEventId: string): Promise<number> {
+        const res = await call(`/api/library/manifestations/${encodeURIComponent(id)}/edit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ editEventId }),
+        });
+        return ((await res.json()) as { editCount: number }).editCount;
+      },
       /** The stored recording, or null when there is none. */
       async audio(id: string): Promise<ArrayBuffer | null> {
         try {
