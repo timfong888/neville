@@ -180,7 +180,7 @@ export async function notifyScriptEdit(db: Db, profileId: string, id: string, ed
   const m = /^edit:([0-9a-f-]{36}):(\d+)$/.exec(editEventId);
   if (!m) return "invalid";
   if (m[1] !== id) return "invalid";
-  const n = parseInt(m[2], 10);
+  const n = Number.parseInt(m[2], 10);
   if (n < 1 || n > 100_000) return "invalid";
   // A server manifestation owned by someone else must remain invisible. An id
   // with no server row is a valid native-only recording and can be queued.
@@ -194,14 +194,14 @@ export async function notifyScriptEdit(db: Db, profileId: string, id: string, ed
     [profileId, id, editEventId],
   );
   const created = event.rows.length > 0;
-  const manifestation = created
-    ? await db.query(
-        `update manifestation set edit_count = edit_count + 1
-          where id = $1 and profile_id = $2
-          returning edit_count`,
-        [id, profileId],
-      )
-    : await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
+  if (created) {
+    await db.query(
+      `update manifestation set edit_count = edit_count + 1
+        where id = $1 and profile_id = $2`,
+      [id, profileId],
+    );
+  }
+  const manifestation = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
   if (manifestation.rows.length) return Number(manifestation.rows[0].edit_count);
   const queued = await db.query(
     `select count(*)::int as edit_count from manifestation_edit_event

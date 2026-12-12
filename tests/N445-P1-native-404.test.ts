@@ -12,7 +12,7 @@ function makeKv() {
 }
 
 describe("N445 native pending edit replay", () => {
-  it("keeps a failed edit (including non-404) and replays every missing deterministic event once", async () => {
+  it("keeps a failed edit (including non-404) and replays only unacknowledged events", async () => {
     const kv = makeKv();
     const id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     const offline = vi.fn().mockRejectedValue(new Error("server unavailable"));
@@ -26,5 +26,10 @@ describe("N445 native pending edit replay", () => {
       `edit:${id}:1`, `edit:${id}:2`, `edit:${id}:3`,
     ]);
     expect(kv._store.has(`pendingEditCount:${id}`)).toBe(false);
+
+    delivered.mockClear();
+    await queueAndReplayEditCount(id, 4, kv, delivered);
+    // A subsequent save sends its new event only; acknowledged history is not replayed.
+    expect(delivered.mock.calls.map(([, eventId]) => eventId)).toEqual([`edit:${id}:4`]);
   });
 });
