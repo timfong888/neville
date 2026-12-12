@@ -33,8 +33,9 @@ final class WatchSessionManager: NSObject, ObservableObject {
         }
         player?.stop()
         do {
-            // Required for screen-off Bluetooth playback on watchOS.
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            // .longFormAudio route-sharing is required on watchOS to route to Bluetooth
+            // headphones and keep playback alive when the screen turns off.
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, routeSharingPolicy: .longFormAudio)
             try AVAudioSession.sharedInstance().setActive(true)
             player = try AVAudioPlayer(contentsOf: url)
             player?.delegate = self

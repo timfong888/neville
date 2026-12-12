@@ -5,8 +5,6 @@ module.exports = {
   bundleIdentifier: ".watchapp",
   deploymentTarget: "9.0",
   frameworks: ["WatchConnectivity", "AVFoundation"],
-  infoPlist: {
-    // Required for audio playback when the watch screen is off (Bluetooth headphones).
-    WKBackgroundModes: ["audio"],
-  },
+  // @bacons/apple-targets v5 does not emit infoPlist keys for the watch type;
+  // the actual UIBackgroundModes capability is supplied via Info.plist in this directory.
 };

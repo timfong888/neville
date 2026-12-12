@@ -52,6 +52,7 @@ check(
 const watchDir = join(root, "targets", "watch");
 const requiredFiles = [
   "expo-target.config.js",
+  "Info.plist",
   "App.swift",
   "ContentView.swift",
   "WatchSessionManager.swift",
@@ -60,17 +61,26 @@ for (const f of requiredFiles) {
   check(`targets/watch/${f} exists`, existsSync(join(watchDir, f)));
 }
 
-// 5. expo-target.config has type "watch" and background audio mode
+// 5. expo-target.config has type "watch"; background audio comes from Info.plist
 const targetCfg = (await import(join(watchDir, "expo-target.config.js"))).default;
 check(
   "expo-target.config.js type === 'watch'",
   targetCfg.type === "watch",
   `got: ${targetCfg.type}`
 );
+
+// @bacons/apple-targets v5 ignores infoPlist for watch targets; the capability must be
+// in a physical Info.plist supplied in the target directory.
+const infoPlistPath = join(watchDir, "Info.plist");
 check(
-  "expo-target.config.js has WKBackgroundModes: ['audio']",
-  Array.isArray(targetCfg.infoPlist?.WKBackgroundModes) &&
-    targetCfg.infoPlist.WKBackgroundModes.includes("audio"),
+  "targets/watch/Info.plist exists",
+  existsSync(infoPlistPath),
+  "required for UIBackgroundModes: audio"
+);
+const infoPlistContent = existsSync(infoPlistPath) ? readFileSync(infoPlistPath, "utf8") : "";
+check(
+  "Info.plist contains UIBackgroundModes audio",
+  infoPlistContent.includes("UIBackgroundModes") && infoPlistContent.includes("<string>audio</string>"),
   "required for screen-off Bluetooth playback"
 );
 
