@@ -390,8 +390,11 @@ export default function LibraryDetail() {
     </View>
   ) : selectedTab === "voice" ? (
     <View style={s.tabPanel} testID="recording-tab-voice">
-      <VoiceSection voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
+      <VoiceSection bounded voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
+      {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
+      {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
+      {rrState.status === "failed" ? <><Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>{rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}<Button label="Try recording again" onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /></> : null}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">
