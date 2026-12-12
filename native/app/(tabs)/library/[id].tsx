@@ -283,6 +283,8 @@ export default function LibraryDetail() {
   const failMessage = computeFailMessage(rrState.failReason, rrState.creditReturned);
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
+  const deepenNeedsGate = shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, false);
+  const deepenLoading = createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError);
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
     <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
@@ -390,31 +392,11 @@ export default function LibraryDetail() {
     <View style={s.tabPanel} testID="recording-tab-voice">
       <VoiceSection voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
-      {rrState.status === "recording" ? (
-        <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text>
-      ) : rrState.status === "charged" ? (
-        <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
-      ) : rrState.status === "failed" ? (
-        <>
-          <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>
-          {rrState.failCode ? <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text> : null}
-          {rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}
-          {(rrState.supportCode ?? rrState.attemptId) ? (
-            <View style={s.acts}>
-              <Text style={[type.muted, { fontSize: 12 }]}>Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}</Text>
-              <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
-            </View>
-          ) : null}
-          {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
-        </>
-      ) : rrState.status === "no_credits" && noCreditsMessage ? (
-        <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
-      ) : null}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">
       <Button label="Edit full script" onPress={handleEditScript} disabled={isRecording} />
-      <Button label="Deepen" disabled={isRecording || confirming} onPress={() => setDeepenIsActive(true)} />
+      <Button label="Deepen" disabled={isRecording || confirming || deepenLoading} onPress={() => deepenNeedsGate ? setPaywallOpen(true) : setDeepenIsActive(true)} />
       {confirming ? <View style={s.acts}><Text style={type.muted}>Delete this recording from this device?</Text><Button kind="danger" label="Delete for good" onPress={remove} /><Button label="Keep" onPress={() => setConfirming(false)} /></View> : <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />}
     </View>
   );
@@ -424,7 +406,7 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || selectedTab === "voice"}>
+      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive}>
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
         {false ? <>
