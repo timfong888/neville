@@ -274,7 +274,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const MAX_ADULT_TTS = 3;
     const chain = buildAdultVoiceChain(
       { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
-      LIMITS.adultTtsFallback,
+      // The dedicated route is policy-isolated: never send its input to an
+      // ordinary fallback provider after the dedicated provider fails.
+      explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
       MAX_ADULT_TTS,
     );
 

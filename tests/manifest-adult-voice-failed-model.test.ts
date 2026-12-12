@@ -7,14 +7,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 vi.mock("server-only", () => ({}));
 
-const { alertFailureMock, FALLBACK_MODEL, refundMock } = vi.hoisted(() => ({
+const { alertFailureMock, FALLBACK_MODEL, DEDICATED_MODEL, providerEnabled, refundMock } = vi.hoisted(() => ({
   alertFailureMock: vi.fn(),
   FALLBACK_MODEL: "test-tts-fallback-provider/fb-model-unique",
+  DEDICATED_MODEL: "test-dedicated-adult-provider/voice",
+  providerEnabled: { value: false },
   refundMock: vi.fn(),
 }));
 
 let vetExplicit = false;
 let audioCalls = 0;
+let audioModels: string[] = [];
 
 vi.mock("@/lib/server/alertFailure", () => ({
   alertFailure: alertFailureMock,
@@ -52,6 +55,8 @@ vi.mock("@/lib/server/limits", () => ({
     adultTtsFallback: [
       { id: "fb-voice-1", model: FALLBACK_MODEL, voice: "fb-voice-name", atomic: false },
     ],
+    adultTtsCandidates: [{ id: "dedicated-adult", model: DEDICATED_MODEL, voice: "dedicated", atomic: false }],
+    get adultExplicitTtsProvider() { return providerEnabled.value ? "dedicated-adult" : null; },
     nameEveryWords: 50, nameMin: 5, nameMax: 8, minGapWords: 10,
   },
   generationEnabled: () => true,
@@ -71,8 +76,12 @@ let POST: (req: Request) => Promise<Response>;
 beforeAll(async () => {
   // All TTS calls fail — simulates both requested and fallback provider being down.
   server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => { raw += chunk; });
+    req.on("end", () => {
     if (req.url?.startsWith("/audio/speech")) {
       audioCalls++;
+      audioModels.push((JSON.parse(raw) as { model: string }).model);
       res.statusCode = 500;
       return res.end(JSON.stringify({ error: "tts unavailable" }));
     }
@@ -81,6 +90,7 @@ beforeAll(async () => {
     }
     res.statusCode = 404;
     res.end("{}");
+    });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const addr = server.address() as { port: number };
@@ -103,7 +113,9 @@ beforeEach(() => {
   alertFailureMock.mockClear();
   refundMock.mockClear();
   vetExplicit = false;
+  providerEnabled.value = false;
   audioCalls = 0;
+  audioModels = [];
 });
 
 const req = () =>
@@ -130,6 +142,18 @@ describe("POST /api/manifest — adult-tier voice_failed model attribution", () 
     const res = await POST(req());
     expect(res.status).toBe(502);
     expect(audioCalls).toBeGreaterThan(0);
+  });
+
+  it("does not try an ordinary fallback when the configured dedicated voice fails", async () => {
+    vetExplicit = true;
+    providerEnabled.value = true;
+    const res = await POST(req());
+    expect(res.status).toBe(502);
+    expect(audioCalls).toBeGreaterThan(0);
+    // The TTS helper may retry its dedicated request, but the route must not
+    // advance to the ordinary fallback candidate.
+    expect(audioModels).toEqual(Array(audioModels.length).fill(DEDICATED_MODEL));
+    expect(refundMock).toHaveBeenCalledOnce();
   });
 
   it("returns 502 voice_failed when all TTS candidates fail", async () => {
