@@ -11,7 +11,7 @@ it("places the fixed speaking line above transport in the recording hero", () =>
 it("keeps page scrolling disabled for every recording tab, including Voice", () => {
   const screen = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
   const frame = screen.slice(screen.indexOf("<Screen hero="), screen.indexOf("{tabPanel}"));
-  expect(frame).toContain('scrollEnabled={deepenIsActive || voiceExpanded}');
+  expect(frame).toContain('scrollEnabled={deepenIsActive}');
   expect(frame).not.toContain('selectedTab === "voice"');
 });
 
@@ -21,10 +21,11 @@ it("sends Edit-tab Deepen through the existing credits gate", () => {
   expect(screen).toContain("deepenNeedsGate ? setPaywallOpen(true) : setDeepenIsActive(true)");
 });
 
-it("enables page scrolling only when Voice settings are expanded", () => {
-  const screen = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
-  expect(screen).toContain("scrollEnabled={deepenIsActive || voiceExpanded}");
-  expect(screen).toContain("onOpenChange={setVoiceExpanded}");
+it("keeps expanded Voice controls in a contained internal scroller", () => {
+  const voice = readFileSync(join(__dirname, "../ui/VoiceSection.tsx"), "utf8");
+  expect(voice).toContain('testID={contained ? "contained-voice-controls" : undefined}');
+  expect(voice).toContain("containedPanel: { flex: 1, minHeight: 0 }");
+  expect(voice).toContain("scrollEnabled={contained}");
 });
 
 it("renders re-record progress and recovery feedback in the Voice tab", () => {

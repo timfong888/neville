@@ -79,7 +79,6 @@ export default function LibraryDetail() {
   const [deepenIsActive, setDeepenIsActive] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const [selectedTab, setSelectedTab] = useState<RecordingTab>("session");
-  const [voiceExpanded, setVoiceExpanded] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(true);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
@@ -391,8 +390,8 @@ export default function LibraryDetail() {
       {MUSIC_ENABLED ? <PlayOptions /> : <Text style={type.muted}>Background music is unavailable in this build.</Text>}
     </View>
   ) : selectedTab === "voice" ? (
-    <View style={s.tabPanel} testID="recording-tab-voice">
-      <VoiceSection voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onOpenChange={setVoiceExpanded} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
+    <View style={[s.tabPanel, s.voiceTabPanel]} testID="recording-tab-voice">
+      <VoiceSection contained voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
@@ -411,7 +410,7 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || voiceExpanded}>
+      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive} fill>
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
         {false ? <>
@@ -596,6 +595,7 @@ function makeDetailStyles(colors: ThemeColors) {
     queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
     acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
     tabPanel: { minHeight: 116, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
+    voiceTabPanel: { flex: 1, minHeight: 0 },
     accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
     accTag: { flex: 1, textAlign: "right" as const },
     accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
