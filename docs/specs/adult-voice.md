@@ -25,15 +25,15 @@ The dedicated route is selected only when all of the following are true:
 3. The configured provider id resolves to an allowlisted candidate.
 
 All other content stays on the ordinary voice path. Relaxed filtering alone is
-not enough to select the dedicated provider. A dedicated-provider recording
-does not fall back to an ordinary voice if synthesis fails.
+not enough to select the dedicated provider.
 
 ## Fail closed and accounting
 
 If a script requires the adult route while the provider is `null` or invalid,
-the API returns `adult_voice_unavailable` before making a speech request. The
-request credit is refunded and its slot is released; no recording is produced.
-The same rule applies to create and re-record.
+the API returns `adult_voice_provider_unavailable` with HTTP 422 before making
+a speech request. The request credit is refunded, but the daily quota slot is
+retained because the vet call already ran; no recording is produced. The same
+rule applies to create and re-record.
 
 Every successful or failed speech attempt is recorded through the existing
 ledger with its estimated cost. `underCeiling` is checked before each attempt,
