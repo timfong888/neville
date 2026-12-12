@@ -24,6 +24,8 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>WKWatchKitApp</key>
 	<true/>
 </dict>
