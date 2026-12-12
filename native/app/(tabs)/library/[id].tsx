@@ -389,6 +389,26 @@ export default function LibraryDetail() {
     <View style={s.tabPanel} testID="recording-tab-voice">
       <VoiceSection voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
+      {rrState.status === "recording" ? (
+        <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text>
+      ) : rrState.status === "charged" ? (
+        <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
+      ) : rrState.status === "failed" ? (
+        <>
+          <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>
+          {rrState.failCode ? <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text> : null}
+          {rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}
+          {(rrState.supportCode ?? rrState.attemptId) ? (
+            <View style={s.acts}>
+              <Text style={[type.muted, { fontSize: 12 }]}>Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}</Text>
+              <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
+            </View>
+          ) : null}
+          {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
+        </>
+      ) : rrState.status === "no_credits" && noCreditsMessage ? (
+        <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
+      ) : null}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">
@@ -403,7 +423,7 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={false}>
+      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || selectedTab === "voice"}>
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
         {false ? <>
