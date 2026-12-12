@@ -44,6 +44,7 @@ import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
+import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
 
@@ -394,7 +395,7 @@ export default function LibraryDetail() {
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
-      {rrState.status === "failed" ? <><Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>{rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}<Button label="Try recording again" onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /></> : null}
+      {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} onEditScript={handleEditScript} onCopy={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} /> : null}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">
