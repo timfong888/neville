@@ -197,6 +197,8 @@ export default function DemoPage() {
 
   const token = useRef(0);
   const bed = useRef<MusicBed | null>(null);
+  const scriptContainerRef = useRef<HTMLDivElement | null>(null);
+  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
   // Where the voice speaks in the current recording, so the music can dip under it.
   const speech = useRef<Segment[]>([]);
   useEffect(() => {
@@ -283,6 +285,16 @@ export default function DemoPage() {
       live = false;
     };
   }, [made]);
+
+  // Auto-scroll the script player to keep the active line centred in view.
+  useEffect(() => {
+    if (idx < 0 || !scriptContainerRef.current) return;
+    const el = lineRefs.current[idx];
+    if (!el) return;
+    const container = scriptContainerRef.current;
+    const offset = el.offsetTop - container.offsetHeight / 2 + el.offsetHeight / 2;
+    container.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
+  }, [idx]);
 
   const stop = useCallback(() => {
     token.current++;
@@ -912,8 +924,6 @@ export default function DemoPage() {
     );
   }
 
-  const current = idx >= 0 && idx < lines.length ? lines[idx] : null;
-
   return (
     <>
       <h1>{made?.source === "template" ? FALLBACK_TITLE : (made?.title ?? displayTitle(toYouStatement(want)))}</h1>
@@ -934,28 +944,53 @@ export default function DemoPage() {
       ) : null}
 
       <div
-        className={`visual${playing ? " playing" : ""}`}
-        style={
-          {
-            "--h1": hue,
-            "--h2": (hue + 60) % 360,
-            "--h3": (hue + 300) % 360,
-          } as React.CSSProperties
-        }
+        className={`player-hero${playing ? " is-playing" : ""}`}
+        style={{ "--h1": hue, "--h2": (hue + 60) % 360, "--h3": (hue + 300) % 360 } as React.CSSProperties}
       >
-        <div className="blob" />
-        <div className="line" aria-live="polite">
-          {current ?? (idx >= lines.length ? CLOSING : (lines[0] ?? ""))}
+        <div className="player-bg" />
+        <span
+          aria-live="polite"
+          aria-atomic="true"
+          style={{
+            position: "absolute", width: 1, height: 1,
+            padding: 0, margin: "-1px", overflow: "hidden",
+            clip: "rect(0,0,0,0)", whiteSpace: "nowrap", borderWidth: 0,
+          }}
+        >
+          {idx < lines.length ? lines[idx] : (lines.length > 0 ? CLOSING : "")}
+        </span>
+        <div className="player-script" ref={scriptContainerRef}>
+          {lines.map((line, i) => {
+            const cls =
+              idx >= lines.length ? "done" :
+              i < idx ? "past" :
+              i === idx ? "now" :
+              "coming";
+            return (
+              <div
+                key={i}
+                className={`player-line ${cls}`}
+                ref={(el) => { lineRefs.current[i] = el; }}
+              >
+                {line}
+              </div>
+            );
+          })}
+          {idx >= lines.length && lines.length > 0 && (
+            <div className="player-line done" style={{ marginTop: "16px", textAlign: "center", fontStyle: "italic", fontSize: "14px" }}>
+              {CLOSING}
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="controls">
+      <div className="controls" style={{ justifyContent: "center", marginTop: "20px" }}>
         {playing ? (
-          <button className="btn primary" onClick={stop}>
+          <button className="btn primary" onClick={stop} style={{ minWidth: "140px" }}>
             ■ Stop
           </button>
         ) : (
-          <button className="btn primary" onClick={play}>
+          <button className="btn primary" onClick={play} style={{ minWidth: "140px" }}>
             ▶ {idx >= lines.length ? "Play again" : "Play"}
           </button>
         )}
