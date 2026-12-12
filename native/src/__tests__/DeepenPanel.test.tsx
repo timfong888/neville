@@ -31,6 +31,12 @@ jest.mock("@/lib/attemptId", () => ({ newAttemptId: () => "attempt-1" }));
 
 jest.mock("../seams/library", () => ({ library: { save: jest.fn() } }));
 
+jest.mock("../api", () => ({
+  api: {
+    deepen: jest.fn(),
+  },
+}));
+
 jest.mock("../appearanceContext", () => ({
   useTheme: () => ({
     colors: { text: "#fff", card: "#222", line: "#333", accent: "#0af", muted: "#aaa", accentInk: "#000", accentFaint: "#0af1", accentText: "#fff" },
@@ -86,5 +92,20 @@ describe("DeepenPanel", () => {
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Deepen" })); });
     // Second tap opens the form
     expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+  });
+
+  it("stays mounted with error and retry UI when API call fails before audio", async () => {
+    const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
+    api.deepen.mockRejectedValue(new Error("Network error"));
+    const onClose = jest.fn();
+    const screen = await render(<DeepenPanel m={m} initiallyOpen onClose={onClose} />);
+    // Form is open
+    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    // Submit
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    // Panel stays mounted — error box and retry button are visible, onClose NOT called
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
