@@ -38,13 +38,20 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export type SaveOutcome = { ok: true } | { ok: false; reason: string };
 
-/** Saves with a bounded retry. Resolves to null on success, else the last error. */
+/**
+ * Saves with a bounded retry. Resolves to null only once the library confirms it holds the
+ * recording, else the last error. On the web the library keeps the script and resolves when the
+ * recording itself cannot be stored (no IndexedDB, or no room for a second copy); a script alone
+ * is not delivery of a paid recording, so that counts as a failure and the kept copy stays.
+ */
 async function trySave(item: PendingSave): Promise<Error | null> {
   let last: Error | null = null;
   for (const wait of SAVE_DELAYS_MS) {
     if (wait) await sleep(wait);
     try {
       await library.save(item.variation, { bytes: item.bytes, mime: item.mime });
+      const stored = await library.get(item.variation.id);
+      if (!stored?.hasAudio) throw new Error("The recording could not be stored on this device.");
       return null;
     } catch (e) {
       last = e instanceof Error ? e : new Error("Could not save the recording.");
