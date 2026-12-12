@@ -1,0 +1,12 @@
+{
+  "platforms": [
+    "ios"
+  ],
+  "ios": {
+    "podspecPath": "watch-connectivity.podspec",
+    "modules": [
+      "WatchConnectivityModule"
+    ],
+    "swiftModuleInterfaces": true
+  }
+}
