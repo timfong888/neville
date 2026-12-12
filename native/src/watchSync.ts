@@ -41,12 +41,13 @@ export function startWatchSync(): void {
   if (started) return;
   started = true;
   if (!getWatchState().supported) return publish({ kind: "unsupported" });
-  const attempt = (i: number) =>
+  const attempt = (i: number): void => {
     syncToWatch()
       .then((o) => {
         if (shouldRetry(o) && i < RETRY_MS.length) setTimeout(() => attempt(i + 1), RETRY_MS[i]);
       })
       .catch(() => {});
+  };
   attempt(0);
   library.subscribe(() => void syncToWatch().catch(() => {}));
 }
