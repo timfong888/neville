@@ -244,6 +244,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsFallback,
     });
+    if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
+      const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
+      await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
+    }
     if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
       // Do not send flagged material to the normal voice chain while no
       // approved adult provider is configured. The vet call is refundable.
@@ -260,9 +264,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
-    if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
-      await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
-    }
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
     if (state.timedOut) {
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
