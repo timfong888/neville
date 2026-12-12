@@ -743,3 +743,32 @@ describe("P1 web script-only save — the recovery copy is kept until the librar
     expect(fakeStore.items.size).toBe(0);
   });
 });
+
+// ── P3 (Sinatra at 97c22ba) — a pending lookup that fails is not a saved recording ──
+
+describe("P3 retry after a failed save — an unreadable pending store is not a success", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("Retry reports a failure instead of navigating to a recording that was never saved", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("disk full"));
+    (library.get as ReturnType<typeof vi.fn>).mockResolvedValue(null); // the library never got it
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+    expect(getDeepenState().failedNote).toBe("disk full");
+
+    // The store cannot be read now, so the kept copy is out of reach for this retry.
+    fakeStore.list.mockRejectedValue(new Error("storage unavailable"));
+    retryDeepen();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getDeepenState().savedId).toBeNull();
+    expect(getDeepenState().failedNote).toBe("The recording could not be found on this device. Try again.");
+    expect(fakeStore.items.has("new-rec-1")).toBe(true); // still kept for the next launch
+  });
+});
