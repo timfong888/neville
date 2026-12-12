@@ -4,6 +4,7 @@
  * Run: node scripts/verify-watch-spike.mjs
  */
 import { readFileSync, existsSync } from "fs";
+import { execFileSync } from "child_process";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -156,6 +157,38 @@ const phoneMod = readFileSync(join(root, "modules", "watch-connectivity", "Watch
 check("phone: handles didReceiveUserInfo receiveFailed as a failed transfer", phoneMod.includes("didReceiveUserInfo") && phoneMod.includes('"receiveFailed"'));
 const watchSyncSrc = readFileSync(join(root, "src", "watchSync.ts"), "utf8");
 check("phone: a late failure clears the delivered record", watchSyncSrc.includes("kv.remove(KEY)"));
+
+// 5e. Expo autolinking must register the phone module, or requireOptionalNativeModule returns null and
+// the app reports "unsupported" (build 212). Expo only scans a package's top-level subdirectories for a
+// *.podspec, so a root-level podspec needs `podspecPath` in expo-module.config.json. This asks the real
+// resolver, the same one `pod install` runs; it needs node_modules, so it is skipped when they are absent.
+const modCfg = JSON.parse(readFileSync(join(root, "modules", "watch-connectivity", "expo-module.config.json"), "utf8"));
+const appleCfg = modCfg.apple ?? modCfg.ios ?? {};
+check(
+  "expo-module.config.json points Expo autolinking at the root podspec (podspecPath)",
+  appleCfg.podspecPath === "watch-connectivity.podspec",
+  "Expo autolinking does not look in the package root"
+);
+const autolinkBin = join(root, "node_modules", "expo-modules-autolinking", "bin", "expo-modules-autolinking.js");
+if (existsSync(autolinkBin)) {
+  let resolved = null;
+  try {
+    resolved = JSON.parse(execFileSync(process.execPath, [autolinkBin, "resolve", "--platform", "apple", "--json"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 120000 }));
+  } catch (e) {
+    check("expo-modules-autolinking resolve runs", false, e instanceof Error ? e.message.split("\n")[0] : String(e));
+  }
+  if (resolved) {
+    const entry = (resolved.modules ?? []).find((m) => m.packageName === "watch-connectivity");
+    check("expo-modules-autolinking resolve lists watch-connectivity", !!entry, "the module would compile via React Native CLI but never register with Expo");
+    check(
+      "resolve registers the WatchConnectivityModule class",
+      !!entry && (entry.modules ?? []).some((m) => m.class === "WatchConnectivityModule"),
+      `got: ${JSON.stringify(entry?.modules ?? null)}`
+    );
+  }
+} else {
+  console.log("  · node_modules not installed: skipping the expo-modules-autolinking resolve check");
+}
 
 // 6. Watch module files exist
 const modDir = join(root, "modules", "watch-connectivity");
