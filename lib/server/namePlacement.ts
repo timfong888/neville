@@ -192,15 +192,19 @@ export async function applyNamePass(
   lines: string[],
   name: string,
   model: string,
+  timeoutMs?: number,
 ): Promise<{ lines: string[]; retries: number; fallbackUsed: boolean }> {
   if (!name || lines.length === 0) return { lines, retries: 0, fallbackUsed: false };
 
   const nameRe = nameRegex(name);
   const input = JSON.stringify({ name, lines });
   let retries = 0;
+  const deadline = timeoutMs === undefined ? undefined : Date.now() + timeoutMs;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) retries++;
+    const left = deadline === undefined ? 8000 : deadline - Date.now();
+    if (left < 1) break;
     try {
       const res = await fetch(`${OPENROUTER}/chat/completions`, {
         method: "POST",
@@ -216,7 +220,7 @@ export async function applyNamePass(
           messages: [{ role: "user", content: `${NAME_PLACEMENT_PROMPT}\n\nInput: ${input}` }],
           response_format: { type: "json_object" },
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(Math.max(1, Math.min(8000, left))),
       });
       if (!res.ok) continue;
       let json: { choices?: Array<{ message?: { content?: unknown } }> };

@@ -72,6 +72,10 @@ export type Recording = {
   voiceId: string;
   /** The voice the client requested; may differ from voiceId when the server used a fallback. */
   requestedVoiceId?: string;
+  /** "adult" only when the configured allowlisted-adult voice route was used. */
+  voiceRoute?: "adult";
+  /** Provider identifier for the configured adult route; omitted on the normal route. */
+  voiceProvider?: string;
   source: string;
   /** Why the template was used; set when source is "template". */
   reason?: string;
@@ -273,6 +277,8 @@ export function createApi(opts: ApiOptions) {
       lines: script,
       voiceId: res.headers.get("X-Voice-Id") ?? "",
       requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
+      ...(res.headers.get("X-Voice-Route") === "adult" ? { voiceRoute: "adult" as const } : {}),
+      ...(res.headers.get("X-Voice-Provider") ? { voiceProvider: res.headers.get("X-Voice-Provider")! } : {}),
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
       ...(title !== undefined ? { title } : {}),

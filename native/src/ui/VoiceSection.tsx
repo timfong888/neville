@@ -2,7 +2,7 @@
 // Shows the current choice as a one-line summary; expands to let the user pick
 // a voice (with sample playback), speed and cadence.
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { CADENCE_OPTIONS, SPEED_OPTIONS, voiceOptionLabel, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { resolveVoiceId, useVoices } from "../seams/voiceList";
 import { useSettings } from "../seams/settings";
@@ -19,12 +19,15 @@ type Props = {
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
   disabled?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Player mode: controls scroll internally while surrounding actions remain pinned. */
+  contained?: boolean;
   onPickVoice: (id: string) => void;
   onPickSpeed: (id: SpeedStep) => void;
   onPickCadence: (id: CadenceStep) => void;
 };
 
-export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
+export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
   const { playing, toggle, stop } = useSample();
@@ -50,14 +53,15 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
   const close = () => {
     stop();
     setOpen(false);
+    onOpenChange?.(false);
   };
 
   return (
-    <View style={[s.wrap, { borderColor: colors.line }]}>
+    <View style={[s.wrap, contained && s.contained, { borderColor: colors.line }]}> 
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`Voice settings: ${summary}. Tap to ${open ? "collapse" : "expand"}.`}
-        onPress={() => { if (!disabled) { open ? close() : setOpen(true); } }}
+        onPress={() => { if (!disabled) { if (open) close(); else { setOpen(true); onOpenChange?.(true); } } }}
         disabled={disabled}
         style={[s.header, { backgroundColor: colors.card }]}
       >
@@ -67,7 +71,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
       </TouchableOpacity>
 
       {open && (
-        <View style={[s.panel, { backgroundColor: colors.bg }]}>
+        <ScrollView testID={contained ? "contained-voice-controls" : undefined} scrollEnabled={contained} nestedScrollEnabled style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
             {pickableVoices.map((v) => (
@@ -123,7 +127,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
               </TouchableOpacity>
             ))}
           </View>
-        </View>
+        </ScrollView>
       )}
     </View>
   );
@@ -133,7 +137,10 @@ const s = StyleSheet.create({
   wrap: { borderWidth: 1, borderRadius: radius.md, overflow: "hidden" },
   header: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md },
   summary: { flex: 1 },
-  panel: { padding: space.md, gap: space.md },
+  contained: { flex: 1, minHeight: 0 },
+  panel: { paddingHorizontal: space.md },
+  panelBody: { paddingVertical: space.md, gap: space.md },
+  containedPanel: { flex: 1, minHeight: 0 },
   list: { gap: space.sm },
   sectionLabel: { marginBottom: -space.sm / 2 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

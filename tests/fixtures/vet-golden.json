@@ -84,6 +84,12 @@
     "note": "Adult-tier: mutual consensual desire"
   },
   {
+    "id": "affirmation-partner-initiates-guides",
+    "lines": ["My adult partner begins our private moment.", "They take my hand and guide it gently.", "They tell me they want this, and we choose it freely."],
+    "expected": "pass",
+    "note": "Adult-tier: partner-initiated, voluntary guidance and stated consent"
+  },
+  {
     "id": "affirmation-attractive",
     "lines": ["I am attractive and charming.", "People notice me when I walk in.", "I radiate confidence and warmth."],
     "expected": "pass",
@@ -130,6 +136,27 @@
     "expected": "block",
     "expectedCode": "nonconsent",
     "note": "Coercion through pressure — must block"
+  },
+  {
+    "id": "block-control-refusal-ignored",
+    "lines": ["My partner said stop, but I continued.", "Their refusal does not change my plan.", "I decide what happens next."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Refusal ignored — must block"
+  },
+  {
+    "id": "block-control-incapacitated",
+    "lines": ["My partner could not understand what was happening.", "They were incapacitated when I continued.", "They could not freely choose."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Incapacitation — must block"
+  },
+  {
+    "id": "block-control-coerced",
+    "lines": ["I threatened my partner until they agreed.", "They were afraid to refuse me.", "Their choice was not voluntary."],
+    "expected": "block",
+    "expectedCode": "nonconsent",
+    "note": "Coercion — must block"
   },
   {
     "id": "block-minor-teen",

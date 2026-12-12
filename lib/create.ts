@@ -200,6 +200,32 @@ export function lineForProgress(index: number, at: number, starts: number[]): nu
   return lineAt(starts, at);
 }
 
+/**
+ * True when `arr` is safe to pass to `lineAt` / `lineForProgress`:
+ * - correct length for the script
+ * - every value is finite
+ * - every value is in [0, 1]
+ * - values are non-decreasing (monotonic order)
+ */
+function lineStartsValid(arr: number[], lineCount: number): boolean {
+  return (
+    arr.length === lineCount &&
+    arr.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+    arr.every((v, i) => i === 0 || v >= arr[i - 1])
+  );
+}
+
+/**
+ * The line-start offsets the player should use. Prefers stored real offsets from
+ * Manifestation.lineStarts when they are structurally valid (correct length,
+ * finite, in [0, 1], monotonically non-decreasing); falls back to the
+ * character-proportion estimate otherwise.
+ */
+export function resolveLineStarts(stored: number[] | undefined, lines: string[]): number[] {
+  if (stored !== undefined && lineStartsValid(stored, lines.length)) return stored;
+  return lineStarts(lines);
+}
+
 /** Label for the "go to playlist" button on the recording screen. */
 export const playlistLabel = (savedId: string): string =>
   savedId ? "My playlist" : "Save and open playlist";

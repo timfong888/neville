@@ -8,9 +8,12 @@ import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
 import { useAccountView } from "../src/accountStore";
 import { clearCredits, refreshCredits } from "../src/creditsStore";
+import { checkFirstOpen, closeOnboarding, openOnboarding, useOnboardingOpen } from "../src/onboardingStore";
+import { OnboardingSheet } from "../src/ui/OnboardingSheet";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
+import { startWatchSync } from "../src/watchSync";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -53,6 +56,13 @@ function ThemedStack() {
     }
   }, [checked, userId]);
 
+  // Show onboarding on the very first app open on this device (#646).
+  useEffect(() => {
+    void checkFirstOpen().then((first) => { if (first) openOnboarding(); });
+  }, []);
+
+  const onboardingOpen = useOnboardingOpen();
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style={scheme === "light" ? "dark" : "light"} />
@@ -69,6 +79,7 @@ function ThemedStack() {
         <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="spike" options={{ title: "Audio spike" }} />
       </Stack>
+      <OnboardingSheet visible={onboardingOpen} onClose={closeOnboarding} />
     </GestureHandlerRootView>
   );
 }
@@ -79,9 +90,11 @@ export default function Layout() {
 
   // The background and lock-screen audio mode is set once at launch, before any screen plays (#153).
   // RevenueCat is configured once too; it is a no-op in a build without EXPO_PUBLIC_RC_IOS_KEY and on the web.
+  // The newest recording goes to a paired Apple Watch on its own (#664 spike); a no-op off iOS.
   useEffect(() => {
     audio.configure().catch(() => {});
     configureRevenueCat();
+    startWatchSync();
   }, []);
 
   useEffect(() => {

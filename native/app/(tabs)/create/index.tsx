@@ -78,7 +78,7 @@ export default function Wish() {
           <>
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making)} onPress={go} />
+            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making, PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits))} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }

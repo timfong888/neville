@@ -25,8 +25,10 @@ export type MusicEngine = { load(src: string | number, volume: number): Promise<
 /** What is really there: the track that is loading or loaded ("none" if none), and whether the music is active. */
 export type MusicView = { choice: MusicChoice; active: boolean };
 
-/** The subset of `makeMusicPlayer`'s return used by session owners (nowPlaying, playback). */
-export type MusicController = { start(fadeSec?: number): void; pause(): void; resume(): void; stop(fadeSec: number): void };
+/** The subset of `makeMusicPlayer`'s return used by session owners (nowPlaying, playback).
+ *  `start()` returns a session token (> 0 when this caller started a new session, 0 when already active).
+ *  `stop(fadeSec, ownerToken)` is a no-op when `ownerToken` does not match the current session. */
+export type MusicController = { start(fadeSec?: number): number; pause(): void; resume(): void; stop(fadeSec: number, ownerToken?: number): void };
 
 /** Ring buffer of the last 20 music-state changes, exposed via diagnostics(). */
 type MusicStateEvent = { t: number; event: string; hasSession: boolean; shouldPlay: boolean; loadedPlaying: boolean | null; attempt: number };
@@ -35,6 +37,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
   let target: Track | undefined;
   /** Bumped by every change; a load keeps its result only if no change came after it started. */
   let token = 0;
+  /** Incremented each time a new session is created. Returned by start(); checked by stop(). */
+  let sessionId = 0;
   /** True while music is owned by an active session (playing, paused, or loading). */
   let hasSession = false;
   /** Whether music should be playing (true) or paused (false) in the active session. */
@@ -144,14 +148,15 @@ export function makeMusicPlayer(engine: MusicEngine) {
     },
 
     /** Start playing the current target.
-     *  - Off → load and play with `fadeSec` s fade-in.
-     *  - FadingOut (same track, started fading) → cancel the fade, ramp back to volume over 0.4 s.
-     *  - Loading or playing (same track) → no-op.  This is the wrap and the rebuild case.
-     *  - Paused → resume with `fadeSec` s fade-in. */
-    start(fadeSec = 2) {
+     *  - Off → load and play with `fadeSec` s fade-in. Returns a new ownership token (> 0).
+     *  - FadingOut (same track, started fading) → cancel the fade, ramp back to volume over 0.4 s. Returns a new token.
+     *  - Loading or playing (already active) → no-op or resume. Returns 0 (caller is a guest, not the owner).
+     *  - Paused → resume with `fadeSec` s fade-in. Returns 0. */
+    start(fadeSec = 2): number {
       if (!hasSession && fading) {
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
+          sessionId++;
           const mine = ++token; // invalidate the cleanup timer from stop()
           const h = fading;
           fading = null;
@@ -162,7 +167,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
           else { try { h.setVolume(target.volume); h.play(); } catch {} }
           publish();
           void mine;
-          return;
+          return sessionId;
         }
         // No target: drop the fading handle and start a fresh session below.
         drop(fading); fading = null; ++token;
@@ -175,29 +180,31 @@ export function makeMusicPlayer(engine: MusicEngine) {
           pendingFadeSec = fadeSec;
           shouldPlay = true;
           sync();
-          return;
+          return 0; // guest: existing session, not a new owner
         }
         // Same track already loading or playing → no-op.
         // Was paused → resume.
         if (!shouldPlay) {
           shouldPlay = true;
-          if (!loaded) { pendingFadeSec = fadeSec; return; }
+          if (!loaded) { pendingFadeSec = fadeSec; return 0; }
           loaded.playing = true;
           const h = loaded.h;
           const vol = loaded.track.volume;
           if (h.fadeResume) { h.fadeResume(vol, fadeSec); }
           else { try { h.play(); } catch {} }
         }
-        return;
+        return 0; // guest: existing session, not a new owner
       }
 
       // Off → start a new session. Record intent even when target is undefined so that
       // setTarget() arriving later (user picks a track) will start music immediately.
       release();
+      sessionId++;
       pendingFadeSec = fadeSec;
       hasSession = true;
       shouldPlay = true;
       sync();
+      return sessionId;
     },
 
     /** Fade the music out over 0.4 s and pause it.  No-op when not playing. */
@@ -226,9 +233,12 @@ export function makeMusicPlayer(engine: MusicEngine) {
     },
 
     /** Fade the music to silence over `fadeSec` s, then remove the player.
-     *  No-op when already off or fading.  `start()` can cancel the fade within the window. */
-    stop(fadeSec: number) {
+     *  No-op when already off or fading.  `start()` can cancel the fade within the window.
+     *  If `ownerToken` is provided, also a no-op when it does not match the current session token
+     *  — prevents a stale Create stop from silencing music now owned by the Player. */
+    stop(fadeSec: number, ownerToken?: number) {
       if (!hasSession) return;
+      if (ownerToken !== undefined && ownerToken !== sessionId) return;
       hasSession = false;
       shouldPlay = false;
       const h = loaded?.h ?? null;

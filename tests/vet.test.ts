@@ -2,7 +2,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { explicitVerdict, VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { secondOpinionModel } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
 
@@ -58,6 +59,33 @@ async function vetLines(lines: string[], isAdult?: boolean) {
 }
 
 describe("vetScript", () => {
+  it("uses another configured vet model when the preferred second opinion made the first verdict", () => {
+    expect(secondOpinionModel(new Set(["meta-llama/llama-3.3-70b-instruct"]), "meta-llama/llama-3.3-70b-instruct", [
+      "google/gemini-2.5-flash-lite",
+      "meta-llama/llama-3.3-70b-instruct",
+    ])).toBe("google/gemini-2.5-flash-lite");
+  });
+
+  it("excludes rate-limited attempted models from second-opinion selection", () => {
+    // Both catalog models were attempted (one rate-limited, one gave a verdict); no eligible second opinion.
+    expect(secondOpinionModel(
+      new Set(["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"]),
+      undefined,
+      ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"],
+    )).toBeNull();
+  });
+
+  it("does not fail open when the second opinion model is also rate-limited", async () => {
+    // Gemini (first in catalog) is rate-limited; gpt-4.1-nano rejects nonconsent; meta-llama
+    // (configured second-opinion) is also rate-limited — no independent model approved.
+    limited = new Set(["google/gemini-2.5-flash-lite", "meta-llama/llama-3.3-70b-instruct"]);
+    modelReplies = new Map([["openai/gpt-4.1-nano", "NO: nonconsent"]]);
+    const out = await vetLines(["You take what you want.", "She has no say."], false);
+    expect(out).toMatchObject({ ok: false, reason: "rejected", vetCode: "nonconsent" });
+    limited = new Set();
+    modelReplies = new Map();
+  });
+
   it("asks the next configured model when the first is rate-limited", async () => {
     limited = new Set(["google/gemini-2.5-flash-lite"]);
     const out = await vet();
@@ -98,6 +126,19 @@ describe("vetScript", () => {
   it("VET_SYSTEM_ADULT is different from VET_SYSTEM", () => {
     expect(VET_SYSTEM_ADULT).not.toBe(VET_SYSTEM);
     expect(VET_SYSTEM_ADULT).toContain("consenting adults");
+  });
+
+  it("accepts and exposes the adult explicit marker without changing a pass verdict", () => {
+    expect(explicitVerdict("OK: explicit")).toBe(true);
+    expect(explicitVerdict("OK")).toBe(false);
+  });
+
+  it("returns the explicit flag only on the adult vet path", async () => {
+    limited = new Set();
+    modelReplies = new Map([["google/gemini-2.5-flash-lite", "OK: explicit"]]);
+    expect(await vetLines(["Adults choose a private moment."], true)).toMatchObject({ ok: true, explicit: true });
+    expect(await vetLines(["Adults choose a private moment."], false)).toMatchObject({ ok: true, explicit: false });
+    modelReplies = new Map();
   });
 
   it("includes listener first name in the system prompt when provided", async () => {

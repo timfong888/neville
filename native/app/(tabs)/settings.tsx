@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { DEFAULT_TONE_ID, TONES } from "@/lib/delivery";
 import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS } from "@/lib/voice/options";
@@ -18,6 +18,7 @@ import { useTheme } from "../../src/appearanceContext";
 import { appVersion, gitSha, nativeBuildVersion, SHOW_VOICE_MODEL } from "../../src/config";
 import { SettingsFooter } from "../../src/ui/SettingsFooter";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
+import { useWatchSync } from "../../src/watchSync";
 
 const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
   { id: "system", label: "System", note: "Follows your device setting", isDefault: true },
@@ -112,6 +113,8 @@ export default function SettingsScreen() {
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>
 
+      {Platform.OS === "ios" ? <WatchSection /> : null}
+
       <SettingsFooter
         version={appVersion}
         buildNumber={nativeBuildVersion}
@@ -138,6 +141,22 @@ export default function SettingsScreen() {
   );
 }
 
+// The watch spike (#664): the newest recording syncs on its own; this row shows where that stands.
+function WatchSection() {
+  const { type } = useTheme();
+  const { text, state, syncNow } = useWatchSync();
+  if (!state.supported) return null;
+  return (
+    <>
+      <Text accessibilityRole="header" style={type.h2}>Apple Watch</Text>
+      <View style={s.watchRow}>
+        <Text accessibilityLiveRegion="polite" style={[type.muted, s.watchText]}>{text}</Text>
+        <SmallButton label="Sync now" a11y="Send the newest recording to your Apple Watch" disabled={!state.installed} onPress={syncNow} />
+      </View>
+    </>
+  );
+}
+
 function MusicDiag() {
   const { colors } = useTheme();
   const d = musicPlayer.diagnostics();
@@ -153,6 +172,8 @@ function MusicDiag() {
 
 const s = StyleSheet.create({
   list: { gap: space.sm },
+  watchRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  watchText: { flex: 1 },
   version: { textAlign: "center", marginTop: space.lg },
   diag: { padding: space.sm, borderRadius: 6, gap: 2 },
   diagText: { fontFamily: "monospace", fontSize: 10 },

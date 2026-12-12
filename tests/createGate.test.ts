@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountState } from "@/lib/api/client";
-import { canCreate, createAccess, createDisabledWhileCreditsLoading, freeNote, freeNoteFor, gateCard, isSignedIn, showResetDemo } from "@/lib/createGate";
+import { canCreate, createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNote, freeNoteFor, gateCard, isSignedIn, showResetDemo } from "@/lib/createGate";
 
 const user = { id: "u1", name: "Tim", email: "t@example.com", image: null };
 const on = (u: AccountState["user"]): AccountState => ({ enabled: true, user: u });
@@ -118,5 +118,29 @@ describe("createDisabledWhileCreditsLoading — fetch failure must never permane
   it("never blocks a signed-out user regardless of fetch status", () => {
     expect(createDisabledWhileCreditsLoading(null, false, true, false)).toBe(false);
     expect(createDisabledWhileCreditsLoading(null, false, true, true)).toBe(false);
+  });
+});
+
+describe("createButtonProps — Upgrade to Record (#644)", () => {
+  it("shows 'Upgrade to Record' and is enabled when needsUpgrade is true (zero credits)", () => {
+    // Regression: without the needsUpgrade branch this returns "Create my manifestation" disabled:true
+    expect(createButtonProps("", false, false, true)).toEqual({ label: "Upgrade to Record", disabled: false });
+  });
+
+  it("'Upgrade to Record' is enabled regardless of want content", () => {
+    expect(createButtonProps("my wish", false, false, true)).toEqual({ label: "Upgrade to Record", disabled: false });
+  });
+
+  it("shows the normal label when needsUpgrade is false (credits available)", () => {
+    expect(createButtonProps("my wish", false, false, false)).toEqual({ label: "Create my manifestation", disabled: false });
+  });
+
+  it("is disabled when want is empty and not upgrading", () => {
+    expect(createButtonProps("", false, false, false)).toEqual({ label: "Create my manifestation", disabled: true });
+    expect(createButtonProps("", false, false)).toEqual({ label: "Create my manifestation", disabled: true });
+  });
+
+  it("shows Creating… and disables when making=true (not affected by upgrade flag)", () => {
+    expect(createButtonProps("my wish", false, true, false)).toEqual({ label: "Creating…", disabled: true });
   });
 });

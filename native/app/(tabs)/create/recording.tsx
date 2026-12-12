@@ -14,6 +14,7 @@ import { codeRef, copyLine } from "@/lib/attemptId";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED, useMusic } from "../../../src/player/musicStore";
+import { musicPlayer } from "../../../src/seams/music";
 import { MUSIC_TRACKS } from "@/lib/music";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
@@ -173,7 +174,7 @@ export default function Recording() {
       onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
       onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
       onWarn: setToast,
-    }, { loop, bell, music: MUSIC_ENABLED });
+    }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
   };
   const again = () => { stop(); if (newVariation()) router.back(); };
   const keep = async () => {
