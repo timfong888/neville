@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -29,6 +29,7 @@ import {
 } from "../../../src/player/sessionStore";
 import { Button } from "../../../src/ui/Button";
 import { CurrentLinePanel } from "../../../src/ui/CurrentLinePanel";
+import { RecordingTabs, type RecordingTab } from "../../../src/ui/RecordingTabs";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
@@ -76,6 +77,8 @@ export default function LibraryDetail() {
   const [creditsError, setCreditsError] = useState(false);
   const [deepenIsActive, setDeepenIsActive] = useState(false);
   const [playbackOpen, setPlaybackOpen] = useState(false);
+  const [selectedTab, setSelectedTab] = useState<RecordingTab>("session");
+  const [reducedMotion, setReducedMotion] = useState(true);
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
@@ -90,6 +93,12 @@ export default function LibraryDetail() {
   const np = useNowPlaying();
   const credits = useCredits();
   const rrState = useRerecordState(id);
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducedMotion);
+    return () => sub.remove();
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -158,6 +167,7 @@ export default function LibraryDetail() {
       </Screen>
     );
   }
+  const recording: Manifestation = m;
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
@@ -273,6 +283,8 @@ export default function LibraryDetail() {
   const failMessage = computeFailMessage(rrState.failReason, rrState.creditReturned);
   const noCreditsMessage = !PAYWALL_ENABLED || shouldShowPaywall(credits) ? "" : "You have no recordings left. Get more to keep going.";
   const isRecording = rrState.status === "recording";
+  const deepenNeedsGate = shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, false);
+  const deepenLoading = createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError);
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
     <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
@@ -316,6 +328,13 @@ export default function LibraryDetail() {
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
       </View>
+      {/* The speaking line is deliberately before transport: Mockup A's fixed reading hierarchy. */}
+      <CurrentLinePanel
+        line={currentLine !== null ? (m.lines[currentLine] ?? m.lines[0] ?? "Ready when you are.") : (m.lines[0] ?? "Ready when you are.")}
+        railFill={(mine || playlistActive) ? np.progress : 0}
+        phase={active || playlistActive ? "speaking" : "next"}
+        reducedMotion={reducedMotion}
+      />
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
@@ -352,21 +371,33 @@ export default function LibraryDetail() {
           </View>
         )
       ) : null}
-      {/* Chips row — taps into existing accordions */}
-      <View style={s.chipsRow}>
-        <Pressable style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} onPress={() => setPlaybackOpen(!playbackOpen)} accessibilityRole="button"
-          accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}>
-          <Text style={[s.pChipLabel, { color: tc.muted }]}>Playback</Text>
-          <Text style={[s.pChipVal, { color: tc.text }]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
-        </Pressable>
-        <View style={[s.pChip, { borderColor: tc.border, backgroundColor: tc.nightRaised }]} accessibilityLabel={`Voice: ${m.voiceName || resolveVoice(m.voiceId).name}${rrVoiceId && rrVoiceId !== m.voiceId ? `. Next: ${resolveVoice(rrVoiceId).name}` : ""}`}>
-          <Text style={[s.pChipLabel, { color: tc.muted }]}>Voice</Text>
-          <Text style={[s.pChipVal, { color: tc.text }]} numberOfLines={1}>{m.voiceName || resolveVoice(m.voiceId).name}</Text>
-          {rrVoiceId && rrVoiceId !== m.voiceId ? (
-            <Text style={s.pChipNext} numberOfLines={1}>Next: {resolveVoice(rrVoiceId).name}</Text>
-          ) : null}
-        </View>
+      <RecordingTabs selected={selectedTab} onSelect={setSelectedTab} />
+    </View>
+  );
+
+  const tabPanel = selectedTab === "session" ? (
+    <View style={s.tabPanel} testID="recording-tab-session">
+      <Text style={type.muted}>Session</Text>
+      <View style={s.row} accessibilityRole="radiogroup" accessibilityLabel="Session length">
+        {SESSION_MODES.map((mode) => <Pressable key={mode} disabled={active || busy} style={[s.chip, sessionMode === mode && s.on]} accessibilityRole="radio" accessibilityState={{ selected: sessionMode === mode }} onPress={() => pickMode(mode)}><Text style={s.chipText}>{SESSION_LABEL[mode]}</Text></Pressable>)}
       </View>
+      {sessionMode !== "until-stopped" && !active ? <View style={[s.row, s.spread]}><Pressable style={s.chip} accessibilityLabel="Decrease session target" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable><Text style={type.body}>{sessionTarget} {sessionMode === "time" ? "min" : "loops"}</Text><Pressable style={s.chip} accessibilityLabel="Increase session target" onPress={() => pickTarget(sessionMode === "loops" ? Math.min(MAX_LOOPS, sessionTarget + 1) : sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable></View> : null}
+      <View style={[s.row, s.spread]}><Text style={type.muted}>Bell between plays</Text><Switch accessibilityLabel="A soft bell between plays" value={bellOn} onValueChange={setBellOn} disabled={active} /></View>
+    </View>
+  ) : selectedTab === "music" ? (
+    <View style={s.tabPanel} testID="recording-tab-music">
+      {MUSIC_ENABLED ? <PlayOptions /> : <Text style={type.muted}>Background music is unavailable in this build.</Text>}
+    </View>
+  ) : selectedTab === "voice" ? (
+    <View style={s.tabPanel} testID="recording-tab-voice">
+      <VoiceSection voiceId={rrVoiceId ?? m.voiceId} voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name} speedStep={rrSpeed} cadenceStep={rrCadence} disabled={isRecording} onPickVoice={setRrVoiceId} onPickSpeed={setRrSpeed} onPickCadence={setRrCadence} />
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
+    </View>
+  ) : (
+    <View style={s.tabPanel} testID="recording-tab-edit">
+      <Button label="Edit full script" onPress={handleEditScript} disabled={isRecording} />
+      <Button label="Deepen" disabled={isRecording || confirming || deepenLoading} onPress={() => deepenNeedsGate ? setPaywallOpen(true) : setDeepenIsActive(true)} />
+      {confirming ? <View style={s.acts}><Text style={type.muted}>Delete this recording from this device?</Text><Button kind="danger" label="Delete for good" onPress={remove} /><Button label="Keep" onPress={() => setConfirming(false)} /></View> : <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />}
     </View>
   );
 
@@ -375,13 +406,16 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      <Screen hero={hero} scrollRef={pageScrollRef}>
-        {m.title === FALLBACK_TITLE ? (
+      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive}>
+        {tabPanel}
+        {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
+        {false ? <>
+        {recording.title === FALLBACK_TITLE ? (
           <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
         ) : null}
         {/* Full script — current line highlighted, full height, serif in light mode */}
         <ScrollView style={s.scriptScroll} nestedScrollEnabled>
-          {m.lines.map((line, i) => (
+          {recording.lines.map((line, i) => (
             <Text
               key={i}
               style={[
@@ -427,19 +461,9 @@ export default function LibraryDetail() {
         {inPlaylist && queuePos !== null && queueTotal !== null ? (
           <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
             <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
-            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt.title}</Text></> : null}
+            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt!.title}</Text></> : null}
           </View>
         ) : null}
-
-        {/* Deepen — gated for signed-in users with paywall; kept mounted while active (busy or pending) (issue 540, SAT-577) */}
-        {shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, deepenIsActive) ? (
-          <>
-            {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
-            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
-          </>
-        ) : (
-          <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenIsActive} />
-        )}
 
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
@@ -492,7 +516,7 @@ export default function LibraryDetail() {
                 </View>
               ) : null}
               {!active && plan && voice ? (
-                <Text style={type.muted}>About {plan.loops} loop{plan.loops !== 1 ? "s" : ""}{plan.endsAt ? `, ends at ${plan.endsAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
+                <Text style={type.muted}>About {plan!.loops} loop{plan!.loops !== 1 ? "s" : ""}{plan!.endsAt ? `, ends at ${plan!.endsAt!.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
               ) : null}
               <Text style={[type.muted, { marginTop: space.sm }]}>Sound</Text>
               <PlayOptions disabled={active || busy} />
@@ -508,12 +532,12 @@ export default function LibraryDetail() {
         {/* Edit script — gated for free users (never purchased); paid users keep local editing (issue 577) */}
         <Button label="Edit script" onPress={handleEditScript} disabled={isRecording} />
 
-        {IMAGES_ENABLED ? <ImageGallery wish={m.want} relaxed={account?.relaxed ?? false} /> : null}
+        {IMAGES_ENABLED ? <ImageGallery wish={recording.want} relaxed={account?.relaxed ?? false} /> : null}
 
         {/* Voice accordion (AT-1) */}
         <VoiceSection
-          voiceId={rrVoiceId ?? m.voiceId}
-          voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
+          voiceId={rrVoiceId ?? recording.voiceId}
+          voiceName={resolveVoice(rrVoiceId ?? recording.voiceId).name}
           speedStep={rrSpeed}
           cadenceStep={rrCadence}
           onPickVoice={(vid) => setRrVoiceId(vid)}
@@ -524,13 +548,13 @@ export default function LibraryDetail() {
         {/* Re-record button */}
         {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? (
           <Button kind="primary" label={recordLabel} disabled={isRecording}
-            onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} />
+            onPress={() => void startRecording({ ...recording, voiceId: rrVoiceId ?? recording.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} />
         ) : null}
 
         {/* Delete (AT-1) — destructive, bottom of screen */}
         {confirming ? (
           <View style={s.acts}>
-            <Text style={[type.body, { flexBasis: "100%" }]}>Delete &ldquo;{m.title}&rdquo; from this device? This cannot be undone.</Text>
+            <Text style={[type.body, { flexBasis: "100%" }]}>Delete &ldquo;{recording.title}&rdquo; from this device? This cannot be undone.</Text>
             <Button kind="danger" label="Delete for good" onPress={remove} />
             <Button label="Keep" onPress={() => setConfirming(false)} />
           </View>
@@ -539,6 +563,7 @@ export default function LibraryDetail() {
         )}
 
         <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>
+        </> : null}
       </Screen>
       {paywallSheet}
     </>
@@ -565,6 +590,7 @@ function makeDetailStyles(colors: ThemeColors) {
     queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
     queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
     acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
+    tabPanel: { minHeight: 116, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
     accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
     accTag: { flex: 1, textAlign: "right" as const },
     accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },

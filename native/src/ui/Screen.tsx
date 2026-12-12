@@ -13,7 +13,7 @@ import { useTheme } from "../appearanceContext";
  * `scrollRef` exposes the inner ScrollView for programmatic scrolling.
  * `onScrollBeginDrag` / `onScrollEndDrag` let callers suppress auto-scroll while the user drags.
  */
-export function Screen({ title, children, footer, hero, scrollRef, onScrollBeginDrag, onScrollEndDrag }: {
+export function Screen({ title, children, footer, hero, scrollRef, onScrollBeginDrag, onScrollEndDrag, scrollEnabled = true }: {
   title?: string;
   children?: ReactNode;
   footer?: ReactNode;
@@ -22,6 +22,8 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onScrollBeginDrag?: () => void;
   onScrollEndDrag?: () => void;
+  /** Disable page scrolling for compact, one-screen player layouts. */
+  scrollEnabled?: boolean;
 }) {
   // The view measures the keyboard overlap from its parent's top, so a navigation header above it
   // must be added back. It is 0 on the tabs, which show no header.
@@ -35,7 +37,7 @@ export function Screen({ title, children, footer, hero, scrollRef, onScrollBegin
         <SafeAreaView style={s.flex} edges={header > 0 ? ["left", "right"] : ["top", "left", "right"]}>
           {hero ? <View style={[s.heroWrap, { borderBottomColor: theme.colors.border, backgroundColor: theme.colors.nightRaised }]}>{hero}</View> : null}
           {/* Dragging the page puts the keyboard away; a tap on a button works first time. */}
-          <ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
+          <ScrollView ref={scrollRef} scrollEnabled={scrollEnabled} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"} onScrollBeginDrag={onScrollBeginDrag} onScrollEndDrag={onScrollEndDrag}>
             <View style={s.col}>
               {title ? <Text accessibilityRole="header" style={theme.type.h1}>{title}</Text> : null}
               {children}

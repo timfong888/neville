@@ -27,20 +27,26 @@ import { library } from "../seams/library";
 export function DeepenPanel({
   m,
   disabled = false,
+  initiallyOpen = false,
   scrollRef,
   onDone,
+  onClose,
   onPendingChange,
 }: {
   m: Manifestation;
   disabled?: boolean;
+  /** When true the form opens immediately without a second tap. */
+  initiallyOpen?: boolean;
   /** Ref to the parent screen's ScrollView; used to scroll the error into view. */
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onDone?: (id: string) => void;
-  /** Called when pending paid result state changes; parent uses this to keep the panel mounted. */
+  /** Called when the panel should be unmounted (success or explicit cancel). */
+  onClose?: () => void;
+  /** Called when a paid API request starts or ends (not called on API failure). */
   onPendingChange?: (hasPending: boolean) => void;
 }) {
   const { colors, type: ty } = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
@@ -92,10 +98,11 @@ export function DeepenPanel({
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
+        onClose?.();
       } catch {
         setError("Could not save the recording. Please try again.");
         setMsg("");
-        // keep pending — onPendingChange stays true so the panel stays mounted
+        // keep pending — panel stays mounted until user retries or cancels
       } finally {
         setLoading(false);
       }
@@ -147,12 +154,13 @@ export function DeepenPanel({
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
+      onClose?.();
     } catch (e) {
       if (pendingRef.current) {
         setError("Could not save the recording. Please try again.");
-        // keep pending — onPendingChange stays true so the panel stays mounted
+        // keep pending — panel stays mounted until user retries or cancels
       } else {
-        onPendingChange?.(false); // API failed before audio — not pending
+        onPendingChange?.(false); // API failed before audio — not pending; panel stays mounted
         const isAlreadyUsed = e instanceof ApiError && (e.data?.code === "attempt_already_used" || e.data?.code === "attempt_fulfilled_no_replay");
         if (isAlreadyUsed) {
           setDupeUsed(true);
@@ -245,7 +253,7 @@ export function DeepenPanel({
         <Button
           label="Cancel"
           disabled={loading}
-          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); onPendingChange?.(false); setOpen(false); setMsg(""); setError(""); }}
+          onPress={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); onPendingChange?.(false); setOpen(false); setMsg(""); setError(""); onClose?.(); }}
         />
       </View>
     </View>
