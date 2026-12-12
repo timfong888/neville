@@ -77,6 +77,12 @@ export function productOf(id: string): { credits: number; oncePerAccount: boolea
   return Object.hasOwn(config.products, id) ? config.products[id as ProductId] : null;
 }
 
+/** The price string from config (e.g. "$2.99"), or null for unknown products. */
+export function productPrice(id: string): string | null {
+  if (!Object.hasOwn(config.products, id)) return null;
+  return (config.products[id as ProductId] as { price: string }).price;
+}
+
 export type Action = keyof typeof config.costs;
 
 /** What an action costs, in credits, from config/credits.json. */
