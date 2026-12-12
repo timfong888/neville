@@ -1,7 +1,7 @@
 import ExpoModulesCore
 import WatchConnectivity
 
-/// Phone-side WCSession bridge: activates the session and queues file transfers to the watch.
+/// Phone-side WCSession bridge: activates the session, reports its state, and queues file transfers to the watch.
 public class WatchConnectivityModule: Module {
     private var sessionActivated = false
 
@@ -19,8 +19,26 @@ public class WatchConnectivityModule: Module {
             return s.activationState == .activated && s.isWatchAppInstalled
         }
 
-        // Queues `fileUri` for delivery to the watch. Returns true when the transfer was enqueued.
-        Function("sendFile") { (fileUri: String) -> Bool in
+        // A snapshot of the session for the Settings screen and the sync loop. `paired` and
+        // `installed` read false until activation completes, so callers retry while `activated` is false.
+        Function("state") { () -> [String: Any] in
+            guard WCSession.isSupported() else {
+                return ["supported": false, "activated": false, "paired": false, "installed": false, "reachable": false, "pending": 0]
+            }
+            let s = WCSession.default
+            return [
+                "supported": true,
+                "activated": s.activationState == .activated,
+                "paired": s.isPaired,
+                "installed": s.isWatchAppInstalled,
+                "reachable": s.isReachable,
+                "pending": s.outstandingFileTransfers.count,
+            ]
+        }
+
+        // Queues `fileUri` for delivery to the watch. `metadata` (string values only) rides along and
+        // is read by the watch's WCSessionDelegate. Returns true when the transfer was enqueued.
+        Function("sendFile") { (fileUri: String, metadata: [String: String]?) -> Bool in
             guard WCSession.isSupported() else { return false }
             let s = WCSession.default
             guard s.activationState == .activated, s.isWatchAppInstalled else { return false }
@@ -31,7 +49,7 @@ public class WatchConnectivityModule: Module {
                 url = URL(fileURLWithPath: fileUri)
             }
             guard FileManager.default.fileExists(atPath: url.path) else { return false }
-            s.transferFile(url, metadata: nil)
+            s.transferFile(url, metadata: metadata)
             return true
         }
     }

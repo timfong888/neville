@@ -1,17 +1,44 @@
-import { requireNativeModule } from "expo-modules-core";
+import { requireOptionalNativeModule } from "expo-modules-core";
 
-const module = requireNativeModule("WatchConnectivity");
+/** A snapshot of the phone's WCSession. All false (and `supported` false) where the module is absent: web, Android, tests. */
+export type WatchState = {
+  supported: boolean;
+  /** WCSession activation is asynchronous; `paired` and `installed` read false until this is true. */
+  activated: boolean;
+  paired: boolean;
+  installed: boolean;
+  reachable: boolean;
+  /** File transfers queued but not yet delivered. */
+  pending: number;
+};
+
+type Native = {
+  isAvailable(): boolean;
+  state(): WatchState;
+  sendFile(fileUri: string, metadata: Record<string, string> | null): boolean;
+};
+
+const UNSUPPORTED: WatchState = { supported: false, activated: false, paired: false, installed: false, reachable: false, pending: 0 };
+
+// Optional: the module exists only in the iOS build. Everywhere else the functions report "unsupported".
+const native = requireOptionalNativeModule<Native>("WatchConnectivity");
 
 /** True when the WCSession is active and the watch app is installed on the paired watch. */
 export function isWatchAvailable(): boolean {
-  return module.isAvailable();
+  return native?.isAvailable() ?? false;
+}
+
+/** The session's current state. Cheap; safe to poll. */
+export function getWatchState(): WatchState {
+  return native?.state() ?? UNSUPPORTED;
 }
 
 /**
  * Queues a local audio file for transfer to the paired Apple Watch.
  * @param fileUri Local URI from expo-file-system (e.g. `file:///...`).
+ * @param metadata Small string values delivered with the file (the watch shows `title`).
  * @returns `true` when the transfer was enqueued; `false` if the watch is unavailable or the file doesn't exist.
  */
-export function sendFileToWatch(fileUri: string): boolean {
-  return module.sendFile(fileUri);
+export function sendFileToWatch(fileUri: string, metadata?: Record<string, string>): boolean {
+  return native?.sendFile(fileUri, metadata ?? null) ?? false;
 }

@@ -84,6 +84,68 @@ check(
   "required for screen-off Bluetooth playback"
 );
 
+// 5b. App icon: the watch bundle needs its own asset catalog and CFBundleIconName, or App Store
+// Connect rejects the upload (90713 / 90391 on build 211). @bacons/apple-targets v5 only sets
+// ASSETCATALOG_COMPILER_APPICON_NAME on the watch target when `icon` is in the target config, and
+// then writes Assets.xcassets/AppIcon.appiconset into the target folder at prebuild.
+check(
+  "expo-target.config.js sets icon",
+  typeof targetCfg.icon === "string" && targetCfg.icon.length > 0,
+  "add icon: '../../assets/icon.png'"
+);
+check(
+  "icon file resolves",
+  typeof targetCfg.icon === "string" && existsSync(join(watchDir, targetCfg.icon)),
+  `not found: ${targetCfg.icon}`
+);
+check(
+  "targets/watch/Assets.xcassets/AppIcon.appiconset/Contents.json exists",
+  existsSync(join(watchDir, "Assets.xcassets", "AppIcon.appiconset", "Contents.json")),
+  "run: npx expo prebuild -p ios --no-install"
+);
+check(
+  "no second asset catalog with an AppIcon set (Images.xcassets)",
+  !existsSync(join(watchDir, "Images.xcassets")),
+  "two AppIcon sets make actool fail"
+);
+check(
+  "Info.plist marks a single-target watch app (WKApplication, not WKWatchKitApp)",
+  infoPlistContent.includes("<key>WKApplication</key>") && !infoPlistContent.includes("<key>WKWatchKitApp</key>"),
+  "WKWatchKitApp is the legacy WatchKit-extension layout"
+);
+check(
+  "Info.plist names CFBundleIconName",
+  infoPlistContent.includes("<key>CFBundleIconName</key>"),
+  "App Store Connect error 90713"
+);
+// When a prebuild output is present, read the real answer from the Xcode project: every watchOS
+// build configuration must carry the app icon setting.
+const pbx = join(root, "ios", "Neville.xcodeproj", "project.pbxproj");
+if (existsSync(pbx)) {
+  const text = readFileSync(pbx, "utf8");
+  const watchBlocks = [...text.matchAll(/buildSettings = \{([^}]*)\}/g)].map((m) => m[1]).filter((b) => b.includes("SDKROOT = watchos"));
+  check("prebuild: watch target found in project.pbxproj", watchBlocks.length > 0);
+  check(
+    "prebuild: every watchOS configuration sets ASSETCATALOG_COMPILER_APPICON_NAME",
+    watchBlocks.length > 0 && watchBlocks.every((b) => b.includes("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon")),
+    "the icon config did not reach the Xcode project"
+  );
+  check(
+    "prebuild: watch target embeds in the iOS app (Embed Watch Content)",
+    text.includes("Embed Watch Content") && text.includes("WKCompanionAppBundleIdentifier = pckg.neville")
+  );
+} else {
+  console.log("  · ios/ not present: run `npx expo prebuild -p ios --no-install` to also check the generated Xcode project");
+}
+
+// 5c. The phone sends the newest recording on its own; nobody opens a terminal to test the spike.
+const layout = readFileSync(join(root, "app", "_layout.tsx"), "utf8");
+check("app/_layout.tsx starts the watch sync at launch", layout.includes("startWatchSync()"));
+check("src/watchSync.ts exists", existsSync(join(root, "src", "watchSync.ts")));
+check("src/watchSyncCore.ts exists", existsSync(join(root, "src", "watchSyncCore.ts")));
+const settings = readFileSync(join(root, "app", "(tabs)", "settings.tsx"), "utf8");
+check("Settings shows the Apple Watch row", settings.includes("useWatchSync"));
+
 // 6. Watch module files exist
 const modDir = join(root, "modules", "watch-connectivity");
 for (const f of ["package.json", "expo-module.config.json", "watch-connectivity.podspec", "WatchConnectivityModule.swift", "index.ts"]) {

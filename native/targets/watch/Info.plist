@@ -26,7 +26,9 @@
 	</array>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
-	<key>WKWatchKitApp</key>
+	<!-- Single-target watchOS app (SwiftUI @main, no WatchKit extension): WKApplication, not the
+	     legacy two-target WKWatchKitApp. WKCompanionAppBundleIdentifier comes from the build settings. -->
+	<key>WKApplication</key>
 	<true/>
 </dict>
 </plist>

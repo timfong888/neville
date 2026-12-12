@@ -8,9 +8,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
 
     @Published var receivedFiles: [URL] = []
     @Published var currentlyPlaying: URL?
+    /// One line for the screen: what the watch is doing, or why playback did not start.
+    @Published var status: String = ""
 
     private var player: AVAudioPlayer?
     private let storageURL: URL
+    private let titlesKey = "recordingTitles"
 
     override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -21,30 +24,69 @@ final class WatchSessionManager: NSObject, ObservableObject {
         activateSession()
     }
 
+    // MARK: - Titles
+
+    /// The recording's title as the iPhone sent it in the transfer metadata; the file name otherwise.
+    func title(for url: URL) -> String {
+        titles[url.lastPathComponent] ?? url.deletingPathExtension().lastPathComponent
+    }
+
+    private var titles: [String: String] {
+        get { (UserDefaults.standard.dictionary(forKey: titlesKey) as? [String: String]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: titlesKey) }
+    }
+
     // MARK: - Playback
 
     func toggle(url: URL) {
         if currentlyPlaying == url {
-            player?.stop()
-            player = nil
-            currentlyPlaying = nil
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            stop()
             return
         }
         player?.stop()
+        player = nil
+        currentlyPlaying = nil
+
+        let session = AVAudioSession.sharedInstance()
         do {
-            // .longFormAudio route-sharing is required on watchOS to route to Bluetooth
-            // headphones and keep playback alive when the screen turns off.
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
-            player = try AVAudioPlayer(contentsOf: url)
-            player?.delegate = self
-            player?.play()
-            currentlyPlaying = url
+            // .longFormAudio is required on watchOS to route to Bluetooth headphones and keep
+            // playback alive when the screen turns off. The watch speaker is not a supported route.
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
         } catch {
-            player = nil
-            currentlyPlaying = nil
+            status = "Audio session failed: \(error.localizedDescription)"
+            return
         }
+        status = "Connecting to headphones…"
+        // watchOS long-form activation is asynchronous: when no Bluetooth output is selected the
+        // system shows its route picker first, and only the completion tells us whether a route
+        // was chosen. A synchronous setActive(true) would throw here and leave playback stopped.
+        session.activate(options: []) { [weak self] success, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard success else {
+                    self.status = error?.localizedDescription ?? "No headphones were chosen."
+                    return
+                }
+                do {
+                    let p = try AVAudioPlayer(contentsOf: url)
+                    p.delegate = self
+                    p.play()
+                    self.player = p
+                    self.currentlyPlaying = url
+                    self.status = ""
+                } catch {
+                    self.status = "Could not play: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func stop() {
+        player?.stop()
+        player = nil
+        currentlyPlaying = nil
+        status = ""
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // MARK: - Private helpers
@@ -79,10 +121,21 @@ extension WatchSessionManager: WCSessionDelegate {
                  error: Error?) {}
 
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        let dest = storageURL.appendingPathComponent(file.fileURL.lastPathComponent)
+        // The system deletes file.fileURL when this returns, so the move happens synchronously.
+        let name = file.fileURL.lastPathComponent
+        let dest = storageURL.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: dest)
         try? FileManager.default.moveItem(at: file.fileURL, to: dest)
-        DispatchQueue.main.async { self.reloadFiles() }
+        let title = file.metadata?["title"] as? String
+        DispatchQueue.main.async {
+            if let title, !title.isEmpty {
+                var t = self.titles
+                t[name] = title
+                self.titles = t
+            }
+            self.reloadFiles()
+            self.status = "Received “\(title ?? name)”"
+        }
     }
 }
 
