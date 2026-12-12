@@ -326,6 +326,13 @@ export default function LibraryDetail() {
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
       </View>
+      {/* The speaking line is deliberately before transport: Mockup A's fixed reading hierarchy. */}
+      <CurrentLinePanel
+        line={currentLine !== null ? (m.lines[currentLine] ?? m.lines[0] ?? "Ready when you are.") : (m.lines[0] ?? "Ready when you are.")}
+        railFill={(mine || playlistActive) ? np.progress : 0}
+        phase={active || playlistActive ? "speaking" : "next"}
+        reducedMotion={reducedMotion}
+      />
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
@@ -362,12 +369,6 @@ export default function LibraryDetail() {
           </View>
         )
       ) : null}
-      <CurrentLinePanel
-        line={currentLine !== null ? (m.lines[currentLine] ?? m.lines[0] ?? "Ready when you are.") : (m.lines[0] ?? "Ready when you are.")}
-        railFill={(mine || playlistActive) ? np.progress : 0}
-        phase={active || playlistActive ? "speaking" : "next"}
-        reducedMotion={reducedMotion}
-      />
       <RecordingTabs selected={selectedTab} onSelect={setSelectedTab} />
     </View>
   );
