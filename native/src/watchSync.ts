@@ -38,6 +38,8 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
   // A result the system reported since launch settles it before anything else is queued.
   const result = resultFor(state.finished, file);
   if (result?.ok && (await kv.get(KEY)) !== key) await kv.set(KEY, key);
+  // The watch can report, after the system's successful didFinish, that it could not keep the file.
+  if (result && !result.ok && (await kv.get(KEY)) === key) await kv.remove(KEY);
   if (state.pendingFiles.includes(file)) outcome = { kind: "sending", title: m.title };
   else if (!force && (await kv.get(KEY)) === key) outcome = { kind: "delivered", title: m.title };
   else if (!force && (failed.has(file) || (result && !result.ok))) outcome = { kind: "failed", title: m.title, error: result?.error };

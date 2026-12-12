@@ -113,11 +113,19 @@ private final class WatchConnectivityDelegate: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        var entry: [String: Any] = [
-            "file": fileTransfer.file.fileURL.lastPathComponent,
-            "ok": error == nil,
-        ]
-        if let error { entry["error"] = error.localizedDescription }
+        record(file: fileTransfer.file.fileURL.lastPathComponent, ok: error == nil, error: error?.localizedDescription)
+    }
+
+    /// The watch received the bytes but could not keep them (full disk, failed move). It reports that here,
+    /// after the system's successful didFinish, so the newest result for the file is the failure.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let file = userInfo["receiveFailed"] as? String else { return }
+        record(file: file, ok: false, error: userInfo["error"] as? String)
+    }
+
+    private func record(file: String, ok: Bool, error: String?) {
+        var entry: [String: Any] = ["file": file, "ok": ok]
+        if let error { entry["error"] = error }
         DispatchQueue.main.async {
             self.finished.append(entry)
             if self.finished.count > 20 { self.finished.removeFirst(self.finished.count - 20) }

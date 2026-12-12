@@ -146,6 +146,17 @@ check("src/watchSyncCore.ts exists", existsSync(join(root, "src", "watchSyncCore
 const settings = readFileSync(join(root, "app", "(tabs)", "settings.tsx"), "utf8");
 check("Settings shows the Apple Watch row", settings.includes("useWatchSync"));
 
+// 5d. A received file is staged before the old copy is replaced, and a failed save is reported back to
+// the phone, which records it as a failed transfer (PR #665 review r4900505191).
+const watchMgr = readFileSync(join(watchDir, "WatchSessionManager.swift"), "utf8");
+check("watch: received file is staged as .incoming before replacing the old copy", watchMgr.includes('".incoming"') && watchMgr.includes("replaceItemAt("));
+check("watch: the move is not a discarded try?", !/try\? FileManager\.default\.moveItem\(at: file\.fileURL/.test(watchMgr));
+check("watch: a failed save is reported to the phone (receiveFailed)", watchMgr.includes('transferUserInfo(["receiveFailed"'));
+const phoneMod = readFileSync(join(root, "modules", "watch-connectivity", "WatchConnectivityModule.swift"), "utf8");
+check("phone: handles didReceiveUserInfo receiveFailed as a failed transfer", phoneMod.includes("didReceiveUserInfo") && phoneMod.includes('"receiveFailed"'));
+const watchSyncSrc = readFileSync(join(root, "src", "watchSync.ts"), "utf8");
+check("phone: a late failure clears the delivered record", watchSyncSrc.includes("kv.remove(KEY)"));
+
 // 6. Watch module files exist
 const modDir = join(root, "modules", "watch-connectivity");
 for (const f of ["package.json", "expo-module.config.json", "watch-connectivity.podspec", "WatchConnectivityModule.swift", "index.ts"]) {

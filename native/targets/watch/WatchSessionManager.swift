@@ -123,10 +123,30 @@ extension WatchSessionManager: WCSessionDelegate {
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         // The system deletes file.fileURL when this returns, so the move happens synchronously.
         let name = file.fileURL.lastPathComponent
-        let dest = storageURL.appendingPathComponent(name)
-        try? FileManager.default.removeItem(at: dest)
-        try? FileManager.default.moveItem(at: file.fileURL, to: dest)
         let title = file.metadata?["title"] as? String
+        let dest = storageURL.appendingPathComponent(name)
+        // Stage first, replace second: the bytes land as "<name>.incoming" (reloadFiles ignores that
+        // extension), and the old offline copy is swapped out only once the staged move succeeded. A
+        // full watch or a failed move keeps the previous copy playable.
+        let staged = storageURL.appendingPathComponent(name + ".incoming")
+        do {
+            try? FileManager.default.removeItem(at: staged)
+            try FileManager.default.moveItem(at: file.fileURL, to: staged)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                _ = try FileManager.default.replaceItemAt(dest, withItemAt: staged)
+            } else {
+                try FileManager.default.moveItem(at: staged, to: dest)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            // The phone's didFinish only means the system delivered the bytes. Tell the phone the watch
+            // could not keep them, so its sync marks the transfer failed instead of delivered.
+            session.transferUserInfo(["receiveFailed": name, "error": error.localizedDescription])
+            DispatchQueue.main.async {
+                self.status = "Could not save “\(title ?? name)”: \(error.localizedDescription)"
+            }
+            return
+        }
         DispatchQueue.main.async {
             if let title, !title.isEmpty {
                 var t = self.titles
