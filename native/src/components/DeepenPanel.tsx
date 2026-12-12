@@ -27,12 +27,15 @@ import { library } from "../seams/library";
 export function DeepenPanel({
   m,
   disabled = false,
+  initiallyOpen = false,
   scrollRef,
   onDone,
   onPendingChange,
 }: {
   m: Manifestation;
   disabled?: boolean;
+  /** When true the form opens immediately without a second tap. */
+  initiallyOpen?: boolean;
   /** Ref to the parent screen's ScrollView; used to scroll the error into view. */
   scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onDone?: (id: string) => void;
@@ -40,7 +43,7 @@ export function DeepenPanel({
   onPendingChange?: (hasPending: boolean) => void;
 }) {
   const { colors, type: ty } = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
