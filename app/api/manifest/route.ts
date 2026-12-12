@@ -257,8 +257,12 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       allowlistedAdult: true,
       explicit: scriptVet.ok && scriptVet.explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
-      candidates: LIMITS.adultTtsFallback,
+      candidates: LIMITS.adultTtsCandidates,
     });
+    if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
+      const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
+      await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
+    }
     if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
       // Do not send flagged material to the normal voice chain while no
       // approved adult provider is configured. The vet call is refundable.
@@ -275,9 +279,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
-    if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
-      await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
-    }
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
     if (state.timedOut) {
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
@@ -288,7 +289,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const MAX_ADULT_TTS = 3;
     const chain = buildAdultVoiceChain(
       { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
-      LIMITS.adultTtsFallback,
+      // The dedicated route is policy-isolated: never send its input to an
+      // ordinary fallback provider after the dedicated provider fails.
+      explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
       MAX_ADULT_TTS,
     );
 

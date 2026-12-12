@@ -7,6 +7,9 @@ import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
 
 vi.mock("server-only", () => ({}));
 
+const { session } = vi.hoisted(() => ({ session: { value: null as { id: string; email: string } | null } }));
+vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => session.value }));
+
 type Call = { path: string; body: unknown };
 let calls: Call[] = [];
 let usage = 0;
@@ -75,6 +78,11 @@ beforeEach(() => {
   webhookHits = [];
   speechFails = false;
   speechFailsForVoice = "";
+  session.value = null;
+  (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
+  (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
+    { id: "orpheus-tara", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", atomic: false },
+  ];
   delete process.env.SPEECH_ENABLED;
   delete process.env.ADULT_TIER_ENABLED;
   delete process.env.ADULT_TIER_EMAILS;
@@ -325,6 +333,24 @@ describe("POST /api/rerecord", () => {
     // No second (fallback) attempt — the requested voice IS the default.
     // tts.ts retries internally (up to 3 per chunk); the route should not add more.
     expect(speechCalls.length).toBeLessThanOrEqual(3);
+  }, 15_000);
+
+  it("does not fall back to an ordinary voice when the configured dedicated voice fails", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK: explicit";
+    (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = "dedicated";
+    (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
+      { id: "dedicated", model: "dedicated/provider", voice: "dedicated-voice", atomic: false },
+    ];
+    speechFailsForVoice = "dedicated-voice";
+
+    const res = await POST(req(script));
+    expect(res.status).toBe(502);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls.length).toBeGreaterThan(0);
+    expect(speechCalls.every((c) => (c.body as { voice: string }).voice === "dedicated-voice")).toBe(true);
   }, 15_000);
 
   it("sets a request-wide deadline even when paywall is off — P1 regression fix (fails on main)", async () => {

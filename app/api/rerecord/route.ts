@@ -223,7 +223,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     allowlistedAdult: isAdult,
     explicit: vet.explicit,
     providerId: LIMITS.adultExplicitTtsProvider,
-    candidates: LIMITS.adultTtsFallback,
+    candidates: LIMITS.adultTtsCandidates,
   });
   if (isAdult && vet.explicit && !explicitRoute.voice) {
     // An allowlisted adult script that needs the dedicated route must never
@@ -282,7 +282,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   let speech = await tryVoice(voice, voiceMs);
 
   // If the voice fails, try the default voice once before giving up.
-  if (!speech.ok && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
+  if (!speech.ok && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
