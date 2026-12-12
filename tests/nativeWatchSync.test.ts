@@ -1,10 +1,6 @@
 // Tests for the in-flight guard added to syncToWatch in native/src/watchSync.ts.
 // Placed under tests/ so the root Vitest "native" project discovers them in CI
 // (see vitest.config.ts: native includes "tests/native*.test.ts").
-//
-// watch-connectivity is a local native iOS module only available after `npm ci
-// --prefix native`; virtual: true lets Vitest mock it without a real file at
-// the root node_modules level.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,15 +19,11 @@ const ONE_RECORDING = {
   playlists: [],
 };
 
-vi.mock(
-  "watch-connectivity",
-  () => ({
-    getWatchState: vi.fn().mockReturnValue(UNSUPPORTED),
-    sendFileToWatch: vi.fn().mockReturnValue(false),
-    onWatchStateChange: vi.fn().mockReturnValue(() => {}),
-  }),
-  { virtual: true }
-);
+vi.mock("watch-connectivity", () => ({
+  getWatchState: vi.fn().mockReturnValue(UNSUPPORTED),
+  sendFileToWatch: vi.fn().mockReturnValue(false),
+  onWatchStateChange: vi.fn().mockReturnValue(() => {}),
+}));
 
 vi.mock("@/native/src/seams/library", () => ({
   library: {
@@ -113,5 +105,22 @@ describe("syncToWatch — in-flight guard (nativeWatchSync Vitest)", () => {
     mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] });
     await syncToWatch();
     expect(mockSendFile).not.toHaveBeenCalled();
+  });
+
+  it("drains a force call that arrived while in-flight", async () => {
+    let resolveLoad!: (v: typeof ONE_RECORDING) => void;
+    const deferred = new Promise<typeof ONE_RECORDING>((r) => { resolveLoad = r; });
+    mockLoad.mockReturnValueOnce(deferred);
+
+    const p1 = syncToWatch(false); // starts, suspends at library.load()
+    const p2 = syncToWatch(true);  // force call arrives while in-flight — must not be dropped
+
+    resolveLoad(ONE_RECORDING);
+    await Promise.all([p1, p2]);
+    // Let the pending-force drain (it fires in a void .catch chain after finally)
+    await new Promise((r) => setTimeout(r, 0));
+
+    // sendFile called once for the initial call + once for the drained force call
+    expect(mockSendFile).toHaveBeenCalledTimes(2);
   });
 });

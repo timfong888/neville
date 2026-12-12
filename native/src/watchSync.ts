@@ -29,10 +29,16 @@ const failed = new Set<string>();
 // can fire within the same event loop turn; without this flag they would each
 // read the same pending snapshot and queue duplicates.
 let _inFlight = false;
+// A forced call that arrived while _inFlight was true; drained once the
+// current attempt settles so "Sync now" is never silently dropped.
+let _pendingForce = false;
 
 /** One attempt. `force` sends even when the record says this file was delivered or it failed earlier. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
-  if (_inFlight) return view.outcome ?? { kind: "nothing" };
+  if (_inFlight) {
+    if (force) _pendingForce = true;
+    return view.outcome ?? { kind: "nothing" };
+  }
   _inFlight = true;
   try {
     const state = getWatchState();
@@ -60,12 +66,17 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     return outcome;
   } finally {
     _inFlight = false;
+    if (_pendingForce) {
+      _pendingForce = false;
+      void syncToWatch(true).catch(() => {});
+    }
   }
 }
 
 /** Resets the in-flight guard. Call in test `beforeEach` only. */
 export function _resetInflight(): void {
   _inFlight = false;
+  _pendingForce = false;
 }
 
 let started = false;
