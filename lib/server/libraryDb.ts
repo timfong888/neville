@@ -203,15 +203,18 @@ export async function notifyScriptEdit(db: Db, profileId: string, id: string, ed
     [profileId, id, editEventId, n],
   );
   if (event.rows.length) return Number(event.rows[0].edit_count);
-  const seen = await db.query(`select 1 from manifestation_edit_event where profile_id = $1 and event_id = $2`, [profileId, editEventId]);
-  if (seen.rows.length && !retry) return "stale";
   const manifestation = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
-  if (manifestation.rows.length) return Number(manifestation.rows[0].edit_count);
+  if (manifestation.rows.length) {
+    const seen = await db.query(`select 1 from manifestation_edit_event where profile_id = $1 and event_id = $2`, [profileId, editEventId]);
+    if (seen.rows.length && !retry) return "stale";
+    return Number(manifestation.rows[0].edit_count);
+  }
   const queued = await db.query(
     `select count(*)::int as edit_count from manifestation_edit_event
       where profile_id = $1 and manifestation_id = $2`,
     [profileId, id],
   );
+  if (!queued.rows.length) return "not-found";
   return Number(queued.rows[0].edit_count);
 }
 
