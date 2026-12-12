@@ -242,7 +242,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       allowlistedAdult: true,
       explicit: scriptVet.ok && scriptVet.explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
-      candidates: LIMITS.adultTtsFallback,
+      candidates: LIMITS.adultTtsCandidates,
     });
     if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
       const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;

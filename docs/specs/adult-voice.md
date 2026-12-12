@@ -13,8 +13,12 @@ After policy approval, the one-line activation is:
 "adultExplicitTtsProvider": "orpheus-tara"
 ```
 
-The provider id must name a candidate in `adultTtsFallback`. An unknown id has
-the same fail-closed behavior as `null`.
+The provider id must name a candidate in `adultTtsCandidates` (the pool the
+dedicated explicit route searches). `adultTtsFallback` is a separate list used
+only for the ordinary adult-tier fallback chain; a candidate placed there would
+become a live non-explicit fallback before the dedicated route is approved, which
+is the wrong behaviour. An unknown id has the same fail-closed behavior as
+`null`.
 
 ## Route gate
 

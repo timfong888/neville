@@ -223,7 +223,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     allowlistedAdult: isAdult,
     explicit: vet.explicit,
     providerId: LIMITS.adultExplicitTtsProvider,
-    candidates: LIMITS.adultTtsFallback,
+    candidates: LIMITS.adultTtsCandidates,
   });
   if (isAdult && vet.explicit && !explicitRoute.voice) {
     // An allowlisted adult script that needs the dedicated route must never
