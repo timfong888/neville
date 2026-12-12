@@ -39,10 +39,12 @@ let currentUserResult: { id: string; email: string } | null = null;
 // ── refund / fulfil spies — reset per test ──
 let refundCalls = 0;
 let fulfilCalls = 0;
+// What charged.refund() reports: false when every refund write failed (lib/server/paywall.ts).
+let refundResult = true;
 
 const mockCharged = () => ({
   left: 10,
-  refund: async () => { refundCalls++; return true; },
+  refund: async () => { refundCalls++; return refundResult; },
   fulfil: async () => { fulfilCalls++; },
 });
 
@@ -154,6 +156,7 @@ afterAll(() => {
 afterEach(() => {
   refundCalls = 0;
   fulfilCalls = 0;
+  refundResult = true;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
   speechResult = speechOf(100_000);
@@ -385,5 +388,74 @@ describe("AT-593: durationMinutes=10 is rejected with 422 while issue #593 is op
     await POST(deepenRequest10("attempt-593-b"));
     expect(refundCalls).toBe(0);
     expect(fulfilCalls).toBe(0);
+  });
+});
+
+// ── PR #674 P1: creditReturned reports what the refund did, not what it tried ──
+//
+// Fails before the fix: every refunding branch answered `creditReturned: true` unconditionally,
+// so a failed refund told the client its balance was restored and made Retry mint a fresh attempt
+// id — a second charge on top of a debit that was never returned.
+
+describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
+  const body = async (res: Response) => (await res.json()) as { code: string; creditReturned?: unknown };
+
+  it("writer failure, refund written: creditReturned is true", async () => {
+    writeVizResult = { ok: false, reason: "no_model" };
+    const b = await body(await POST(deepenRequest("attempt-674-a")));
+    expect(b.code).toBe("writer_error");
+    expect(b.creditReturned).toBe(true);
+    expect(refundCalls).toBe(1);
+  });
+
+  it("writer failure, refund failed: creditReturned is false, never true", async () => {
+    writeVizResult = { ok: false, reason: "no_model" };
+    refundResult = false;
+    const b = await body(await POST(deepenRequest("attempt-674-b")));
+    expect(b.code).toBe("writer_error");
+    expect(b.creditReturned).toBe(false);
+    expect(refundCalls).toBe(1);
+  });
+
+  it("withheld focus, refund failed: creditReturned is false", async () => {
+    writeVizResult = { ok: false, reason: "withheld" };
+    refundResult = false;
+    const b = await body(await POST(deepenRequest("attempt-674-c")));
+    expect(b.code).toBe("not_recordable");
+    expect(b.creditReturned).toBe(false);
+  });
+
+  it("voice failure, refund failed: creditReturned is false", async () => {
+    writeVizResult = SCRIPT;
+    speechResult = { ok: false, status: 502, message: "voice down" };
+    refundResult = false;
+    const res = await POST(deepenRequest("attempt-674-d"));
+    expect(res.status).toBe(502);
+    const b = await body(res);
+    expect(b.code).toBe("voice_failed");
+    expect(b.creditReturned).toBe(false);
+    expect(refundCalls).toBe(1);
+  });
+
+  it("storage full, refund failed: creditReturned is false", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000);
+    refusal = "Your account has reached its storage limit for recordings.";
+    refundResult = false;
+    const b = await body(await POST(deepenRequest("attempt-674-e")));
+    expect(b.code).toBe("storage_full");
+    expect(b.creditReturned).toBe(false);
+  });
+
+  it("stored audio fails, refund failed: creditReturned is false", async () => {
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000);
+    storeFails = true;
+    refundResult = false;
+    const b = await body(await POST(deepenRequest("attempt-674-f")));
+    expect(b.code).toBe("voice_failed");
+    expect(b.creditReturned).toBe(false);
   });
 });

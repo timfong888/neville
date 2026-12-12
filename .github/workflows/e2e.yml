@@ -58,6 +58,16 @@ jobs:
         env:
           EXPO_PUBLIC_PAYWALL: ${{ env.EXPO_PUBLIC_PAYWALL }}
 
+      # The runner image lists packages.microsoft.com as an apt source. That mirror
+      # answers 403 now and then, and `--with-deps` runs apt-get update first, so one
+      # bad answer fails the job before Playwright starts. Nothing here needs that
+      # source: drop it, then let --with-deps install Chromium's system libraries.
+      - name: Drop the Microsoft apt source (flaky mirror)
+        run: |
+          sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null \
+            | xargs -r sudo rm -f
+          sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list 2>/dev/null || true
+
       # Install Playwright browsers (Chromium only for speed).
       - name: Install Playwright browsers
         run: node_modules/.bin/playwright install --with-deps chromium

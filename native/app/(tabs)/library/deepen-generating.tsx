@@ -1,9 +1,11 @@
 // Shared creation wait screen for the Deepen flow (issue #672).
 // DeepenPanel starts the job and navigates here; this screen shows GeneratingScreen.
-// The in-flight request continues even if the user leaves — the recording saves to Library.
+// Leave contract: the in-flight request continues when the user leaves, and the paid result is
+// kept on the device and saved to Library when it arrives (src/create/saveRecovery.ts). A save
+// that keeps failing is offered again from the Library screen's banner.
 import { useEffect } from "react";
 import { Stack, useRouter } from "expo-router";
-import { useDeepen, retryDeepen, cancelDeepen, retryStaleSaves } from "../../../src/create/deepenSession";
+import { useDeepen, retryDeepen, cancelDeepen } from "../../../src/create/deepenSession";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 
 export default function DeepenGenerating() {
@@ -31,8 +33,6 @@ export default function DeepenGenerating() {
         onRetry={() => retryDeepen()}
         onLeave={() => router.back()}
         onEditScript={() => { cancelDeepen(); router.back(); }}
-        staleSavePending={d.staleSavePending}
-        onRetryStaleSaves={() => retryStaleSaves()}
       />
     </>
   );

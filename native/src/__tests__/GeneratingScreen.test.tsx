@@ -84,15 +84,34 @@ it("starts no animation loops when Reduce Motion is enabled", async () => {
   loopSpy.mockRestore();
 });
 
-// 4. The four steps and the leave hint render in the same positions.
-it("renders all four steps and the leave hint", async () => {
+// 4. The four steps and the wait hint render in the same positions.
+it("renders all four steps and the wait hint", async () => {
   await render(<GeneratingScreen {...baseProps} />);
   await act(async () => {});
   expect(screen.getByText("Understanding")).toBeTruthy();
   expect(screen.getByText("Writing")).toBeTruthy();
   expect(screen.getByText("Recording")).toBeTruthy();
   expect(screen.getByText("Saving")).toBeTruthy();
-  expect(screen.getByText(/It will finish in your Library/)).toBeTruthy();
+  expect(screen.getByTestId("wait-hint")).toBeTruthy();
+});
+
+// 4b. PR #674 P1: the Library promise is made only by a flow that keeps the result after leaving.
+//     Ordinary Create (no onLeave) discards an in-flight result on back/unmount, so it must not
+//     say "It will finish in your Library". Fails before the fix: the sentence was unconditional.
+it("without onLeave (Create) the hint gives the time and never promises the Library", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  expect(screen.queryByText(/Library/)).toBeNull();
+  expect(screen.getByText("This takes about 30–60 seconds.")).toBeTruthy();
+  expect(screen.queryByText("Leave")).toBeNull();
+});
+
+it("with onLeave (Deepen) the hint promises the Library and offers Leave", async () => {
+  await render(<GeneratingScreen {...baseProps} onLeave={jest.fn()} />);
+  await act(async () => {});
+  expect(screen.getByText("It will finish in your Library.")).toBeTruthy();
+  expect(screen.queryByText(/30–60 seconds/)).toBeNull();
+  expect(screen.getByText("Leave")).toBeTruthy();
 });
 
 // 6. No opaque disc wraps the logo-mark (AC #584: no background wrapper).

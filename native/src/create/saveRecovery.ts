@@ -1,0 +1,143 @@
+// Keeps a paid Deepen result until it is in the library (issue #672, the Leave contract).
+//
+// The result is written to the device's pending store before the first save attempt, so a
+// force-quit, a reload or a crash between arriving and saving cannot lose it. A save is tried
+// a bounded number of times; what still fails waits in the store for the next launch
+// (replayPendingSaves, called from the root layout) or for a tap on the Library banner
+// (usePendingSaves + replayPendingSaves). Nothing here talks to the server.
+import { useSyncExternalStore } from "react";
+import { library } from "../seams/library";
+import { pendingStore } from "../seams/pendingStore";
+import type { PendingSave } from "../seams/pendingStore.types";
+
+export type PendingSavesState = {
+  /** Paid recordings on this device that are not in the library and are not being saved right now. */
+  failed: number;
+  /** True while a replay is running. */
+  busy: boolean;
+};
+
+let state: PendingSavesState = { failed: 0, busy: false };
+const subs = new Set<() => void>();
+const set = (p: Partial<PendingSavesState>): void => {
+  state = { ...state, ...p };
+  subs.forEach((f) => f());
+};
+const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
+const snapshot = () => state;
+export const usePendingSaves = (): PendingSavesState => useSyncExternalStore(subscribe, snapshot, snapshot);
+
+/** Items the device refused to store (full disk, blocked storage). Kept for this session only. */
+const unstored = new Map<string, PendingSave>();
+/** Ids whose save is running now, so a replay does not save them a second time. */
+const saving = new Set<string>();
+
+/** Waits before each save attempt: at once, then after one and two seconds. */
+export const SAVE_DELAYS_MS = [0, 1_000, 2_000];
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export type SaveOutcome = { ok: true } | { ok: false; reason: string };
+
+/** Saves with a bounded retry. Resolves to null on success, else the last error. */
+async function trySave(item: PendingSave): Promise<Error | null> {
+  let last: Error | null = null;
+  for (const wait of SAVE_DELAYS_MS) {
+    if (wait) await sleep(wait);
+    try {
+      await library.save(item.variation, { bytes: item.bytes, mime: item.mime });
+      return null;
+    } catch (e) {
+      last = e instanceof Error ? e : new Error("Could not save the recording.");
+    }
+  }
+  return last;
+}
+
+async function allPending(): Promise<PendingSave[]> {
+  const byId = new Map<string, PendingSave>();
+  for (const it of await pendingStore.list().catch(() => [] as PendingSave[])) byId.set(it.variation.id, it);
+  for (const [id, it] of unstored) if (!byId.has(id)) byId.set(id, it);
+  return [...byId.values()];
+}
+
+async function forget(id: string): Promise<void> {
+  unstored.delete(id);
+  await pendingStore.remove(id).catch(() => undefined);
+}
+
+async function recount(): Promise<void> {
+  const items = await allPending();
+  set({ failed: items.filter((it) => !saving.has(it.variation.id)).length });
+}
+
+async function saveOnce(item: PendingSave): Promise<SaveOutcome> {
+  const id = item.variation.id;
+  saving.add(id);
+  try {
+    const err = await trySave(item);
+    if (err) return { ok: false, reason: err.message };
+    await forget(id);
+    return { ok: true };
+  } finally {
+    saving.delete(id);
+  }
+}
+
+/**
+ * Keeps a paid result on the device, then saves it to the library. Never throws: on failure the
+ * result stays in the pending store (or in memory when the device refused it) and the Library
+ * banner offers a retry.
+ */
+export async function keepAndSave(item: PendingSave): Promise<SaveOutcome> {
+  const id = item.variation.id;
+  saving.add(id); // before the first await, so a replay that starts now leaves this item to us
+  try {
+    await pendingStore.put(item).catch(() => {
+      unstored.set(id, item);
+    });
+    return await saveOnce(item);
+  } finally {
+    saving.delete(id);
+    await recount();
+  }
+}
+
+/** Saves one pending result again, by id. Succeeds at once when it is no longer pending. */
+export async function retryPendingSave(id: string): Promise<SaveOutcome> {
+  const item = (await allPending()).find((it) => it.variation.id === id);
+  if (!item) return { ok: true };
+  try {
+    return await saveOnce(item);
+  } finally {
+    await recount();
+  }
+}
+
+let replaying: Promise<number> | null = null;
+
+/**
+ * Saves every pending result that is not being saved already. Resolves to how many still failed.
+ * Called once at launch and from the Library banner's "Tap to retry".
+ */
+export function replayPendingSaves(): Promise<number> {
+  if (replaying) return replaying;
+  replaying = (async () => {
+    set({ busy: true });
+    try {
+      let failed = 0;
+      for (const item of await allPending()) {
+        if (saving.has(item.variation.id)) continue;
+        if (!(await saveOnce(item)).ok) failed++;
+      }
+      await recount();
+      return failed;
+    } finally {
+      replaying = null;
+      set({ busy: false });
+    }
+  })();
+  return replaying;
+}
+
+/** Exposed for tests. */
+export const getPendingSavesState = (): PendingSavesState => state;

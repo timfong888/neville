@@ -1,11 +1,14 @@
 /**
- * Tests for deepenSession.ts (issue #672).
+ * Tests for deepenSession.ts and saveRecovery.ts (issue #672).
  *
  * P1a: retryDeepen reuses the original attemptId so a double-charge cannot occur
  *      when a retry follows an uncertain (timeout/5xx) failure.
  * save-on-leave: library.save() is called even if the user navigates away before
  *      the request completes — the recording appears in Library without the user
  *      staying on the wait screen.
+ * P1 durable (PR #674): the paid result is written to the device's pending store
+ *      before the first save attempt and replayed on the next launch, so an app
+ *      restart after a failed save cannot lose it.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +24,24 @@ vi.mock("@/native/src/api", () => ({
 vi.mock("@/native/src/seams/library", () => ({
   library: { save: vi.fn().mockResolvedValue(undefined) },
 }));
+
+// The device's pending store, in memory. vi.hoisted keeps one instance across vi.resetModules(),
+// which is what lets a test play an "app restart": module memory goes, the store stays.
+const { fakeStore } = vi.hoisted(() => {
+  const items = new Map<string, { variation: { id: string }; bytes: Uint8Array; mime: string }>();
+  const fakeStore = {
+    items,
+    put: vi.fn(async (it: { variation: { id: string }; bytes: Uint8Array; mime: string }) => {
+      items.set(it.variation.id, it);
+    }),
+    list: vi.fn(async () => [...items.values()]),
+    remove: vi.fn(async (id: string) => {
+      items.delete(id);
+    }),
+  };
+  return { fakeStore };
+});
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: fakeStore }));
 
 vi.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Voice 1" }),
@@ -75,8 +96,15 @@ beforeEach(() => {
   apiDeepen.mockReset();
   vi.mocked(library.save).mockReset();
   vi.mocked(library.save).mockResolvedValue(undefined);
+  fakeStore.items.clear();
+  fakeStore.put.mockClear();
+  fakeStore.list.mockClear();
+  fakeStore.remove.mockClear();
   vi.resetModules();
 });
+
+/** The whole bounded retry: attempts at 0 s, 1 s and 2 s. Fake timers only. */
+const ALL_RETRIES_MS = 3_100;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -265,8 +293,14 @@ describe("save-on-leave — library.save() runs regardless of screen state", () 
 });
 
 // ── P1c: save recovery — pending result retained on save failure ──────────────
+//
+// A save that fails every bounded attempt leaves the paid result on the device. Retry saves it
+// again without a second API call.
 
 describe("P1c — retryDeepen retries the save without a new API call after library.save fails", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("calls library.save again on retry but does not call api.deepen again", async () => {
     const { library } = await import("@/native/src/seams/library");
 
@@ -280,29 +314,33 @@ describe("P1c — retryDeepen retries the save without a new API call after libr
       focus: "peace",
       durationMinutes: 5,
     });
-    (library.save as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("Storage full"));
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("Storage full"));
 
     const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
 
     startDeepen(TEST_PARAMS);
-    await flushPromises();
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
 
-    expect(getDeepenState().failedNote).toBeTruthy();
+    expect(getDeepenState().failedNote).toBe("Storage full");
     expect(apiDeepen).toHaveBeenCalledTimes(1);
+    expect(library.save).toHaveBeenCalledTimes(3);
+    // The paid result waits on the device, not only in memory.
+    expect(fakeStore.items.has("rec1")).toBe(true);
 
     // Retry — save now succeeds
-    (library.save as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
 
     retryDeepen();
-    await flushPromises();
+    await vi.advanceTimersByTimeAsync(0);
 
     // No additional API call — save-only retry
     expect(apiDeepen).toHaveBeenCalledTimes(1);
-    expect(getDeepenState().savedId).toBeTruthy();
+    expect(getDeepenState().savedId).toBe("rec1");
     expect(getDeepenState().failedNote).toBeNull();
+    expect(fakeStore.items.size).toBe(0);
   });
 
-  it("retains the same savedId after a save-only retry", async () => {
+  it("a save that fails once and then succeeds needs no Retry at all", async () => {
     const { library } = await import("@/native/src/seams/library");
 
     apiDeepen.mockResolvedValueOnce({
@@ -318,15 +356,15 @@ describe("P1c — retryDeepen retries the save without a new API call after libr
     (library.save as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("disk error"));
     (library.save as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined);
 
-    const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
 
     startDeepen(TEST_PARAMS);
-    await flushPromises();
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
 
-    retryDeepen();
-    await flushPromises();
-
+    expect(library.save).toHaveBeenCalledTimes(2);
     expect(getDeepenState().savedId).toBe("rec-fixed-id");
+    expect(getDeepenState().failedNote).toBeNull();
+    expect(fakeStore.items.size).toBe(0);
   });
 });
 
@@ -410,45 +448,38 @@ describe("P1 stale run — paid result saved silently when a newer startDeepen s
   });
 });
 
-// ── P1 active-save superseded — data loss fix ────────────────────────────────
+// ── P1 active-save superseded — paid result kept when the save fails mid-flight ──
 //
-// When library.save fails in the active path AFTER startDeepen has cleared
-// pendingResult (concurrent supersede), the catch block must still queue the
-// paid result via the local activeSave reference — not silently drop it.
+// The user starts another Deepen while the first result is still being saved. If that save then
+// fails, the first result must stay on the device and be counted for the Library banner, even
+// though nothing on screen belongs to it any more.
 
-describe("P1 active-save superseded — paid result queued when save fails mid-flight", () => {
-  it("pushes to staleSaveQueue when library.save fails after the run is superseded", async () => {
+describe("P1 active-save superseded — paid result kept when save fails mid-flight", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("keeps the first result in the pending store and counts it as failed", async () => {
     const { library } = await import("@/native/src/seams/library");
 
-    // First API call returns successfully
+    // First API call returns successfully; the superseding run fails fast
     apiDeepen.mockResolvedValueOnce(SUCCESS_RESPONSE);
-    // Second API call (the superseding run) fails fast
     apiDeepen.mockRejectedValueOnce(new Error("second fail"));
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage error"));
 
-    // Make library.save stall so we can supersede the run before it resolves
-    let rejectSave!: (err: Error) => void;
-    (library.save as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      () => new Promise<void>((_, reject) => { rejectSave = reject; }),
-    );
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState } = await import("@/native/src/create/saveRecovery");
 
-    const { startDeepen, getDeepenState, getStaleSaveQueueLength } =
-      await import("@/native/src/create/deepenSession");
-
-    // Run 1: API in flight
     startDeepen(TEST_PARAMS);
-    await flushPromises(); // API resolves; library.save is now pending
+    await vi.advanceTimersByTimeAsync(0); // API resolves; the first save attempt fails, retries pending
 
-    // Supersede: run 2 clears pendingResult
-    startDeepen(TEST_PARAMS);
-    await flushPromises(); // second API fails
+    startDeepen(TEST_PARAMS); // supersede while the first result is still retrying
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
 
-    // Now the original save fails — run 1 is stale
-    rejectSave(new Error("storage error"));
-    await flushPromises();
-
-    // Paid result must be salvaged to the stale queue, not silently dropped
-    expect(getStaleSaveQueueLength()).toBe(1);
-    expect(getDeepenState().staleSavePending).toBe(true);
+    // The screen shows the second run's failure, not the first result's save failure…
+    expect(getDeepenState().failedNote).toBe("second fail");
+    // …and the first paid result is kept on the device and offered for retry.
+    expect(fakeStore.items.has("new-rec-1")).toBe(true);
+    expect(getPendingSavesState().failed).toBe(1);
   });
 });
 
@@ -477,13 +508,9 @@ describe("P1 creditReturned — strict boolean check prevents assumed refunds", 
   });
 });
 
-// ── stale-save retry — bounded retries protect paid audio ────────────────────
-//
-// When the stale (superseded/cancelled) path's library.save fails, the error must
-// never be silently swallowed.  Up to 3 attempts are made; on final failure the
-// item is queued and staleSavePending is set so the user can trigger a retry.
+// ── bounded retry after Leave — the paid result reaches the Library or waits for a retry ──
 
-describe("stale-save retry — bounded retries protect paid audio", () => {
+describe("bounded retry after Leave — the paid result reaches the Library or waits for a retry", () => {
   // These tests use fake timers to control the retry backoff delays.
   beforeEach(() => {
     vi.useFakeTimers();
@@ -492,7 +519,7 @@ describe("stale-save retry — bounded retries protect paid audio", () => {
     vi.useRealTimers();
   });
 
-  it("retries the stale save when it fails once and succeeds on the second attempt", async () => {
+  it("retries the save when it fails once and succeeds on the second attempt", async () => {
     const { library } = await import("@/native/src/seams/library");
 
     (library.save as ReturnType<typeof vi.fn>)
@@ -502,26 +529,24 @@ describe("stale-save retry — bounded retries protect paid audio", () => {
     let resolveApi!: (val: unknown) => void;
     apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
 
-    const { startDeepen, cancelDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState } = await import("@/native/src/create/saveRecovery");
 
     startDeepen(TEST_PARAMS);
     await vi.advanceTimersByTimeAsync(0); // flush module imports
 
-    cancelDeepen(); // mark stale — request keeps running
+    cancelDeepen(); // the user leaves — request keeps running
 
     resolveApi(SUCCESS_RESPONSE);
-    // Attempt 0: immediate save call → rejects
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);     // attempt 0: save rejects
+    await vi.advanceTimersByTimeAsync(1_001); // attempt 1 after the 1 s delay: succeeds
 
-    // Advance past the 1 s delay before attempt 1
-    await vi.advanceTimersByTimeAsync(1_001);
-
-    // Attempt 1 succeeds; staleSavePending stays false
     expect(library.save).toHaveBeenCalledTimes(2);
-    expect(getDeepenState().staleSavePending).toBe(false);
+    expect(getPendingSavesState().failed).toBe(0);
+    expect(fakeStore.items.size).toBe(0);
   });
 
-  it("sets staleSavePending when all 3 save attempts fail — user sees the retry option", async () => {
+  it("after all three attempts fail the result waits on the device and the Library banner counts it", async () => {
     const { library } = await import("@/native/src/seams/library");
 
     (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage full"));
@@ -529,8 +554,8 @@ describe("stale-save retry — bounded retries protect paid audio", () => {
     let resolveApi!: (val: unknown) => void;
     apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
 
-    const { startDeepen, cancelDeepen, getDeepenState, getStaleSaveQueueLength } =
-      await import("@/native/src/create/deepenSession");
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState } = await import("@/native/src/create/saveRecovery");
 
     startDeepen(TEST_PARAMS);
     await vi.advanceTimersByTimeAsync(0);
@@ -538,44 +563,123 @@ describe("stale-save retry — bounded retries protect paid audio", () => {
     cancelDeepen();
 
     resolveApi(SUCCESS_RESPONSE);
-    await vi.advanceTimersByTimeAsync(0);    // attempt 0 fails
-    await vi.advanceTimersByTimeAsync(1_001); // attempt 1 (1 s delay)
-    await vi.advanceTimersByTimeAsync(2_001); // attempt 2 (2 s delay)
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
 
     expect(library.save).toHaveBeenCalledTimes(3);
-    expect(getDeepenState().staleSavePending).toBe(true);
-    expect(getStaleSaveQueueLength()).toBe(1);
+    expect(getPendingSavesState().failed).toBe(1);
+    expect(fakeStore.items.has("new-rec-1")).toBe(true);
   });
 
-  it("retryStaleSaves flushes the queue and clears staleSavePending when save succeeds", async () => {
+  it("Tap to retry (replayPendingSaves) saves it and clears the count once storage recovers", async () => {
     const { library } = await import("@/native/src/seams/library");
 
-    // All retries fail during the stale path
     (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage full"));
 
     let resolveApi!: (val: unknown) => void;
     apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
 
-    const { startDeepen, cancelDeepen, retryStaleSaves, getDeepenState, getStaleSaveQueueLength } =
-      await import("@/native/src/create/deepenSession");
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState, replayPendingSaves } = await import("@/native/src/create/saveRecovery");
 
     startDeepen(TEST_PARAMS);
     await vi.advanceTimersByTimeAsync(0);
     cancelDeepen();
     resolveApi(SUCCESS_RESPONSE);
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(1_001);
-    await vi.advanceTimersByTimeAsync(2_001);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
 
-    expect(getDeepenState().staleSavePending).toBe(true);
+    expect(getPendingSavesState().failed).toBe(1);
 
-    // Storage recovers — now retryStaleSaves should succeed
+    // Storage recovers — the banner's retry succeeds
     (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
 
-    retryStaleSaves();
-    await vi.advanceTimersByTimeAsync(0); // flush async save
+    const stillFailed = replayPendingSaves();
+    await vi.advanceTimersByTimeAsync(0);
 
-    expect(getDeepenState().staleSavePending).toBe(false);
-    expect(getStaleSaveQueueLength()).toBe(0);
+    expect(await stillFailed).toBe(0);
+    expect(getPendingSavesState().failed).toBe(0);
+    expect(fakeStore.items.size).toBe(0);
+  });
+});
+
+// ── P1 durable (PR #674) — a paid result survives an app restart ──────────────
+//
+// Fails without the fix: the earlier build kept a failed background save only in module
+// memory, so after a restart nothing was left to replay and the paid audio was gone.
+
+describe("P1 durable — a paid result whose save failed survives an app restart", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is written to the pending store before the first save attempt, and replayed on the next launch", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    const order: string[] = [];
+    fakeStore.put.mockImplementation(async (it) => {
+      order.push("put");
+      fakeStore.items.set(it.variation.id, it);
+    });
+    (library.save as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      order.push("save");
+      throw new Error("disk full");
+    });
+
+    let resolveApi!: (val: unknown) => void;
+    apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
+
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+    cancelDeepen(); // the user left the wait screen
+    resolveApi(SUCCESS_RESPONSE);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    // Kept on the device before any save was tried; every bounded attempt failed.
+    expect(order[0]).toBe("put");
+    expect(order.filter((x) => x === "save")).toHaveLength(3);
+    expect(fakeStore.items.has("new-rec-1")).toBe(true);
+
+    // ── App restart: module memory is gone, the device's pending store is not ──
+    vi.resetModules();
+    const { library: libraryAfterRestart } = await import("@/native/src/seams/library");
+    (libraryAfterRestart.save as ReturnType<typeof vi.fn>).mockReset();
+    (libraryAfterRestart.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    // What the root layout does at launch.
+    const { replayPendingSaves, getPendingSavesState } = await import("@/native/src/create/saveRecovery");
+    const stillFailed = replayPendingSaves();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await stillFailed).toBe(0);
+    expect(libraryAfterRestart.save).toHaveBeenCalledTimes(1);
+    expect(libraryAfterRestart.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "new-rec-1", title: "Peace", parentId: "m1" }),
+      expect.objectContaining({ mime: "audio/mpeg" }),
+    );
+    expect(fakeStore.items.size).toBe(0);
+    expect(getPendingSavesState().failed).toBe(0);
+  });
+
+  it("a result the device refused to store is still saved by a retry in this session", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    fakeStore.put.mockRejectedValue(new Error("storage blocked"));
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("disk full"));
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState, replayPendingSaves } = await import("@/native/src/create/saveRecovery");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+    cancelDeepen();
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    expect(fakeStore.items.size).toBe(0);
+    expect(getPendingSavesState().failed).toBe(1);
+
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    const stillFailed = replayPendingSaves();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await stillFailed).toBe(0);
+    expect(getPendingSavesState().failed).toBe(0);
   });
 });
