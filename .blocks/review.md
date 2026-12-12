@@ -13,7 +13,10 @@ The merge gate is:
   an `@codeant-ai review` on that SHA. A new commit voids the PASS.
 
 A `.github/workflows/**` edit is an advisory note, not an owner-review requirement
-or a blocking verdict. A migration is subject to the gated review, but an additive
+or a blocking verdict, except when it touches secrets, `permissions:`,
+`pull_request_target`, `workflow_run`, or adds a third-party action. Those workflow
+changes use the gated review: an independent PASS on the exact head SHA plus an
+`@codeant-ai review`, per the risky-PR rule in `CLAUDE.md`. A migration is subject to the gated review, but an additive
 migration is an advisory note for Tim's one-way list, not a request for Tim to
 approve the PR. Escalate only a production migration that drops, rewrites, or
 deletes data.
