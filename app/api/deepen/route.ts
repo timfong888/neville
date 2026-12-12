@@ -184,8 +184,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   state.charged = charged;
   if (state.timedOut) {
-    await charged.refund();
-    return withAttemptHeaders(timeoutResponse(true), attemptId);
+    // The flag reports what refund() did, as every other refunding branch here does.
+    const creditReturned = await charged.refund();
+    return withAttemptHeaders(timeoutResponse(creditReturned), attemptId);
   }
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });

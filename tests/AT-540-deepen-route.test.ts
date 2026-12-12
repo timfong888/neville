@@ -70,13 +70,21 @@ vi.mock("@/lib/server/libraryDb", () => ({
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
 vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 
+// When set, the deadline passes while charge() is in flight: the route sees state.timedOut right after the charge.
+let timeOutAfterCharge = false;
 vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) =>
-    fn({ deadlineAt: Date.now() + 60_000 }),
+  runPaid: (fn: (s: { deadlineAt?: number; charged?: unknown; charging?: boolean; timedOut?: boolean }) => Promise<Response>) =>
+    fn({
+      deadlineAt: Date.now() + 60_000,
+      get timedOut() { return timeOutAfterCharge && this.charged !== undefined; },
+      set timedOut(_v: boolean | undefined) { /* the route never sets it */ },
+    }),
   charge: async () => mockCharged(),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
-  timeoutResponse: () => new Response("timeout", { status: 503 }),
+  // Mirrors lib/server/paywall.ts: the flag is sent only when the route passed one.
+  timeoutResponse: (creditReturned?: boolean) =>
+    new Response(JSON.stringify({ code: "timeout", ...(creditReturned === undefined ? {} : { creditReturned }) }), { status: 504 }),
   timeoutAnswer: () => new Response("timeout", { status: 503 }),
   voiceBudget: (_: unknown, ms: number) => ms,
   paywallEnabled: () => false,
@@ -157,6 +165,7 @@ afterEach(() => {
   refundCalls = 0;
   fulfilCalls = 0;
   refundResult = true;
+  timeOutAfterCharge = false;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
   speechResult = speechOf(100_000);
@@ -457,5 +466,26 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
     const b = await body(await POST(deepenRequest("attempt-674-f")));
     expect(b.code).toBe("voice_failed");
     expect(b.creditReturned).toBe(false);
+  });
+
+  it("timed out right after the charge, refund written: creditReturned is true", async () => {
+    timeOutAfterCharge = true;
+    const res = await POST(deepenRequest("attempt-674-g"));
+    expect(res.status).toBe(504);
+    const b = await body(res);
+    expect(b.code).toBe("timeout");
+    expect(b.creditReturned).toBe(true);
+    expect(refundCalls).toBe(1);
+  });
+
+  it("timed out right after the charge, refund failed: creditReturned is false", async () => {
+    timeOutAfterCharge = true;
+    refundResult = false;
+    const res = await POST(deepenRequest("attempt-674-h"));
+    expect(res.status).toBe(504);
+    const b = await body(res);
+    expect(b.code).toBe("timeout");
+    expect(b.creditReturned).toBe(false);
+    expect(refundCalls).toBe(1);
   });
 });

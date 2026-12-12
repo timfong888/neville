@@ -109,10 +109,16 @@ export async function keepAndSave(item: PendingSave): Promise<SaveOutcome> {
   }
 }
 
-/** Saves one pending result again, by id. Succeeds at once when it is no longer pending. */
+/**
+ * Saves one pending result again, by id. When nothing is pending under that id, succeeds only if
+ * the library confirms it holds the recording: a store that cannot be read is not a saved item.
+ */
 export async function retryPendingSave(id: string): Promise<SaveOutcome> {
   const item = (await allPending()).find((it) => it.variation.id === id);
-  if (!item) return { ok: true };
+  if (!item) {
+    const stored = await library.get(id).catch(() => null);
+    return stored?.hasAudio ? { ok: true } : { ok: false, reason: "The recording could not be found on this device. Try again." };
+  }
   try {
     return await saveOnce(item);
   } finally {
