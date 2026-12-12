@@ -223,6 +223,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         adultScript = { lines, source: "exact", refrain };
       }
     } else {
+      const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
       const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
@@ -233,9 +234,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         }
         // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
         log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
-        // The standard fallback gets only the same short script window. Never
-        // let a slow adult chain make speech compete with writing.
-        writeScriptTimeoutMs = SCRIPT_BUDGET_MS;
+        // The standard fallback gets only the time remaining from the shared script
+        // budget. A slow adult chain must not create a second full window that
+        // leaves speech competing with writing for the voice reservation.
+        writeScriptTimeoutMs = Math.max(1, scriptDeadline - Date.now());
         // adultScript stays undefined; falls through to the standard writer path below.
       } else {
         adultScript = adultResult.script;

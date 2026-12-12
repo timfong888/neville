@@ -177,24 +177,25 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model after slow adult chain: writeScript receives constrained timeoutMs", async () => {
+  it("no_model after slow adult chain: writeScript receives only the remaining script budget", async () => {
     vi.useFakeTimers();
     writeAdultScriptResult = { ok: false, reason: "no_model" };
-    // Adult chain takes 35 s
+    // Adult chain takes 35 s — well past the 10 s script budget.
     adultScriptDelayMs = 35_000;
 
     const responsePromise = POST(req());
-    // Advance fake time by 35 s to let the adult chain complete
+    // Advance fake time by 35 s to let the adult chain complete.
     await vi.advanceTimersByTimeAsync(35_000);
     const res = await responsePromise;
 
     expect(res.status).toBe(200);
     expect(writeScriptCalled).toBe(true);
-    // Both writer paths get the same 10 s cap. Before the budget reservation,
-    // the standard fallback was given almost every remaining millisecond and
-    // could leave no time for the voice.
+    // The adult attempt gets the full 10 s cap.
     expect(writeAdultScriptReceivedTimeoutMs).toBe(10_000);
-    expect(writeScriptReceivedTimeoutMs).toBe(10_000);
+    // The standard fallback gets only the remaining time from the shared budget.
+    // After 35 s the budget is exhausted; the fallback receives at most 1 ms
+    // so it returns a template immediately without a second full write window.
+    expect(writeScriptReceivedTimeoutMs ?? 0).toBeLessThanOrEqual(1_000);
 
     vi.useRealTimers();
   });
