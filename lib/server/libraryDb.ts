@@ -35,7 +35,7 @@ export async function ensureProfile(db: Db, userId: string): Promise<string> {
 export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   const m = await db.query(
     `select m.id, m.title, m.description, m.first_name, m.created_at, m.updated_at,
-            m.parent_id, m.focus, m.duration_minutes,
+            m.parent_id, m.focus, m.duration_minutes, m.edit_count,
             r.script, r.voice_id, r.voice_name, r.audio_key
        from manifestation m
        left join lateral (
@@ -73,6 +73,7 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
         ...(r.parent_id ? { parentId: String(r.parent_id) } : {}),
         ...(typeof r.focus === "string" && r.focus ? { focus: r.focus } : {}),
         ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+        ...(r.edit_count !== null && r.edit_count !== undefined ? { editCount: Number(r.edit_count) } : {}),
       };
     }),
     playlists: p.rows.map((r) => ({
@@ -143,6 +144,16 @@ export async function putManifestation(
     [m.id, profileId, m.title, m.want, m.firstName, m.parentId ?? null, m.focus ?? null, m.durationMinutes ?? null, m.createdAt],
   );
   if (!up.rows.length) return null;
+  // A native-only recording may have accumulated edit events before its
+  // manifestation is ever synced. Fold those events into the durable column
+  // without lowering an existing server count.
+  await db.query(
+    `update manifestation set edit_count = greatest(edit_count, (
+       select count(*)::int from manifestation_edit_event
+        where profile_id = $1 and manifestation_id = $2
+     )) where id = $2 and profile_id = $1`,
+    [profileId, m.id],
+  );
   const old = await db.query(`select id, audio_key, audio_mime, audio_bytes from rendition where manifestation_id = $1`, [m.id]);
   const current = old.rows[0];
   const keep =
@@ -157,6 +168,47 @@ export async function putManifestation(
     [m.id, JSON.stringify(m.lines), m.voiceId, m.voiceName, next?.key ?? null, next?.mime ?? null, next ? (next.bytes ?? 0) : 0],
   );
   return old.rows.map((r) => r.audio_key).filter((k): k is string => typeof k === "string" && k !== next?.key);
+}
+
+/**
+ * Idempotently increments the edit count for a manifestation owned by this profile.
+ * `editEventId` must be `edit:{id}:{N}` where N is the target count after increment.
+ * Returns "invalid" for a malformed/mismatched event, "not-found" when no
+ * matching manifestation or queued native event exists, otherwise its count.
+ */
+export async function notifyScriptEdit(db: Db, profileId: string, id: string, editEventId: string): Promise<number | "invalid" | "not-found"> {
+  const m = /^edit:([0-9a-f-]{36}):(\d+)$/.exec(editEventId);
+  if (!m) return "invalid";
+  if (m[1] !== id) return "invalid";
+  const n = Number.parseInt(m[2], 10);
+  if (n < 1 || n > 100_000) return "invalid";
+  // A server manifestation owned by someone else must remain invisible. An id
+  // with no server row is a valid native-only recording and can be queued.
+  const owner = await db.query(`select profile_id from manifestation where id = $1`, [id]);
+  if (owner.rows.length && String(owner.rows[0].profile_id) !== profileId) return "not-found";
+  const event = await db.query(
+    `insert into manifestation_edit_event (profile_id, manifestation_id, event_id)
+     values ($1, $2, $3)
+     on conflict (profile_id, event_id) do nothing
+     returning event_id`,
+    [profileId, id, editEventId],
+  );
+  const created = event.rows.length > 0;
+  if (created) {
+    await db.query(
+      `update manifestation set edit_count = edit_count + 1
+        where id = $1 and profile_id = $2`,
+      [id, profileId],
+    );
+  }
+  const manifestation = await db.query(`select edit_count from manifestation where id = $1 and profile_id = $2`, [id, profileId]);
+  if (manifestation.rows.length) return Number(manifestation.rows[0].edit_count);
+  const queued = await db.query(
+    `select count(*)::int as edit_count from manifestation_edit_event
+      where profile_id = $1 and manifestation_id = $2`,
+    [profileId, id],
+  );
+  return Number(queued.rows[0].edit_count);
 }
 
 // Per-account storage limits for recordings. Uploads are client-supplied and
@@ -323,4 +375,23 @@ export async function isPendingUpload(db: Db, key: string): Promise<boolean> {
 
 export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
   if (keys.length) await db.query(`delete from blob_tombstone where key = any($1::text[])`, [keys]);
+}
+
+/** Edit-count histogram for the admin chart (N445). */
+export async function editCountStats(db: Db): Promise<{ editCount: number; recordings: number }[]> {
+  const { rows } = await db.query(
+    `select edit_count, count(*)::int as recordings from (
+       select m.id, m.edit_count
+         from manifestation m
+       union all
+       select e.manifestation_id, count(*)::int as edit_count
+         from manifestation_edit_event e
+        where not exists (select 1 from manifestation m where m.id = e.manifestation_id and m.profile_id = e.profile_id)
+        group by e.profile_id, e.manifestation_id
+     ) counted
+     group by edit_count
+     order by edit_count`,
+    [],
+  );
+  return rows.map((r) => ({ editCount: Number(r.edit_count), recordings: Number(r.recordings) }));
 }

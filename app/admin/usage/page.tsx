@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import limits from "@/config/limits.json";
 import { budgetLevel, totals } from "@/lib/ledger";
 import { ADMIN_COOKIE, adminToken, isAdminCookie } from "@/lib/server/admin";
+import { getPool } from "@/lib/server/db";
+import { editCountStats, type Db } from "@/lib/server/libraryDb";
 import { checkBudget, ledger } from "@/lib/server/ledger";
 import { generationEnabled } from "@/lib/server/limits";
 import { OPENROUTER, apiKey } from "@/lib/server/openrouter";
@@ -60,6 +62,14 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
   const rows = await store.recent(100);
   const t = totals(rows);
   const on = generationEnabled();
+  const db: Db = { query: (text, params) => getPool().query(text, params ?? []) as Promise<{ rows: Record<string, unknown>[] }> };
+  let editStats: { editCount: number; recordings: number }[] = [];
+  let editStatsError = false;
+  try {
+    editStats = await editCountStats(db);
+  } catch {
+    editStatsError = true;
+  }
 
   return (
     <>
@@ -124,6 +134,39 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
                   <td className={r.ok === false ? "danger" : undefined}>{r.ok === false ? "failed" : "ok"}</td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <h2>Script edits per recording</h2>
+      {editStatsError ? (
+        <p className="small danger" role="alert">Could not load edit data.</p>
+      ) : editStats.length === 0 ? (
+        <p className="small muted">No edit data yet.</p>
+      ) : (
+        <div className="card">
+          <table>
+            <thead>
+              <tr>
+                <th>Edit count</th>
+                <th>Recordings</th>
+                <th style={{ width: "60%" }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {editStats.map(({ editCount, recordings }) => {
+                const max = Math.max(...editStats.map((s) => s.recordings));
+                const pct = Math.round((recordings / max) * 100);
+                return (
+                  <tr key={editCount}>
+                    <td>{editCount}</td>
+                    <td>{recordings}</td>
+                    <td>
+                      <div style={{ background: "var(--accent, #6366f1)", height: 12, width: `${pct}%`, borderRadius: 4 }} />
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

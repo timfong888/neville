@@ -21,7 +21,7 @@ export class AccountStore implements LibraryStore {
     return parseLibrary(await res.json());
   }
 
-  private async put(m: Manifestation, audio: Blob | StoredAudio | null | undefined): Promise<void> {
+  private async put(m: Manifestation, audio: Blob | StoredAudio | null | undefined, deferChanged = false): Promise<void> {
     const form = new FormData();
     form.set("meta", JSON.stringify(m));
     // A recording the server already holds is adopted by key; its bytes never travel again.
@@ -29,15 +29,31 @@ export class AccountStore implements LibraryStore {
     else if (audio) form.set("audio", audio, "audio");
     if (audio === null) form.set("removeAudio", "1");
     await ok(await fetch(`/api/library/manifestations/${m.id}`, { method: "PUT", body: form }));
-    changed();
+    if (!deferChanged) changed();
   }
 
   saveManifestation(m: Manifestation, audio?: Blob | StoredAudio | null) {
     return this.put(m, audio ?? undefined);
   }
 
-  updateManifestation(m: Manifestation, audio?: Blob | null) {
-    return this.put(m, audio);
+  async updateManifestation(m: Manifestation, audio?: Blob | null): Promise<number | undefined> {
+    // For script edits (audio === null) defer changed() until after the edit POST so a concurrent
+    // reload can't return a stale editCount and cause the next edit to reuse the same event id.
+    const isScriptEdit = audio === null;
+    await this.put(m, audio, isScriptEdit);
+    if (isScriptEdit) {
+      const n = m.editCount ?? 0;
+      const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
+      }));
+      const body = (await res.json()) as { editCount?: unknown };
+      if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
+      changed();
+      return body.editCount;
+    }
+    return undefined;
   }
 
   async deleteManifestation(id: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { MAX_TITLE, type Manifestation, cleanTitle, linesFromText, sameLines } from "@/lib/library/model";
+import { MAX_TITLE, type Manifestation, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
@@ -41,6 +41,8 @@ import { fetchCredits, refreshCredits, settleCreditsAfterPurchase, useCredits } 
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { api } from "../../../src/api";
+import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
 import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -108,6 +110,11 @@ export default function LibraryDetail() {
     const off = library.subscribe(load);
     return () => { live = false; off(); };
   }, [id]);
+
+  // Recover a prior failed edit as soon as this recording is opened again.
+  useEffect(() => {
+    if (signedIn) void replayPendingEditCount(id, kv, api.library.notifyScriptEdit);
+  }, [id, signedIn]);
 
   useEffect(() => {
     if (m != null) {
@@ -253,12 +260,19 @@ export default function LibraryDetail() {
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
-    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now() };
+    const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
+    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       await library.save(next, undefined);
       setM(next);
       setEditing(false);
-      if (scriptChanged) { editSaved(id); setMsg(""); } else { setMsg("Saved."); }
+      if (scriptChanged) {
+        editSaved(id);
+        setMsg("");
+        if (signedIn) {
+          void queueAndReplayEditCount(id, editCount, kv, api.library.notifyScriptEdit);
+        }
+      } else { setMsg("Saved."); }
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
@@ -403,7 +417,9 @@ export default function LibraryDetail() {
         ) : rrState.status === "charged" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
         ) : rrState.status === "done" ? (
-          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording done.</Text>
+          <Text accessibilityLiveRegion="polite" style={type.muted}>
+            {doneMessage(m.editCount)}
+          </Text>
         ) : rrState.status === "failed" ? (
           <>
             <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>
