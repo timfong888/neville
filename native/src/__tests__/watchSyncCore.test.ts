@@ -1,10 +1,10 @@
-import { blockedBy, describe as say, fileNameOf, pickForWatch, shouldRetry, syncKey } from "../watchSyncCore";
+import { blockedBy, describe as say, fileNameOf, pickForWatch, resultFor, shouldRetry, syncKey } from "../watchSyncCore";
 import type { Manifestation } from "@/lib/library/model";
 
 const m = (id: string, updatedAt: number, hasAudio = true): Manifestation => ({
   id, title: `T${id}`, want: "", firstName: "", lines: [], voiceId: "", voiceName: "", hasAudio, createdAt: updatedAt, updatedAt,
 });
-const ready = { supported: true, activated: true, paired: true, installed: true, reachable: true, pending: 0 };
+const ready = { supported: true, activated: true, paired: true, installed: true, reachable: true, pending: 0, pendingFiles: [], finished: [] };
 
 describe("pickForWatch", () => {
   it("takes the newest recording that has audio", () => {
@@ -38,18 +38,34 @@ describe("blockedBy", () => {
     expect(blockedBy({ ...ready, installed: false })?.kind).toBe("not-installed");
     expect(blockedBy(ready)).toBeNull();
   });
-  it("retries only while activating", () => {
+  it("retries on a timer only while activating; install and pairing arrive as events", () => {
     expect(shouldRetry({ kind: "activating" })).toBe(true);
+    expect(shouldRetry({ kind: "not-installed" })).toBe(false);
     expect(shouldRetry({ kind: "not-paired" })).toBe(false);
-    expect(shouldRetry({ kind: "sent", title: "x" })).toBe(false);
+    expect(shouldRetry({ kind: "sending", title: "x" })).toBe(false);
+  });
+});
+
+describe("resultFor", () => {
+  it("returns the newest system result for the file, or null", () => {
+    const finished = [
+      { file: "a.m4a", ok: false, error: "watch unreachable" },
+      { file: "b.m4a", ok: true },
+      { file: "a.m4a", ok: true },
+    ];
+    expect(resultFor(finished, "a.m4a")).toEqual({ file: "a.m4a", ok: true });
+    expect(resultFor(finished, "b.m4a")?.ok).toBe(true);
+    expect(resultFor(finished, "c.m4a")).toBeNull();
+    expect(resultFor([], "a.m4a")).toBeNull();
   });
 });
 
 describe("describe", () => {
-  it("tells the difference between queued and delivered", () => {
-    expect(say({ kind: "already", title: "Calm" }, { ...ready, pending: 1 })).toMatch(/on its way/);
-    expect(say({ kind: "already", title: "Calm" }, ready)).toMatch(/is on your watch/);
+  it("tells queued, delivered and failed apart", () => {
+    expect(say({ kind: "sending", title: "Calm" }, { ...ready, reachable: false })).toMatch(/queued/);
+    expect(say({ kind: "sending", title: "Calm" }, ready)).toMatch(/Sending/);
+    expect(say({ kind: "delivered", title: "Calm" }, ready)).toMatch(/is on your watch/);
+    expect(say({ kind: "failed", title: "Calm", error: "gone" }, ready)).toMatch(/did not reach.*gone.*Sync now/);
     expect(say(null, ready)).toMatch(/Checking/);
-    expect(say({ kind: "sent", title: "Calm" }, ready)).toContain("Calm");
   });
 });

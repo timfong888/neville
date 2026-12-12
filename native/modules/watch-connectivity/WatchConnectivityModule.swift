@@ -1,15 +1,31 @@
 import ExpoModulesCore
 import WatchConnectivity
 
-/// Phone-side WCSession bridge: activates the session, reports its state, and queues file transfers to the watch.
+/// Phone-side WCSession bridge: activates the session, reports its state, queues file transfers to the
+/// watch, and tells JS when a transfer finishes or the watch's paired/installed state changes.
 public class WatchConnectivityModule: Module {
     private var sessionActivated = false
 
     public func definition() -> ModuleDefinition {
         Name("WatchConnectivity")
 
+        // Fired on activation, on sessionWatchStateDidChange (pair, unpair, install, uninstall) and when a
+        // queued file transfer finishes. The payload is the same snapshot `state()` returns.
+        Events("onWatchStateChange")
+
         OnCreate {
             self.activateIfNeeded()
+        }
+
+        OnStartObserving {
+            WatchConnectivityDelegate.shared.onChange = { [weak self] in
+                guard let self else { return }
+                self.sendEvent("onWatchStateChange", WatchConnectivityModule.snapshot())
+            }
+        }
+
+        OnStopObserving {
+            WatchConnectivityDelegate.shared.onChange = nil
         }
 
         // Returns true when the session is active and the watch app is installed.
@@ -22,22 +38,12 @@ public class WatchConnectivityModule: Module {
         // A snapshot of the session for the Settings screen and the sync loop. `paired` and
         // `installed` read false until activation completes, so callers retry while `activated` is false.
         Function("state") { () -> [String: Any] in
-            guard WCSession.isSupported() else {
-                return ["supported": false, "activated": false, "paired": false, "installed": false, "reachable": false, "pending": 0]
-            }
-            let s = WCSession.default
-            return [
-                "supported": true,
-                "activated": s.activationState == .activated,
-                "paired": s.isPaired,
-                "installed": s.isWatchAppInstalled,
-                "reachable": s.isReachable,
-                "pending": s.outstandingFileTransfers.count,
-            ]
+            WatchConnectivityModule.snapshot()
         }
 
         // Queues `fileUri` for delivery to the watch. `metadata` (string values only) rides along and
-        // is read by the watch's WCSessionDelegate. Returns true when the transfer was enqueued.
+        // is read by the watch's WCSessionDelegate. Returns true when the transfer was *queued*; delivery
+        // is reported later through `onWatchStateChange` (see `finished` in the snapshot).
         Function("sendFile") { (fileUri: String, metadata: [String: String]?) -> Bool in
             guard WCSession.isSupported() else { return false }
             let s = WCSession.default
@@ -62,20 +68,69 @@ public class WatchConnectivityModule: Module {
         WCSession.default.delegate = WatchConnectivityDelegate.shared
         WCSession.default.activate()
     }
+
+    fileprivate static func snapshot() -> [String: Any] {
+        guard WCSession.isSupported() else {
+            return ["supported": false, "activated": false, "paired": false, "installed": false, "reachable": false,
+                    "pending": 0, "pendingFiles": [String](), "finished": [[String: Any]]()]
+        }
+        let s = WCSession.default
+        let outstanding = s.outstandingFileTransfers
+        return [
+            "supported": true,
+            "activated": s.activationState == .activated,
+            "paired": s.isPaired,
+            "installed": s.isWatchAppInstalled,
+            "reachable": s.isReachable,
+            "pending": outstanding.count,
+            // File names still queued, so a relaunch does not queue the same file twice.
+            "pendingFiles": outstanding.map { $0.file.fileURL.lastPathComponent },
+            // Transfers that finished in this process, newest last: [{ file, ok, error? }].
+            "finished": WatchConnectivityDelegate.shared.finished,
+        ]
+    }
 }
 
-/// Minimal delegate: logs activation errors; transfers are fire-and-forget for the spike.
+/// Session delegate. Transfers are asynchronous: `transferFile` only queues, and the system reports the
+/// result here, possibly minutes later or after the app is relaunched. Results are kept in memory and
+/// handed to JS, which records a file as delivered only when `ok` is true.
 private final class WatchConnectivityDelegate: NSObject, WCSessionDelegate {
     static let shared = WatchConnectivityDelegate()
+
+    var onChange: (() -> Void)?
+    private(set) var finished: [[String: Any]] = []
 
     func session(_ session: WCSession,
                  activationDidCompleteWith activationState: WCSessionActivationState,
                  error: Error?) {
         if let error { print("[WatchConnectivity] activation error:", error) }
+        notify()
+    }
+
+    /// Paired, installed or complication state changed: the watch app was just installed, or removed.
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        notify()
+    }
+
+    func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        var entry: [String: Any] = [
+            "file": fileTransfer.file.fileURL.lastPathComponent,
+            "ok": error == nil,
+        ]
+        if let error { entry["error"] = error.localizedDescription }
+        DispatchQueue.main.async {
+            self.finished.append(entry)
+            if self.finished.count > 20 { self.finished.removeFirst(self.finished.count - 20) }
+            self.notify()
+        }
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) {
         session.activate()
+    }
+
+    private func notify() {
+        DispatchQueue.main.async { self.onChange?() }
     }
 }

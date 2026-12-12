@@ -1,7 +1,7 @@
 // The rules of the watch spike, with no native imports so the unit tests run them:
 // which recording goes to the watch, when a send is skipped, and what the Settings row says.
 import type { Library, Manifestation } from "@/lib/library/model";
-import type { WatchState } from "watch-connectivity";
+import type { TransferResult, WatchState } from "watch-connectivity";
 
 /** What one sync attempt found. `title` is the recording the attempt was about. */
 export type SyncOutcome =
@@ -10,9 +10,11 @@ export type SyncOutcome =
   | { kind: "not-paired" }
   | { kind: "not-installed" }
   | { kind: "nothing" }
-  | { kind: "already"; title: string }
-  | { kind: "sent"; title: string }
-  | { kind: "failed"; title: string };
+  /** The record says this file reached the watch. */
+  | { kind: "delivered"; title: string }
+  /** Queued with the system; delivery is confirmed later. */
+  | { kind: "sending"; title: string }
+  | { kind: "failed"; title: string; error?: string };
 
 /** The spike syncs one recording: the newest that has audio. */
 export function pickForWatch(lib: Library): Manifestation | null {
@@ -35,7 +37,7 @@ export function fileNameOf(uri: string): string {
 }
 
 /**
- * The record of a send, kept on the phone so the same file is not queued again on every launch.
+ * The record of a delivery, kept on the phone so the same file is not queued again on every launch.
  * A re-recording gets a new file name, so it is a new key and is sent.
  */
 export function syncKey(m: Manifestation, uri: string): string {
@@ -51,9 +53,18 @@ export function blockedBy(state: WatchState): SyncOutcome | null {
   return null;
 }
 
-/** Retrying only helps while the session is still activating. */
+/** Retrying on a timer only helps while the session is still activating; the other states change by events. */
 export function shouldRetry(outcome: SyncOutcome): boolean {
   return outcome.kind === "activating";
+}
+
+/**
+ * What the system reported for `file`, newest result wins. `transferFile` only queues; the result arrives
+ * later, and only an `ok` result means the watch has the file. Null while nothing has finished.
+ */
+export function resultFor(finished: TransferResult[], file: string): TransferResult | null {
+  for (let i = finished.length - 1; i >= 0; i--) if (finished[i].file === file) return finished[i];
+  return null;
 }
 
 /** The sentence under "Apple Watch" in Settings. */
@@ -70,13 +81,13 @@ export function describe(outcome: SyncOutcome | null, state: WatchState): string
       return "Neville is not installed on your watch yet. Install it from the Watch app on your iPhone.";
     case "nothing":
       return "No recording with audio to sync yet. Make one, and it syncs on its own.";
-    case "already":
-      return state.pending > 0
-        ? `“${outcome.title}” is on its way to your watch.`
-        : `“${outcome.title}” is on your watch.`;
-    case "sent":
-      return `Sending “${outcome.title}” to your watch. Open Neville on the watch when it arrives.`;
+    case "delivered":
+      return `“${outcome.title}” is on your watch.`;
+    case "sending":
+      return state.reachable
+        ? `Sending “${outcome.title}” to your watch…`
+        : `“${outcome.title}” is queued. It arrives when your watch is nearby.`;
     case "failed":
-      return `“${outcome.title}” could not be queued. Try again with your watch nearby.`;
+      return `“${outcome.title}” did not reach your watch${outcome.error ? ` (${outcome.error})` : ""}. Tap Sync now to try again.`;
   }
 }
