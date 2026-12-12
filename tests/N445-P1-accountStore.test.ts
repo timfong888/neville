@@ -83,14 +83,21 @@ describe("N445-P1-1 AccountStore edit-event target count", () => {
     expect(changedIdx).toBeGreaterThan(editIdx);
   });
 
-  it("N445-P1: propagates a failed edit POST instead of reporting the edit as saved", async () => {
+  it("N445-P1: reconciles and retries a failed edit POST instead of dropping the edit", async () => {
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
-    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) =>
-      Promise.resolve(String(url).endsWith("/edit")
-        ? { ok: false, status: 500, json: () => Promise.resolve({ error: "Edit count unavailable." }) }
-        : { ok: true, json: () => Promise.resolve({}) }),
-    ));
+    let editPosts = 0;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
+      if (String(url).endsWith("/edit")) {
+        editPosts += 1;
+        return Promise.resolve(editPosts === 1
+          ? { ok: false, status: 500, json: () => Promise.resolve({ error: "Edit count unavailable." }) }
+          : { ok: true, json: () => Promise.resolve({ editCount: 1 }) });
+      }
+      if (String(url) === "/api/library") return Promise.resolve({ ok: true, json: () => Promise.resolve({ manifestations: [makeM(0)], playlists: [] }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }));
 
-    await expect(new AccountStore().updateManifestation(makeM(1), null)).rejects.toThrow("Edit count unavailable.");
+    await expect(new AccountStore().updateManifestation(makeM(1), null)).resolves.toBe(1);
+    expect(editPosts).toBe(2);
   });
 });

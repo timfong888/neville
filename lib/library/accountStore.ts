@@ -43,15 +43,41 @@ export class AccountStore implements LibraryStore {
     await this.put(m, audio, isScriptEdit);
     if (isScriptEdit) {
       const n = m.editCount ?? 0;
-      const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
-      }));
-      const body = (await res.json()) as { editCount?: unknown };
-      if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
-      changed();
-      return body.editCount;
+      const postEdit = async () => {
+        const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ editEventId: `edit:${m.id}:${n}` }),
+        }));
+        const body = (await res.json()) as { editCount?: unknown };
+        if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
+        return body.editCount;
+      };
+      try {
+        const editCount = await postEdit();
+        changed();
+        return editCount;
+      } catch (error) {
+        // A response can fail after the server accepts the event. Reload first,
+        // then retry the same id only if this browser is still behind.
+        let confirmed = -1;
+        try {
+          confirmed = (await this.load()).manifestations.find((x) => x.id === m.id)?.editCount ?? 0;
+        } catch {
+          // The changed event below still lets an active view retry its reload.
+        }
+        if (confirmed < n) {
+          try {
+            const editCount = await postEdit();
+            changed();
+            return editCount;
+          } catch {
+            // Preserve the initial error for the UI rather than masking it.
+          }
+        }
+        changed();
+        throw error;
+      }
     }
     return undefined;
   }

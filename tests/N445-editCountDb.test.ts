@@ -9,6 +9,8 @@ import type { Manifestation } from "@/lib/library/model";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ID2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const NATIVE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const STALE_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 let db: Db;
 let profile: string;
@@ -69,6 +71,22 @@ describe("N445-2 Duplicate edit is stored exactly once", () => {
     // After 3 edits, replaying N=1 must not decrement
     const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
     expect(count).toBe(3);
+  });
+});
+
+describe("N445 stale and native edit delivery", () => {
+  it("counts a previously unseen event from a stale client, then deduplicates its retry", async () => {
+    await putManifestation(db, profile, m(STALE_ID), null);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:50`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
+  });
+
+  it("counts device-only events without creating a server library item", async () => {
+    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`)).resolves.toBe(1);
+    await putManifestation(db, profile, m(NATIVE_ID), undefined);
+    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:2`)).resolves.toBe(2);
   });
 });
 
