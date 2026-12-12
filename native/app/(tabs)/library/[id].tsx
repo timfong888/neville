@@ -426,7 +426,7 @@ export default function LibraryDetail() {
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
       <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive} fill>
         {tabPanel}
-        {deepenIsActive ? <DeepenPanel key={m.id} m={m} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
+        {deepenIsActive ? <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
         {false ? <>
         {recording.title === FALLBACK_TITLE ? (
           <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
@@ -456,7 +456,7 @@ export default function LibraryDetail() {
           <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
         ) : rrState.status === "done" ? (
           <Text accessibilityLiveRegion="polite" style={type.muted}>
-            {doneMessage(m.editCount)}
+            {doneMessage(recording.editCount)}
           </Text>
         ) : rrState.status === "failed" ? (
           <>
