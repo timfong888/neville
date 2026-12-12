@@ -41,7 +41,7 @@ describe("N445 AccountStore edit occurrences", () => {
     expect(body.editEventId).toMatch(new RegExp(`^edit:${ID}:`));
   });
 
-  it("gives two tabs distinct occurrence ids despite a shared cached count", async () => {
+  it("marks two same-count tab saves as new occurrences, so the server can reject the stale one", async () => {
     const fetches: Array<[string, RequestInit | undefined]> = [];
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init?: RequestInit) => {
@@ -52,7 +52,8 @@ describe("N445 AccountStore edit occurrences", () => {
     await Promise.all([new AccountStore().updateManifestation(makeM(3), null), new AccountStore().updateManifestation(makeM(3), null)]);
 
     const ids = fetches.filter(([u]) => u.endsWith("/edit")).map(([, init]) => JSON.parse(init!.body as string).editEventId);
-    expect(new Set(ids).size).toBe(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(fetches.filter(([u]) => u.endsWith("/edit")).every(([, init]) => JSON.parse(init!.body as string).retry === false)).toBe(true);
   });
 
   it("N445-P2: changed() fires after the edit POST, not between PUT and edit POST", async () => {
@@ -100,13 +101,15 @@ describe("N445 AccountStore edit occurrences", () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string) => {
       if (String(url).endsWith("/edit")) {
         editPosts += 1;
-        return Promise.reject(new Error("response lost"));
+        return editPosts === 1
+          ? Promise.reject(new Error("response lost"))
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ editCount: 1 }) });
       }
       if (String(url) === "/api/library") return Promise.resolve({ ok: true, json: () => Promise.resolve({ manifestations: [makeM(1)], playlists: [] }) });
       return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
     }));
 
     await expect(new AccountStore().updateManifestation(makeM(1), null)).resolves.toBe(1);
-    expect(editPosts).toBe(1);
+    expect(editPosts).toBe(2);
   });
 });

@@ -12,6 +12,10 @@ async function ok(res: Response): Promise<Response> {
 }
 
 const changed = () => window.dispatchEvent(new Event(CHANGED));
+const pendingKey = (id: string) => `pendingAccountEdit:${id}`;
+const pending = (id: string) => { try { return Number(window.sessionStorage.getItem(pendingKey(id))); } catch { return 0; } };
+const remember = (id: string, n: number) => { try { window.sessionStorage.setItem(pendingKey(id), String(n)); } catch {} };
+const forget = (id: string) => { try { window.sessionStorage.removeItem(pendingKey(id)); } catch {} };
 
 export class AccountStore implements LibraryStore {
   readonly kind = "account" as const;
@@ -42,13 +46,14 @@ export class AccountStore implements LibraryStore {
     const isScriptEdit = audio === null;
     await this.put(m, audio, isScriptEdit);
     if (isScriptEdit) {
-      const n = m.editCount ?? 0;
-      const eventId = `edit:${m.id}:${crypto.randomUUID()}`;
-      const postEdit = async () => {
+      const n = pending(m.id) || (m.editCount ?? 0);
+      const wasPending = pending(m.id) === n;
+      remember(m.id, n);
+      const postEdit = async (retry = wasPending) => {
         const res = await ok(await fetch(`/api/library/manifestations/${m.id}/edit`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ editEventId: eventId }),
+          body: JSON.stringify({ editEventId: `edit:${m.id}:${n}`, retry }),
         }));
         const body = (await res.json()) as { editCount?: unknown };
         if (typeof body.editCount !== "number") throw new Error("Invalid edit count response.");
@@ -56,29 +61,26 @@ export class AccountStore implements LibraryStore {
       };
       try {
         const editCount = await postEdit();
+        forget(m.id);
         changed();
         return editCount;
       } catch (error) {
         // A response can fail after the server accepts the event. Reload first,
         // then retry the same id only if this browser is still behind.
-        let confirmed = -1;
         try {
-          confirmed = (await this.load()).manifestations.find((x) => x.id === m.id)?.editCount ?? 0;
+          await this.load();
         } catch {
           // The changed event below still lets an active view retry its reload.
         }
-        if (confirmed >= n) {
+        try {
+          // Count is aggregate: another tab may have advanced it, so it is
+          // never proof that this occurrence committed. Replay this same id.
+          const editCount = await postEdit(true);
+          forget(m.id);
           changed();
-          return confirmed;
-        }
-        if (confirmed < n) {
-          try {
-            const editCount = await postEdit();
-            changed();
-            return editCount;
-          } catch {
-            // Preserve the initial error for the UI rather than masking it.
-          }
+          return editCount;
+        } catch {
+          // Preserve the initial error for the UI rather than masking it.
         }
         changed();
         throw error;

@@ -48,7 +48,7 @@ beforeAll(async () => {
 
 describe("N445-1 Deterministic edit event id", () => {
   it("N445-1: incrementing with edit:id:1 returns 1", async () => {
-    const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
+    const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`, true);
     expect(count).toBe(1);
   });
 
@@ -64,13 +64,13 @@ describe("N445-2 Duplicate edit is stored exactly once", () => {
     const first = await notifyScriptEdit(db, profile, ID, `edit:${ID}:3`);
     expect(first).toBe(3);
     // Second submission with the same event id N=3
-    const second = await notifyScriptEdit(db, profile, ID, `edit:${ID}:3`);
+    const second = await notifyScriptEdit(db, profile, ID, `edit:${ID}:3`, true);
     expect(second).toBe(3); // still 3, not 4
   });
 
   it("N445-2: submitting lower N after higher N is a no-op", async () => {
     // After 3 edits, replaying N=1 must not decrement
-    const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`);
+    const count = await notifyScriptEdit(db, profile, ID, `edit:${ID}:1`, true);
     expect(count).toBe(3);
   });
 });
@@ -81,30 +81,30 @@ describe("N445 stale and native edit delivery", () => {
     let fail = true;
     const interrupted: Db = {
       query: async (text, params) => {
-        if (fail && text.includes("with inserted as")) {
+        if (fail && text.includes("with current as")) {
           fail = false;
           throw new Error("interrupted write");
         }
         return db.query(text, params);
       },
     };
-    const event = `edit:${ATOMIC_ID}:occurrence-a`;
+    const event = `edit:${ATOMIC_ID}:1`;
     await expect(notifyScriptEdit(interrupted, profile, ATOMIC_ID, event)).rejects.toThrow("interrupted write");
-    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe(1);
-    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event, true)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, ATOMIC_ID, event)).resolves.toBe("stale");
   });
 
-  it("counts a previously unseen event from a stale client, then deduplicates its retry", async () => {
+  it("rejects a stale new occurrence while accepting a retry of the recorded occurrence", async () => {
     await putManifestation(db, profile, m(STALE_ID), null);
-    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:50`)).resolves.toBe(1);
-    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
-    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(2);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`)).resolves.toBe("stale");
+    await expect(notifyScriptEdit(db, profile, STALE_ID, `edit:${STALE_ID}:1`, true)).resolves.toBe(1);
   });
 
   it("counts device-only events without creating a server library item", async () => {
-    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`, true)).resolves.toBe(1);
     await putManifestation(db, profile, m(NATIVE_ID), undefined);
-    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`)).resolves.toBe(1);
+    await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:1`, true)).resolves.toBe(1);
     await expect(notifyScriptEdit(db, profile, NATIVE_ID, `edit:${NATIVE_ID}:2`)).resolves.toBe(2);
   });
 });

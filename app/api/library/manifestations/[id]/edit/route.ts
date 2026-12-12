@@ -23,10 +23,12 @@ export async function POST(req: Request, { params }: Ctx) {
   }
   const editEventId = (body as Record<string, unknown>)?.editEventId;
   if (typeof editEventId !== "string") return NextResponse.json({ error: "editEventId required." }, { status: 400 });
+  const retry = (body as Record<string, unknown>)?.retry === true;
   return asOwner(req, async (db, profileId) => {
-    const editCount = await notifyScriptEdit(db, profileId, id, editEventId);
+    const editCount = await notifyScriptEdit(db, profileId, id, editEventId, retry);
     if (editCount === "invalid") return NextResponse.json({ error: "Invalid edit event." }, { status: 400 });
     if (editCount === "not-found") return NextResponse.json({ error: "Not found." }, { status: 404 });
+    if (editCount === "stale") return NextResponse.json({ error: "Library changed. Reload and save again." }, { status: 409 });
     return NextResponse.json({ editCount });
   });
 }
