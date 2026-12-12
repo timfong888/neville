@@ -7,10 +7,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 vi.mock("server-only", () => ({}));
 
-const { alertFailureMock, FALLBACK_MODEL } = vi.hoisted(() => ({
+const { alertFailureMock, FALLBACK_MODEL, refundMock } = vi.hoisted(() => ({
   alertFailureMock: vi.fn(),
   FALLBACK_MODEL: "test-tts-fallback-provider/fb-model-unique",
+  refundMock: vi.fn(),
 }));
+
+let vetExplicit = false;
+let audioCalls = 0;
 
 vi.mock("@/lib/server/alertFailure", () => ({
   alertFailure: alertFailureMock,
@@ -23,7 +27,7 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0 }) }));
+vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicit }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 
@@ -33,7 +37,7 @@ vi.mock("@/lib/server/accounts", () => ({
 
 vi.mock("@/lib/server/paywall", () => ({
   runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
-  charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
+  charge: async () => ({ left: null, refund: refundMock, fulfil: async () => {} }),
   whoIsAsking: async () => ({ email: "adult@test.com" }),
   timeoutResponse: () => new Response("timeout", { status: 503 }),
   timeoutAnswer: () => new Response("timeout", { status: 503 }),
@@ -68,6 +72,7 @@ beforeAll(async () => {
   // All TTS calls fail — simulates both requested and fallback provider being down.
   server = createServer((req, res) => {
     if (req.url?.startsWith("/audio/speech")) {
+      audioCalls++;
       res.statusCode = 500;
       return res.end(JSON.stringify({ error: "tts unavailable" }));
     }
@@ -96,6 +101,9 @@ afterAll(() => {
 
 beforeEach(() => {
   alertFailureMock.mockClear();
+  refundMock.mockClear();
+  vetExplicit = false;
+  audioCalls = 0;
 });
 
 const req = () =>
@@ -106,6 +114,24 @@ const req = () =>
   });
 
 describe("POST /api/manifest — adult-tier voice_failed model attribution", () => {
+  it("blocks an explicit script when no adult provider is configured without calling TTS", async () => {
+    vetExplicit = true;
+    const res = await POST(req());
+    expect(res.status).toBe(422);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "adult_voice_provider_unavailable",
+      error: "Explicit scripts need an adult voice provider that is not set up yet.",
+    });
+    expect(audioCalls).toBe(0);
+    expect(refundMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a non-explicit script on the existing voice chain", async () => {
+    const res = await POST(req());
+    expect(res.status).toBe(502);
+    expect(audioCalls).toBeGreaterThan(0);
+  });
+
   it("returns 502 voice_failed when all TTS candidates fail", async () => {
     const res = await POST(req());
     expect(res.status).toBe(502);

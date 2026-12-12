@@ -7,3 +7,6 @@ next-env.d.ts
 __pycache__/
 evals/out/
 native/dist/
+e2e/report/
+e2e/test-results/
+e2e/e2e/

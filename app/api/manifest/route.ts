@@ -19,6 +19,8 @@ import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } fr
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
+import { vetScript } from "@/lib/server/vet";
+import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -229,7 +231,32 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     if (adultScript !== undefined) {
     // No share link and no gallery for adult-tier items.
     // The X-Adult header tells the native app to suppress share/gallery controls.
-    const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(voice.model);
+    // The adult writer has already applied its hard output gate. This vet call
+    // only obtains the explicit marker for voice routing; an unavailable or
+    // conservative classification must not change a generated script's path.
+    const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
+    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
+      await record({ route: "manifest", kind: "vet", model: scriptVet.model, chars: adultScript.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
+    }
+    const explicitRoute = explicitVoiceRoute({
+      allowlistedAdult: true,
+      explicit: scriptVet.ok && scriptVet.explicit,
+      providerId: LIMITS.adultExplicitTtsProvider,
+      candidates: LIMITS.adultTtsFallback,
+    });
+    if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
+      // Do not send flagged material to the normal voice chain while no
+      // approved adult provider is configured. The vet call is refundable.
+      log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
+      await charged.refund();
+      // Do not release the slot: the vet call already ran and the quota cost is real.
+      return reply(attemptId, 422, {
+        code: "adult_voice_provider_unavailable",
+        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+      });
+    }
+    const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
+    const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
@@ -245,14 +272,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     // The requested voice is first; config fallbacks follow if it refuses or errors.
     const MAX_ADULT_TTS = 3;
     const chain = buildAdultVoiceChain(
-      { id: voice.id, model: voice.model, voice: voice.voice, atomic: voice.atomic },
+      { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
       LIMITS.adultTtsFallback,
       MAX_ADULT_TTS,
     );
 
     let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
-    let usedId = voice.id;
-    let usedModel = voice.model;
+    let usedId = routedVoice.id;
+    let usedModel = routedVoice.model;
 
     for (let i = 0; i < chain.length; i++) {
       const c = chain[i];
@@ -299,6 +326,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
     const usedVoice = resolveVoice(usedId);
+    // Derive route attribution from the voice that actually produced the audio.
+    // If the configured adult voice failed and a standard fallback succeeded,
+    // report "standard" so the client and telemetry agree with the actual provider.
+    const effectiveVoiceRoute: "standard" | "adult" =
+      explicitRoute.voiceRoute === "adult" && usedId === routedVoice.id ? "adult" : "standard";
+    const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+    log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
     if (!state.timedOut) await charged.fulfil();
     return new NextResponse(speech.audio, {
       headers: {
@@ -312,7 +346,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
         ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
         ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
+        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Voice-Route": effectiveVoiceRoute, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
+        ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
         ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),

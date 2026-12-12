@@ -13,20 +13,23 @@ function storage(): Storage | null {
 }
 
 /**
- * The first-run walkthrough (issue #14). Opens once per device; Skip and
- * Start both close it and are remembered. Afterwards a small "How it works"
- * button reopens it.
+ * The first-run walkthrough (issue #14). Opens once per device on first visit;
+ * Skip and Start both close it and are remembered. Afterwards a small button reopens it.
  */
-export default function Onboarding() {
+export default function Onboarding({
+  label = "How it works",
+  manual = false,
+}: { label?: string; manual?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
   const dialog = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setOpen(shouldShow(storage()));
     setReady(true);
-  }, []);
+    if (manual) return;
+    setOpen(shouldShow(storage()));
+  }, [manual]);
 
   const close = useCallback((how: "done" | "skipped") => {
     markSeen(storage(), how);
@@ -58,7 +61,7 @@ export default function Onboarding() {
   if (!open) {
     return (
       <button type="button" className="chip howto" onClick={() => setOpen(true)}>
-        How it works
+        {label}
       </button>
     );
   }
