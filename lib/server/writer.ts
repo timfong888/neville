@@ -18,10 +18,11 @@ import { generateIAmTitle } from "@/lib/server/titleWriter";
 type Catalog = { at: number; ids: Set<string> };
 let catalog: Catalog | null = null;
 
-async function available(): Promise<Set<string> | null> {
+async function available(timeoutMs = 5000): Promise<Set<string> | null> {
   if (catalog && Date.now() - catalog.at < 3_600_000) return catalog.ids;
   try {
-    const res = await fetch(`${OPENROUTER}/models`, { signal: AbortSignal.timeout(5000) });
+    if (timeoutMs < 1) return null;
+    const res = await fetch(`${OPENROUTER}/models`, { signal: AbortSignal.timeout(Math.min(5000, timeoutMs)) });
     if (!res.ok) return null;
     const json = (await res.json()) as { data?: Array<{ id?: string }> };
     catalog = { at: Date.now(), ids: new Set((json.data ?? []).map((m) => m.id ?? "")) };
@@ -32,26 +33,26 @@ async function available(): Promise<Set<string> | null> {
 }
 
 /** The models in `configured` that OpenRouter lists, in order; all of them if the list cannot be read. */
-async function listed(configured: string[]): Promise<string[]> {
-  const ids = await available();
+async function listed(configured: string[], timeoutMs?: number): Promise<string[]> {
+  const ids = await available(timeoutMs);
   const found = configured.filter((m) => !ids || ids.has(m));
   return found.length ? found : configured;
 }
 
 /** The script models (config/limits.json scriptModels), best first. */
-export function scriptModels(): Promise<string[]> {
-  return listed(limits.scriptModels);
+export function scriptModels(timeoutMs?: number): Promise<string[]> {
+  return listed(limits.scriptModels, timeoutMs);
 }
 
 /** The adult-tier script models (config/limits.json adultScriptModels), best first. */
-export function adultScriptModels(): Promise<string[]> {
+export function adultScriptModels(timeoutMs?: number): Promise<string[]> {
   const configured = (limits as unknown as { adultScriptModels?: string[] }).adultScriptModels ?? [];
-  return listed(configured);
+  return listed(configured, timeoutMs);
 }
 
 /** The cheap models that vet a listener's own script (config/limits.json vetModels). */
-export function vetModels(): Promise<string[]> {
-  return listed(limits.vetModels);
+export function vetModels(timeoutMs?: number): Promise<string[]> {
+  return listed(limits.vetModels, timeoutMs);
 }
 
 /** The refrain is spoken and looped too: it passes the same content guards as the script, or the default is used. */
@@ -94,6 +95,8 @@ function publicReason(f: Failure): string {
 
 export async function writeScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; relaxed?: boolean; attemptId?: string; voiceId?: string; voiceModel?: string; timeoutMs?: number }): Promise<Script> {
   const started = Date.now();
+  const timeoutMs = opts.timeoutMs != null ? Math.min(limits.scriptTimeoutMs, opts.timeoutMs) : limits.scriptTimeoutMs;
+  const deadline = started + timeoutMs;
   // Where the last try got to, so a fallback can say why (#176).
   let attempt = 0;
   let model: string | undefined;
@@ -118,12 +121,14 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Falls back to a built-in clause if the title call fails or returns bad output.
   const addIAmTitle = async (s: Script): Promise<Script> => {
     const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
-    if (!titleModel) return s;
+    const left = deadline - Date.now();
+    if (!titleModel || left < 1) return s;
     const { title, costUsd: titleCost } = await generateIAmTitle({
       key: opts.key,
       lines: s.lines,
       model: titleModel,
       attemptId: opts.attemptId,
+      timeoutMs: left,
     });
     const addedCost = titleCost != null && titleCost > 0 ? titleCost : null;
     return {
@@ -154,10 +159,14 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Apply the name placement pass to a finished model script.
   const withNamePass = async (s: Script): Promise<Script> => {
     if (!opts.name) return s;
-    const vet = await vetModels();
+    let left = deadline - Date.now();
+    if (left < 1) return s;
+    const vet = await vetModels(left);
     const vetModel = vet[0];
     if (!vetModel) return s;
-    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel);
+    left = deadline - Date.now();
+    if (left < 1) return s;
+    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left);
     return { ...s, lines: named };
   };
   // Vividness retry state: first passing-content script that failed vividness.
@@ -165,12 +174,11 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   let vividReasons: string[] = [];
   let vividNote: string | undefined;
   try {
-    const models = await scriptModels();
+    const models = await scriptModels(deadline - Date.now());
     // Up to two tries within the time box (config/limits.json scriptTimeoutMs). A model that is rate-limited or down
     // (429, 5xx) hands over to the next configured model; a reply that is
     // unusable (too thin, or a stock phrase) is asked again for fresh wording.
     // The caller may reserve a separate window for speech.
-    const deadline = Date.now() + (opts.timeoutMs != null ? Math.min(limits.scriptTimeoutMs, opts.timeoutMs) : limits.scriptTimeoutMs);
     let m = 0;
     // Bumped only after an unusable reply, so a handover after a rate limit
     // still asks for the version the listener chose.
@@ -316,10 +324,11 @@ export type AdultScriptResult =
  * Tries every model in adultScriptModels in order within the script time budget.
  */
 export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
-  const models = await adultScriptModels();
-  if (!models.length) return { ok: false, reason: "no_model" };
-
   const started = Date.now();
+  const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
+  const deadline = started + timeoutMs;
+  const models = await adultScriptModels(deadline - Date.now());
+  if (!models.length) return { ok: false, reason: "no_model" };
   let failure: Failure = { reason: "no_model" };
   let model: string | undefined;
   let cost = 0;
@@ -334,8 +343,6 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
     // The caller reserves a separate window for speech.  Adult fallback models
     // must never consume that window just because each one is healthy enough to
     // wait until the general script timeout.
-    const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
-    const deadline = Date.now() + timeoutMs;
     let variant = opts.variant;
     for (let m = 0; m < models.length; m++) {
       const left = deadline - Date.now();
@@ -412,12 +419,14 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
         let titleForScript: string | undefined;
-        if (adultTitleModel) {
+        const titleLeft = deadline - Date.now();
+        if (adultTitleModel && titleLeft > 0) {
           const { title: t } = await generateIAmTitle({
             key: opts.key,
             lines,
             model: adultTitleModel,
             attemptId: opts.attemptId,
+            timeoutMs: titleLeft,
           });
           titleForScript = t;
         }

@@ -126,7 +126,12 @@ describe.each([
     expect((await call()).status).toBe(200);
     // Manifest reserves 30 s for its primary voice plus retry. Rerecord keeps
     // its pre-existing route-specific allowance.
-    if (name === "/api/manifest") expect(budgetGiven()).toBe(30_000);
+    if (name === "/api/manifest") {
+      // The deadline is sampled twice, so ordinary scheduling may consume a
+      // millisecond before the first primary attempt receives its reservation.
+      expect(budgetGiven()).toBeGreaterThanOrEqual(29_990);
+      expect(budgetGiven()).toBeLessThanOrEqual(30_000);
+    }
     else {
       expect(budgetGiven()).toBeGreaterThan(40_000);
       expect(budgetGiven()).toBeLessThanOrEqual(42_000);
