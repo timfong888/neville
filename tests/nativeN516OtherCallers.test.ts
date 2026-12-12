@@ -53,16 +53,13 @@ const { recordingMockCreate } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock(
-  "../native/node_modules/expo-router/build/index.js",
-  () => ({
-    useRouter: () => ({ navigate: mockNavigate, push: mockPush, back: vi.fn(), dismissTo: vi.fn() }),
-    useFocusEffect: (_fn: unknown) => {},
-    Redirect: "Redirect",
-    Stack: { Screen: "Screen" },
-    Link: "Link",
-  }),
-);
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: mockNavigate, push: mockPush, back: vi.fn(), dismissTo: vi.fn() }),
+  useFocusEffect: (_fn: unknown) => {},
+  Redirect: "Redirect",
+  Stack: { Screen: "Screen" },
+  Link: "Link",
+}));
 
 vi.mock("react-native", () => ({
   Animated: {

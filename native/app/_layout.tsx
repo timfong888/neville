@@ -11,6 +11,7 @@ import { clearCredits, refreshCredits } from "../src/creditsStore";
 import { checkFirstOpen, closeOnboarding, openOnboarding, useOnboardingOpen } from "../src/onboardingStore";
 import { OnboardingSheet } from "../src/ui/OnboardingSheet";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
+import { replayPendingSaves } from "../src/create/saveRecovery";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
 
@@ -58,6 +59,12 @@ function ThemedStack() {
   // Show onboarding on the very first app open on this device (#646).
   useEffect(() => {
     void checkFirstOpen().then((first) => { if (first) openOnboarding(); });
+  }, []);
+
+  // A paid Deepen result kept on the device but not yet in the library (the app quit or the save
+  // failed) is saved now; what still fails is offered again from the Library banner (#672).
+  useEffect(() => {
+    void replayPendingSaves();
   }, []);
 
   const onboardingOpen = useOnboardingOpen();

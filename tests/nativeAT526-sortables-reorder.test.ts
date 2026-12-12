@@ -38,13 +38,10 @@ vi.mock("@/lib/script", async () => (await import("./helpers/native-screen-mocks
 
 // Mocks for LibraryScreen (AT-4)
 vi.mock("@/native/src/seams/kv", () => ({ kv: kvSpy }));
-vi.mock(
-  "../native/node_modules/expo-router/build/index.js",
-  () => ({
-    useRouter: () => ({ navigate: vi.fn(), push: vi.fn() }),
-    useFocusEffect: () => {},
-  }),
-);
+vi.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: vi.fn(), push: vi.fn() }),
+  useFocusEffect: () => {},
+}));
 vi.mock("@/native/src/player/bellStore", () => ({ useBell: () => false, setBell: vi.fn() }));
 vi.mock("@/native/src/player/musicStore", () => ({ MUSIC_ENABLED: false }));
 vi.mock("@/native/src/player/nowPlayingStore", async () => (await import("./helpers/native-screen-mocks")).nowPlayingStoreMock);

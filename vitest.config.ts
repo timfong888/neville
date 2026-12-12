@@ -36,6 +36,7 @@ export default defineConfig({
       // react-native uses Flow types that Rolldown cannot parse; stub it for tests.
       "react-native": fileURLToPath(new URL("./tests/stubs/react-native.ts", import.meta.url)),
       // Native packages that require a device runtime; stub them for all test levels.
+      "expo-router": fileURLToPath(new URL("./tests/stubs/expo-router.ts", import.meta.url)),
       "react-native-sortables": fileURLToPath(new URL("./tests/stubs/react-native-sortables.ts", import.meta.url)),
       "react-native-reanimated": fileURLToPath(new URL("./tests/stubs/react-native-reanimated.ts", import.meta.url)),
       "react-native-gesture-handler": fileURLToPath(new URL("./tests/stubs/react-native-gesture-handler.ts", import.meta.url)),

@@ -4,6 +4,9 @@ import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet,
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 import { useTheme, type ThemeColors } from "../appearanceContext";
+import { WaitingPhrases } from "./WaitingPhrases";
+import { MagicDust } from "./MagicDust";
+import { CopyCode } from "../ui/CopyCode";
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -11,11 +14,22 @@ export type GeneratingScreenProps = {
   making: boolean;
   /** Note from the failed Made result — present when making is false and recording is null. */
   failedNote?: string;
+  /** Short display code from the server (≤ 8 chars). Shown in the UI but not what gets copied. */
   supportCode?: string;
+  /** Full attempt ID written to the clipboard when the user taps Copy. */
+  attemptId?: string;
   /** True only when the failure path confirmed no credit was consumed. Never set for client timeout. */
   creditReturned?: boolean;
   onRetry: () => void;
   onEditScript: () => void;
+  /**
+   * Navigate away while the request keeps running and its result is saved to Library on
+   * completion. Pass it only from a flow that keeps the result after leaving (Deepen): the
+   * screen promises "It will finish in your Library" when, and only when, this is set. The
+   * Create flow discards an in-flight result on leave, so it passes nothing and gets the
+   * plain time hint instead.
+   */
+  onLeave?: () => void;
 };
 
 function useReduceMotion() {
@@ -57,9 +71,11 @@ export function GeneratingScreen({
   making,
   failedNote,
   supportCode,
+  attemptId,
   creditReturned,
   onRetry,
   onEditScript,
+  onLeave,
 }: GeneratingScreenProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -145,6 +161,8 @@ export function GeneratingScreen({
   const steps = failed ? stepStatesOnFail(elapsed) : stepStates(elapsed);
   const orbColor = failed ? colors.danger : colors.accent;
   const errorMsg = failedNote ? primaryError(failedNote) : undefined;
+  // Display the short support code (≤ 8 chars); copy the full attempt ID as required by SAT-672.
+  const shortCode = supportCode ? supportCode.slice(0, 8) : undefined;
 
   return (
     <SafeAreaView style={s.root} edges={['top', 'left', 'right', 'bottom']}>
@@ -164,6 +182,9 @@ export function GeneratingScreen({
             </Animated.View>
           )}
 
+          {/* Magic dust swirl — particles normally; slow pulse when Reduce Motion is on; hidden on failure */}
+          {!failed && <MagicDust color={colors.blue} reduceMotion={reduceMotion} />}
+
           {/* Sparkle dots */}
           {!reduceMotion && !failed && (
             <>
@@ -181,6 +202,9 @@ export function GeneratingScreen({
             }
           </Animated.View>
         </View>
+
+        {/* Neville phrases fading in and out while making */}
+        {making && <WaitingPhrases />}
 
         {/* Wish echo */}
         <View style={s.wishCard}>
@@ -200,10 +224,12 @@ export function GeneratingScreen({
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
             {creditReturned ? <Text style={s.creditNote}>Your recording balance was restored.</Text> : null}
-            {supportCode ? (
-              <Text style={s.supportCode} accessibilityLabel={`Support code: ${supportCode}`}>
-                Code: {supportCode}
-              </Text>
+            {(shortCode || attemptId) ? (
+              <CopyCode
+                prefix="Code"
+                code={shortCode ?? attemptId!.slice(0, 8)}
+                text={attemptId ?? supportCode ?? ''}
+              />
             ) : null}
           </View>
         ) : null}
@@ -227,7 +253,22 @@ export function GeneratingScreen({
             </Pressable>
           </View>
         ) : (
-          <Text style={s.hint}>This takes about 30–60 seconds.</Text>
+          <>
+            {/* Only a flow that keeps the result after leaving may promise the Library (see onLeave). */}
+            <Text style={s.hint} testID="wait-hint">
+              {onLeave ? "It will finish in your Library." : "This takes about 30–60 seconds."}
+            </Text>
+            {onLeave && (
+              <Pressable
+                accessibilityRole="button"
+                testID="btn-leave"
+                style={[s.btn, s.btnSecondary]}
+                onPress={onLeave}
+              >
+                <Text style={s.btnSecondaryText}>Leave</Text>
+              </Pressable>
+            )}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -325,7 +366,6 @@ function makeStyles(c: ThemeColors) {
     },
     errorText: { color: c.text, fontSize: 15, lineHeight: 22 },
     creditNote: { color: c.muted, fontSize: 13 },
-    supportCode: { color: c.muted, fontSize: 12, marginTop: 4 },
     actions: { width: '100%', gap: 12 },
     btn: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
     btnPrimary: { backgroundColor: c.accent },
