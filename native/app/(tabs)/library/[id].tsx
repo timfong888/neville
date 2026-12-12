@@ -465,16 +465,6 @@ export default function LibraryDetail() {
           </View>
         ) : null}
 
-        {/* Deepen — gated for signed-in users with paywall; kept mounted while active (busy or pending) (issue 540, SAT-577) */}
-        {shouldGateDeepenPanel(credits, signedIn, PAYWALL_ENABLED, creditsError, deepenIsActive) ? (
-          <>
-            {createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError) ? <Text style={type.muted}>Checking recordings…</Text> : null}
-            <Button label="Deepen" disabled={createDisabledWhileCreditsLoading(credits, signedIn, true, creditsError)} onPress={() => setPaywallOpen(true)} />
-          </>
-        ) : (
-          <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onPendingChange={setDeepenIsActive} />
-        )}
-
         {/* Playback accordion — Session + Sound (AT-1) */}
         <View style={s.acc}>
           <TouchableOpacity
