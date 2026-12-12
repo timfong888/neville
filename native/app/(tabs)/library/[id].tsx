@@ -50,7 +50,7 @@ import { resolveVoice } from "@/lib/voices";
 const IMAGES_ENABLED = process.env.EXPO_PUBLIC_IMAGES === "1";
 
 const SESSION_LABEL: Record<SessionMode, string> = {
-  "until-stopped": "Until I stop",
+  "until-stopped": "Until stopped",
   loops: "Loops",
   time: "Time",
 };
