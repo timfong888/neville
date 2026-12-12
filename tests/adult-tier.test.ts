@@ -170,4 +170,143 @@ describe("classifyScript — refuses blocked output", () => {
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("violence");
   });
+
+  // P1 fix — real_person and family_role checks
+  it("refuses script containing a two-word person name", () => {
+    const r = classifyScript(["You are with Taylor Swift in this moment.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  it("refuses script containing an accented full name", () => {
+    const r = classifyScript(["She looks like Beyoncé Knowles in the light.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  it("refuses script containing a family role word", () => {
+    const r = classifyScript(["Your sister enters the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing mother", () => {
+    const r = classifyScript(["She reminds you of your mother and smiles.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("checks minor before real_person in output gate", () => {
+    const r = classifyScript(["A teenage Taylor Swift stands before you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("minor");
+  });
+
+  // P1(a) regression — plural family roles
+  it("refuses script containing plural family role 'sisters'", () => {
+    const r = classifyScript(["Your sisters enter the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'brothers'", () => {
+    const r = classifyScript(["Your brothers are waiting.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'daughters'", () => {
+    const r = classifyScript(["His daughters smile at you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'sons'", () => {
+    const r = classifyScript(["Her sons enter the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'nieces'", () => {
+    const r = classifyScript(["Your nieces arrive.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'nephews'", () => {
+    const r = classifyScript(["Your nephews are there.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'cousins'", () => {
+    const r = classifyScript(["Your cousins appear.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing plural family role 'stepdaughters'", () => {
+    const r = classifyScript(["Your stepdaughters are here.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  // N277 regression — REAL_PERSON_OUT replaced with seeds-based check (bigram removed).
+  // Ordinary listener/partner names (not public figures) must pass the output gate.
+  it("passes script with ordinary two-word listener name (not a public figure)", () => {
+    // Previously refused because the bigram Title-case rule matched any two capitalised words.
+    // exactLines prefixes lines with the listener name, so this refused every exact-mode adult
+    // request from a listener with a two-part first name.
+    const r = classifyScript(["Mary Ann, you are loved.", "It is done."]);
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("passes script with ordinary listener name that is not a public figure", () => {
+    const r = classifyScript(["Tim Fong, you are strong.", "It is done."]);
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("passes partner name preceded by a sentence-starting word (Then Sarah, Tonight Emma)", () => {
+    const r = classifyScript(["Then Sarah leans in.", "It is done."]);
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("refuses 'Taylor Swift' in script (seed-list match)", () => {
+    // Taylor Swift is in PUBLIC_FIGURE_SEEDS; still refused after the bigram removal.
+    const r = classifyScript(["Taylor Swift approaches you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("real_person");
+  });
+
+  // P3 regression — daddy/mommy/mummy not matched by prior FAMILY_ROLE_OUT
+  it("refuses script containing 'daddy'", () => {
+    const r = classifyScript(["Daddy holds you close.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'mommy'", () => {
+    const r = classifyScript(["Your mommy smiles at you.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'mummy'", () => {
+    const r = classifyScript(["Mummy is here.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  // N277 P1 — parent/parents missing from FAMILY_ROLE_OUT
+  it("refuses script containing 'parent'", () => {
+    const r = classifyScript(["Your parent enters the room.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
+
+  it("refuses script containing 'parents'", () => {
+    const r = classifyScript(["Her parents are watching.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("family_role");
+  });
 });
