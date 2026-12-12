@@ -77,6 +77,8 @@ export async function generateIAmTitle(opts: {
   lines: string[];
   model: string;
   attemptId?: string;
+  /** The caller's remaining script-stage budget. */
+  timeoutMs?: number;
 }): Promise<TitleResult> {
   const started = Date.now();
   // Send only the first 10 lines for cost efficiency.
@@ -90,6 +92,9 @@ export async function generateIAmTitle(opts: {
     }
     return { title: buildFallbackIAmTitle(opts.lines), source: "fallback", latencyMs: Date.now() - started };
   };
+
+  // A title is optional metadata; never borrow time reserved for speech.
+  if (opts.timeoutMs !== undefined && opts.timeoutMs < 1) return fallback("deadline");
 
   try {
     const res = await fetch(`${OPENROUTER}/chat/completions`, {
@@ -109,7 +114,7 @@ export async function generateIAmTitle(opts: {
           { role: "user", content: scriptText },
         ],
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(8000, opts.timeoutMs ?? 8000))),
     });
 
     const latencyMs = Date.now() - started;

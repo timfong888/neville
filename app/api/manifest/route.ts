@@ -23,7 +23,18 @@ import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Fluid Compute's current Hobby ceiling is 300 s.  The application still has
+// its own short paid-work deadline below; this protects a late platform kill.
+export const maxDuration = 300;
+
+/** The model chain is deliberately short so speech always gets its own turn. */
+export const SCRIPT_BUDGET_MS = 10_000;
+/** One primary voice and one fallback share this fixed window. */
+export const VOICE_CHAIN_BUDGET_MS = 30_000;
+
+function voiceAttemptBudget(deadline: number, attemptsLeft: number): number {
+  return Math.max(1_000, Math.floor((deadline - Date.now()) / attemptsLeft));
+}
 
 /** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
 function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
@@ -76,7 +87,8 @@ export async function POST(req: Request) {
 }
 
 async function handle(req: Request, state: PaidState): Promise<Response> {
-  // The route has 60 s in all (maxDuration), counted from here: guards, script, voice and the ledger writes.
+  // The platform allows longer work, but this route intentionally gives writing
+  // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
   const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
@@ -196,8 +208,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
   };
 
-  // Set by the no_model fallback path to cap writeScript at the remaining route budget.
-  let writeScriptTimeoutMs: number | undefined;
+  // Script generation may use this window only. Speech has its own fixed window.
+  let writeScriptTimeoutMs = SCRIPT_BUDGET_MS;
 
   if (isAdult) {
     let adultScript: Script | undefined;
@@ -211,7 +223,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         adultScript = { lines, source: "exact", refrain };
       }
     } else {
-      const adultResult = await writeAdultScript({ key, want, name, variant, attemptId });
+      const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
+      const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         if (adultResult.reason === "output_gate") {
@@ -221,8 +234,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         }
         // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
         log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
-        // Cap the standard writer at whatever route budget remains so a slow adult chain cannot double the timeout.
-        writeScriptTimeoutMs = Math.max(5_000, 50_000 - (Date.now() - started));
+        // The standard fallback gets only the time remaining from the shared script
+        // budget. A slow adult chain must not create a second full window that
+        // leaves speech competing with writing for the voice reservation.
+        writeScriptTimeoutMs = Math.max(1, scriptDeadline - Date.now());
         // adultScript stays undefined; falls through to the standard writer path below.
       } else {
         adultScript = adultResult.script;
@@ -280,6 +295,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
     let usedId = routedVoice.id;
     let usedModel = routedVoice.model;
+    const voiceDeadline = Date.now() + (voiceBudget(state, VOICE_CHAIN_BUDGET_MS) ?? 0);
 
     for (let i = 0; i < chain.length; i++) {
       const c = chain[i];
@@ -291,7 +307,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         const { status, ...iterBody } = iterCeiling.refusal;
         return reply(attemptId, status, iterBody);
       }
-      const ms = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
+      const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
         return withAttemptHeaders(await timeoutAnswer(state), attemptId);
@@ -370,7 +386,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       script = { lines, source: "exact", refrain };
     }
   } else {
-    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, ...(writeScriptTimeoutMs !== undefined ? { timeoutMs: writeScriptTimeoutMs } : {}) });
+    script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
@@ -401,8 +417,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
-  // With the paywall on, the voice call also ends before the paywall's deadline (50 s): the route's own 52 s budget alone could pass it.
-  const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
+  // Speech has a fixed 30-second reservation, independent of the writer's
+  // speed. The paywall can shorten it only to avoid a late billed completion.
+  const voiceMs = voiceBudget(state, VOICE_CHAIN_BUDGET_MS);
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
@@ -417,16 +434,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   ];
   let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
   let usedVoiceId = voice.id;
-  let remainingMs = voiceMs;
+  const voiceDeadline = Date.now() + voiceMs;
 
   for (let vi = 0; vi < voiceChain.length; vi++) {
     const vc = voiceChain[vi];
-    if (vi > 0) {
-      // Re-check budget for the fallback attempt.
-      const fb = voiceBudget(state, Math.max(3_000, Math.min(42_000, 52_000 - (Date.now() - started))));
-      if (fb === null) break;
-      remainingMs = fb;
-    }
+    // Divide the reservation over the remaining provider attempts. A primary
+    // that hangs cannot consume the fallback's share.
+    const paywallCap = voiceBudget(state, voiceAttemptBudget(voiceDeadline, voiceChain.length - vi));
+    if (paywallCap === null) break;
     const { speed: vcSpeed, pauseMs: vcPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
     const vcFormat = ENABLED_VOICES.find((v) => v.id === vc.id)?.format;
     const audioStart = Date.now();
@@ -447,8 +462,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         format: vcFormat,
         instructions: TAKES_STYLE.test(vc.model) ? styleInstruction(pace, tone) : undefined,
         compact: true,
-        // 8 s are kept for the ledger writes and the reply; a slow script leaves the voice less, and a failed voice returns the script for the device voice.
-        timeoutMs: remainingMs,
+        timeoutMs: paywallCap,
         atomic: vc.atomic,
         onMetric,
       });

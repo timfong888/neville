@@ -64,9 +64,11 @@ describe("buildFallbackIAmTitle – constructs fallback from script", () => {
 describe("AT-2: generateIAmTitle – model failure path", () => {
   let server: Server;
   let warnCalls: unknown[][];
+  let requests = 0;
 
   beforeAll(async () => {
     server = createServer((_req, res) => {
+      requests++;
       res.statusCode = 500;
       res.end("{}");
     });
@@ -83,6 +85,7 @@ describe("AT-2: generateIAmTitle – model failure path", () => {
   });
 
   beforeEach(() => {
+    requests = 0;
     warnCalls = [];
     vi.spyOn(console, "warn").mockImplementation((...args) => { warnCalls.push(args); });
   });
@@ -95,6 +98,16 @@ describe("AT-2: generateIAmTitle – model failure path", () => {
     expect(result.title).toMatch(/^I AM /);
     expect(result.source).toBe("fallback");
     expect(result.title).toBe(result.title.toUpperCase());
+  });
+
+  it("does not start optional title work after the script deadline", async () => {
+    vi.resetModules();
+    const { generateIAmTitle } = await import("@/lib/server/titleWriter");
+    const result = await generateIAmTitle({
+      key: "test", lines: ["You are calm.", "It is done."], model: "test/model", timeoutMs: 0,
+    });
+    expect(result.source).toBe("fallback");
+    expect(requests).toBe(0);
   });
 
   it("AT-2: logs [title_fallback] exactly once per attempt id (idempotent)", async () => {
