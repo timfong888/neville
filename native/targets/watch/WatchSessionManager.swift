@@ -28,10 +28,14 @@ final class WatchSessionManager: NSObject, ObservableObject {
             player?.stop()
             player = nil
             currentlyPlaying = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             return
         }
         player?.stop()
         do {
+            // Required for screen-off Bluetooth playback on watchOS.
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
             player = try AVAudioPlayer(contentsOf: url)
             player?.delegate = self
             player?.play()

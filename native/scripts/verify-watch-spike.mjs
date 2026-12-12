@@ -60,12 +60,18 @@ for (const f of requiredFiles) {
   check(`targets/watch/${f} exists`, existsSync(join(watchDir, f)));
 }
 
-// 5. expo-target.config has type "watch"
+// 5. expo-target.config has type "watch" and background audio mode
 const targetCfg = (await import(join(watchDir, "expo-target.config.js"))).default;
 check(
   "expo-target.config.js type === 'watch'",
   targetCfg.type === "watch",
   `got: ${targetCfg.type}`
+);
+check(
+  "expo-target.config.js has WKBackgroundModes: ['audio']",
+  Array.isArray(targetCfg.infoPlist?.WKBackgroundModes) &&
+    targetCfg.infoPlist.WKBackgroundModes.includes("audio"),
+  "required for screen-off Bluetooth playback"
 );
 
 // 6. Watch module files exist
