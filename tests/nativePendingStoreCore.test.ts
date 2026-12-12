@@ -95,4 +95,31 @@ describe("pending-save store (files)", () => {
     expect(listed.map((x) => x.variation.id)).toEqual([good.id]);
     expect([...d.files.keys()].sort()).toEqual([`${good.id}.audio`, `${good.id}.json`].sort());
   });
+
+  it("a list() during a put() waits for it, so the sweep never removes the recording being put (P2)", async () => {
+    const d = disk();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const write = d.write;
+    // The record write stalls, as a slow disk would, with the recording already on the device.
+    d.write = async (name, data) => {
+      if (name.endsWith(".json")) await gate;
+      await write(name, data);
+    };
+    const store = makeFilePendingStore(d);
+    const m = item();
+    const putting = store.put({ variation: m, bytes: mp3, mime: "audio/mpeg" });
+    await new Promise((r) => setTimeout(r, 0)); // the recording is written; the record is waiting
+    expect(d.files.has(`${m.id}.audio`)).toBe(true);
+
+    const listing = store.list(); // a launch replay or a recount, at the worst moment
+    release();
+    await putting;
+    const listed = await listing;
+
+    expect(listed.map((x) => x.variation.id)).toEqual([m.id]);
+    expect(listed[0].bytes).toEqual(mp3);
+    expect(d.files.has(`${m.id}.audio`)).toBe(true);
+    expect((await store.list()).map((x) => x.variation.id)).toEqual([m.id]);
+  });
 });

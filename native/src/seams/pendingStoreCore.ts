@@ -37,15 +37,23 @@ function parseRecord(raw: string | null, id: string): Record_ | null {
 }
 
 export function makeFilePendingStore(files: PendingFiles): PendingStore {
+  // One call at a time. put() yields between its two writes, and list() removes a recording that
+  // has no record, so a list() that ran during a put() would sweep the recording being put.
+  let tail: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = tail.then(fn, fn);
+    tail = run.catch(() => undefined);
+    return run;
+  };
   return {
-    async put(item) {
+    put: (item) => inTurn(async () => {
       const id = item.variation.id;
       // An id becomes part of a file name, so only the id format the app itself makes is accepted.
       if (!isUuid(id)) throw new Error("That item has an id this device cannot store.");
       await files.write(AUDIO(id), item.bytes);
       await files.write(RECORD(id), JSON.stringify({ variation: item.variation, mime: item.mime }));
-    },
-    async list() {
+    }),
+    list: () => inTurn(async () => {
       const names = await files.list();
       const ids = new Set(names.map((n) => RECORD_NAME.exec(n)?.[1]).filter((id): id is string => id !== undefined));
       const out: PendingSave[] = [];
@@ -67,12 +75,12 @@ export function makeFilePendingStore(files: PendingFiles): PendingStore {
         if (id && !ids.has(id)) await files.remove(n).catch(() => undefined);
       }
       return out;
-    },
-    async remove(id) {
+    }),
+    remove: (id) => inTurn(async () => {
       if (!isUuid(id)) return;
       // Record first: without it the recording is an orphan that the next list() removes.
       await files.remove(RECORD(id));
       await files.remove(AUDIO(id));
-    },
+    }),
   };
 }

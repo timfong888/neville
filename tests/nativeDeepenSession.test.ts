@@ -21,8 +21,13 @@ vi.mock("@/native/src/api", () => ({
   api: { deepen: (...args: unknown[]) => apiDeepen(...args) },
 }));
 
+// get() answers as a library that stored the recording; a test plays the web's script-only save
+// by making it answer hasAudio: false.
 vi.mock("@/native/src/seams/library", () => ({
-  library: { save: vi.fn().mockResolvedValue(undefined) },
+  library: {
+    save: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn(async (id: string) => ({ id, hasAudio: true })),
+  },
 }));
 
 // The device's pending store, in memory. vi.hoisted keeps one instance across vi.resetModules(),
@@ -96,10 +101,16 @@ beforeEach(() => {
   apiDeepen.mockReset();
   vi.mocked(library.save).mockReset();
   vi.mocked(library.save).mockResolvedValue(undefined);
+  vi.mocked(library.get).mockReset();
+  vi.mocked(library.get).mockImplementation(async (id: string) => ({ id, hasAudio: true }) as never);
+  // Reset implementations too: a test that makes put() reject must not leak into the next.
   fakeStore.items.clear();
-  fakeStore.put.mockClear();
-  fakeStore.list.mockClear();
-  fakeStore.remove.mockClear();
+  fakeStore.put.mockReset();
+  fakeStore.put.mockImplementation(async (it) => { fakeStore.items.set(it.variation.id, it); });
+  fakeStore.list.mockReset();
+  fakeStore.list.mockImplementation(async () => [...fakeStore.items.values()]);
+  fakeStore.remove.mockReset();
+  fakeStore.remove.mockImplementation(async (id: string) => { fakeStore.items.delete(id); });
   vi.resetModules();
 });
 
@@ -681,5 +692,54 @@ describe("P1 durable — a paid result whose save failed survives an app restart
     await vi.advanceTimersByTimeAsync(0);
     expect(await stillFailed).toBe(0);
     expect(getPendingSavesState().failed).toBe(0);
+  });
+});
+
+// ── P1 (Sinatra at 1346200) — a save that kept only the script is not a save ──
+//
+// On the web, library.save() resolves after storing the script alone when the recording's
+// IndexedDB write fails (DeviceStore.saveManifestation swallows it, hasAudio: false). Fails
+// without the fix: trySave trusted the resolved promise and deleted the only copy of the audio.
+
+describe("P1 web script-only save — the recovery copy is kept until the library holds the audio", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("keeps the pending copy, shows the failure, and counts it for the Library banner", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    // The web library: save resolves, but what it holds has no recording.
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (library.get as ReturnType<typeof vi.fn>).mockImplementation(async (id: string) => ({ id, hasAudio: false }));
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState } = await import("@/native/src/create/saveRecovery");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    expect(library.save).toHaveBeenCalledTimes(3);
+    expect(fakeStore.items.has("new-rec-1")).toBe(true);
+    expect(fakeStore.remove).not.toHaveBeenCalled();
+    expect(getDeepenState().savedId).toBeNull();
+    expect(getDeepenState().failedNote).toBe("The recording could not be stored on this device.");
+    expect(getPendingSavesState().failed).toBe(1);
+  });
+
+  it("forgets the copy once the library confirms it holds the recording", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    (library.get as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: "new-rec-1", hasAudio: false }) // room for the script only…
+      .mockResolvedValueOnce({ id: "new-rec-1", hasAudio: true });  // …then the recording lands
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    expect(library.save).toHaveBeenCalledTimes(2);
+    expect(getDeepenState().savedId).toBe("new-rec-1");
+    expect(fakeStore.items.size).toBe(0);
   });
 });
