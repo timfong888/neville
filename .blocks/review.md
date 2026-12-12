@@ -1,0 +1,26 @@
+# Merge-policy review contract
+
+Review the whole pull request for real defects. Report P0 and P1 findings as
+blocking; report P2/P3, style, and path-risk observations as advisory unless they
+show a failed condition below. Do not require an owner or Tim approval merely to
+pass the review.
+
+The merge gate is:
+
+- Routine changes: green required CI and no open P0/P1.
+- Changes to charging, credits, paywall, sign-in, secret handling, or a data
+  migration: the routine gate plus an independent PASS on the exact head SHA and
+  an `@codeant-ai review` on that SHA. A new commit voids the PASS.
+
+A `.github/workflows/**` edit is an advisory note, not an owner-review requirement
+or a blocking verdict, except when it touches secrets, `permissions:`,
+`pull_request_target`, `workflow_run`, or adds a third-party action. Those workflow
+changes use the gated review: an independent PASS on the exact head SHA plus an
+`@codeant-ai review`, per the risky-PR rule in `CLAUDE.md`. A migration is subject to the gated review, but an additive
+migration is an advisory note for Tim's one-way list, not a request for Tim to
+approve the PR. Escalate only a production migration that drops, rewrites, or
+deletes data.
+
+Always flag loss of saved data or paid work, a wrong charge, a lockout, or a broken
+ticket requirement at P0/P1 as appropriate. Cosmetic findings and P3 findings do
+not block a merge.
