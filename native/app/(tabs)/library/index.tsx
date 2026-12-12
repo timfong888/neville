@@ -18,6 +18,7 @@ import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayi
 import { DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, makeSessionStore, type SessionMode } from "../../../src/player/sessionStore";
 import { kv } from "../../../src/seams/kv";
 import { useLibrary } from "../../../src/seams/useLibrary";
+import { replayPendingSaves, usePendingSaves } from "../../../src/create/saveRecovery";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../../src/player/playlistOrder";
 import { Button } from "../../../src/ui/Button";
 import { SortableList } from "../../../src/ui/SortableList";
@@ -36,6 +37,8 @@ export default function LibraryScreen() {
   const router = useRouter();
   const np = useNowPlaying();
   const bell = useBell();
+  // Paid Deepen results that reached this device but could not be saved (issue #672).
+  const pending = usePendingSaves();
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
@@ -181,6 +184,24 @@ export default function LibraryScreen() {
       onScrollEndDrag={() => { isDraggingRef.current = false; }}
     >
       <Text style={type.muted}>Everything you have saved, newest first. Drag ☰ to reorder. Saved on this device only.</Text>
+      {pending.failed > 0 ? (
+        <View style={s.pendingCard} testID="pending-save-banner" accessibilityLiveRegion="polite">
+          <Text style={s.pendingText}>
+            {pending.failed === 1
+              ? "A paid recording could not be saved to your Library."
+              : `${pending.failed} paid recordings could not be saved to your Library.`}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry saving"
+            testID="btn-retry-pending"
+            disabled={pending.busy}
+            onPress={() => void replayPendingSaves()}
+          >
+            <Text style={s.pendingRetry}>{pending.busy ? "Retrying…" : "Tap to retry"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {recordings.length > 0 ? (
         <View style={s.playCard} testID="play-all-card">
           <View style={s.playCardRow}>
@@ -402,5 +423,18 @@ function makeLibraryStyles(colors: ThemeColors) {
     chipOn: { borderColor: colors.violet, backgroundColor: colors.accentFaint },
     chipText: { color: colors.text, fontSize: 14 },
     card: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.nightRaised, padding: space.xl, gap: space.md, alignItems: "center" as const },
+    pendingCard: {
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      backgroundColor: colors.nightRaised,
+      padding: space.md,
+      gap: space.md,
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      justifyContent: "space-between" as const,
+    },
+    pendingText: { color: colors.text, fontSize: 14, flex: 1 },
+    pendingRetry: { color: colors.accent, fontSize: 14, fontWeight: "600" as const },
   });
 }
