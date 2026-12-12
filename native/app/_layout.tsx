@@ -13,6 +13,7 @@ import { OnboardingSheet } from "../src/ui/OnboardingSheet";
 import { configureRevenueCat, loginRevenueCat, logoutRevenueCat } from "../src/paywall/revenueCatSetup";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
+import { startWatchSync } from "../src/watchSync";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -89,9 +90,11 @@ export default function Layout() {
 
   // The background and lock-screen audio mode is set once at launch, before any screen plays (#153).
   // RevenueCat is configured once too; it is a no-op in a build without EXPO_PUBLIC_RC_IOS_KEY and on the web.
+  // The newest recording goes to a paired Apple Watch on its own (#664 spike); a no-op off iOS.
   useEffect(() => {
     audio.configure().catch(() => {});
     configureRevenueCat();
+    startWatchSync();
   }, []);
 
   useEffect(() => {
