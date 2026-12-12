@@ -21,14 +21,19 @@ vi.mock("@/native/src/api", () => ({
   api: { deepen: (...args: unknown[]) => apiDeepen(...args) },
 }));
 
-// get() answers as a library that stored the recording; a test plays the web's script-only save
-// by making it answer hasAudio: false.
-vi.mock("@/native/src/seams/library", () => ({
-  library: {
-    save: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn(async (id: string) => ({ id, hasAudio: true })),
-  },
+// get() answers as a library that holds exactly what save() stored: an id whose save() call
+// resolved is held with its recording, any other id is not there. A test plays the web's
+// script-only save by making get() answer hasAudio: false, and an edited item by answering with
+// its own record.
+const { heldByLibrary } = vi.hoisted(() => ({
+  heldByLibrary: (save: { mock: { calls: unknown[][]; settledResults: { type: string }[] } }, id: string) =>
+    save.mock.calls.some(([m], i) => (m as { id: string }).id === id && save.mock.settledResults[i]?.type === "fulfilled"),
 }));
+vi.mock("@/native/src/seams/library", () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  const get = vi.fn(async (id: string) => (heldByLibrary(save, id) ? { id, hasAudio: true } : null));
+  return { library: { save, get } };
+});
 
 // The device's pending store, in memory. vi.hoisted keeps one instance across vi.resetModules(),
 // which is what lets a test play an "app restart": module memory goes, the store stays.
@@ -102,7 +107,7 @@ beforeEach(() => {
   vi.mocked(library.save).mockReset();
   vi.mocked(library.save).mockResolvedValue(undefined);
   vi.mocked(library.get).mockReset();
-  vi.mocked(library.get).mockImplementation(async (id: string) => ({ id, hasAudio: true }) as never);
+  vi.mocked(library.get).mockImplementation(async (id: string) => (heldByLibrary(vi.mocked(library.save), id) ? { id, hasAudio: true } : null) as never);
   // Reset implementations too: a test that makes put() reject must not leak into the next.
   fakeStore.items.clear();
   fakeStore.put.mockReset();
@@ -729,6 +734,7 @@ describe("P1 web script-only save — the recovery copy is kept until the librar
   it("forgets the copy once the library confirms it holds the recording", async () => {
     const { library } = await import("@/native/src/seams/library");
     (library.get as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(null)                                   // not in the library yet
       .mockResolvedValueOnce({ id: "new-rec-1", hasAudio: false }) // room for the script only…
       .mockResolvedValueOnce({ id: "new-rec-1", hasAudio: true });  // …then the recording lands
     apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
@@ -770,5 +776,85 @@ describe("P3 retry after a failed save — an unreadable pending store is not a 
     expect(getDeepenState().savedId).toBeNull();
     expect(getDeepenState().failedNote).toBe("The recording could not be found on this device. Try again.");
     expect(fakeStore.items.has("new-rec-1")).toBe(true); // still kept for the next launch
+  });
+});
+
+// ── P1 (Sinatra at 74e72b6) — a replay never writes over a recording the library holds ──
+//
+// The kept copy outlives a save whose cleanup failed. Fails without the fix: the next launch
+// replayed it with an unconditional library.save(), putting the original script, voice and audio
+// back over whatever the user had edited or re-recorded since.
+
+describe("P1 delivered item — the kept copy is removed, the library item is not written again", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("after a save whose cleanup failed, the next launch removes the copy and keeps the user's edits", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    fakeStore.remove.mockRejectedValue(new Error("storage busy")); // cleanup fails, the copy stays
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(library.save).toHaveBeenCalledTimes(1);
+    expect(getDeepenState().savedId).toBe("new-rec-1"); // the recording is in the library
+    expect(fakeStore.items.has("new-rec-1")).toBe(true); // …and the copy is still on the device
+
+    // ── App restart. Meanwhile the user re-recorded the item: the library holds a newer version ──
+    vi.resetModules();
+    const { library: lib2 } = await import("@/native/src/seams/library");
+    (lib2.save as ReturnType<typeof vi.fn>).mockClear(); // only what the replay writes counts from here
+    (lib2.get as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "new-rec-1", title: "Edited", hasAudio: true });
+    fakeStore.remove.mockImplementation(async (id: string) => { fakeStore.items.delete(id); });
+
+    const { replayPendingSaves, getPendingSavesState } = await import("@/native/src/create/saveRecovery");
+    const stillFailed = replayPendingSaves();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await stillFailed).toBe(0);
+    expect(lib2.save).not.toHaveBeenCalled(); // the newer recording is left alone
+    expect(fakeStore.items.size).toBe(0);     // only the stale copy goes
+    expect(getPendingSavesState().failed).toBe(0);
+  });
+
+  it("the save-only Retry opens the recording without writing it again when the library already holds it", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("disk full"));
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, retryDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+    expect(getDeepenState().failedNote).toBe("disk full");
+
+    // The recording reached the library by another path (the launch replay in another tab, say).
+    (library.get as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "new-rec-1", hasAudio: true });
+    (library.save as ReturnType<typeof vi.fn>).mockReset();
+
+    retryDeepen();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(library.save).not.toHaveBeenCalled();
+    expect(getDeepenState().savedId).toBe("new-rec-1");
+    expect(fakeStore.items.size).toBe(0);
+  });
+
+  it("fails closed when the library cannot be read: nothing is written, the copy stays", async () => {
+    const { library } = await import("@/native/src/seams/library");
+    (library.get as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("library unreadable"));
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen, getDeepenState } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState } = await import("@/native/src/create/saveRecovery");
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    expect(library.save).not.toHaveBeenCalled();
+    expect(getDeepenState().savedId).toBeNull();
+    expect(getDeepenState().failedNote).toBe("The library could not be read. Try again.");
+    expect(fakeStore.items.has("new-rec-1")).toBe(true);
+    expect(getPendingSavesState().failed).toBe(1);
   });
 });

@@ -3,22 +3,33 @@
 // Leave contract: the in-flight request continues when the user leaves, and the paid result is
 // kept on the device and saved to Library when it arrives (src/create/saveRecovery.ts). A save
 // that keeps failing is offered again from the Library screen's banner.
-import { useEffect } from "react";
-import { Stack, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
+import { Redirect, Stack, useIsFocused, useRouter } from "expo-router";
 import { useDeepen, retryDeepen, cancelDeepen } from "../../../src/create/deepenSession";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 
 export default function DeepenGenerating() {
   const router = useRouter();
+  const focused = useIsFocused();
   const d = useDeepen();
-  const failed = !d.making && d.failedNote !== undefined;
+  const failed = !d.making && d.failedNote !== null;
+  const idle = !d.making && d.failedNote === null && d.savedId === null;
 
-  // Navigate to the new recording when it is saved.
+  // Opened with no Deepen under way (a browser refresh, a cold start on this route): there is
+  // no job to wait for, so this goes back to the Library like the Create routes do. Decided once
+  // at mount, so the reset that Edit script performs on its way out does not redirect as well.
+  const coldEntry = useRef(idle).current;
+
+  // Open the new recording when it is saved, but only while this screen is the one showing.
+  // Switching tabs leaves it mounted under the Library tab; a result that lands then stays in
+  // the Library and is opened when the user comes back here, not over their current screen.
   useEffect(() => {
-    if (d.savedId) {
+    if (focused && d.savedId) {
       router.replace(`/library/${d.savedId}`);
     }
-  }, [d.savedId, router]);
+  }, [focused, d.savedId, router]);
+
+  if (coldEntry) return <Redirect href="/library" />;
 
   return (
     <>

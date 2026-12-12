@@ -6,6 +6,7 @@
 // (replayPendingSaves, called from the root layout) or for a tap on the Library banner
 // (usePendingSaves + replayPendingSaves). Nothing here talks to the server.
 import { useSyncExternalStore } from "react";
+import type { Manifestation } from "@/lib/library/model";
 import { library } from "../seams/library";
 import { pendingStore } from "../seams/pendingStore";
 import type { PendingSave } from "../seams/pendingStore.types";
@@ -77,12 +78,27 @@ async function recount(): Promise<void> {
   set({ failed: items.filter((it) => !saving.has(it.variation.id)).length });
 }
 
+/**
+ * Saves one kept result, or only removes the kept copy when the library already holds the
+ * recording. The kept copy outlives a save whose cleanup failed, and the library item may have
+ * been edited or re-recorded since; writing the copy over it again would undo that. So an item
+ * the library holds with its audio is never written again. When the library cannot be read,
+ * nothing is written and the copy stays for a later attempt.
+ */
 async function saveOnce(item: PendingSave): Promise<SaveOutcome> {
   const id = item.variation.id;
   saving.add(id);
   try {
-    const err = await trySave(item);
-    if (err) return { ok: false, reason: err.message };
+    let held: Manifestation | null;
+    try {
+      held = await library.get(id);
+    } catch {
+      return { ok: false, reason: "The library could not be read. Try again." };
+    }
+    if (!held?.hasAudio) {
+      const err = await trySave(item);
+      if (err) return { ok: false, reason: err.message };
+    }
     await forget(id);
     return { ok: true };
   } finally {

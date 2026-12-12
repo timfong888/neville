@@ -17,11 +17,19 @@ import * as Clipboard from "expo-clipboard";
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+// The wait screen is focused unless a test switches tabs.
+const mockUseIsFocused = jest.fn(() => true);
 
-jest.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
-  useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack }),
-}));
+jest.mock("expo-router", () => {
+  const mockReact = require("react");
+  const { Text } = require("react-native");
+  return {
+    Stack: { Screen: () => null },
+    useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack }),
+    useIsFocused: () => mockUseIsFocused(),
+    Redirect: ({ href }: { href: string }) => mockReact.createElement(Text, { testID: "redirect" }, href),
+  };
+});
 
 // Mock the deepen session so tests can control state via mockUseDeepen.
 const mockUseDeepen = jest.fn();
@@ -121,6 +129,8 @@ beforeEach(() => {
   mockRetryDeepen.mockReset();
   mockCancelDeepen.mockReset();
   mockStartDeepen.mockReset();
+  mockUseIsFocused.mockReset();
+  mockUseIsFocused.mockReturnValue(true);
   mockUseDeepen.mockReturnValue(IDLE_STATE);
 });
 
@@ -174,6 +184,69 @@ it("deepen-generating navigates to the new recording when savedId is set", async
   await act(async () => {});
 
   expect(mockReplace).toHaveBeenCalledWith("/library/new-recording-id");
+});
+
+// ─── 3b. Completion while another tab is showing does not pull the user back ──
+// Fails without the fix: the effect called router.replace() from an unfocused screen.
+
+it("deepen-generating does not navigate when the recording is saved while the screen is unfocused", async () => {
+  mockUseIsFocused.mockReturnValue(false);
+  mockUseDeepen.mockReturnValue({ ...IDLE_STATE, making: false, savedId: "new-recording-id" });
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+
+  await render(<DeepenGenerating />);
+  await act(async () => {});
+
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
+it("deepen-generating opens the saved recording once the screen is focused again", async () => {
+  mockUseIsFocused.mockReturnValue(false);
+  mockUseDeepen.mockReturnValue({ ...IDLE_STATE, making: false, savedId: "new-recording-id" });
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+
+  const { rerender } = await render(<DeepenGenerating />);
+  await act(async () => {});
+  expect(mockReplace).not.toHaveBeenCalled();
+
+  mockUseIsFocused.mockReturnValue(true); // back to the Library tab
+  await rerender(<DeepenGenerating />);
+  await act(async () => {});
+
+  expect(mockReplace).toHaveBeenCalledWith("/library/new-recording-id");
+});
+
+// ─── 3c. Cold entry with no Deepen under way goes back to the Library ─────────
+// Fails without the fix: the idle store rendered the animated wait screen for ever.
+
+it("deepen-generating redirects to the Library when opened with no Deepen session", async () => {
+  mockUseDeepen.mockReturnValue(IDLE_STATE);
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+
+  const { getByTestId, queryByTestId } = await render(<DeepenGenerating />);
+  await act(async () => {});
+
+  expect(getByTestId("redirect").props.children).toBe("/library");
+  expect(queryByTestId("logo-mark")).toBeNull();
+});
+
+it("deepen-generating does not redirect when Edit script resets the session on its way out", async () => {
+  mockUseDeepen.mockReturnValue({
+    making: false, wish: "I want peace",
+    failedNote: "Error.", supportCode: null, creditReturned: false, savedId: null,
+  });
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+
+  const { getByText, queryByTestId, rerender } = await render(<DeepenGenerating />);
+  await act(async () => {});
+  await fireEvent.press(getByText("Edit script"));
+
+  mockUseDeepen.mockReturnValue(IDLE_STATE); // cancelDeepen reset the store; router.back() is popping us
+  await rerender(<DeepenGenerating />);
+  await act(async () => {});
+
+  expect(queryByTestId("redirect")).toBeNull();
+  expect(mockReplace).not.toHaveBeenCalled();
 });
 
 // ─── 4a. Failure shows reason + Retry ─────────────────────────────────────────

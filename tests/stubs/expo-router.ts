@@ -9,6 +9,7 @@ export const useSegments = (): string[] => [];
 export const usePathname = (): string => "/";
 export const useNavigation = () => null;
 export const useFocusEffect = (_fn: unknown): void => {};
+export const useIsFocused = (): boolean => true;
 export const Link = () => null;
 export const Redirect = () => null;
 export const Stack = { Screen: () => null };
