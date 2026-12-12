@@ -19,3 +19,8 @@ it("shows and copies a support reference", async () => {
   fireEvent.press(screen.getByRole("button", { name: "Copy" }));
   expect(onCopy).toHaveBeenCalledTimes(1);
 });
+
+it("shows the recovery hint", async () => {
+  const screen = await render(<RerecordFailureFeedback message="No recording" hint="Try shorter text" failCode={null} supportCode={null} attemptId={null} onEditScript={() => {}} onCopy={() => {}} />);
+  expect(screen.getByText("Try shorter text")).toBeTruthy();
+});
