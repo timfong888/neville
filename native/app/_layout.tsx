@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { Observe, ObserveRoot } from "expo-observe";
 import "../src/player/musicStore"; // The music player follows the stored choice from launch (#184).
 import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
@@ -15,6 +16,8 @@ import { replayPendingSaves } from "../src/create/saveRecovery";
 import { useSettings } from "../src/seams/settings";
 import { AppearanceProvider, useTheme } from "../src/appearanceContext";
 import { startWatchSync } from "../src/watchSync";
+
+Observe.configure({ integrations: { "expo-router": true } });
 
 SplashScreen.preventAutoHideAsync();
 
@@ -91,7 +94,7 @@ function ThemedStack() {
   );
 }
 
-export default function Layout() {
+function Layout() {
   const fontsLoaded = useBrandFonts();
   const { settings, ready: settingsReady } = useSettings();
 
@@ -116,3 +119,5 @@ export default function Layout() {
     </AppearanceProvider>
   );
 }
+
+export default ObserveRoot.wrap(Layout);
