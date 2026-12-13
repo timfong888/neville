@@ -390,3 +390,76 @@ describe("writeAdultScript — Silk success invokes adultTitleModel title genera
     }
   });
 });
+
+// ── 10. Silk output_gate rejection preserves billed cost ─────────────────────
+// When Silk returns a billed response but classifyScript refuses it, the
+// resulting ok:false must carry costUsd so the manifest can record the spend.
+
+describe("writeAdultScript — Silk output_gate rejection carries costUsd", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doMock("@/lib/server/silk", () => ({
+      silkEnabled: () => true,
+      silkApiKey: () => "sk-test-key",
+      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0003 }),
+      SILK_MODEL: SILK_MODEL_ID,
+      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+    }));
+    vi.doMock("@/config/limits.json", () => ({ default: { ...BASE_LIMITS_OVERRIDABLE } }));
+    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "refuse", category: "adult_extreme" }) }));
+    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: async () => ({ title: undefined, costUsd: null }) }));
+    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+    vi.doMock("server-only", () => ({}));
+  });
+
+  afterEach(() => { vi.resetModules(); });
+
+  it("returns ok:false reason:output_gate with costUsd set to sr.costUsd when no prior OR spend", async () => {
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "gate-cost" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.reason).toBe("output_gate");
+      expect(r.costUsd).toBeCloseTo(0.0003, 6);
+    }
+  });
+});
+
+// ── 11. Silk unusable_reply preserves billed cost via template() ─────────────
+// When Silk returns a billed response whose text cannot be parsed into lines,
+// the cost must flow through template() so it appears in the no_model return.
+
+describe("writeAdultScript — Silk unusable_reply preserves costUsd in no_model", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doMock("@/lib/server/silk", () => ({
+      silkEnabled: () => true,
+      silkApiKey: () => "sk-test-key",
+      // text without a Refrain → splitRefrain returns null → lines === null → unusable_reply
+      callSilk: vi.fn().mockResolvedValue({ ok: true, text: "too short", costUsd: 0.0002 }),
+      SILK_MODEL: SILK_MODEL_ID,
+      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+    }));
+    vi.doMock("@/config/limits.json", () => ({ default: { ...BASE_LIMITS_OVERRIDABLE } }));
+    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
+    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: async () => ({ title: undefined, costUsd: null }) }));
+    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+    vi.doMock("server-only", () => ({}));
+  });
+
+  afterEach(() => { vi.resetModules(); });
+
+  it("returns ok:false reason:no_model with costUsd set to sr.costUsd for unparseable Silk reply", async () => {
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "unusable-cost" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.reason).toBe("no_model");
+      expect(r.costUsd).toBeCloseTo(0.0002, 6);
+    }
+  });
+});

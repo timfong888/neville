@@ -316,7 +316,7 @@ const ADULT_SYSTEM = SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "output_gate" | "no_model"; category?: string };
+  | { ok: false; reason: "output_gate" | "no_model"; category?: string; costUsd?: number };
 
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
@@ -337,7 +337,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
   const template = (): AdultScriptResult => {
     console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: "no_model", ...(priced ? { costUsd: cost } : {}) };
   };
 
   try {
@@ -474,7 +474,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
               console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: SILK_MODEL, elapsedMs: Date.now() - silkStart, attempt_id: opts.attemptId ?? null }));
               console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "output_gate", ms: silkMs }));
               captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "output_gate", elapsedMs: silkMs });
-              return { ok: false, reason: "output_gate", category: verdict.category };
+              return { ok: false, reason: "output_gate", category: verdict.category, costUsd: cost + sr.costUsd };
             }
             console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "ok", ms: silkMs }));
             captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "ok", elapsedMs: silkMs });
@@ -495,6 +495,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
             const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: cost + sr.costUsd, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
             return { ok: true, script };
           }
+          cost += sr.costUsd; priced = true;
           failure = { reason: "unusable_reply" };
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "unusable_reply", ms: silkMs }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "unusable_reply", elapsedMs: silkMs });
