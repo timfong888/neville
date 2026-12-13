@@ -120,6 +120,19 @@ extension WatchSessionManager: WCSessionDelegate {
                  activationDidCompleteWith activationState: WCSessionActivationState,
                  error: Error?) {}
 
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let name = userInfo["removeFile"] as? String else { return }
+        let dest = storageURL.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: dest)
+        DispatchQueue.main.async {
+            var t = self.titles
+            t.removeValue(forKey: name)
+            self.titles = t
+            self.reloadFiles()
+            if self.currentlyPlaying?.lastPathComponent == name { self.stop() }
+        }
+    }
+
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         // The system deletes file.fileURL when this returns, so the move happens synchronously.
         let name = file.fileURL.lastPathComponent

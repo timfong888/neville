@@ -24,6 +24,7 @@ type Native = {
   isAvailable(): boolean;
   state(): WatchState;
   sendFile(fileUri: string, metadata: Record<string, string> | null): boolean;
+  sendUserInfo(info: Record<string, string>): boolean;
 };
 
 const UNSUPPORTED: WatchState = { supported: false, activated: false, paired: false, installed: false, reachable: false, pending: 0, pendingFiles: [], finished: [] };
@@ -59,4 +60,15 @@ export function onWatchStateChange(listener: (state: WatchState) => void): () =>
  */
 export function sendFileToWatch(fileUri: string, metadata?: Record<string, string>): boolean {
   return native?.sendFile(fileUri, metadata ?? null) ?? false;
+}
+
+/**
+ * Queues a dictionary for delivery to the watch app via `transferUserInfo`.
+ * Use for control messages (e.g. `{ removeFile: "name.m4a" }`). Delivers even when the
+ * watch is not reachable; a no-op where the module is absent.
+ * @returns `true` when the message was successfully enqueued by WCSession; `false` when the
+ *   session guard fired (not supported or not yet activated) and the call was silently dropped.
+ */
+export function sendUserInfoToWatch(info: Record<string, string>): boolean {
+  return native?.sendUserInfo(info) ?? false;
 }

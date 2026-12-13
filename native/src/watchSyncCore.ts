@@ -1,5 +1,5 @@
-// The rules of the watch spike, with no native imports so the unit tests run them:
-// which recording goes to the watch, when a send is skipped, and what the Settings row says.
+// The rules of the watch sync, with no native imports so the unit tests run them:
+// which recordings go to the watch, when a send is skipped, and what the Settings row says.
 import type { Library, Manifestation } from "@/lib/library/model";
 import type { TransferResult, WatchState } from "watch-connectivity";
 
@@ -16,14 +16,42 @@ export type SyncOutcome =
   | { kind: "sending"; title: string }
   | { kind: "failed"; title: string; error?: string };
 
-/** The spike syncs one recording: the newest that has audio. */
+/** All recordings with audio, sorted newest first (by updatedAt). */
+export function allForWatch(lib: Library): Manifestation[] {
+  return lib.manifestations.filter((m) => m.hasAudio).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The spike syncs one recording: the newest that has audio. @deprecated use allForWatch */
 export function pickForWatch(lib: Library): Manifestation | null {
-  let best: Manifestation | null = null;
-  for (const m of lib.manifestations) {
-    if (!m.hasAudio) continue;
-    if (!best || m.updatedAt > best.updatedAt) best = m;
-  }
-  return best;
+  return allForWatch(lib)[0] ?? null;
+}
+
+/** Aggregate state reported to Settings after each sync cycle. */
+export type SyncSummary = {
+  synced: number;
+  total: number;
+  lastSynced: number | null;
+  failureReason: string | null;
+};
+
+function formatAge(ts: number): string {
+  const diff = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins === 1) return "1 min ago";
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs === 1) return "1 hr ago";
+  if (hrs < 24) return `${hrs} hr ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+/** The count line shown in Settings: "N of M on watch · Last synced X · failure reason". */
+export function describeSummary(s: SyncSummary): string {
+  const count = `${s.synced} of ${s.total} on watch`;
+  const time = s.lastSynced !== null ? ` · Last synced ${formatAge(s.lastSynced)}` : "";
+  const reason = s.failureReason ? ` · ${s.failureReason}` : "";
+  return `${count}${time}${reason}`;
 }
 
 /** The last path segment of a file URI, decoded, so `My%20Recording.m4a` reads `My Recording.m4a`. */
