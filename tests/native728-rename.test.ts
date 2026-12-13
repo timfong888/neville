@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_TITLE, applyRename } from "@/lib/library/model";
 import { makeNowPlaying } from "@/native/src/player/nowPlaying";
+import { makePlayAll } from "@/native/src/player/playAll";
 import type { PlayState } from "@/native/src/seams/types";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -373,5 +374,48 @@ describe("#728-P1-lock: setTitle and setTitleForId push the new title to platfor
 
   it("nowPlaying.ts calls session.updateTitle inside setTitleForId when item is audible", () => {
     expect(npSrc).toMatch(/setTitleForId[\s\S]{0,400}session\?\.updateTitle\?\.\(title\)/);
+  });
+});
+
+// ── P1-cache: playlist cache must reflect renamed title on stop/restart ───────
+
+const playAllSrc = readFileSync(join(root, "native/src/player/playAll.ts"), "utf8");
+
+describe("#728-P1-cache: playlist cache is updated on rename for stop/restart and non-audible queued items", () => {
+  it("playAll.setItemTitle patches the cached Prepared so stop/restart returns the new title", async () => {
+    const pa = makePlayAll({
+      save: async (_name: string, _buf: Uint8Array, _mime: string) => "gap.wav",
+      load: async () => [
+        { id: "id-a", src: "a.wav", title: "Recording A" },
+        { id: "id-b", src: "b.wav", title: "Recording B" },
+      ],
+      bell: async () => false,
+    });
+
+    // Trigger the initial cache build
+    const p1 = await pa.prepare();
+    expect(p1).not.toBeNull();
+    expect(p1!.at(0).itemId).toBe("id-a");
+    expect(p1!.at(0).title).toBe("Recording A");
+
+    // Rename item A
+    pa.setItemTitle("id-a", "Renamed A");
+
+    // Reuse cached Prepared (stop/restart scenario — no reset() was called)
+    const p2 = await pa.prepare();
+    expect(p2).not.toBeNull();
+    expect(p2!.at(0).title).toBe("Renamed A");
+    expect(p2!.at(0).itemId).toBe("id-a");
+    // Item B is unaffected
+    expect(p2!.at(2).title).toBe("Recording B");
+    expect(p2!.at(2).itemId).toBe("id-b");
+  });
+
+  it("playAll.ts exports setItemTitle on the makePlayAll return value", () => {
+    expect(playAllSrc).toContain("setItemTitle");
+  });
+
+  it("saveRename calls playAll.setItemTitle unconditionally (not just when playlistActive)", () => {
+    expect(detailSrc).toContain("playAll.setItemTitle(");
   });
 });

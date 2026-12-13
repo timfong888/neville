@@ -103,6 +103,21 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         },
       };
     },
+    /** Patches the cached Prepared so the renamed item shows the new title on the next start.
+     *  Called from saveRename() for every rename, covering cached-playback (stop/restart) and
+     *  non-audible queued items that never reach setTitleForId. (#728-P1-cache) */
+    setItemTitle(itemId: string, title: string) {
+      if (!ready) return;
+      ready = ready.then((p) => {
+        if (!p) return p;
+        const prevAt = p.at;
+        p.at = (i) => {
+          const entry = prevAt(i);
+          return entry.itemId === itemId ? { ...entry, title } : entry;
+        };
+        return p;
+      });
+    },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {
       gen++;
