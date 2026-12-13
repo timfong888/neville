@@ -93,6 +93,43 @@ it("GeneratingScreen failure: uses CopyCode and does not call Share.share", asyn
   expect(shareSpy).not.toHaveBeenCalled();
 });
 
+// 1b. GeneratingScreen passes the shared clipboardText format in `text` prop.
+it("GeneratingScreen failure: CopyCode text prop uses clipboardText format with attemptId", async () => {
+  await render(
+    <GeneratingScreen
+      wish="I am wealthy and free"
+      making={false}
+      failedNote="Something went wrong"
+      supportCode={SUPPORT_CODE}
+      attemptId={ATTEMPT_ID}
+      onRetry={jest.fn()}
+      onEditScript={jest.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(mockCopyCode).toHaveBeenCalled();
+  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
+  expect(lastCall.text).toContain(ATTEMPT_ID);
+});
+
+// 1c. When only supportCode is present, GeneratingScreen copies it via clipboardText.
+it("GeneratingScreen failure: CopyCode text prop uses clipboardText format with supportCode only", async () => {
+  await render(
+    <GeneratingScreen
+      wish="I am wealthy and free"
+      making={false}
+      failedNote="Something went wrong"
+      supportCode={SUPPORT_CODE}
+      onRetry={jest.fn()}
+      onEditScript={jest.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(mockCopyCode).toHaveBeenCalled();
+  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
+  expect(lastCall.text).toContain(SUPPORT_CODE);
+});
+
 // 2. Re-record failure — RerecordFailureFeedback currently uses Button+onCopy (FAILS on main).
 it("RerecordFailureFeedback with reference: uses CopyCode and does not call Share.share", async () => {
   await render(

@@ -7,6 +7,7 @@ import { useTheme, type ThemeColors } from "../appearanceContext";
 import { WaitingPhrases } from "./WaitingPhrases";
 import { MagicDust } from "./MagicDust";
 import { CopyCode } from "../ui/CopyCode";
+import { clipboardText } from "@/lib/attemptId";
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -230,7 +231,7 @@ export function GeneratingScreen({
               <CopyCode
                 prefix="Code"
                 code={shortCode ?? attemptId!.slice(0, 8)}
-                text={attemptId ?? supportCode ?? ''}
+                text={clipboardText(attemptId, supportCode)}
               />
             ) : null}
           </View>

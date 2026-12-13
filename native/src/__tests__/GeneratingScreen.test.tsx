@@ -5,6 +5,24 @@ import { render, screen, act, fireEvent } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
 
+jest.mock("@/lib/attemptId", () => ({
+  newAttemptId: () => "attempt-1",
+  codeRef: (id: string) => (id ?? "").replace(/-/g, "").slice(0, 8).toLowerCase(),
+  shortRef: (id: string) => {
+    const h = (id ?? "").replace(/-/g, "").slice(0, 8).toUpperCase();
+    return `${h.slice(0, 4)}-${h.slice(4, 8)}`;
+  },
+  copyLine: (id: string, build = "") => {
+    const t = "2026-12-13T00:00:00.000Z";
+    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
+  },
+  clipboardText: (attemptId?: string | null, supportCode?: string | null, build = "") => {
+    const id = attemptId ?? supportCode ?? "";
+    const t = "2026-12-13T00:00:00.000Z";
+    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
+  },
+}));
+
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -208,8 +226,8 @@ it("passes full attemptId as text to CopyCode when both supportCode and attemptI
   await act(async () => {});
   expect(mockCopyCode).toHaveBeenCalled();
   const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
-  // code is the short display value; text is the full attempt ID for copying
-  expect(lastCall.text).toBe("attempt-full-id-123456789");
+  // code is the short display value; text is the clipboardText format containing the full attempt ID
+  expect(lastCall.text).toContain("attempt-full-id-123456789");
   expect(lastCall.code).toBe("sc123456".slice(0, 8));
 });
 
@@ -228,5 +246,5 @@ it("renders CopyCode using attemptId when supportCode is absent", async () => {
   await act(async () => {});
   expect(screen.getByTestId("copy-code")).toBeTruthy();
   const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
-  expect(lastCall.text).toBe("attempt-only-id-999");
+  expect(lastCall.text).toContain("attempt-only-id-999");
 });

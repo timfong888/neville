@@ -315,7 +315,7 @@ it("tapping the support code on the fail screen copies it to clipboard and shows
   await fireEvent.press(copyBtn);
   await act(async () => {});
 
-  expect(Clipboard.setStringAsync).toHaveBeenCalledWith("abc12345xxxx");
+  expect(Clipboard.setStringAsync).toHaveBeenCalledWith(expect.stringContaining("abc12345xxxx"));
   expect(getByText("✓ Copied")).toBeTruthy();
 });
 
