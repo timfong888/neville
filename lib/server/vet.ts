@@ -140,6 +140,7 @@ export async function vetScript(
       break;
     }
     if (outcome.tag === "empty") {
+      console.warn("[vet_model_failed]", JSON.stringify({ model, status: 200, reason: "empty_body" }));
       modelCalls.push({ model, status: 200, costUsd: outcome.costUsd });
       firstResult = { ok: false, reason: "empty", model, costUsd: outcome.costUsd, modelCalls };
       break;
@@ -179,6 +180,7 @@ export async function vetScript(
         }
         modelCalls.push({ model: secondModel, status: 200, costUsd: outcome2.costUsd });
         if (outcome2.tag === "empty") {
+          console.warn("[vet_model_failed]", JSON.stringify({ model: secondModel, status: 200, reason: "empty_body" }));
           // No independent approval — preserve the rejection.
           return firstResult;
         }

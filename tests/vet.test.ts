@@ -15,6 +15,8 @@ let limited = new Set<string>();
 let modelReplies = new Map<string, string>();
 /** Per-model HTTP status overrides (e.g. 503); takes precedence over `limited`. */
 let modelStatus = new Map<string, number>();
+/** Per-model raw response body overrides (200 OK with given JSON); takes precedence over all other overrides. */
+let modelBodyOverrides = new Map<string, unknown>();
 /** Models the /models catalog endpoint returns; default is the 2-model production set. */
 let mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
 
@@ -30,6 +32,11 @@ beforeAll(async () => {
       const parsed = JSON.parse(raw);
       asked.push(parsed.model);
       bodies.push(parsed);
+      const bodyOverride = modelBodyOverrides.get(parsed.model);
+      if (bodyOverride !== undefined) {
+        res.statusCode = 200;
+        return res.end(JSON.stringify(bodyOverride));
+      }
       const overrideStatus = modelStatus.get(parsed.model);
       if (overrideStatus !== undefined) {
         res.statusCode = overrideStatus;
@@ -259,6 +266,24 @@ describe("vetScript", () => {
     expect(JSON.stringify(data)).not.toContain("It is done");
     warnSpy.mockRestore();
     modelStatus = new Map();
+  });
+
+  it("logs model, HTTP status 200 and reason empty_body when response has no content — fails on main", async () => {
+    // Model returns 200 OK but with no choices (malformed/empty body)
+    modelBodyOverrides = new Map([["google/gemini-2.5-flash-lite", {}]]);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await vet();
+    const vetFailed = warnSpy.mock.calls.filter(
+      (c) => typeof c[0] === "string" && (c[0] as string).includes("[vet_model_failed]"),
+    );
+    expect(vetFailed.length).toBeGreaterThan(0);
+    const data = JSON.parse(vetFailed[0][1] as string) as Record<string, unknown>;
+    expect(data).toHaveProperty("model", "google/gemini-2.5-flash-lite");
+    expect(data).toHaveProperty("status", 200);
+    expect(data).toHaveProperty("reason", "empty_body");
+    expect(JSON.stringify(data)).not.toContain("You are calm");
+    warnSpy.mockRestore();
+    modelBodyOverrides = new Map();
   });
 
   it("returns one modelCalls entry per model attempt — fails on main", async () => {
