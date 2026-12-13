@@ -46,9 +46,10 @@ describe("#536: library stack screen titles are unique and descriptive", () => {
 describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
   it("the line style declares minHeight ≥ 72 (3 lines × 24px line-height)", () => {
     // Parse the minHeight value from the source.
-    // Looks for: line: { ..., minHeight: <N>, ... }
-    const match = /line:\s*\{[^}]*minHeight:\s*(\d+)/.exec(currentLinePanel);
-    expect(match, "line style must declare minHeight").not.toBeNull();
+    // Looks for: lineBox: { ..., minHeight: <N>, ... }
+    // (minHeight lives on the lineBox wrapper since #703 centered the text)
+    const match = /lineBox:\s*\{[^}]*minHeight:\s*(\d+)/.exec(currentLinePanel);
+    expect(match, "lineBox style must declare minHeight").not.toBeNull();
     const minHeight = parseInt(match![1], 10);
     expect(minHeight).toBeGreaterThanOrEqual(72);
   });
