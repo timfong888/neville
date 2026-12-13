@@ -124,7 +124,7 @@ describe("POST /api/rerecord", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
     expect(paths()).toContain("/chat/completions");
     const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
-    // The default voice (orpheus-tara) is non-atomic: one request, lines joined with a blank line.
+    // The default voice (orpheus-leah) is non-atomic: one request, lines joined with a blank line.
     expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(1);
     expect((speech?.body as { input: string }).input).toBe("Take a slow breath.\n\nYou are calm and steady.");
   });
@@ -193,7 +193,7 @@ describe("POST /api/rerecord", () => {
     const rows = await L.ledger().recent(10);
     expect(rows.map((r) => r.kind)).toEqual(["speech", "vet"]);
     expect(rows[1]).toMatchObject({ route: "rerecord", model: "google/gemini-2.5-flash-lite", estUsd: 0.00002 });
-    // The default voice (orpheus-tara) is non-atomic: chars = lines joined with blank-line separator.
+    // The default voice (orpheus-leah) is non-atomic: chars = lines joined with blank-line separator.
     expect(rows[0].chars).toBe("Take a slow breath.\n\nYou are calm and steady.".length);
   });
 
@@ -309,11 +309,11 @@ describe("POST /api/rerecord", () => {
   }, 15_000);
 
   it("falls back to the default voice when the requested voice fails", async () => {
-    // gemini-charon has voice "Charon"; orpheus-tara is now the default voice.
+    // gemini-charon has voice "Charon"; orpheus-leah is now the default voice.
     speechFailsForVoice = "Charon";
     const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
   }, 15_000);
 
   it("returns voice_failed when both the requested voice and the default fail", async () => {
@@ -325,7 +325,7 @@ describe("POST /api/rerecord", () => {
   }, 15_000);
 
   it("does not attempt fallback when the default voice itself fails", async () => {
-    // Default voice is orpheus-tara; failing it should not loop.
+    // Default voice is orpheus-leah; failing it should not loop.
     speechFails = true;
     const res = await POST(req(script)); // voiceId: null → resolves to default
     expect(res.status).toBe(502);

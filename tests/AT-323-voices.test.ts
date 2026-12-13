@@ -22,11 +22,12 @@ describe("AT-4: Orpheus 502 — orpheus-zoe not selectable without a note (AT-6:
     expect(resolved.generate).toBe(true);
   });
 
-  it("AT-4c: other Orpheus voices (tara, leah) are unaffected and still generate:true", () => {
-    for (const id of ["orpheus-tara", "orpheus-leah"]) {
-      const v = ENABLED_VOICES.find((vv) => vv.id === id);
-      expect(v, `${id} should still be enabled`).toBeDefined();
-      expect(v!.generate).toBe(true);
-    }
+  it("AT-4c: orpheus-leah is unaffected and still generate:true; orpheus-tara is not in the picker (adult-explicit route)", () => {
+    const leah = ENABLED_VOICES.find((vv) => vv.id === "orpheus-leah");
+    expect(leah, "orpheus-leah should still be enabled").toBeDefined();
+    expect(leah!.generate).toBe(true);
+    // tara is the adultExplicitTtsProvider and must not appear in the client picker.
+    const tara = ENABLED_VOICES.find((vv) => vv.id === "orpheus-tara");
+    expect(tara, "orpheus-tara must not be in ENABLED_VOICES").toBeUndefined();
   });
 });
