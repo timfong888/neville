@@ -21,3 +21,12 @@ export function copyLine(id: string, build = ""): string {
   const t = new Date().toISOString();
   return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
 }
+
+/** Clipboard text using the best available ID: attemptId takes precedence over supportCode. */
+export function clipboardText(
+  attemptId: string | null | undefined,
+  supportCode: string | null | undefined,
+  build = "",
+): string {
+  return copyLine(attemptId ?? supportCode ?? "", build);
+}
