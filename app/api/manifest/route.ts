@@ -14,7 +14,7 @@ import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
-import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
+import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -316,7 +316,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         return withAttemptHeaders(await timeoutAnswer(state), attemptId);
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
-      const cFormat = ENABLED_VOICES.find((v) => v.id === c.id)?.format;
+      const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
       const audioStart = Date.now();
       let s: Awaited<ReturnType<typeof synthesize>>;
       try {
@@ -446,7 +446,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     const paywallCap = voiceBudget(state, voiceAttemptBudget(voiceDeadline, voiceChain.length - vi));
     if (paywallCap === null) break;
     const { speed: vcSpeed, pauseMs: vcPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
-    const vcFormat = ENABLED_VOICES.find((v) => v.id === vc.id)?.format;
+    const vcFormat = ALL_VOICES.find((v) => v.id === vc.id)?.format;
     const audioStart = Date.now();
     let s: Awaited<ReturnType<typeof synthesize>>;
     try {
