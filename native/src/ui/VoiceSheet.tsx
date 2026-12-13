@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
@@ -20,6 +21,12 @@ type Props = {
 /** Bottom sheet wrapper around VoiceSection — voice list, speed and cadence in one scrollable sheet. */
 export function VoiceSheet({ visible, onClose, ...voiceProps }: Props) {
   const { colors } = useTheme();
+  // Increment key each time the sheet opens so VoiceSection remounts with fresh
+  // state: initiallyOpen=true, filters reset, and any sample playback stopped.
+  const [sessionKey, setSessionKey] = useState(0);
+  useEffect(() => {
+    if (visible) setSessionKey((k) => k + 1);
+  }, [visible]);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.container}>
@@ -27,7 +34,7 @@ export function VoiceSheet({ visible, onClose, ...voiceProps }: Props) {
         <View style={[s.sheet, { backgroundColor: colors.nightRaised }]}>
           <View style={[s.grabber, { backgroundColor: colors.border }]} accessibilityElementsHidden />
           <ScrollView style={s.scroll} contentContainerStyle={s.scrollBody} bounces={false} keyboardShouldPersistTaps="handled">
-            <VoiceSection {...voiceProps} initiallyOpen />
+            <VoiceSection key={sessionKey} {...voiceProps} initiallyOpen />
           </ScrollView>
           <Pressable
             style={[s.done, { borderTopColor: colors.line }]}
