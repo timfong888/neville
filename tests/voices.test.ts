@@ -40,7 +40,7 @@ describe("atomic flag (#76)", () => {
   it("flags only Gemini voices as atomic", () => {
     for (const v of ENABLED_VOICES) if (v.atomic) expect(v.model).toMatch(/^google\/gemini/);
   });
-  it("default is orpheus-tara", () => {
-    expect(DEFAULT_VOICE_ID).toBe("orpheus-tara");
+  it("default is orpheus-leah", () => {
+    expect(DEFAULT_VOICE_ID).toBe("orpheus-leah");
   });
 });
