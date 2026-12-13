@@ -5,6 +5,7 @@
 import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
+import { silkEnabled, silkApiKey, callSilk, SILK_MODEL } from "@/lib/server/silk";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
@@ -328,7 +329,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
   const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
   const deadline = started + timeoutMs;
   const models = await adultScriptModels(deadline - Date.now());
-  if (!models.length) return { ok: false, reason: "no_model" };
+  if (!models.length && !(silkEnabled() && silkApiKey())) return { ok: false, reason: "no_model" };
   let failure: Failure = { reason: "no_model" };
   let model: string | undefined;
   let cost = 0;
@@ -439,6 +440,54 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
       variant++;
     }
+
+    // Silk fallback: tried after all OpenRouter adult models, only when
+    // silkEnabled is true and SILK_API_KEY is set. Ships dark (flag off).
+    // Never used for standard, kids, vet or title paths.
+    if (silkEnabled() && silkApiKey()) {
+      const silkLeft = deadline - Date.now();
+      if (silkLeft >= Math.min(1_000, timeoutMs / 10)) {
+        const silkStart = Date.now();
+        const sr = await callSilk({
+          messages: [
+            { role: "system", content: ADULT_SYSTEM },
+            { role: "user", content: wishMessage(opts.want, opts.name, variant) },
+          ],
+          maxTokens: limits.scriptMaxTokens,
+          timeoutMs: silkLeft,
+        });
+        const silkMs = Date.now() - silkStart;
+        if (!sr.ok) {
+          failure = sr.reason === "http_status" ? { reason: "http_status", status: sr.status } : { reason: "exception" };
+          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: sr.reason, ...(sr.reason === "http_status" ? { status: sr.status } : {}), ms: silkMs }));
+          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: sr.reason, elapsedMs: silkMs });
+        } else {
+          const parts = splitRefrain(sr.text, opts.want);
+          const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+          const rawLines = titleParts
+            ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
+            : null;
+          const lines = rawLines ? splitPhraseLines(rawLines) : null;
+          if (lines) {
+            const verdict = classifyScript(lines);
+            if (verdict.verdict === "refuse") {
+              console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: SILK_MODEL, elapsedMs: Date.now() - silkStart, attempt_id: opts.attemptId ?? null }));
+              console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "output_gate", ms: silkMs }));
+              captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "output_gate", elapsedMs: silkMs });
+              return { ok: false, reason: "output_gate", category: verdict.category };
+            }
+            console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "ok", ms: silkMs }));
+            captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "ok", elapsedMs: silkMs });
+            const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: sr.costUsd, refrain: DEFAULT_REFRAIN };
+            return { ok: true, script };
+          }
+          failure = { reason: "unusable_reply" };
+          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "unusable_reply", ms: silkMs }));
+          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "unusable_reply", elapsedMs: silkMs });
+        }
+      }
+    }
+
     return template();
   } catch (e) {
     failure = classify(e);
