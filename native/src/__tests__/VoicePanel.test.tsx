@@ -161,41 +161,30 @@ describe("applyVoiceFilters: filter logic", () => {
 // ── Filter chip render tests ──────────────────────────────────────────────────
 
 describe("VoicePanel filter chips render and filter", () => {
-  it("shows gender and pitch filter chips when the panel is open", async () => {
-    mockVoices = [makeVoiceMeta(1, { gender: "female", pitch: "Low" })];
-    const screen = await renderOpen();
-    // Gender chips
-    expect(screen.queryByLabelText("All")).not.toBeNull();
-    expect(screen.queryByLabelText("Female")).not.toBeNull();
-    expect(screen.queryByLabelText("Male")).not.toBeNull();
-    // Pitch chips
-    expect(screen.queryByLabelText("Any")).not.toBeNull();
-    expect(screen.queryByLabelText("Low")).not.toBeNull();
-  });
-
-  it("Female chip hides male voices from the list", async () => {
+  it("shows chips, filters voices by gender, and shows empty state", async () => {
     mockVoices = [
-      makeVoiceMeta(1, { gender: "female", desc: "Soft female voice" }),
-      makeVoiceMeta(2, { gender: "male", desc: "Deep male voice" }),
+      makeVoiceMeta(1, { gender: "female", pitch: "Low", desc: "Soft female voice" }),
+      makeVoiceMeta(2, { gender: "male", pitch: "High", desc: "Deep male voice" }),
     ];
     const screen = await renderOpen();
-    // Both visible under All filter.
+
+    // Gender and pitch chips are present.
+    for (const chip of ["All", "Female", "Male", "Any", "Low"]) {
+      expect(screen.queryByLabelText(chip)).not.toBeNull();
+    }
+
+    // All/Any: both voices visible.
     expect(screen.queryByText("Soft female voice")).not.toBeNull();
     expect(screen.queryByText("Deep male voice")).not.toBeNull();
-    // Press Female chip — male voice must disappear.
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText("Female"));
-    });
+
+    // Female chip: male voice disappears.
+    await act(async () => { fireEvent.press(screen.getByLabelText("Female")); });
     expect(screen.queryByText("Soft female voice")).not.toBeNull();
     expect(screen.queryByText("Deep male voice")).toBeNull();
-  });
 
-  it("shows empty state when no voices match the active filters", async () => {
-    mockVoices = [makeVoiceMeta(1, { gender: "female", pitch: "Low" })];
-    const screen = await renderOpen();
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText("Male"));
-    });
+    // Male + Low: no match (voice-2 is male+High) → empty state.
+    await act(async () => { fireEvent.press(screen.getByLabelText("Male")); });
+    await act(async () => { fireEvent.press(screen.getByLabelText("Low")); });
     expect(screen.queryByText("No voices match — try All.")).not.toBeNull();
   });
 });
