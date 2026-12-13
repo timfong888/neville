@@ -9,8 +9,12 @@
 //
 // The spend-ledger group confirms that a failed orpheus TTS call is recorded as
 // ok: false / estUsd: null and that the credit is refunded (fall-closed, no charge).
+//
+// The "client voice list" group verifies orpheus-tara is not exposed in the client picker;
+// that test also FAILS on main (orpheus-tara is in ENABLED_VOICES on main).
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ENABLED_VOICES } from "@/lib/voices";
 
 vi.mock("server-only", () => ({}));
 
@@ -241,6 +245,18 @@ describe("spend ledger: orpheus-tara explicit route", () => {
       expect(speechRow).toBeDefined();
       expect(speechRow?.model).toBe(ORPHEUS_MODEL);
       expect(speechRow?.ok).not.toBe(false);
+    },
+  );
+});
+
+describe("client voice list: orpheus-tara must not be in the picker", () => {
+  it(
+    "orpheus-tara is not in ENABLED_VOICES (client-facing voice list) — FAILS on main",
+    () => {
+      // On main: orpheus-tara has enabled:true and generate:true → it appears in ENABLED_VOICES → fails.
+      // On this branch: orpheus-tara is disabled (enabled:false, generate:false) → absent → passes.
+      // This guards that activating adultExplicitTtsProvider does not expose the provider in the picker.
+      expect(ENABLED_VOICES.some((v) => v.id === "orpheus-tara")).toBe(false);
     },
   );
 });
