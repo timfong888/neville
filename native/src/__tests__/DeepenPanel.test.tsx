@@ -58,6 +58,45 @@ jest.mock("../ui/VoiceSection", () => ({
   VoiceSection: () => null,
 }));
 
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
+}));
+
+jest.mock("../create/deepenSession", () => {
+  const { useSyncExternalStore } = require("react") as typeof import("react");
+  type MockState = { making: boolean; failedNote: string | null; supportCode: string | null; attemptId: string | null; creditReturned: boolean; savedId: string | null; wish: string; parentId: string | null };
+  const IDLE_STATE: MockState = { making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "", parentId: null };
+  let state: MockState = { ...IDLE_STATE };
+  const subs = new Set<() => void>();
+  const set = (p: Partial<MockState>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+  return {
+    useDeepen: () => useSyncExternalStore(
+      (f: () => void) => { subs.add(f); return () => void subs.delete(f); },
+      () => state,
+      () => state,
+    ),
+    __reset: () => set({ ...IDLE_STATE }),
+    startDeepen: jest.fn().mockImplementation((params: { parentId: string }) => {
+      set({ making: true, failedNote: null, parentId: params.parentId });
+      // Use require (not dynamic import) so jest.mock intercepts it correctly
+      const { api } = require("../api") as { api: { deepen: jest.Mock } };
+      void Promise.resolve()
+        .then(() => api.deepen({}))
+        .then(() => set({ making: false, savedId: "new-id" }),
+              (e: unknown) => set({ making: false, failedNote: e instanceof Error ? e.message : "Error" }));
+    }),
+    retryDeepen: jest.fn(),
+    cancelDeepen: jest.fn(),
+  };
+});
+
+beforeEach(() => {
+  const { __reset } = jest.requireMock("../create/deepenSession") as { __reset: () => void };
+  const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
+  __reset();
+  api.deepen.mockReset();
+});
+
 const m = {
   id: "m1",
   title: "Test",
@@ -92,6 +131,18 @@ describe("DeepenPanel", () => {
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Deepen" })); });
     // Second tap opens the form
     expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+  });
+
+  it("two quick taps on Create start only one Deepen", async () => {
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    startDeepen.mockClear();
+    const screen = await render(<DeepenPanel m={m} initiallyOpen />);
+    const btn = screen.getByRole("button", { name: "Create" });
+    await act(async () => {
+      fireEvent.press(btn);
+      fireEvent.press(btn); // second tap before re-render; ref guard rejects it synchronously
+    });
+    expect(startDeepen).toHaveBeenCalledTimes(1);
   });
 
   it("stays mounted with error and retry UI when API call fails before audio", async () => {
