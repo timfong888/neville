@@ -11,8 +11,9 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
+import { adultGate } from "@/lib/adult/gate";
+import { sexualIn } from "@/lib/prompt";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
@@ -25,7 +26,6 @@ import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeou
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
-import { sexualIn } from "@/lib/prompt";
 import { alertFailure } from "@/lib/server/alertFailure";
 
 export const dynamic = "force-dynamic";
@@ -144,10 +144,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   const tester = isUnlimited(session);
   const relaxed = isFilterRelaxed(session);
-  // Preliminary check: is this user on the adult-tier allowlist?
-  // The final `isAdult` flag is computed after the charge, once we have confirmed
-  // the source recording is itself adult (parent-tier check below).
   const userIsAdult = isAdultTierUser(session?.email ?? null);
+  // Adult-tier routing requires both an allowlisted account and an adult source recording.
+  // Look up the parent's script and require it to have adult content so standard/kids
+  // sources never reach adultScriptModels, even for allowlisted callers.
+  let isAdult = false;
+  if (userIsAdult) {
+    const parentLines = await getRecordingLines(getPool() as unknown as Db, parentId);
+    isAdult = parentLines !== null && sexualIn(parentLines) !== null;
+  }
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
@@ -196,26 +201,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(creditReturned), attemptId);
   }
 
-  // Hard-block gate: same as the manifest route, runs for every account, no off switch.
+  // Hard-block gate: runs for every request. Preserves the existing minor/family
+  // pre-checks and adds the full adult input gate so prohibited scenarios (real-person,
+  // violence, non-consent) are blocked before any model is called.
   const gate = adultGate(want, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();
     log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
-  }
-
-  // Source-recording tier check: use adult models only when the parent recording is itself adult
-  // (contains explicit content), not just because the account is allowlisted.
-  let isAdult = false;
-  if (userIsAdult) {
-    try {
-      const parentLines = await getRecordingLines(getPool() as unknown as Db, parentId);
-      isAdult = parentLines !== null && sexualIn(parentLines, "") !== null;
-    } catch {
-      // DB error: fail conservatively — standard models only.
-      isAdult = false;
-    }
   }
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });

@@ -66,6 +66,8 @@ const reserved: { kind: "owned" | "guest"; userId?: string; mime: string }[] = [
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 vi.mock("@/lib/server/libraryDb", () => ({
   uploadRefusal: async () => refusal,
+  isId: (s: unknown) => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s),
+  getRecordingLines: async () => null,
 }));
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
 vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));

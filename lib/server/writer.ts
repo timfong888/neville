@@ -77,7 +77,7 @@ export type Script = {
 };
 
 /** Why the last try did not give a script. */
-type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld"; status?: number; error?: string };
+type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
 
 /** A timeout or abort is a timeout; anything else is an exception, named by class only. */
 function classify(e: unknown): Failure {
@@ -555,12 +555,20 @@ export async function writeVisualizationScript(opts: {
       const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
-      // Adult paths may contain explicit content: skip the sexualIn guard, same as writeAdultScript.
       const rawLines = titleParts
-        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, { skipSexual: !!opts.isAdult })
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines && opts.isAdult) {
+        const verdict = classifyScript(lines);
+        if (verdict.verdict === "refuse") {
+          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          failure = { reason: "output_gate" };
+          if (m + 1 < models.length) { m++; variant++; continue; }
+          return fail();
+        }
+      }
       if (lines) {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
@@ -590,14 +598,6 @@ export async function writeVisualizationScript(opts: {
             continue;
           }
           return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
-        }
-        // Output gate for adult paths: mirror writeAdultScript; any prohibited category → refuse.
-        if (opts.isAdult) {
-          const verdict = classifyScript(lines);
-          if (verdict.verdict === "refuse") {
-            console.warn("[viz_adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-            return { ok: false, reason: "output_gate" };
-          }
         }
         return {
           ok: true,
