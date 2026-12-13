@@ -154,9 +154,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
     stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
     /** Updates the title shown in the lock screen and now-playing UI without stopping playback.
-     *  Also rewrites currentPrepared.at so subsequent onState callbacks don't revert the title (#728-F2). */
+     *  Also rewrites currentPrepared.at so subsequent onState callbacks don't revert the title (#728-F2).
+     *  Calls session.updateTitle() to push the new title to the platform audio session metadata (#728-P1). */
     setTitle(title: string) {
       set({ title });
+      session?.updateTitle?.(title);
       if (currentPrepared) {
         const prevAt = currentPrepared.at;
         currentPrepared.at = (i) => ({ ...prevAt(i), title });
@@ -164,9 +166,13 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     },
     /** Updates the title for a specific playlist item without affecting other queue items.
      *  For 'Play all' renames: state.title updates only when this item is audible;
-     *  currentPrepared.at is rewritten so only clips with a matching itemId return the new title (#728-P1). */
+     *  currentPrepared.at is rewritten so only clips with a matching itemId return the new title (#728-P1).
+     *  Calls session.updateTitle() when the item is currently audible to update lock-screen metadata (#728-P1). */
     setTitleForId(itemId: string, title: string) {
-      if (state.itemId === itemId || state.id === itemId) set({ title });
+      if (state.itemId === itemId || state.id === itemId) {
+        set({ title });
+        session?.updateTitle?.(title);
+      }
       if (currentPrepared) {
         const prevAt = currentPrepared.at;
         currentPrepared.at = (i) => {

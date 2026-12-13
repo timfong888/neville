@@ -266,3 +266,112 @@ describe("#728-P1: renaming the active 'Play All' item updates the now-playing t
     expect(detailSrc).toContain("nowPlaying.setTitleForId(");
   });
 });
+
+// ── P1-lock: setTitle/setTitleForId must push the new title to platform audio-session metadata ──
+
+describe("#728-P1-lock: setTitle and setTitleForId push the new title to platform media-session metadata", () => {
+  it("setTitle calls session.updateTitle with the new title so the lock screen reflects the rename", async () => {
+    let onStateCb: ((s: PlayState) => void) | null = null;
+    const updateTitleCalls: string[] = [];
+    const fakeAudio = {
+      configure: async () => {},
+      open: (
+        _srcs: string[],
+        o: { title: string; loop?: boolean; onState: (s: PlayState) => void },
+      ) => {
+        onStateCb = o.onState;
+        return {
+          play: () => {},
+          pause: () => {},
+          stop: () => {},
+          updateTitle: (t: string) => { updateTitleCalls.push(t); },
+        };
+      },
+      opened: () => 0,
+    };
+
+    const np = makeNowPlaying(fakeAudio);
+    void np.play({
+      id: "rec-1",
+      title: "Original Title",
+      route: "/library/rec-1",
+      empty: "",
+      prepare: async () => ({
+        clips: ["clip-1"],
+        loop: false,
+        at: (_i: number) => ({ title: "Original Title", position: 1, total: 1, itemId: "rec-1" }),
+      }),
+    });
+    await new Promise<void>((r) => setTimeout(r, 0));
+    onStateCb!({ playing: true, index: 0, ended: false });
+
+    expect(np.state().title).toBe("Original Title");
+    updateTitleCalls.length = 0;
+
+    np.setTitle("Renamed Title");
+
+    expect(np.state().title).toBe("Renamed Title");
+    expect(updateTitleCalls).toEqual(["Renamed Title"]);
+  });
+
+  it("setTitleForId calls session.updateTitle when the renamed item is currently audible", async () => {
+    let onStateCb: ((s: PlayState) => void) | null = null;
+    const updateTitleCalls: string[] = [];
+    const fakeAudio = {
+      configure: async () => {},
+      open: (
+        _srcs: string[],
+        o: { title: string; loop?: boolean; onState: (s: PlayState) => void },
+      ) => {
+        onStateCb = o.onState;
+        return {
+          play: () => {},
+          pause: () => {},
+          stop: () => {},
+          updateTitle: (t: string) => { updateTitleCalls.push(t); },
+        };
+      },
+      opened: () => 0,
+    };
+
+    const np = makeNowPlaying(fakeAudio);
+    void np.play({
+      id: "all",
+      title: "Neville",
+      route: "/library",
+      empty: "",
+      prepare: async () => ({
+        clips: ["clip-a", "clip-b"],
+        loop: false,
+        at: (i: number) => ({
+          title: i === 0 ? "Recording A" : "Recording B",
+          position: i + 1,
+          total: 2,
+          itemId: i === 0 ? "id-a" : "id-b",
+        }),
+      }),
+    });
+    await new Promise<void>((r) => setTimeout(r, 0));
+    onStateCb!({ playing: true, index: 0, ended: false });
+
+    expect(np.state().itemId).toBe("id-a");
+    updateTitleCalls.length = 0;
+
+    // Rename the audible item — updateTitle must fire
+    (np as unknown as { setTitleForId(id: string, t: string): void }).setTitleForId("id-a", "Renamed A");
+    expect(updateTitleCalls).toEqual(["Renamed A"]);
+
+    updateTitleCalls.length = 0;
+    // Rename a non-audible item — updateTitle must NOT fire
+    (np as unknown as { setTitleForId(id: string, t: string): void }).setTitleForId("id-b", "Renamed B");
+    expect(updateTitleCalls).toEqual([]);
+  });
+
+  it("nowPlaying.ts calls session.updateTitle inside setTitle", () => {
+    expect(npSrc).toMatch(/setTitle[\s\S]{0,200}session\?\.updateTitle\?\.\(title\)/);
+  });
+
+  it("nowPlaying.ts calls session.updateTitle inside setTitleForId when item is audible", () => {
+    expect(npSrc).toMatch(/setTitleForId[\s\S]{0,400}session\?\.updateTitle\?\.\(title\)/);
+  });
+});
