@@ -159,7 +159,7 @@ function WatchSection() {
         <SmallButton
           label="Sync now"
           a11y="Sync all recordings to your Apple Watch"
-          disabled={!state.installed || syncing || !state.reachable}
+          disabled={!state.installed || syncing}
           onPress={syncNow}
         />
       </View>

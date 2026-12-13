@@ -10,6 +10,9 @@ import { allForWatch, blockedBy, describe, fileNameOf, resultFor, shouldRetry, t
 
 /** id → filename: persisted so a re-launch does not re-queue already-delivered files. */
 const KEY_DELIVERED = "watch.delivered";
+/** id → filename: removals queued in a previous cycle but not yet confirmed as actually
+ *  enqueued (e.g. native session was deactivating); retried on the next cycle. */
+const KEY_PENDING_REMOVALS = "watch.pendingRemovals";
 /** Milliseconds-since-epoch timestamp of the last completed sync. */
 const KEY_LAST_SYNCED = "watch.lastSynced";
 /** Most recent failure description, cleared after a clean sync. */
@@ -66,10 +69,25 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
       ? (JSON.parse(rawDelivered) as Record<string, string>)
       : {};
 
+    // Load removals that were queued in a previous cycle but could not be confirmed as
+    // actually enqueued (native guard fires when activationState != .activated). Retry them
+    // now, then clear the record (the message is now in WCSession's persistent queue).
+    const rawPending = await kv.get(KEY_PENDING_REMOVALS);
+    const pendingRemovals: Record<string, string> = rawPending
+      ? (JSON.parse(rawPending) as Record<string, string>)
+      : {};
+    for (const [id, file] of Object.entries(pendingRemovals)) {
+      if (!currentIds.has(id)) sendUserInfoToWatch({ removeFile: file });
+      delete pendingRemovals[id];
+    }
+
     // Send removals for IDs that have left the library (runs even when library is empty).
     for (const id of Object.keys(deliveredMap)) {
       if (!currentIds.has(id)) {
         sendUserInfoToWatch({ removeFile: deliveredMap[id] });
+        // Track in pendingRemovals so the removal is retried on the next cycle if the
+        // native session was not activated when the message was first queued.
+        pendingRemovals[id] = deliveredMap[id];
         delete deliveredMap[id];
       }
     }
@@ -77,6 +95,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     // FIX(P1-1): publish zero-of-zero summary and persist cleaned map before returning.
     if (all.length === 0) {
       await kv.set(KEY_DELIVERED, JSON.stringify(deliveredMap));
+      await kv.set(KEY_PENDING_REMOVALS, JSON.stringify(pendingRemovals));
       const now = Date.now();
       await kv.set(KEY_LAST_SYNCED, String(now));
       await kv.remove(KEY_FAILURE_REASON);
@@ -129,6 +148,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     }
 
     await kv.set(KEY_DELIVERED, JSON.stringify(deliveredMap));
+    await kv.set(KEY_PENDING_REMOVALS, JSON.stringify(pendingRemovals));
     const now = Date.now();
     await kv.set(KEY_LAST_SYNCED, String(now));
     if (newFailureReason) await kv.set(KEY_FAILURE_REASON, newFailureReason);

@@ -280,6 +280,39 @@ describe("syncToWatch — P1 fixes", () => {
     expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String));
   });
 
+  it("P1-fix5: retries removal on next cycle when pendingRemovals exist from prior cycle", async () => {
+    // Simulate a prior cycle that queued a removal but couldn't confirm it was enqueued.
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.pendingRemovals")
+        return Promise.resolve(JSON.stringify({ r2: "old-session.m4a" }));
+      return Promise.resolve(null);
+    });
+
+    await syncToWatch();
+
+    // The retry cycle must re-send the removal for the pending entry.
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "old-session.m4a" });
+    // pendingRemovals should be cleared after the retry.
+    const pendingCall = mockKvSet.mock.calls.find(([key]) => key === "watch.pendingRemovals");
+    expect(pendingCall).toBeDefined();
+    expect(JSON.parse(pendingCall![1] as string)).toEqual({});
+  });
+
+  it("P1-fix5: adds to pendingRemovals when a recording is deleted, so removal is retried", async () => {
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] } as unknown as Library);
+
+    await syncToWatch();
+
+    const pendingCall = mockKvSet.mock.calls.find(([key]) => key === "watch.pendingRemovals");
+    expect(pendingCall).toBeDefined();
+    expect(JSON.parse(pendingCall![1] as string)).toEqual({ r1: "session-1.m4a" });
+  });
+
   it("P1-fix2: sends removeFile for the old filename when a recording is re-recorded", async () => {
     // r1 was previously delivered as "old-recording.m4a"
     mockKvGet.mockImplementation((key: string) => {
@@ -341,7 +374,7 @@ describe("syncToWatch — P1 fixes", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     // The follow-up must have written r1 to the delivered map (result.ok in new state).
-    const deliveredCalls = mockKvSet.mock.calls.filter(([key]: [string]) => key === "watch.delivered");
+    const deliveredCalls = mockKvSet.mock.calls.filter(([key]) => key === "watch.delivered");
     expect(deliveredCalls.length).toBeGreaterThanOrEqual(2);
     const lastMap = JSON.parse(deliveredCalls.at(-1)![1] as string);
     expect(lastMap).toHaveProperty("r1", "session-1.m4a");
