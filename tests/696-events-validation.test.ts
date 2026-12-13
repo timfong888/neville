@@ -1,16 +1,31 @@
-// Regression for PR #696: reason_code must be on the allowlist and attempt_id
-// must match UUID v4 before being forwarded to Redis / GitHub triage.
-// These tests fail on the pre-fix code that accepted arbitrary strings.
+// Regression for PR #696 (Pick 3): the /api/events POST route must
+//   (a) validate reason_code (allowlist) and attempt_id (UUID v4), and
+//   (b) write only to Redis — never trigger a GitHub write directly.
+// These tests fail on the pre-fix code.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn((p: Promise<unknown>) => p) }));
 
-const mockAccountFailure = vi.fn();
-vi.mock("@/lib/server/alertFailure", () => ({
-  accountFailureThreshold: (...args: unknown[]) => mockAccountFailure(...args),
+// Track Redis-only writes (the allowed path).
+const mockRecordFailureDurable = vi.fn().mockResolvedValue(1);
+vi.mock("@/lib/server/failureStore", () => ({
+  recordFailureDurable: (...args: unknown[]) => mockRecordFailureDurable(...args),
 }));
+
+// Track whether the GitHub-write gateway is ever invoked — it must not be.
+const mockAccountFailureThreshold = vi.fn();
+vi.mock("@/lib/server/alertFailure", () => ({
+  accountFailureThreshold: (...args: unknown[]) => mockAccountFailureThreshold(...args),
+}));
+
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: vi.fn() }));
+
+// No Redis → rate limit is skipped (fail open), so all 100 POSTs reach the write path.
+vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+vi.stubEnv("KV_REST_API_URL", "");
+vi.stubEnv("KV_REST_API_TOKEN", "");
 
 let POST: (req: Request) => Promise<Response>;
 
@@ -19,66 +34,83 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  mockAccountFailure.mockClear();
+  mockRecordFailureDurable.mockClear();
+  mockAccountFailureThreshold.mockClear();
 });
 
-function makeReq(body: unknown): Request {
+function makeReq(body: unknown, ip = "1.2.3.4"): Request {
   return new Request("https://neville.test/api/events", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-real-ip": ip },
     body: JSON.stringify(body),
   });
 }
 
+function fakeUuid(i: number): string {
+  return `aaaaaaaa-bbbb-4bbb-8bbb-${String(i).padStart(12, "0")}`;
+}
+
 describe("696 — events route: reason_code validation", () => {
-  it("passes known reason_code 'network_error' through unchanged", async () => {
+  it("passes known reason_code 'network_error' through to Redis", async () => {
     await POST(makeReq({ event: "attempt_failed", reason_code: "network_error" }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ reason: "network_error" }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      "manifest_network:network_error",
+      expect.any(String),
     );
   });
 
   it("replaces an unknown reason_code with 'network'", async () => {
     await POST(makeReq({ event: "attempt_failed", reason_code: "__proto__injection" }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ reason: "network" }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      "manifest_network:network",
+      expect.any(String),
     );
   });
 
   it("replaces an overlong reason_code with 'network'", async () => {
     await POST(makeReq({ event: "attempt_failed", reason_code: "x".repeat(500) }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ reason: "network" }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      "manifest_network:network",
+      expect.any(String),
     );
   });
 });
 
 describe("696 — events route: attempt_id validation", () => {
-  it("passes a valid UUID v4 attempt_id through unchanged", async () => {
+  it("passes a valid UUID v4 attempt_id as the dedup key", async () => {
     const uuid = "a1b2c3d4-e5f6-4789-8abc-b1c2d3e4f5a6";
     await POST(makeReq({ event: "attempt_failed", attempt_id: uuid }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ attempt_id: uuid }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      expect.any(String),
+      uuid,
     );
   });
 
-  it("drops an attempt_id that does not match UUID v4", async () => {
+  it("falls back to 'unknown' when attempt_id does not match UUID v4", async () => {
     await POST(makeReq({ event: "attempt_failed", attempt_id: "not-a-valid-uuid" }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ attempt_id: undefined }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      expect.any(String),
+      "unknown",
     );
   });
 
-  it("drops an overlong attempt_id", async () => {
+  it("falls back to 'unknown' when attempt_id is overlong", async () => {
     await POST(makeReq({ event: "attempt_failed", attempt_id: "a".repeat(500) }));
-    expect(mockAccountFailure).toHaveBeenCalledWith(
-      "manifest_network",
-      expect.objectContaining({ attempt_id: undefined }),
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      expect.any(String),
+      "unknown",
     );
+  });
+});
+
+describe("696 — events route: no GitHub write from public endpoint", () => {
+  it("100 forged POSTs never trigger the GitHub-write gateway", async () => {
+    for (let i = 0; i < 100; i++) {
+      await POST(makeReq(
+        { event: "attempt_failed", reason_code: "network_error", attempt_id: fakeUuid(i) },
+        `10.0.0.${i % 254 + 1}`, // vary IP to stay within per-IP rate limit
+      ));
+    }
+    expect(mockAccountFailureThreshold).not.toHaveBeenCalled();
   });
 });
