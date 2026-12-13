@@ -27,9 +27,67 @@ type Props = {
   onPickCadence: (id: CadenceStep) => void;
 };
 
+export type GenderFilter = "all" | "female" | "male";
+export type PitchFilter = "any" | "Low" | "Medium" | "High";
+
+const GENDER_FILTERS: { id: GenderFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "female", label: "Female" },
+  { id: "male", label: "Male" },
+];
+
+const PITCH_FILTERS: { id: PitchFilter; label: string }[] = [
+  { id: "any", label: "Any" },
+  { id: "Low", label: "Low" },
+  { id: "Medium", label: "Medium" },
+  { id: "High", label: "High" },
+];
+
+/** Pure filter used by VoiceSection and unit tests. */
+export function applyVoiceFilters<T extends { gender?: string; pitch?: string }>(
+  voices: T[],
+  gender: GenderFilter,
+  pitch: PitchFilter,
+): T[] {
+  return voices.filter((v) => {
+    const genderOk = gender === "all" || v.gender === gender;
+    const pitchOk = pitch === "any" || v.pitch === pitch;
+    return genderOk && pitchOk;
+  });
+}
+
+function FilterChipRow<T extends string>({
+  items, selected, onSelect, label,
+}: {
+  items: { id: T; label: string }[];
+  selected: T;
+  onSelect: (id: T) => void;
+  label: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={s.filterRow} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {items.map((f) => (
+        <TouchableOpacity
+          key={f.id}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: selected === f.id }}
+          accessibilityLabel={f.label}
+          style={[s.filterChip, { borderColor: selected === f.id ? colors.text : colors.line, backgroundColor: selected === f.id ? colors.text : colors.card }]}
+          onPress={() => onSelect(f.id)}
+        >
+          <Text style={{ color: selected === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
 export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
+  const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
   const { voices, defaultId } = useVoices();
   const { settings } = useSettings();
@@ -50,14 +108,18 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
 
   const summary = voiceOptionLabel(resolvedName, speedStep, cadenceStep);
 
+  const visibleVoices = applyVoiceFilters(pickableVoices, genderFilter, pitchFilter);
+
   const close = () => {
     stop();
     setOpen(false);
+    setGenderFilter("all");
+    setPitchFilter("any");
     onOpenChange?.(false);
   };
 
   return (
-    <View style={[s.wrap, contained && s.contained, { borderColor: colors.line }]}> 
+    <View style={[s.wrap, contained && s.contained, { borderColor: colors.line }]}>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`Voice settings: ${summary}. Tap to ${open ? "collapse" : "expand"}.`}
@@ -73,25 +135,33 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
       {open && (
         <ScrollView testID={contained ? "contained-voice-controls" : undefined} scrollEnabled={contained} nestedScrollEnabled style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
+
+          <FilterChipRow items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} label="Gender filter" />
+          <FilterChipRow items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} label="Pitch filter" />
+
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-            {pickableVoices.map((v) => (
-              <OptionRow
-                key={v.id}
-                label={v.name}
-                note={voiceRowNote(v, SHOW_VOICE_MODEL)}
-                selected={effectiveId === v.id}
-                onPress={() => onPickVoice(v.id)}
-                disabled={disabled}
-                right={
-                  <SmallButton
-                    label={playing === v.id ? "Stop" : "Play"}
-                    a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`}
-                    onPress={() => toggle(v.id, v.sample)}
-                    disabled={disabled && playing !== v.id}
-                  />
-                }
-              />
-            ))}
+            {visibleVoices.length === 0 ? (
+              <Text style={ty.muted}>No voices match — try All.</Text>
+            ) : (
+              visibleVoices.map((v) => (
+                <OptionRow
+                  key={v.id}
+                  label={(v as { desc?: string }).desc || v.name}
+                  note={((v as { desc?: string }).desc ? v.name : null) ?? voiceRowNote(v, SHOW_VOICE_MODEL)}
+                  selected={effectiveId === v.id}
+                  onPress={() => onPickVoice(v.id)}
+                  disabled={disabled}
+                  right={
+                    <SmallButton
+                      label={playing === v.id ? "Stop" : "Play"}
+                      a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`}
+                      onPress={() => toggle(v.id, v.sample)}
+                      disabled={disabled && playing !== v.id}
+                    />
+                  }
+                />
+              ))
+            )}
           </View>
 
           <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
@@ -146,4 +216,6 @@ const s = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.sm, borderWidth: 1 },
   chipDim: { opacity: 0.4 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  filterChip: { borderWidth: 1, borderRadius: 20, paddingVertical: 6, paddingHorizontal: 14, justifyContent: "center", alignItems: "center" },
 });
