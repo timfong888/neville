@@ -16,7 +16,7 @@ vi.mock("@/native/src/accountStore", () => ({
   // Signed-in user: spend() never increments used, so quota is never exhausted across tests.
   currentView: () => ({ account: signedInUser, checked: true }),
 }));
-vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest } }));
+vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest, clientEvent: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: true, SHOW_VOICE_MODEL: false }));
 vi.mock("@/native/src/seams/kv", () => ({
   kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },
@@ -116,7 +116,7 @@ describe("native create session — PAYWALL_ENABLED=true feedback (issue #429)",
     const s = getCreateState();
     expect(s.making).toBe(false);
     expect(s.made).not.toBeNull();
-    expect(s.made!.note).toMatch(/could not be made/);
+    expect(s.made!.note).toMatch(/No connection to Neville/);
     expect(s.made!.recording).toBeNull();
   });
 

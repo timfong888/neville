@@ -160,6 +160,7 @@ async function generate(variant: number): Promise<void> {
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
 
+  try {
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
     // The watchdog timer covers only the network call, not settings.read(), so
@@ -303,6 +304,23 @@ async function generate(variant: number): Promise<void> {
   // has an attempt_failed row to trace (the server fires attempt_started for all requests it processes).
   if (made.networkError) {
     void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
+  }
+  } catch (e) {
+    // Outer catch: covers any rejection that escapes both paywall branches.
+    // The PAYWALL inner catch handles its own path and always returns before reaching here.
+    if (run !== mine) return;
+    const how = canSpeak() ? "in your device's own voice" : "to read";
+    const errMade: Made = {
+      title: FALLBACK_TITLE,
+      lines: neutralScript(wish.name.trim()),
+      note: `The recording could not be made just now. Here is a general version ${how}.`,
+      recording: null,
+      attemptId,
+      supportCode: codeRef(attemptId),
+    };
+    asked = { ...wish, speedStep, cadenceStep };
+    set({ making: false, made: errMade });
+    void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
   }
 }
 
