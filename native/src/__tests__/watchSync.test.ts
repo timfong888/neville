@@ -9,7 +9,7 @@ import { syncToWatch, _resetInflight } from "../watchSync";
 jest.mock("watch-connectivity", () => ({
   getWatchState: jest.fn(),
   sendFileToWatch: jest.fn().mockReturnValue(true),
-  sendUserInfoToWatch: jest.fn(),
+  sendUserInfoToWatch: jest.fn().mockReturnValue(true),
   onWatchStateChange: jest.fn().mockReturnValue(() => {}),
 }));
 
@@ -478,6 +478,22 @@ describe("syncToWatch — P2 / follow-up fixes", () => {
       "file:///recordings/new.m4a",
       expect.objectContaining({ id: "r1" }),
     );
+  });
+
+  it("P1-65: a silently-dropped retry keeps the entry in pendingRemovals for the next cycle", async () => {
+    // Bridge returns false (session deactivated between JS snapshot and native call).
+    mockSendUserInfo.mockReturnValue(false);
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.pendingRemovals")
+        return Promise.resolve(JSON.stringify(["session-2.m4a"]));
+      return Promise.resolve(null);
+    });
+
+    await syncToWatch();
+
+    const prCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.pendingRemovals");
+    expect(prCall).toBeDefined();
+    expect(JSON.parse(prCall![1] as string)).toContain("session-2.m4a");
   });
 
   it("P1-51: non-forced mid-cycle state-change arrival triggers a follow-up cycle", async () => {

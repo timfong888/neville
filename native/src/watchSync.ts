@@ -58,11 +58,11 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const blocked = blockedBy(state);
     if (blocked) return (publish(blocked, state), blocked);
 
-    // Retry removals from a previous cycle whose sendUserInfo call may have been silently dropped.
+    // Retry removals from a previous cycle; keep entries the bridge could not enqueue
+    // (session deactivated between JS snapshot and native call) so they retry next cycle.
     const rawPR = await kv.get(KEY_PENDING_REMOVALS);
-    const pendingRemovals: string[] = rawPR ? (JSON.parse(rawPR) as string[]) : [];
-    for (const fname of pendingRemovals) sendUserInfoToWatch({ removeFile: fname });
-    pendingRemovals.length = 0;
+    const loaded: string[] = rawPR ? (JSON.parse(rawPR) as string[]) : [];
+    const pendingRemovals: string[] = loaded.filter((fname) => !sendUserInfoToWatch({ removeFile: fname }));
 
     const lib = await library.load();
     const all = allForWatch(lib);
