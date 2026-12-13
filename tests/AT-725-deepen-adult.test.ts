@@ -217,3 +217,53 @@ describe("AT-725-4: unusable reply is logged with reason and no script text", ()
     }
   });
 });
+
+// ── AT-725-P1: adult route must use ADULT_VISUALIZATION_SYSTEM prompt ────────
+//
+// Before the fix: writeVisualizationScript always sent VISUALIZATION_SYSTEM
+// (which explicitly says "no sexual content") even when isAdult=true and adult
+// models were chosen.  The adult-tier addendum was missing, so models could
+// refuse sexual content exactly as the standard prompt intended.
+//
+// After the fix: when isAdult=true the system message contains the addendum
+// ("Adult tier — additional rules…"), permitting explicit content between
+// consenting fictional adults.
+
+describe("AT-725-P1: adult route uses adult system prompt (P1 regression guard)", () => {
+  // Extract the system-message content from the first generation fetch call.
+  function systemPromptFromCall(call: [string, RequestInit]): string {
+    const body = JSON.parse(call[1].body as string) as {
+      messages?: Array<{ role: string; content: string }>;
+    };
+    return body.messages?.[0]?.content ?? "";
+  }
+
+  it("AT-P1a: with isAdult=true, system prompt contains adult-tier addendum", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    await callWriter({ isAdult: true });
+    const calls = genCalls(fetchMock);
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    const system = systemPromptFromCall(calls[0]);
+    // The addendum key phrase — absent in VISUALIZATION_SYSTEM, present only in
+    // ADULT_VISUALIZATION_SYSTEM.  Fails on main where the addendum is never appended.
+    expect(system).toContain("Adult tier");
+  });
+
+  it("AT-P1b: with isAdult=false, system prompt does NOT contain adult-tier addendum", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    await callWriter({ isAdult: false });
+    const calls = genCalls(fetchMock);
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    const system = systemPromptFromCall(calls[0]);
+    expect(system).not.toContain("Adult tier");
+  });
+
+  it("AT-P1c: without isAdult param, system prompt does NOT contain adult-tier addendum", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    await callWriter();
+    const calls = genCalls(fetchMock);
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    const system = systemPromptFromCall(calls[0]);
+    expect(system).not.toContain("Adult tier");
+  });
+});

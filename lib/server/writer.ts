@@ -312,6 +312,7 @@ Adult tier — additional rules (apply on top of all rules above):
 - No real people, no likeness of a real person, no violence, no coercion.`;
 
 const ADULT_SYSTEM = SYSTEM + ADULT_ADDENDUM;
+const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
@@ -526,7 +527,7 @@ export async function writeVisualizationScript(opts: {
             reasoning: { effort: limits.scriptReasoningEffort },
             usage: { include: true },
             messages: [
-              { role: "system", content: VISUALIZATION_SYSTEM },
+              { role: "system", content: opts.isAdult ? ADULT_VISUALIZATION_SYSTEM : VISUALIZATION_SYSTEM },
               {
                 role: "user",
                 content: visualizationMessage({ want: opts.want, focus: opts.focus, name: opts.name, wordBudget, variant, toneNote: opts.toneNote }),
