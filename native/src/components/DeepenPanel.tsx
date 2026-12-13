@@ -15,20 +15,28 @@ import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
-import { startDeepen } from "../create/deepenSession";
+import { cancelDeepen, retryDeepen, startDeepen, useDeepen } from "../create/deepenSession";
 import { useRouter } from "expo-router";
 
 /**
  * Self-contained Deepen button + form for the native recording detail screen.
  * Pass key={m.id} when the parent may display different recordings.
  * On Create, navigates to /library/deepen-generating which shows the shared wait screen.
+ * If the deepen session reports a failure (e.g. user returns from the wait screen after
+ * an error), shows inline error/retry UI without calling onClose.
  */
 export function DeepenPanel({
   m,
   disabled = false,
+  initiallyOpen = false,
+  onClose,
 }: {
   m: Manifestation;
   disabled?: boolean;
+  /** When true the form is open immediately — no first tap required (e.g. Edit tab). */
+  initiallyOpen?: boolean;
+  /** Called when the panel is dismissed via Cancel. NOT called on API failure. */
+  onClose?: () => void;
   /** @deprecated unused — deepen-generating screen handles navigation after success */
   onDone?: (id: string) => void;
   /** @deprecated unused — DeepenPanel no longer holds in-flight state */
@@ -38,7 +46,8 @@ export function DeepenPanel({
 }) {
   const { colors, type: ty } = useTheme();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const deepenState = useDeepen();
+  const [open, setOpen] = useState(initiallyOpen);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
@@ -58,6 +67,13 @@ export function DeepenPanel({
       durationMinutes: duration,
     });
     router.push('/library/deepen-generating');
+  };
+
+  const handleCancel = () => {
+    cancelDeepen();
+    setOpen(false);
+    setFocus(defaultFocus(m.title));
+    onClose?.();
   };
 
   return (
@@ -97,7 +113,16 @@ export function DeepenPanel({
         placeholder="I am enough"
         placeholderTextColor={colors.muted}
       />
-      <Text style={[ty.muted, { fontSize: 12 }]}>Must start with &ldquo;I am&rdquo;. Max 120 characters.</Text>
+      <Text style={[ty.muted, { fontSize: 12 }]}>Must start with "I am". Max 120 characters.</Text>
+      {deepenState.failedNote ? (
+        <View accessibilityRole="alert">
+          <Text style={{ color: colors.text }}>{deepenState.failedNote}</Text>
+          <Button
+            label="Try again"
+            onPress={() => { retryDeepen(); router.push('/library/deepen-generating'); }}
+          />
+        </View>
+      ) : null}
       <View style={s.row}>
         <Button
           kind="primary"
@@ -107,7 +132,7 @@ export function DeepenPanel({
         />
         <Button
           label="Cancel"
-          onPress={() => { setOpen(false); setFocus(defaultFocus(m.title)); }}
+          onPress={handleCancel}
         />
       </View>
     </View>

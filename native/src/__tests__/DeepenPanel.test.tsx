@@ -58,6 +58,35 @@ jest.mock("../ui/VoiceSection", () => ({
   VoiceSection: () => null,
 }));
 
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
+}));
+
+jest.mock("../create/deepenSession", () => {
+  const { useSyncExternalStore } = require("react") as typeof import("react");
+  let state: { making: boolean; failedNote: string | null; supportCode: string | null; attemptId: string | null; creditReturned: boolean; savedId: string | null; wish: string } = { making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "" };
+  const subs = new Set<() => void>();
+  const set = (p: Partial<typeof state>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+  return {
+    useDeepen: () => useSyncExternalStore(
+      (f: () => void) => { subs.add(f); return () => void subs.delete(f); },
+      () => state,
+      () => state,
+    ),
+    startDeepen: jest.fn().mockImplementation(() => {
+      set({ making: true, failedNote: null });
+      // Use require (not dynamic import) so jest.mock intercepts it correctly
+      const { api } = require("../api") as { api: { deepen: jest.Mock } };
+      void Promise.resolve()
+        .then(() => api.deepen({}))
+        .then(() => set({ making: false, savedId: "new-id" }),
+              (e: unknown) => set({ making: false, failedNote: e instanceof Error ? e.message : "Error" }));
+    }),
+    retryDeepen: jest.fn(),
+    cancelDeepen: jest.fn(),
+  };
+});
+
 const m = {
   id: "m1",
   title: "Test",
