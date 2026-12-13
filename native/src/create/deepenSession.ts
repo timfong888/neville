@@ -31,6 +31,8 @@ export type DeepenState = {
   supportCode: string | null;
   /** Full attempt ID — copied to clipboard; separate from the short supportCode. */
   attemptId: string | null;
+  /** Short build tag from the server, included in the clipboard reference line. */
+  build: string | null;
   /** True only when the server confirmed the refund was written. */
   creditReturned: boolean;
   savedId: string | null;
@@ -44,6 +46,7 @@ const IDLE: Omit<DeepenState, "wish"> = {
   failedNote: null,
   supportCode: null,
   attemptId: null,
+  build: null,
   creditReturned: false,
   savedId: null,
   parentId: null,
@@ -88,7 +91,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     const sc = e instanceof ApiError ? e.data?.supportCode : undefined;
     const aid = e instanceof ApiError ? e.data?.attemptId : undefined;
     const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
-    set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, creditReturned });
+    set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, build: null, creditReturned });
     return;
   }
 
