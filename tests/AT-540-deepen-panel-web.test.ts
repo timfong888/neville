@@ -22,6 +22,7 @@ vi.mock("@/lib/voices", () => ({
   resolveVoice: (id?: string | null) => ({ id: id || "v1", name: "Voice 1", model: "m1", voice: "v1", atomic: false }),
 }));
 vi.mock("@/lib/voice/options", () => ({ CURATED_VOICE_IDS: ["v1"] }));
+vi.mock("@/lib/deliveryStore", () => ({ readToneChoice: () => "sleep" as const }));
 
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 
@@ -293,5 +294,32 @@ describe("AT-24: a failed save keeps the paid recording and retries only the sav
     expect(save.mock.calls[1][1]).toEqual(save.mock.calls[0][1]);
     expect(save.mock.calls[1][0].id).toBe(save.mock.calls[0][0].id);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AT-705-web: web DeepenPanel preselects saved Settings tone (issue #705)", () => {
+  // readToneChoice is mocked globally to return "sleep".
+  // Fails without the fix: tone stays at DEFAULT_TONE_ID (Calm) because readToneChoice is never called.
+
+  it("sends sleep tone when Settings is set to sleep and recording has no stored tone", async () => {
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    await create_(root);
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as { tone?: string };
+    expect(body.tone).toBe("sleep");
+  });
+
+  it("recording-level tone takes precedence over Settings tone", async () => {
+    fetchMock.mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const mWithTone = { ...M, tone: "energetic" as const };
+    const onDone = vi.fn();
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: mWithTone, store, onDone })); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    await create_(root);
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as { tone?: string };
+    expect(body.tone).toBe("energetic");
   });
 });

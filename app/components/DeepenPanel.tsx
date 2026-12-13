@@ -6,6 +6,7 @@ import { type LibraryStore } from "@/lib/library/store";
 import { resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
+import { readToneChoice } from "@/lib/deliveryStore";
 
 /** The account library's errors are the server's own words (storage full, recording gone); a device store's are not for people. */
 function saveFailure(e: unknown, kind: "device" | "account"): string {
@@ -47,6 +48,10 @@ export function DeepenPanel({
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; cleared on success or cancel.
   const attemptIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!m.tone) setTone(readToneChoice());
+  }, [m.tone]);
 
   useEffect(() => {
     if (error && errorRef.current) {
