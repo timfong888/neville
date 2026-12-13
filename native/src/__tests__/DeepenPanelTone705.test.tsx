@@ -183,6 +183,42 @@ describe("AT-705-7: startDeepen is called with the chosen tone", () => {
   });
 });
 
+// ── AT-705-8: Recording-level tone takes precedence over Settings ─────────────
+
+describe("AT-705-8: Recording's stored tone wins over Settings tone", () => {
+  const mWithTone = { ...m, tone: "sleep" as const };
+
+  it("preselects the recording's tone (Sleep) even when Settings has a different tone (Soft)", async () => {
+    // Settings has tone:soft but the recording stores tone:sleep
+    mockSettingsValue = { settings: { tone: "soft" }, ready: true };
+    const screen = await render(<DeepenPanel m={mWithTone} initiallyOpen />);
+    const sleepRadio = screen.getByRole("radio", { name: "Sleep" });
+    const checked = sleepRadio.props["aria-checked"] ?? sleepRadio.props.accessibilityState?.checked;
+    expect(checked).toBe(true);
+  });
+
+  it("does not apply Settings tone after async load when recording has a stored tone", async () => {
+    mockSettingsValue = { settings: { tone: "calm" }, ready: false };
+    const { getByRole, rerender } = await render(<DeepenPanel m={mWithTone} initiallyOpen />);
+
+    // Settings resolves — but recording-level tone must still win
+    mockSettingsValue = { settings: { tone: "energetic" }, ready: true };
+    await act(async () => { await rerender(<DeepenPanel m={mWithTone} initiallyOpen />); });
+
+    const sleepRadio = getByRole("radio", { name: "Sleep" });
+    const checked = sleepRadio.props["aria-checked"] ?? sleepRadio.props.accessibilityState?.checked;
+    expect(checked).toBe(true);
+  });
+
+  it("startDeepen receives the recording's tone when Create is tapped", async () => {
+    mockSettingsValue = { settings: { tone: "soft" }, ready: true };
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    const screen = await render(<DeepenPanel m={mWithTone} initiallyOpen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({ tone: "sleep" }));
+  });
+});
+
 // ── AT-705-6-delayed: Async settings hydration ───────────────────────────────
 
 describe("AT-705-6-delayed: DeepenPanel syncs tone after async settings load", () => {

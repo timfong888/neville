@@ -63,15 +63,16 @@ export function DeepenPanel({
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const userPickedTone = useRef(false);
-  const [tone, setTone] = useState<ToneId>(DEFAULT_TONE_ID);
+  // Recording-level tone wins (Requirement 2). Falls back to Settings once settings has loaded.
+  const [tone, setTone] = useState<ToneId>(m.tone ?? DEFAULT_TONE_ID);
 
-  // Sync tone from stored settings once the async load completes.
+  // When the recording has no stored tone, sync from Settings once settings has loaded.
   // Guard: once the user picks a tone manually, don't overwrite it on subsequent settings updates.
   useEffect(() => {
-    if (ready && !userPickedTone.current) {
+    if (ready && !userPickedTone.current && !m.tone) {
       setTone(settings.tone ?? DEFAULT_TONE_ID);
     }
-  }, [ready, settings.tone]);
+  }, [ready, settings.tone, m.tone]);
 
   if (!open) {
     return <Button label="Deepen" onPress={() => setOpen(true)} disabled={disabled} />;
