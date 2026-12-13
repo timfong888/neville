@@ -8,11 +8,11 @@ it("places the fixed speaking line above transport in the recording hero", () =>
   expect(hero.indexOf("<CurrentLinePanel")).toBeLessThan(hero.indexOf("{/* Transport */}"));
 });
 
-it("keeps page scrolling disabled for every recording tab, including Voice", () => {
+it("enables page scroll on the Voice tab so the full voice list is reachable", () => {
   const screen = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
   const frame = screen.slice(screen.indexOf("<Screen hero="), screen.indexOf("{tabPanel}"));
-  expect(frame).toContain('scrollEnabled={deepenIsActive}');
-  expect(frame).not.toContain('selectedTab === "voice"');
+  // Deepen still needs page scroll; Voice tab also enables it so users can scroll past all voices.
+  expect(frame).toContain('scrollEnabled={deepenIsActive || selectedTab === "voice"}');
 });
 
 it("sends Edit-tab Deepen through the existing credits gate", () => {
