@@ -94,6 +94,7 @@ export function DeepenPanel({
           voiceId: voiceId || m.voiceId,
           durationMinutes: duration,
           variant: 0,
+          parentLines: m.lines,
         }),
       });
       if (!res.ok) {

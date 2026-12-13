@@ -98,6 +98,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     voiceId?: unknown;
     durationMinutes?: unknown;
     variant?: unknown;
+    parentLines?: unknown;
   };
   try {
     body = await req.json();
@@ -148,10 +149,22 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // Adult-tier routing requires both an allowlisted account and an adult source recording.
   // Look up the parent's script and require it to have adult content so standard/kids
   // sources never reach adultScriptModels, even for allowlisted callers.
+  // For device-local recordings not yet synced to Postgres, the client may supply the
+  // parent's lines as a fallback; we trust them only when the user is already allowlisted.
   let isAdult = false;
   if (userIsAdult) {
-    const parentLines = await getRecordingLines(getPool() as unknown as Db, parentId);
-    isAdult = parentLines !== null && explicitIn(parentLines) !== null;
+    const dbLines = await getRecordingLines(getPool() as unknown as Db, parentId);
+    let linesToCheck = dbLines;
+    if (linesToCheck === null && Array.isArray(body.parentLines)) {
+      const raw = body.parentLines as unknown[];
+      const validated = raw
+        .filter((l): l is string => typeof l === "string")
+        .map((l) => l.trim().slice(0, 400))
+        .filter(Boolean)
+        .slice(0, 40);
+      if (validated.length > 0) linesToCheck = validated;
+    }
+    isAdult = linesToCheck !== null && explicitIn(linesToCheck) !== null;
   }
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:

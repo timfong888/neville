@@ -147,7 +147,7 @@ afterEach(() => {
   currentUserResult = null;
 });
 
-function deepenReq(overrides: { want?: string; focus?: string; parentId?: string } = {}): Request {
+function deepenReq(overrides: { want?: string; focus?: string; parentId?: string; parentLines?: string[] } = {}): Request {
   return new Request("http://localhost/api/deepen", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
@@ -157,6 +157,7 @@ function deepenReq(overrides: { want?: string; focus?: string; parentId?: string
       focus: overrides.focus ?? "I am at peace",
       name: "Sam",
       voiceId: "bram",
+      ...(overrides.parentLines !== undefined ? { parentLines: overrides.parentLines } : {}),
       durationMinutes: 3,
     }),
   });
@@ -255,6 +256,43 @@ describe("AT-725-9: SENSUAL-only parent does not use adult models (fails on main
 
   it("AT-9: writer is called with isAdult=false when parent has only SENSUAL (not EXPLICIT) content", async () => {
     await POST(deepenReq());
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(false);
+  });
+});
+
+// ── AT-725-10: device-local adult parent uses client-provided lines as fallback ──
+
+describe("AT-725-10: device-local adult source (DB returns null) uses client-provided parentLines", () => {
+  beforeEach(() => {
+    adultTierResult = true;
+    parentLines = null; // DB returns null — recording is device-local only.
+    writeVizResult = { ok: false, reason: "no_model" };
+  });
+
+  it("AT-10a: allowlisted user + device-local adult parent → isAdult=true when client sends adult lines (fails without fix)", async () => {
+    // On main/without fix: parentLines=null → isAdult=false (device recording silently falls to standard path).
+    // On branch with fix: client-provided adult lines are used as fallback → isAdult=true.
+    await POST(deepenReq({ parentLines: ADULT_PARENT_LINES }));
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(true);
+  });
+
+  it("AT-10b: allowlisted user + device-local standard parent → isAdult=false when client sends standard lines", async () => {
+    await POST(deepenReq({ parentLines: STANDARD_PARENT_LINES }));
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(false);
+  });
+
+  it("AT-10c: allowlisted user + DB null + no client lines → isAdult=false (conservative fallback)", async () => {
+    await POST(deepenReq()); // no parentLines override
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(false);
+  });
+
+  it("AT-10d: non-allowlisted user + client-provided adult lines → isAdult=false (allowlist gate still enforced)", async () => {
+    adultTierResult = false;
+    await POST(deepenReq({ parentLines: ADULT_PARENT_LINES }));
     expect(writeVizArgs.length).toBe(1);
     expect(writeVizArgs[0].isAdult).toBe(false);
   });
