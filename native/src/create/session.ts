@@ -278,13 +278,13 @@ async function generate(variant: number): Promise<void> {
         note: `The recording could not be made just now. Here is a general version ${how}.`,
         recording: null,
         attemptId,
-        ...(support ? { supportCode: support } : {}),
-        ...(ref.build ? { build: ref.build } : {}),
+        supportCode: codeRef(attemptId),
         creditReturned: true as const,
         tone, speedStep, cadenceStep,
       };
       asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
+      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
     }
     return;
   }

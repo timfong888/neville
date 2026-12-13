@@ -104,7 +104,9 @@ describe("696 — events route: attempt_id validation", () => {
 });
 
 describe("696 — events route: no GitHub write from public endpoint", () => {
-  it("100 forged POSTs never trigger the GitHub-write gateway", async () => {
+  // The triage cron route is deleted (Pick 3 decision record 2026-12-13): client failures
+  // stay in Redis only. Neither the public endpoint nor any cron opens a GitHub issue.
+  it("100 forged POSTs create no GitHub call and no cron-driven issue", async () => {
     for (let i = 0; i < 100; i++) {
       await POST(makeReq(
         { event: "attempt_failed", reason_code: "network_error", attempt_id: fakeUuid(i) },
