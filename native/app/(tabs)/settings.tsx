@@ -19,6 +19,7 @@ import { appVersion, gitSha, nativeBuildVersion, SHOW_VOICE_MODEL } from "../../
 import { SettingsFooter } from "../../src/ui/SettingsFooter";
 import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 import { useWatchSync } from "../../src/watchSync";
+import { describeSummary } from "../../src/watchSyncCore";
 
 const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isDefault?: boolean }[] = [
   { id: "system", label: "System", note: "Follows your device setting", isDefault: true },
@@ -141,17 +142,21 @@ export default function SettingsScreen() {
   );
 }
 
-// The watch spike (#664): the newest recording syncs on its own; this row shows where that stands.
+// Watch sync section (#691): all recordings sync automatically; this row shows counts and status.
 function WatchSection() {
   const { type } = useTheme();
-  const { text, state, syncNow } = useWatchSync();
+  const { text, state, summary, syncNow } = useWatchSync();
   if (!state.supported) return null;
+  const summaryLine = summary.total > 0 ? describeSummary(summary) : null;
   return (
     <>
       <Text accessibilityRole="header" style={type.h2}>Apple Watch</Text>
       <View style={s.watchRow}>
-        <Text accessibilityLiveRegion="polite" style={[type.muted, s.watchText]}>{text}</Text>
-        <SmallButton label="Sync now" a11y="Send the newest recording to your Apple Watch" disabled={!state.installed} onPress={syncNow} />
+        <View style={s.watchText}>
+          <Text accessibilityLiveRegion="polite" style={type.muted}>{text}</Text>
+          {summaryLine ? <Text accessibilityLiveRegion="polite" style={type.muted}>{summaryLine}</Text> : null}
+        </View>
+        <SmallButton label="Sync now" a11y="Sync all recordings to your Apple Watch" disabled={!state.installed} onPress={syncNow} />
       </View>
     </>
   );

@@ -1,39 +1,43 @@
-// Sends the newest recording to the paired Apple Watch without a tap (#664 spike).
-// Runs at launch, when the watch's state changes (paired, installed), when a transfer finishes,
-// when the app returns to the foreground, whenever the library changes, and on "Sync now" in Settings.
+// Syncs every recording with audio to the paired Apple Watch (#691).
+// Runs at launch, when the watch's state changes, when a transfer finishes,
+// when the app returns to the foreground, whenever the library changes, and on "Sync now".
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { getWatchState, onWatchStateChange, sendFileToWatch, type WatchState } from "watch-connectivity";
+import { getWatchState, onWatchStateChange, sendFileToWatch, sendUserInfoToWatch, type WatchState } from "watch-connectivity";
 import { library } from "./seams/library";
 import { kv } from "./seams/kv";
-import { blockedBy, describe, fileNameOf, pickForWatch, resultFor, shouldRetry, syncKey, type SyncOutcome } from "./watchSyncCore";
+import { allForWatch, blockedBy, describe, fileNameOf, resultFor, shouldRetry, type SyncOutcome, type SyncSummary } from "./watchSyncCore";
 
-/** Set only when the system confirmed delivery (didFinish without error), never when a send was merely queued. */
-const KEY = "watch.lastDelivered";
+/** id → filename: persisted so a re-launch does not re-queue already-delivered files. */
+const KEY_DELIVERED = "watch.delivered";
+/** Milliseconds-since-epoch timestamp of the last completed sync. */
+const KEY_LAST_SYNCED = "watch.lastSynced";
+/** Most recent failure description, cleared after a clean sync. */
+const KEY_FAILURE_REASON = "watch.failureReason";
+
 /** WCSession activation finishes well under a second; the later tries cover a watch that wakes up slowly. */
 const RETRY_MS = [1000, 3000, 8000, 20000, 45000];
 
-type View = { outcome: SyncOutcome | null; state: WatchState; text: string };
-let view: View = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()) };
+const DEFAULT_SUMMARY: SyncSummary = { synced: 0, total: 0, lastSynced: null, failureReason: null };
+
+type View = { outcome: SyncOutcome | null; state: WatchState; text: string; summary: SyncSummary };
+let view: View = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY };
 const listeners = new Set<(v: View) => void>();
-const publish = (outcome: SyncOutcome | null, state = getWatchState()) => {
-  view = { outcome, state, text: describe(outcome, state) };
+const publish = (outcome: SyncOutcome | null, state = getWatchState(), summary = view.summary) => {
+  view = { outcome, state, text: describe(outcome, state), summary };
   listeners.forEach((fn) => fn(view));
 };
-/** Files that failed in this process. Not retried on their own, so a broken file cannot loop; "Sync now" clears it. */
+
+/** Recording IDs that failed in this process. Not retried on their own; force=true clears them. */
 const failed = new Set<string>();
 
-// In-flight guard: coalesces concurrent syncToWatch calls so each file is
-// transferred at most once per sync cycle.  Multiple entry points (launch,
-// AppState foreground, library change, native connectivity state, Sync now)
-// can fire within the same event loop turn; without this flag they would each
-// read the same pending snapshot and queue duplicates.
+// In-flight guard: coalesces concurrent syncToWatch calls so each file is transferred at most once
+// per sync cycle. Multiple entry points fire within the same event loop turn without this flag.
 let _inFlight = false;
-// A forced call that arrived while _inFlight was true; drained once the
-// current attempt settles so "Sync now" is never silently dropped.
+// A forced call that arrived while _inFlight was true; drained once the current attempt settles.
 let _pendingForce = false;
 
-/** One attempt. `force` sends even when the record says this file was delivered or it failed earlier. */
+/** One sync cycle. Syncs every recording with audio, sends removals, publishes summary. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
   if (_inFlight) {
     if (force) _pendingForce = true;
@@ -44,26 +48,84 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const state = getWatchState();
     const blocked = blockedBy(state);
     if (blocked) return (publish(blocked, state), blocked);
-    const m = pickForWatch(await library.load());
-    const uri = m ? await library.audioUri(m.id) : null;
-    if (!m || !uri) return (publish({ kind: "nothing" }, state), { kind: "nothing" });
-    const file = fileNameOf(uri);
-    const key = syncKey(m, uri);
-    if (force) failed.delete(file);
-    let outcome: SyncOutcome;
-    // A result the system reported since launch settles it before anything else is queued.
-    const result = resultFor(state.finished, file);
-    if (result?.ok && (await kv.get(KEY)) !== key) await kv.set(KEY, key);
-    // The watch can report, after the system's successful didFinish, that it could not keep the file.
-    if (result && !result.ok && (await kv.get(KEY)) === key) await kv.remove(KEY);
-    if (state.pendingFiles.includes(file)) outcome = { kind: "sending", title: m.title };
-    else if (!force && (await kv.get(KEY)) === key) outcome = { kind: "delivered", title: m.title };
-    else if (!force && (failed.has(file) || (result && !result.ok))) outcome = { kind: "failed", title: m.title, error: result?.error };
-    else if (sendFileToWatch(uri, { id: m.id, title: m.title })) outcome = { kind: "sending", title: m.title };
-    else outcome = { kind: "failed", title: m.title };
-    if (outcome.kind === "failed") failed.add(file);
-    publish(outcome, state);
-    return outcome;
+
+    const lib = await library.load();
+    const all = allForWatch(lib);
+
+    if (all.length === 0) {
+      const outcome: SyncOutcome = { kind: "nothing" };
+      publish(outcome, state);
+      return outcome;
+    }
+
+    const currentIds = new Set(all.map((m) => m.id));
+
+    // Load persisted delivered map: recording id → file basename on the watch
+    const rawDelivered = await kv.get(KEY_DELIVERED);
+    const deliveredMap: Record<string, string> = rawDelivered
+      ? (JSON.parse(rawDelivered) as Record<string, string>)
+      : {};
+
+    // Send removals for IDs that have left the library
+    for (const id of Object.keys(deliveredMap)) {
+      if (!currentIds.has(id)) {
+        sendUserInfoToWatch({ removeFile: deliveredMap[id] });
+        delete deliveredMap[id];
+      }
+    }
+
+    let lastOutcome: SyncOutcome = { kind: "nothing" };
+    let newFailureReason: string | null = null;
+
+    for (const m of all) {
+      const uri = await library.audioUri(m.id);
+      if (!uri) continue;
+      const file = fileNameOf(uri);
+
+      if (force) failed.delete(m.id);
+
+      const result = resultFor(state.finished, file);
+      // Confirm delivery when the system reports ok
+      if (result?.ok) deliveredMap[m.id] = file;
+      // Revoke if the watch couldn't keep the file
+      if (result && !result.ok && deliveredMap[m.id] === file) delete deliveredMap[m.id];
+
+      let outcome: SyncOutcome;
+      if (state.pendingFiles.includes(file)) {
+        outcome = { kind: "sending", title: m.title };
+      } else if (!force && deliveredMap[m.id] === file) {
+        outcome = { kind: "delivered", title: m.title };
+      } else if (!force && (failed.has(m.id) || (result && !result.ok))) {
+        outcome = { kind: "failed", title: m.title, error: result?.error };
+        if (!newFailureReason) newFailureReason = `"${m.title}" failed${result?.error ? ` (${result.error})` : ""}`;
+        failed.add(m.id);
+      } else if (sendFileToWatch(uri, { id: m.id, title: m.title })) {
+        outcome = { kind: "sending", title: m.title };
+        deliveredMap[m.id] = file;
+      } else {
+        outcome = { kind: "failed", title: m.title };
+        if (!newFailureReason) newFailureReason = `"${m.title}" could not be queued`;
+        failed.add(m.id);
+      }
+      lastOutcome = outcome;
+    }
+
+    await kv.set(KEY_DELIVERED, JSON.stringify(deliveredMap));
+    const now = Date.now();
+    await kv.set(KEY_LAST_SYNCED, String(now));
+    if (newFailureReason) await kv.set(KEY_FAILURE_REASON, newFailureReason);
+    else await kv.remove(KEY_FAILURE_REASON);
+
+    const syncedCount = Object.keys(deliveredMap).filter((id) => currentIds.has(id)).length;
+    const summary: SyncSummary = {
+      synced: syncedCount,
+      total: all.length,
+      lastSynced: now,
+      failureReason: newFailureReason,
+    };
+
+    publish(lastOutcome, state, summary);
+    return lastOutcome;
   } finally {
     _inFlight = false;
     if (_pendingForce) {
@@ -73,10 +135,12 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
   }
 }
 
-/** Resets the in-flight guard. Call in test `beforeEach` only. */
+/** Resets the in-flight guard and all per-process state. Call in test `beforeEach` only. */
 export function _resetInflight(): void {
   _inFlight = false;
   _pendingForce = false;
+  failed.clear();
+  view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY };
 }
 
 let started = false;
@@ -94,16 +158,14 @@ export function startWatchSync(): void {
       .catch(() => {});
   };
   attempt(0);
-  // The watch app finished installing, the watch was paired, or a queued transfer finished.
   onWatchStateChange(run);
-  // Back from the Watch app on the iPhone, where the install happens.
   AppState.addEventListener("change", (s) => {
     if (s === "active") run();
   });
   library.subscribe(run);
 }
 
-/** The Settings row: what the sync last found, and a way to run it again. */
+/** The Settings row: sync summary and a way to run sync again. */
 export function useWatchSync(): View & { syncNow: () => void } {
   const [v, setV] = useState(view);
   useEffect(() => {
