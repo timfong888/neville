@@ -45,6 +45,7 @@ import { editSaved, initSession, startRecording, useRerecordState } from "../../
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
+import { VoiceSection } from "../../../src/ui/VoiceSection";
 import { VoiceSheet } from "../../../src/ui/VoiceSheet";
 import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -441,6 +442,163 @@ export default function LibraryDetail() {
       <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive} fill>
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
+        {false ? <>
+        {recording.title === FALLBACK_TITLE ? (
+          <Text style={type.muted} accessibilityLiveRegion="polite">Give this recording a name — tap &ldquo;Edit script&rdquo; to rename it.</Text>
+        ) : null}
+        {/* Full script — current line highlighted, full height, serif in light mode */}
+        <ScrollView style={s.scriptScroll} nestedScrollEnabled>
+          {recording.lines.map((line, i) => (
+            <Text
+              key={i}
+              style={[
+                s.scriptLine,
+                { color: tc.text, fontFamily: scheme === "light" ? "serif" : undefined },
+                i === currentLine && [s.scriptCurrent, { backgroundColor: tc.nightRaised, borderLeftColor: tc.accent }],
+                currentLine !== null && i < currentLine && { color: tc.muted },
+              ]}
+            >
+              {line}
+            </Text>
+          ))}
+        </ScrollView>
+        {/* Re-record state messages */}
+        {rrState.status === "saved_not_recorded" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>Script saved. Record it to hear your edit.</Text>
+        ) : rrState.status === "recording" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text>
+        ) : rrState.status === "charged" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text>
+        ) : rrState.status === "done" ? (
+          <Text accessibilityLiveRegion="polite" style={type.muted}>
+            {doneMessage(recording.editCount)}
+          </Text>
+        ) : rrState.status === "failed" ? (
+          <>
+            <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{failMessage}</Text>
+            {rrState.failCode ? <Text style={[type.muted, { fontSize: 12 }]}>Reason: {rrState.failCode}</Text> : null}
+            {rrState.failHint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{rrState.failHint}</Text> : null}
+            {(rrState.supportCode ?? rrState.attemptId) ? (
+              <View style={s.acts}>
+                <Text style={[type.muted, { fontSize: 12 }]}>Support: {rrState.supportCode ?? codeRef(rrState.attemptId!)}</Text>
+                <Button small label="Copy" onPress={() => void Share.share({ message: copyLine(rrState.attemptId ?? rrState.supportCode ?? "") })} />
+              </View>
+            ) : null}
+            {rrState.failCode === "not_recordable" && <Button label="Edit script" onPress={handleEditScript} />}
+          </>
+        ) : rrState.status === "no_credits" && noCreditsMessage ? (
+          <Text accessibilityLiveRegion="polite" style={[type.muted, s.warn]}>{noCreditsMessage}</Text>
+        ) : note ? (
+          <Text style={type.muted}>{note}</Text>
+        ) : null}
+
+        {/* Queue strip — playlist context (AT-3) */}
+        {inPlaylist && queuePos !== null && queueTotal !== null ? (
+          <View style={s.queueStrip} accessibilityLabel={`Recording ${queuePos} of ${queueTotal}`}>
+            <Text style={s.queuePos}>{queuePos} of {queueTotal}</Text>
+            {hasNextItem && nextAt?.title ? <><View style={s.queueDiv} /><Text style={s.queueNext} numberOfLines={1}>Next: {nextAt!.title}</Text></> : null}
+          </View>
+        ) : null}
+
+        {/* Playback accordion — Session + Sound (AT-1) */}
+        <View style={s.acc}>
+          <TouchableOpacity
+            style={s.accHeader}
+            accessibilityRole="button"
+            accessibilityLabel={`Playback: ${SESSION_LABEL[sessionMode]}. Tap to ${playbackOpen ? "collapse" : "expand"}.`}
+            onPress={() => setPlaybackOpen(!playbackOpen)}
+          >
+            <Text style={type.body}>Playback</Text>
+            <Text style={[type.muted, s.accTag]}>{SESSION_LABEL[sessionMode]}{bellOn ? " · Bell" : ""}</Text>
+            <Text style={type.muted}>{playbackOpen ? "▲" : "▼"}</Text>
+          </TouchableOpacity>
+          {playbackOpen && (
+            <View style={[s.accBody, (active || busy) && s.off]}>
+              <Text style={type.muted}>Session</Text>
+              <View style={s.row}>
+                {SESSION_MODES.map((mode) => (
+                  <Pressable key={mode} disabled={active || busy} style={[s.chip, sessionMode === mode && s.on]}
+                    accessibilityRole="radio" accessibilityState={{ selected: sessionMode === mode }} accessibilityLabel={SESSION_LABEL[mode]}
+                    onPress={() => pickMode(mode)}>
+                    <Text style={s.chipText}>{SESSION_LABEL[mode]}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {sessionMode === "time" && !active ? (
+                <>
+                  <View style={s.row}>
+                    {TIME_OPTIONS.map((t) => (
+                      <Pressable key={t} style={[s.chip, sessionTarget === t && s.on]}
+                        accessibilityRole="radio" accessibilityState={{ selected: sessionTarget === t }} accessibilityLabel={`${t} minutes`}
+                        onPress={() => pickTarget(t)}>
+                        <Text style={s.chipText}>{t} min</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={[s.row, s.spread]}>
+                    <Pressable style={s.chip} accessibilityLabel="Less time" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
+                    <TextInput style={[s.chipText, s.timeInput]} keyboardType="number-pad" returnKeyType="done" maxLength={4} value={String(sessionTarget)}
+                      onChangeText={(v) => { const n = Number.parseInt(v, 10); if (!Number.isNaN(n) && n >= 1) pickTarget(n); }} accessibilityLabel={`${sessionTarget} minutes, tap to edit`} />
+                    <Text style={type.muted}>min</Text>
+                    <Pressable style={s.chip} accessibilityLabel="More time" onPress={() => pickTarget(sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable>
+                  </View>
+                </>
+              ) : sessionMode === "loops" && !active ? (
+                <View style={[s.row, s.spread]}>
+                  <Pressable style={s.chip} accessibilityLabel="Fewer loops" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable>
+                  <Text style={type.muted}>{sessionTarget} loop{sessionTarget !== 1 ? "s" : ""}</Text>
+                  <Pressable style={s.chip} accessibilityLabel="More loops" onPress={() => pickTarget(Math.min(MAX_LOOPS, sessionTarget + 1))}><Text style={s.chipText}>+</Text></Pressable>
+                </View>
+              ) : null}
+              {!active && plan && voice ? (
+                <Text style={type.muted}>About {plan!.loops} loop{plan!.loops !== 1 ? "s" : ""}{plan!.endsAt ? `, ends at ${plan!.endsAt!.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
+              ) : null}
+              <Text style={[type.muted, { marginTop: space.sm }]}>Sound</Text>
+              <PlayOptions disabled={active || busy} />
+              <View style={[s.row, s.spread]}>
+                <Text style={type.muted}>A soft bell between plays</Text>
+                <Switch accessibilityLabel="A soft bell between plays" value={bellOn} onValueChange={setBellOn}
+                  disabled={active || (sessionMode === "until-stopped" ? false : (plan?.loops ?? 0) <= 1)} />
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Edit script — gated for free users (never purchased); paid users keep local editing (issue 577) */}
+        <Button label="Edit script" onPress={handleEditScript} disabled={isRecording} />
+
+        {IMAGES_ENABLED ? <ImageGallery wish={recording.want} relaxed={account?.relaxed ?? false} /> : null}
+
+        {/* Voice accordion (AT-1) */}
+        <VoiceSection
+          voiceId={rrVoiceId ?? recording.voiceId}
+          voiceName={resolveVoice(rrVoiceId ?? recording.voiceId).name}
+          speedStep={rrSpeed}
+          cadenceStep={rrCadence}
+          onPickVoice={(vid) => setRrVoiceId(vid)}
+          onPickSpeed={(sid) => setRrSpeed(sid)}
+          onPickCadence={(cid) => setRrCadence(cid)}
+        />
+
+        {/* Re-record button */}
+        {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? (
+          <Button kind="primary" label={recordLabel} disabled={isRecording}
+            onPress={() => void startRecording({ ...recording, voiceId: rrVoiceId ?? recording.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} />
+        ) : null}
+
+        {/* Delete (AT-1) — destructive, bottom of screen */}
+        {confirming ? (
+          <View style={s.acts}>
+            <Text style={[type.body, { flexBasis: "100%" }]}>Delete &ldquo;{recording.title}&rdquo; from this device? This cannot be undone.</Text>
+            <Button kind="danger" label="Delete for good" onPress={remove} />
+            <Button label="Keep" onPress={() => setConfirming(false)} />
+          </View>
+        ) : (
+          <Button kind="danger" label="Delete" onPress={() => setConfirming(true)} />
+        )}
+
+        <Text accessibilityLiveRegion="polite" style={type.muted}>{msg}</Text>
+        </> : null}
       </Screen>
       {paywallSheet}
     </>
