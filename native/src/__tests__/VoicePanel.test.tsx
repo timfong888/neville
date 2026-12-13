@@ -18,7 +18,7 @@ jest.mock("@/lib/voice/options", () => ({
   voiceOptionLabel: (name: string) => name,
 }));
 
-let mockVoices: { id: string; name: string; generate: boolean; label: string; sample: string; language?: string }[] = [];
+let mockVoices: { id: string; name: string; generate: boolean; label: string; sample: string; language?: string; gender?: "male" | "female" }[] = [];
 
 jest.mock("../seams/voiceList", () => ({
   useVoices: () => ({ voices: mockVoices, defaultId: "voice-1" }),
@@ -52,8 +52,8 @@ jest.mock("@/lib/voiceDisplay", () => ({
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-function makeVoice(i: number, generate = true) {
-  return { id: `voice-${i}`, name: `Voice ${i}`, generate, label: "", sample: "" };
+function makeVoice(i: number, generate = true, gender?: "male" | "female") {
+  return { id: `voice-${i}`, name: `Voice ${i}`, generate, label: "", sample: "", gender };
 }
 
 const baseProps = {
@@ -95,5 +95,60 @@ describe("VoicePanel generate filter: generate:false voices are hidden", () => {
     // Voice 1 (generate:true) has a radio row; Voice 2 (generate:false) must not.
     expect(screen.queryByLabelText("Voice 1")).not.toBeNull();
     expect(screen.queryByLabelText("Voice 2")).toBeNull();
+  });
+});
+
+describe("VoicePanel gender filter chips (Option A)", () => {
+  beforeEach(() => {
+    mockVoices = [
+      makeVoice(1, true, "female"),
+      makeVoice(2, true, "male"),
+      makeVoice(3, true, "female"),
+      makeVoice(4, true, undefined), // no gender
+    ];
+  });
+
+  it("shows All, Feminine, Masculine chips when expanded", async () => {
+    const screen = await renderOpen();
+    expect(screen.queryByLabelText("All")).not.toBeNull();
+    expect(screen.queryByLabelText("Feminine")).not.toBeNull();
+    expect(screen.queryByLabelText("Masculine")).not.toBeNull();
+  });
+
+  it("shows all voices when All chip is active (default)", async () => {
+    const screen = await renderOpen();
+    expect(screen.queryByLabelText("Voice 1")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 2")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 3")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 4")).not.toBeNull();
+  });
+
+  it("filters to female voices when Feminine chip is pressed", async () => {
+    const screen = await renderOpen();
+    await act(async () => { fireEvent.press(screen.getByLabelText("Feminine")); });
+    expect(screen.queryByLabelText("Voice 1")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 3")).not.toBeNull();
+    // male and ungender voices must not appear
+    expect(screen.queryByLabelText("Voice 2")).toBeNull();
+    expect(screen.queryByLabelText("Voice 4")).toBeNull();
+  });
+
+  it("filters to male voices when Masculine chip is pressed", async () => {
+    const screen = await renderOpen();
+    await act(async () => { fireEvent.press(screen.getByLabelText("Masculine")); });
+    expect(screen.queryByLabelText("Voice 2")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 1")).toBeNull();
+    expect(screen.queryByLabelText("Voice 3")).toBeNull();
+    expect(screen.queryByLabelText("Voice 4")).toBeNull();
+  });
+
+  it("restores all voices when All chip is pressed after a gender filter", async () => {
+    const screen = await renderOpen();
+    await act(async () => { fireEvent.press(screen.getByLabelText("Feminine")); });
+    await act(async () => { fireEvent.press(screen.getByLabelText("All")); });
+    expect(screen.queryByLabelText("Voice 1")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 2")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 3")).not.toBeNull();
+    expect(screen.queryByLabelText("Voice 4")).not.toBeNull();
   });
 });

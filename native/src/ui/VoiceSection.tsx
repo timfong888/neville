@@ -13,6 +13,14 @@ import { useTheme } from "../appearanceContext";
 import { SHOW_VOICE_MODEL } from "../config";
 import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
+type GenderFilter = "all" | "female" | "male";
+
+const GENDER_FILTERS: Array<{ id: GenderFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "female", label: "Feminine" },
+  { id: "male", label: "Masculine" },
+];
+
 type Props = {
   voiceId: string;
   voiceName: string;
@@ -30,10 +38,15 @@ type Props = {
 export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
+  const [filterGender, setFilterGender] = useState<GenderFilter>("all");
   const { playing, toggle, stop } = useSample();
   const { voices, defaultId } = useVoices();
   const { settings } = useSettings();
   const pickableVoices = filterVoicesByLanguage(voices.filter((v) => v.generate), settings.language);
+
+  const displayVoices = filterGender === "all"
+    ? pickableVoices
+    : pickableVoices.filter((v) => v.gender === filterGender);
 
   // Resolve stale stored id against server list; fall back to server default.
   const effectiveId = resolveVoiceId(voiceId, pickableVoices) ?? defaultId;
@@ -53,6 +66,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
   const close = () => {
     stop();
     setOpen(false);
+    setFilterGender("all");
     onOpenChange?.(false);
   };
 
@@ -73,8 +87,22 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
       {open && (
         <ScrollView testID={contained ? "contained-voice-controls" : undefined} scrollEnabled={contained} nestedScrollEnabled style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
+          <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Filter voices by gender">
+            {GENDER_FILTERS.map((f) => (
+              <TouchableOpacity
+                key={f.id}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: filterGender === f.id }}
+                accessibilityLabel={f.label}
+                style={[s.chip, { borderColor: filterGender === f.id ? colors.text : colors.line, backgroundColor: filterGender === f.id ? colors.text : colors.card }]}
+                onPress={() => setFilterGender(f.id)}
+              >
+                <Text style={{ color: filterGender === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-            {pickableVoices.map((v) => (
+            {displayVoices.map((v) => (
               <OptionRow
                 key={v.id}
                 label={v.name}
