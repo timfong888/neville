@@ -8,11 +8,14 @@ it("places the fixed speaking line above transport in the recording hero", () =>
   expect(hero.indexOf("<CurrentLinePanel")).toBeLessThan(hero.indexOf("{/* Transport */}"));
 });
 
-it("enables page scroll on the Voice tab so the full voice list is reachable", () => {
-  const screen = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
-  const frame = screen.slice(screen.indexOf("<Screen hero="), screen.indexOf("{tabPanel}"));
-  // Deepen still needs page scroll; Voice tab also enables it so users can scroll past all voices.
-  expect(frame).toContain('scrollEnabled={deepenIsActive || selectedTab === "voice"}');
+it("opens voice controls in a bottom sheet so the full voice list is reachable", () => {
+  const src = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
+  // Sheet replaces the old inline accordion; page scroll is no longer needed for the voice tab.
+  expect(src).toContain("VoiceSheet");
+  expect(src).toContain("voiceSheetOpen");
+  // Page scroll is not widened for the voice tab — the sheet handles its own scroll.
+  const frame = src.slice(src.indexOf("<Screen hero="), src.indexOf("{tabPanel}"));
+  expect(frame).not.toContain('selectedTab === "voice"');
 });
 
 it("sends Edit-tab Deepen through the existing credits gate", () => {

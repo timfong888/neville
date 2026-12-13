@@ -22,6 +22,8 @@ type Props = {
   onOpenChange?: (open: boolean) => void;
   /** Player mode: controls scroll internally while surrounding actions remain pinned. */
   contained?: boolean;
+  /** Start the panel already expanded (e.g. inside a bottom sheet). */
+  initiallyOpen?: boolean;
   onPickVoice: (id: string) => void;
   onPickSpeed: (id: SpeedStep) => void;
   onPickCadence: (id: CadenceStep) => void;
@@ -83,9 +85,9 @@ function FilterChipRow<T extends string>({
   );
 }
 
-export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
+export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, initiallyOpen = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
