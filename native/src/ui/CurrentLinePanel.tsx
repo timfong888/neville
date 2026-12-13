@@ -64,9 +64,11 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
       accessibilityLiveRegion={phase === "next" ? "polite" : "none"}
       accessibilityLabel={phase === "next" ? `Now speaking: ${line}` : undefined}
     >
-      <Animated.Text style={[s.line, { color: colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>
-        {line}
-      </Animated.Text>
+      <View style={s.lineBox} testID="script-line-box">
+        <Animated.Text testID="script-line-text" style={[s.line, { color: colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>
+          {line}
+        </Animated.Text>
+      </View>
       <View style={[s.railContainer, { backgroundColor: colors.line }]}>
         <View style={[s.railFill, { width: fillPct, backgroundColor: colors.accentText }]} />
         {phase === "done" && !reducedMotion ? (
@@ -79,7 +81,8 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
 
 const s = StyleSheet.create({
   card: { padding: space.lg, paddingBottom: space.md, borderWidth: 1, borderRadius: radius.md, gap: space.sm },
-  line: { fontSize: 16, lineHeight: 24, fontWeight: "500", minHeight: 72 },
+  lineBox: { minHeight: 72, justifyContent: "center", alignItems: "center" },
+  line: { fontSize: 16, lineHeight: 24, fontWeight: "500", textAlign: "center", alignSelf: "stretch" },
   railContainer: { height: 3, borderRadius: 2, overflow: "visible", position: "relative" },
   railFill: { position: "absolute", left: 0, top: 0, bottom: 0, borderRadius: 2 },
   dot: { position: "absolute", right: 0, top: -3, width: 9, height: 9, borderRadius: 5 },
