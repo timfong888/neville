@@ -123,6 +123,18 @@ describe("DeepenPanel", () => {
     expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
   });
 
+  it("two quick taps on Create start only one Deepen", async () => {
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    startDeepen.mockClear();
+    const screen = await render(<DeepenPanel m={m} initiallyOpen />);
+    const btn = screen.getByRole("button", { name: "Create" });
+    await act(async () => {
+      fireEvent.press(btn);
+      fireEvent.press(btn); // second tap before re-render; ref guard rejects it synchronously
+    });
+    expect(startDeepen).toHaveBeenCalledTimes(1);
+  });
+
   it("stays mounted with error and retry UI when API call fails before audio", async () => {
     const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
     api.deepen.mockRejectedValue(new Error("Network error"));

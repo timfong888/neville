@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import type React from "react";
 import {
@@ -47,7 +47,14 @@ export function DeepenPanel({
   const { colors, type: ty } = useTheme();
   const router = useRouter();
   const deepenState = useDeepen();
+  const submittingRef = useRef(false);
   const [open, setOpen] = useState(initiallyOpen);
+
+  // Reset the in-flight guard whenever the deepen session settles (success, error, or cancel),
+  // so the Create button is live again if the user returns to the form after an error.
+  useEffect(() => {
+    if (!deepenState.making) submittingRef.current = false;
+  }, [deepenState.making]);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
@@ -57,6 +64,8 @@ export function DeepenPanel({
   }
 
   const handleCreate = () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     const normFocus = normaliseFocus(focus);
     startDeepen({
       parentId: m.id,
