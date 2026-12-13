@@ -56,6 +56,33 @@ export function applyVoiceFilters<T extends { gender?: string; pitch?: string }>
   });
 }
 
+function FilterChipRow<T extends string>({
+  items, selected, onSelect, label,
+}: {
+  items: { id: T; label: string }[];
+  selected: T;
+  onSelect: (id: T) => void;
+  label: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={s.filterRow} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {items.map((f) => (
+        <TouchableOpacity
+          key={f.id}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: selected === f.id }}
+          accessibilityLabel={f.label}
+          style={[s.filterChip, { borderColor: selected === f.id ? colors.text : colors.line, backgroundColor: selected === f.id ? colors.text : colors.card }]}
+          onPress={() => onSelect(f.id)}
+        >
+          <Text style={{ color: selected === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
 export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(false);
@@ -109,37 +136,8 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
         <ScrollView testID={contained ? "contained-voice-controls" : undefined} scrollEnabled={contained} nestedScrollEnabled style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
 
-          {/* Gender filter */}
-          <View style={s.filterRow} accessibilityRole="radiogroup" accessibilityLabel="Gender filter">
-            {GENDER_FILTERS.map((f) => (
-              <TouchableOpacity
-                key={f.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: genderFilter === f.id }}
-                accessibilityLabel={f.label}
-                style={[s.filterChip, { borderColor: genderFilter === f.id ? colors.text : colors.line, backgroundColor: genderFilter === f.id ? colors.text : colors.card }]}
-                onPress={() => setGenderFilter(f.id)}
-              >
-                <Text style={{ color: genderFilter === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Pitch filter */}
-          <View style={s.filterRow} accessibilityRole="radiogroup" accessibilityLabel="Pitch filter">
-            {PITCH_FILTERS.map((f) => (
-              <TouchableOpacity
-                key={f.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: pitchFilter === f.id }}
-                accessibilityLabel={f.label}
-                style={[s.filterChip, { borderColor: pitchFilter === f.id ? colors.text : colors.line, backgroundColor: pitchFilter === f.id ? colors.text : colors.card }]}
-                onPress={() => setPitchFilter(f.id)}
-              >
-                <Text style={{ color: pitchFilter === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <FilterChipRow items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} label="Gender filter" />
+          <FilterChipRow items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} label="Pitch filter" />
 
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
             {visibleVoices.length === 0 ? (
