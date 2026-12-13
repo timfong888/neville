@@ -257,3 +257,162 @@ describe("ledger dedup — one entry recorded per model call", () => {
     infoSpy.mockRestore();
   });
 });
+
+// ── 8. Silk success aggregates prior OpenRouter spend ────────────────────────
+// When an OpenRouter adult model returns a billed but unusable response, its cost
+// is accumulated in `cost`. A subsequent Silk success must report cost + sr.costUsd,
+// not sr.costUsd alone.
+
+describe("writeAdultScript — Silk success aggregates prior OpenRouter cost", () => {
+  let billedOrServer: ReturnType<typeof createServer>;
+
+  beforeAll(async () => {
+    // Returns a billed but content-less response — text has no refrain so lines === null.
+    billedOrServer = createServer((req, res) => {
+      if (req.url?.startsWith("/models")) {
+        return res.end(JSON.stringify({ data: [{ id: "or-adult-billed" }] }));
+      }
+      if (req.url?.startsWith("/chat/completions")) {
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify({
+          choices: [{ message: { content: "too short" } }],
+          usage: { cost: 0.002 },
+        }));
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+    await new Promise<void>((r) => billedOrServer.listen(0, "127.0.0.1", r));
+    const addr = billedOrServer.address() as { port: number };
+    process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(() => new Promise<void>((resolve) => {
+    billedOrServer.close(() => resolve());
+    process.env.OPENROUTER_BASE_URL = "";
+  }));
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doMock("@/lib/server/silk", () => ({
+      silkEnabled: () => true,
+      silkApiKey: () => "sk-test-key",
+      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0001 }),
+      SILK_MODEL: SILK_MODEL_ID,
+      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+    }));
+    vi.doMock("@/config/limits.json", () => ({
+      default: {
+        generationEnabled: true,
+        spendCeilingUsd: 10,
+        perIpPerDay: 6,
+        globalPerDay: 150,
+        maxWantChars: 280,
+        maxScriptChars: 800,
+        scriptMinLines: 2,
+        scriptMinWords: 10,
+        scriptModels: ["test-std-model"],
+        scriptReasoningEffort: "low",
+        scriptMaxTokens: 3000,
+        scriptTimeoutMs: 10000,
+        scriptTryTimeoutMs: 8000,
+        vetModels: ["test-vet"],
+        adultScriptModels: ["or-adult-billed"],
+        adultTtsFallback: [],
+        nameEveryWords: 50,
+        nameMin: 2,
+        nameMax: 3,
+        minGapWords: 10,
+        silkEnabled: true,
+      },
+    }));
+    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
+    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: async () => ({ title: undefined, costUsd: null }) }));
+    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+    vi.doMock("server-only", () => ({}));
+  });
+
+  afterEach(() => { vi.resetModules(); });
+
+  it("script.costUsd includes prior OpenRouter spend plus Silk cost", async () => {
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "cost-agg" });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      // 0.002 from OR (billed, unusable) + 0.0001 from Silk
+      expect(r.script.costUsd).toBeCloseTo(0.0021, 6);
+    }
+  });
+});
+
+// ── 9. Silk success calls the adult-title generation path ────────────────────
+// A successful Silk script must go through the same adultTitleModel title step
+// that OpenRouter adult scripts use. Silk is not used for titles.
+
+describe("writeAdultScript — Silk success invokes adultTitleModel title generation", () => {
+  let generateIAmTitleSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    generateIAmTitleSpy = vi.fn().mockResolvedValue({ title: "A Confident Step", costUsd: null });
+    vi.doMock("@/lib/server/silk", () => ({
+      silkEnabled: () => true,
+      silkApiKey: () => "sk-test-key",
+      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0001 }),
+      SILK_MODEL: SILK_MODEL_ID,
+      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+    }));
+    vi.doMock("@/config/limits.json", () => ({
+      default: {
+        generationEnabled: true,
+        spendCeilingUsd: 10,
+        perIpPerDay: 6,
+        globalPerDay: 150,
+        maxWantChars: 280,
+        maxScriptChars: 800,
+        scriptMinLines: 2,
+        scriptMinWords: 10,
+        scriptModels: ["test-std-model"],
+        scriptReasoningEffort: "low",
+        scriptMaxTokens: 3000,
+        scriptTimeoutMs: 10000,
+        scriptTryTimeoutMs: 8000,
+        vetModels: ["test-vet"],
+        adultScriptModels: [],
+        adultTtsFallback: [],
+        nameEveryWords: 50,
+        nameMin: 2,
+        nameMax: 3,
+        minGapWords: 10,
+        silkEnabled: true,
+        adultTitleModel: "or-title-model",
+      },
+    }));
+    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
+    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: generateIAmTitleSpy }));
+    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+    vi.doMock("server-only", () => ({}));
+  });
+
+  afterEach(() => { vi.resetModules(); });
+
+  it("calls generateIAmTitle once when adultTitleModel is set and Silk succeeds", async () => {
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "silk-title" });
+    expect(r.ok).toBe(true);
+    expect(generateIAmTitleSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("script.title is set from adultTitleModel result when Silk succeeds", async () => {
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "silk-title-2" });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.script.title).toBe("A Confident Step");
+    }
+  });
+});

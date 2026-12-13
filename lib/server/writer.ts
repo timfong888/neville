@@ -478,7 +478,21 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
             }
             console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "ok", ms: silkMs }));
             captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "ok", elapsedMs: silkMs });
-            const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: sr.costUsd, refrain: DEFAULT_REFRAIN };
+            const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
+              ?? (limits as unknown as { titleModel?: string }).titleModel;
+            let titleForScript: string | undefined;
+            const titleLeft = deadline - Date.now();
+            if (adultTitleModel && titleLeft > 0) {
+              const { title: t } = await generateIAmTitle({
+                key: opts.key,
+                lines,
+                model: adultTitleModel,
+                attemptId: opts.attemptId,
+                timeoutMs: titleLeft,
+              });
+              titleForScript = t;
+            }
+            const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: cost + sr.costUsd, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
             return { ok: true, script };
           }
           failure = { reason: "unusable_reply" };
