@@ -3,7 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { Observe, ObserveRoot } from "expo-observe";
+import { Observe, ObserveRoot, useObserve } from "expo-observe";
 import "../src/player/musicStore"; // The music player follows the stored choice from launch (#184).
 import { audio } from "../src/seams/audio";
 import { useBrandFonts } from "../src/fonts";
@@ -97,6 +97,7 @@ function ThemedStack() {
 function Layout() {
   const fontsLoaded = useBrandFonts();
   const { settings, ready: settingsReady } = useSettings();
+  const { markInteractive } = useObserve();
 
   // The background and lock-screen audio mode is set once at launch, before any screen plays (#153).
   // RevenueCat is configured once too; it is a no-op in a build without EXPO_PUBLIC_RC_IOS_KEY and on the web.
@@ -107,9 +108,13 @@ function Layout() {
     startWatchSync();
   }, []);
 
+  // Hide the splash and record TTI once fonts and settings are both ready.
   useEffect(() => {
-    if (fontsLoaded && settingsReady) SplashScreen.hideAsync().catch(() => {});
-  }, [fontsLoaded, settingsReady]);
+    if (fontsLoaded && settingsReady) {
+      SplashScreen.hideAsync().catch(() => {});
+      markInteractive();
+    }
+  }, [fontsLoaded, settingsReady, markInteractive]);
 
   if (!fontsLoaded || !settingsReady) return null;
 
