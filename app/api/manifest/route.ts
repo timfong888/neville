@@ -251,7 +251,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     // conservative classification must not change a generated script's path.
     const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
     for (const call of scriptVet.modelCalls) {
-      await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, attempt_id: attemptId });
+      await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
     }
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,

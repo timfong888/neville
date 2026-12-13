@@ -117,7 +117,30 @@ describe("POST /api/share", () => {
     // The request's own title and lines are ignored: the saved copy is vetted and stored.
     expect(vet.mock.calls[0][1]).toEqual(["Saved", "Saved line."]);
     expect(create.mock.calls[0][2]).toEqual(SAVED);
-    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ route: "share", kind: "vet", model: "m", estUsd: 0.0001 }));
+    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ route: "share", kind: "vet", model: "m", estUsd: 0.0001, ok: true }));
+  });
+
+  it("failed retry attempt is recorded as ok: false in the ledger — fails on main", async () => {
+    // First model returns 503, second succeeds. The route must record ok: false for the
+    // failed attempt and ok: true for the successful one — not omit ok or record both as ok.
+    user.mockResolvedValue({ id: "u-a" });
+    create.mockResolvedValue({ ok: true, id: "s".repeat(22) });
+    vet.mockResolvedValue({
+      ok: true,
+      model: "openai/gpt-4.1-nano",
+      costUsd: 0.0001,
+      explicit: false,
+      modelCalls: [
+        { model: "google/gemini-2.5-flash-lite", status: 503, costUsd: null },
+        { model: "openai/gpt-4.1-nano", status: 200, costUsd: 0.0001 },
+      ],
+    });
+    const { POST } = await import("@/app/api/share/route");
+    const res = await POST(post());
+    expect(res.status).toBe(200);
+    expect(recorded).toHaveBeenCalledTimes(2);
+    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-2.5-flash-lite", ok: false }));
+    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ model: "openai/gpt-4.1-nano", ok: true }));
   });
 
   it("a rejected script is still a paid check: recorded in the ledger, 422, no link", async () => {

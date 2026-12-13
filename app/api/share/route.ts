@@ -105,7 +105,7 @@ export async function POST(req: Request) {
   const vet = await vetScript(key, vetted);
   // Every paid check goes in the spend ledger, as for re-recording; one entry per model call.
   for (const call of vet.modelCalls) {
-    await record({ route: "share", kind: "vet", model: call.model, chars: vetted.join(" ").length, estUsd: call.costUsd });
+    await record({ route: "share", kind: "vet", model: call.model, chars: vetted.join(" ").length, estUsd: call.costUsd, ok: call.status === 200 });
   }
   if (!vet.ok && vet.reason === "unavailable") {
     // Nothing was spent, so the attempt is given back. If that fails, the

@@ -171,7 +171,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     undefined;
   const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
   for (const call of vet.modelCalls) {
-    await record({ route: "rerecord", kind: "vet", model: call.model, chars: lines.join(" ").length, estUsd: call.costUsd, attempt_id: attemptId });
+    await record({ route: "rerecord", kind: "vet", model: call.model, chars: lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
   }
   // block_line_words: word count of the blocked line — diagnostic, never the text itself.
   const blockLineWords =
