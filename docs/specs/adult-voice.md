@@ -66,8 +66,11 @@ the OpenRouter requirement to comply with the underlying provider's terms
 you are using" is prohibited) would be violated. This risk is accepted and
 recorded here.
 
-**Reversibility:** One config-line change (`"adultExplicitTtsProvider": null`)
-reverts to the blocked state without a code deploy.
+**Reversibility:** Set `"adultExplicitTtsProvider": null` in `config/limits.json`,
+commit, and push. Because `lib/server/limits.ts` statically imports
+`config/limits.json` at build time, the value is bundled into the Next.js
+output — a rebuild and redeploy are required (Vercel redeploys automatically on
+push to `main`).
 
 ## Hosted open-weight policy review (2026-12-11)
 
