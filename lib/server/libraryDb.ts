@@ -14,6 +14,9 @@ import {
   type VariationDuration,
   type Playlist,
 } from "@/lib/library/model";
+import { type ToneId } from "@/lib/delivery";
+
+const TONE_IDS: ReadonlySet<string> = new Set(["energetic", "calm", "soft", "sleep"]);
 
 export type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
 
@@ -35,7 +38,7 @@ export async function ensureProfile(db: Db, userId: string): Promise<string> {
 export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   const m = await db.query(
     `select m.id, m.title, m.description, m.first_name, m.created_at, m.updated_at,
-            m.parent_id, m.focus, m.duration_minutes, m.edit_count,
+            m.parent_id, m.focus, m.duration_minutes, m.edit_count, m.tone,
             r.script, r.voice_id, r.voice_name, r.audio_key
        from manifestation m
        left join lateral (
@@ -74,6 +77,7 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
         ...(typeof r.focus === "string" && r.focus ? { focus: r.focus } : {}),
         ...(durationMinutes !== undefined ? { durationMinutes } : {}),
         ...(r.edit_count !== null && r.edit_count !== undefined ? { editCount: Number(r.edit_count) } : {}),
+        ...(typeof r.tone === "string" && TONE_IDS.has(r.tone) ? { tone: r.tone as ToneId } : {}),
       };
     }),
     playlists: p.rows.map((r) => ({
@@ -114,6 +118,7 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
     ...(typeof r.parentId === "string" && isId(r.parentId) ? { parentId: r.parentId } : {}),
     ...(typeof r.focus === "string" && r.focus ? { focus: r.focus.slice(0, MAX_FOCUS) } : {}),
     ...(durationMinutes !== undefined ? { durationMinutes } : {}),
+    ...(typeof r.tone === "string" && TONE_IDS.has(r.tone) ? { tone: r.tone as ToneId } : {}),
   };
 }
 
@@ -130,18 +135,19 @@ export async function putManifestation(
   audio: { key: string; mime: string; bytes?: number } | null | undefined,
 ): Promise<string[] | null> {
   const up = await db.query(
-    `insert into manifestation (id, profile_id, title, description, first_name, parent_id, focus, duration_minutes, created_at, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, to_timestamp($9 / 1000.0), now())
+    `insert into manifestation (id, profile_id, title, description, first_name, parent_id, focus, duration_minutes, tone, created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10 / 1000.0), now())
      on conflict (id) do update
        set title = excluded.title, description = excluded.description,
            first_name = excluded.first_name,
            parent_id = excluded.parent_id,
            focus = excluded.focus,
            duration_minutes = excluded.duration_minutes,
+           tone = excluded.tone,
            updated_at = now()
        where manifestation.profile_id = excluded.profile_id
      returning id`,
-    [m.id, profileId, m.title, m.want, m.firstName, m.parentId ?? null, m.focus ?? null, m.durationMinutes ?? null, m.createdAt],
+    [m.id, profileId, m.title, m.want, m.firstName, m.parentId ?? null, m.focus ?? null, m.durationMinutes ?? null, m.tone ?? null, m.createdAt],
   );
   if (!up.rows.length) return null;
   // A native-only recording may have accumulated edit events before its
