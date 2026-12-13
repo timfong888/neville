@@ -1,0 +1,71 @@
+name: Create Build Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'Build number (e.g. 214)'
+        required: true
+      sha:
+        description: 'Commit SHA to tag'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create tag and pre-release
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const number = '${{ inputs.number }}';
+            const sha = '${{ inputs.sha }}';
+            const tag = `build-${number}`;
+
+            // Fail if tag already exists
+            try {
+              await github.rest.git.getRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `tags/${tag}`,
+              });
+              core.setFailed(`Tag ${tag} already exists`);
+              return;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+
+            // Create annotated tag object
+            const tagObj = await github.rest.git.createTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag,
+              message: `Build ${number}`,
+              object: sha,
+              type: 'commit',
+            });
+
+            // Create the ref
+            await github.rest.git.createRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: `refs/tags/${tag}`,
+              sha: tagObj.data.sha,
+            });
+
+            // Create pre-release
+            await github.rest.repos.createRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: tag,
+              name: `Build ${number}`,
+              prerelease: true,
+              draft: false,
+              body: `TestFlight build ${number} tagged at ${sha}`,
+            });
+
+            core.info(`Created tag and pre-release for ${tag} at ${sha}`);
