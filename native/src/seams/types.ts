@@ -16,6 +16,8 @@ export type PlayState = {
   failed?: boolean;
   /** How far through the current clip, 0 to 1, when the engine knows. */
   progress?: number;
+  /** True when playing→false is a native loop-wrap transition (didJustFinish on last clip), not a real external pause. */
+  loopWrap?: boolean;
 };
 
 /** One playing session. `stop` also frees it and clears the lock screen. */

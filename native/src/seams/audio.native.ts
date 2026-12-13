@@ -72,7 +72,10 @@ export const audio: AudioSeam = {
       }
       const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
-      o.onState({ playing: s.playing, index: s.currentIndex, ended, progress });
+      // Issue 399: expo-audio emits {didJustFinish:true, playing:false} on the last clip of a
+      // looping playlist before the index resets. This is a wrap, not a user pause.
+      const loopWrap = !s.playing && Boolean(o.loop) && Boolean(s.didJustFinish) ? true : undefined;
+      o.onState({ playing: s.playing, index: s.currentIndex, ended, progress, loopWrap });
     });
     const guard = () => {
       if (loaded || watch) return;

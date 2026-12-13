@@ -113,9 +113,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
             } else if (indexChanged) {
               // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
-            } else if (!wrapPending) {
+            } else if (!wrapPending && !st.loopWrap) {
               // playing→false with same index: real external pause confirmed after 50 ms if no
               // index-change event arrives. Lock screen, AirPods, phone call.
+              // loopWrap=true means expo-audio fired didJustFinish on the last clip — skip the timer.
               wrapPending = setTimeout(() => {
                 if (mine !== run) return;
                 wrapPending = null;
