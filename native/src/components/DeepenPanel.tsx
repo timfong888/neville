@@ -52,7 +52,7 @@ export function DeepenPanel({
   const deepenState = useDeepen();
   const submittingRef = useRef(false);
   const [open, setOpen] = useState(initiallyOpen);
-  const { settings } = useSettings();
+  const { settings, ready } = useSettings();
 
   // Reset the in-flight guard whenever the deepen session settles (success, error, or cancel),
   // so the Create button is live again if the user returns to the form after an error.
@@ -62,7 +62,16 @@ export function DeepenPanel({
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
-  const [tone, setTone] = useState<ToneId>(settings.tone ?? DEFAULT_TONE_ID);
+  const userPickedTone = useRef(false);
+  const [tone, setTone] = useState<ToneId>(DEFAULT_TONE_ID);
+
+  // Sync tone from stored settings once the async load completes.
+  // Guard: once the user picks a tone manually, don't overwrite it on subsequent settings updates.
+  useEffect(() => {
+    if (ready && !userPickedTone.current) {
+      setTone(settings.tone ?? DEFAULT_TONE_ID);
+    }
+  }, [ready, settings.tone]);
 
   if (!open) {
     return <Button label="Deepen" onPress={() => setOpen(true)} disabled={disabled} />;
@@ -108,7 +117,7 @@ export function DeepenPanel({
         onPickSpeed={() => undefined}
         onPickCadence={() => undefined}
       />
-      <ToneSection toneId={tone} onSelect={setTone} disabled={deepenState.making} />
+      <ToneSection toneId={tone} onSelect={(id) => { userPickedTone.current = true; setTone(id); }} disabled={deepenState.making} />
       <Text style={ty.muted}>Duration</Text>
       <View style={s.row}>
         {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (

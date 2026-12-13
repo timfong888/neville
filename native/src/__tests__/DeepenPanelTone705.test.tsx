@@ -78,9 +78,10 @@ jest.mock("../seams/voiceList", () => ({
   useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
 }));
 
-// Settings mock — returns "soft" as the current tone so the panel preselects it.
+// Settings mock — mutable so individual tests can simulate async hydration.
+let mockSettingsValue = { settings: { tone: "soft" }, ready: true };
 jest.mock("../seams/settings", () => ({
-  useSettings: () => ({ settings: { tone: "soft" }, ready: true }),
+  useSettings: jest.fn(() => mockSettingsValue),
 }));
 
 jest.mock("../ui/VoiceSection", () => ({
@@ -114,6 +115,7 @@ jest.mock("../create/deepenSession", () => {
 });
 
 beforeEach(() => {
+  mockSettingsValue = { settings: { tone: "soft" }, ready: true };
   const { __reset } = jest.requireMock("../create/deepenSession") as { __reset: () => void };
   __reset();
 });
@@ -178,5 +180,43 @@ describe("AT-705-7: startDeepen is called with the chosen tone", () => {
     await act(async () => { fireEvent.press(screen.getByRole("radio", { name: "Sleep" })); });
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
     expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({ tone: "sleep" }));
+  });
+});
+
+// ── AT-705-6-delayed: Async settings hydration ───────────────────────────────
+
+describe("AT-705-6-delayed: DeepenPanel syncs tone after async settings load", () => {
+  it("adopts stored non-Calm tone when settings becomes ready after mount", async () => {
+    // Simulate: settings not yet loaded on first render
+    mockSettingsValue = { settings: { tone: "calm" }, ready: false };
+    const { getByRole, rerender } = await render(<DeepenPanel m={m} initiallyOpen />);
+
+    // Settings resolves with stored tone = "soft"
+    mockSettingsValue = { settings: { tone: "soft" }, ready: true };
+    await act(async () => {
+      await rerender(<DeepenPanel m={m} initiallyOpen />);
+    });
+
+    const softRadio = getByRole("radio", { name: "Soft" });
+    const checked = softRadio.props["aria-checked"] ?? softRadio.props.accessibilityState?.checked;
+    expect(checked).toBe(true);
+  });
+
+  it("preserves manual selection when settings updates after a user pick", async () => {
+    const { getByRole, rerender } = await render(<DeepenPanel m={m} initiallyOpen />);
+
+    // User manually picks Sleep
+    await act(async () => { fireEvent.press(getByRole("radio", { name: "Sleep" })); });
+
+    // Settings changes externally (e.g. user edits tone in another screen)
+    mockSettingsValue = { settings: { tone: "energetic" }, ready: true };
+    await act(async () => {
+      await rerender(<DeepenPanel m={m} initiallyOpen />);
+    });
+
+    // Manual pick (Sleep) must not be overwritten
+    const sleepRadio = getByRole("radio", { name: "Sleep" });
+    const checked = sleepRadio.props["aria-checked"] ?? sleepRadio.props.accessibilityState?.checked;
+    expect(checked).toBe(true);
   });
 });
