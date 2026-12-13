@@ -1,15 +1,16 @@
 // Client-fired telemetry endpoint. Accepts attempt_failed and similar events from
 // the native app and web when the network layer catches an error before the server
 // can fire attempt_started. Fire-and-forget: 200 is returned immediately.
+// NOTE: This endpoint deliberately does NOT feed accountFailureThreshold — it is
+// unauthenticated and an attacker could supply arbitrary UUIDs to poison the daily
+// failure count and trigger GitHub issue creation. PostHog capture is enough for
+// client-side visibility; server-side alertFailure covers the authenticated paths.
 import { NextResponse } from "next/server";
 import { captureEvent } from "@/lib/server/telemetry";
-import { accountFailureThreshold } from "@/lib/server/alertFailure";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
-const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout"]);
-const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function POST(req: Request) {
   let body: unknown;
@@ -33,14 +34,5 @@ export async function POST(req: Request) {
   if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
   if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
   captureEvent(event, props);
-  // Route attempt_failed through durable failure accounting so network-only
-  // failures count toward the per-day threshold and can trigger auto-triage.
-  if (event === "attempt_failed") {
-    const rawReason = typeof b.reason_code === "string" && b.reason_code ? b.reason_code : "network";
-    const reason = KNOWN_REASON_CODES.has(rawReason) ? rawReason : "network";
-    const rawId = typeof b.attempt_id === "string" ? b.attempt_id : "";
-    const attemptId = ATTEMPT_ID_RE.test(rawId) ? rawId : undefined;
-    accountFailureThreshold("manifest_network", { reason, attempt_id: attemptId });
-  }
   return NextResponse.json({ ok: true });
 }

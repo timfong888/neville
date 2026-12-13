@@ -255,7 +255,7 @@ async function generate(variant: number): Promise<void> {
       const made: Made = {
         title: FALLBACK_TITLE,
         lines: neutralScript(wish.name.trim()),
-        note: `The recording could not be made just now. Here is a general version ${how}.`,
+        note: `No connection to Neville. Check your signal, then try again. Here is a general version ${how}.`,
         recording: null,
         attemptId,
         supportCode: codeRef(attemptId),

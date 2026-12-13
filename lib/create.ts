@@ -209,7 +209,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
   return {
     title: FALLBACK_TITLE,
     lines: neutralScript(w.name.trim()),
-    note: `The recording could not be made just now. Here is a general version ${how}.`,
+    note: `No connection to Neville. Check your signal, then try again. Here is a general version ${how}.`,
     recording: null,
     attemptId,
     ...(support ? { supportCode: support } : {}),
