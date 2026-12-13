@@ -61,8 +61,9 @@ const ONE_RECORDING = {
 beforeEach(() => {
   mockSendFile.mockClear();
   mockSendUserInfo.mockClear();
-  mockKvGet.mockResolvedValue(null);
-  mockKvSet.mockResolvedValue(true);
+  mockKvGet.mockReset().mockResolvedValue(null);
+  mockKvSet.mockReset().mockResolvedValue(true);
+  (kv as jest.Mocked<typeof kv>).remove.mockReset().mockResolvedValue(undefined);
   mockGetWatchState.mockReturnValue(ACTIVE_STATE);
   mockLoad.mockResolvedValue(ONE_RECORDING);
   mockAudioUri.mockResolvedValue("file:///recordings/session-1.m4a");
@@ -203,13 +204,29 @@ describe("syncToWatch — full multi-sync (#691)", () => {
     expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String));
   });
 
-  it("criterion 5: persists delivered map after sending files", async () => {
+  it("P1-fix3: delivered map does not contain a queued-but-unconfirmed recording", async () => {
+    // sendFileToWatch returns true (queued), but result.ok hasn't arrived → not in delivered map.
     await syncToWatch();
 
-    expect(mockKvSet).toHaveBeenCalledWith(
-      "watch.delivered",
-      expect.stringContaining("r1")
-    );
+    expect(mockSendFile).toHaveBeenCalledTimes(1); // was queued
+    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    expect(deliveredCall).toBeDefined();
+    const map = JSON.parse(deliveredCall![1] as string);
+    expect(map).not.toHaveProperty("r1"); // not confirmed yet
+  });
+
+  it("P1-fix3: delivered map is updated only when result.ok is confirmed", async () => {
+    mockGetWatchState.mockReturnValue({
+      ...ACTIVE_STATE,
+      finished: [{ file: "session-1.m4a", ok: true }],
+    });
+
+    await syncToWatch();
+
+    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    expect(deliveredCall).toBeDefined();
+    const map = JSON.parse(deliveredCall![1] as string);
+    expect(map).toHaveProperty("r1", "session-1.m4a");
   });
 
   it("criterion 5: clears failure reason after a clean sync", async () => {
@@ -228,5 +245,72 @@ describe("syncToWatch — full multi-sync (#691)", () => {
     await syncToWatch();
 
     expect(mockSendFile).not.toHaveBeenCalled();
+  });
+});
+
+// P1 fixes — one test per finding from the review.
+describe("syncToWatch — P1 fixes", () => {
+  it("P1-fix1: sends removeFile when the last recording is deleted (empty library)", async () => {
+    // r1 was delivered; now library has no audio recordings at all.
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] } as unknown as Library);
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "session-1.m4a" });
+  });
+
+  it("P1-fix1: persists empty delivered map and publishes 0-of-0 summary on empty library", async () => {
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] } as unknown as Library);
+
+    await syncToWatch();
+
+    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    expect(deliveredCall).toBeDefined();
+    expect(JSON.parse(deliveredCall![1] as string)).toEqual({});
+    expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String));
+  });
+
+  it("P1-fix2: sends removeFile for the old filename when a recording is re-recorded", async () => {
+    // r1 was previously delivered as "old-recording.m4a"
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "old-recording.m4a" }));
+      return Promise.resolve(null);
+    });
+    // Now r1 has a new audio URI (re-recorded)
+    mockAudioUri.mockResolvedValue("file:///recordings/new-recording.m4a");
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "old-recording.m4a" });
+    expect(mockSendFile).toHaveBeenCalledWith(
+      "file:///recordings/new-recording.m4a",
+      expect.objectContaining({ id: "r1" })
+    );
+  });
+
+  it("P1-fix2: does not send removeFile when filename is unchanged", async () => {
+    // r1 was delivered as the same file that is current
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+    // audioUri returns the same file basename
+    mockAudioUri.mockResolvedValue("file:///recordings/session-1.m4a");
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).not.toHaveBeenCalled();
   });
 });

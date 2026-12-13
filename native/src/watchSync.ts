@@ -20,11 +20,11 @@ const RETRY_MS = [1000, 3000, 8000, 20000, 45000];
 
 const DEFAULT_SUMMARY: SyncSummary = { synced: 0, total: 0, lastSynced: null, failureReason: null };
 
-type View = { outcome: SyncOutcome | null; state: WatchState; text: string; summary: SyncSummary };
-let view: View = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY };
+type View = { outcome: SyncOutcome | null; state: WatchState; text: string; summary: SyncSummary; syncing: boolean };
+let view: View = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 const listeners = new Set<(v: View) => void>();
 const publish = (outcome: SyncOutcome | null, state = getWatchState(), summary = view.summary) => {
-  view = { outcome, state, text: describe(outcome, state), summary };
+  view = { outcome, state, text: describe(outcome, state), summary, syncing: false };
   listeners.forEach((fn) => fn(view));
 };
 
@@ -44,6 +44,8 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     return view.outcome ?? { kind: "nothing" };
   }
   _inFlight = true;
+  view = { ...view, syncing: true };
+  listeners.forEach((fn) => fn(view));
   try {
     const state = getWatchState();
     const blocked = blockedBy(state);
@@ -51,27 +53,32 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
 
     const lib = await library.load();
     const all = allForWatch(lib);
-
-    if (all.length === 0) {
-      const outcome: SyncOutcome = { kind: "nothing" };
-      publish(outcome, state);
-      return outcome;
-    }
-
     const currentIds = new Set(all.map((m) => m.id));
 
-    // Load persisted delivered map: recording id → file basename on the watch
+    // Load persisted delivered map: recording id → file basename on the watch.
+    // FIX(P1-1): loaded before the empty-library branch so deletions always send removals.
     const rawDelivered = await kv.get(KEY_DELIVERED);
     const deliveredMap: Record<string, string> = rawDelivered
       ? (JSON.parse(rawDelivered) as Record<string, string>)
       : {};
 
-    // Send removals for IDs that have left the library
+    // Send removals for IDs that have left the library (runs even when library is empty).
     for (const id of Object.keys(deliveredMap)) {
       if (!currentIds.has(id)) {
         sendUserInfoToWatch({ removeFile: deliveredMap[id] });
         delete deliveredMap[id];
       }
+    }
+
+    // FIX(P1-1): publish zero-of-zero summary and persist cleaned map before returning.
+    if (all.length === 0) {
+      await kv.set(KEY_DELIVERED, JSON.stringify(deliveredMap));
+      const now = Date.now();
+      await kv.set(KEY_LAST_SYNCED, String(now));
+      await kv.remove(KEY_FAILURE_REASON);
+      const summary: SyncSummary = { synced: 0, total: 0, lastSynced: now, failureReason: null };
+      publish({ kind: "nothing" }, state, summary);
+      return { kind: "nothing" };
     }
 
     let lastOutcome: SyncOutcome = { kind: "nothing" };
@@ -84,8 +91,15 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
 
       if (force) failed.delete(m.id);
 
+      // FIX(P1-2): re-record detection — same id, new filename → remove old file from watch.
+      const prevFile = deliveredMap[m.id];
+      if (prevFile !== undefined && prevFile !== file) {
+        sendUserInfoToWatch({ removeFile: prevFile });
+        delete deliveredMap[m.id];
+      }
+
       const result = resultFor(state.finished, file);
-      // Confirm delivery when the system reports ok
+      // FIX(P1-3): only confirm delivery from result.ok, never from a successful queue call.
       if (result?.ok) deliveredMap[m.id] = file;
       // Revoke if the watch couldn't keep the file
       if (result && !result.ok && deliveredMap[m.id] === file) delete deliveredMap[m.id];
@@ -100,8 +114,8 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
         if (!newFailureReason) newFailureReason = `"${m.title}" failed${result?.error ? ` (${result.error})` : ""}`;
         failed.add(m.id);
       } else if (sendFileToWatch(uri, { id: m.id, title: m.title })) {
+        // Queued successfully — NOT added to deliveredMap until result.ok arrives.
         outcome = { kind: "sending", title: m.title };
-        deliveredMap[m.id] = file;
       } else {
         outcome = { kind: "failed", title: m.title };
         if (!newFailureReason) newFailureReason = `"${m.title}" could not be queued`;
@@ -128,6 +142,11 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     return lastOutcome;
   } finally {
     _inFlight = false;
+    // Reset syncing if publish wasn't reached (e.g. exception before final publish).
+    if (view.syncing) {
+      view = { ...view, syncing: false };
+      listeners.forEach((fn) => fn(view));
+    }
     if (_pendingForce) {
       _pendingForce = false;
       void syncToWatch(true).catch(() => {});
@@ -140,7 +159,7 @@ export function _resetInflight(): void {
   _inFlight = false;
   _pendingForce = false;
   failed.clear();
-  view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY };
+  view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 }
 
 let started = false;

@@ -145,7 +145,7 @@ export default function SettingsScreen() {
 // Watch sync section (#691): all recordings sync automatically; this row shows counts and status.
 function WatchSection() {
   const { type } = useTheme();
-  const { text, state, summary, syncNow } = useWatchSync();
+  const { text, state, summary, syncing, syncNow } = useWatchSync();
   if (!state.supported) return null;
   const summaryLine = summary.total > 0 ? describeSummary(summary) : null;
   return (
@@ -156,7 +156,12 @@ function WatchSection() {
           <Text accessibilityLiveRegion="polite" style={type.muted}>{text}</Text>
           {summaryLine ? <Text accessibilityLiveRegion="polite" style={type.muted}>{summaryLine}</Text> : null}
         </View>
-        <SmallButton label="Sync now" a11y="Sync all recordings to your Apple Watch" disabled={!state.installed} onPress={syncNow} />
+        <SmallButton
+          label="Sync now"
+          a11y="Sync all recordings to your Apple Watch"
+          disabled={!state.installed || syncing || !state.reachable}
+          onPress={syncNow}
+        />
       </View>
     </>
   );
