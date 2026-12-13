@@ -162,6 +162,19 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         currentPrepared.at = (i) => ({ ...prevAt(i), title });
       }
     },
+    /** Updates the title for a specific playlist item without affecting other queue items.
+     *  For 'Play all' renames: state.title updates only when this item is audible;
+     *  currentPrepared.at is rewritten so only clips with a matching itemId return the new title (#728-P1). */
+    setTitleForId(itemId: string, title: string) {
+      if (state.itemId === itemId) set({ title });
+      if (currentPrepared) {
+        const prevAt = currentPrepared.at;
+        currentPrepared.at = (i) => {
+          const entry = prevAt(i);
+          return entry.itemId === itemId ? { ...entry, title } : entry;
+        };
+      }
+    },
     /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
      *  queue — always reflects what is audible right now. Returns null when nothing is playing or
      *  when the index is past the end of a non-looping session. For looping sessions, wraps. */

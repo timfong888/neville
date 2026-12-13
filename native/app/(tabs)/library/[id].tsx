@@ -298,6 +298,7 @@ export default function LibraryDetail() {
       await library.save(next, undefined);
       setM(next);
       if (mine && active) nowPlaying.setTitle(next.title);
+      else if (playlistActive) nowPlaying.setTitleForId(m.id, next.title);
       setRenaming(false);
       setRenameMsg("");
     } catch (e) {

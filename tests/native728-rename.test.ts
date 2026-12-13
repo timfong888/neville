@@ -162,6 +162,24 @@ describe("#728-F3: failed rename must not leave the title-only flag armed", () =
   });
 });
 
+// ── P1: rename active playlist item updates its now-playing title (PR-730 round 2) ──
+
+describe("#728-P1: rename of the active 'Play all' item updates its now-playing title", () => {
+  it("nowPlaying.ts exports a setTitleForId method", () => {
+    expect(npSrc).toContain("setTitleForId");
+  });
+
+  it("setTitleForId rewrites only the renamed item's clips, leaving other items unchanged", () => {
+    // Verifies that the patch is guarded by entry.itemId === itemId, not applied globally.
+    expect(npSrc).toMatch(/setTitleForId[\s\S]{0,500}entry\.itemId === itemId/);
+  });
+
+  it("saveRename calls setTitleForId when playlistActive (Play all with this item audible)", () => {
+    // Verifies the else-if branch that covers id==="all" / mine===false cases.
+    expect(detailSrc).toMatch(/playlistActive[\s\S]{0,100}setTitleForId/);
+  });
+});
+
 // ── C6: accessibility label and 44pt touch target ────────────────────────────
 
 describe("#728 C6: pencil icon has 'Rename recording' label and ≥44pt touch target", () => {
