@@ -119,6 +119,11 @@ export async function vetScript(
   const modelCalls: VetModelCall[] = [];
 
   const threeModels = models.slice(0, 3);
+  // Divide the total budget evenly so a timeout on model N cannot exhaust the
+  // headroom needed for models N+1…: each call gets at most this many ms.
+  const perCallTimeoutMs = Math.floor(
+    (12_000 - (threeModels.length - 1) * VET_RETRY_BACKOFF_MS) / threeModels.length,
+  );
   for (let i = 0; i < threeModels.length; i++) {
     const model = threeModels[i];
     if (i > 0) {
@@ -127,7 +132,7 @@ export async function vetScript(
     const left = deadline - Date.now();
     if (left < 2_000) break;
     attemptedModels.add(model);
-    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(10_000, left), adultAgePhrase ?? undefined);
+    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(perCallTimeoutMs, left), adultAgePhrase ?? undefined);
     if (outcome.tag === "retry") {
       console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status, reason: "retry" }));
       modelCalls.push({ model, status: outcome.status, costUsd: null });

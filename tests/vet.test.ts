@@ -17,14 +17,17 @@ let modelReplies = new Map<string, string>();
 let modelStatus = new Map<string, number>();
 /** Per-model raw response body overrides (200 OK with given JSON); takes precedence over all other overrides. */
 let modelBodyOverrides = new Map<string, unknown>();
+/** Per-model artificial response delay (ms); simulates a slow upstream for timeout tests. */
+let modelDelays = new Map<string, number>();
 /** Models the /models catalog endpoint returns; default is the 2-model production set. */
 let mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    res.on("error", () => {}); // swallow write errors when client aborts
     let raw = "";
     req.on("data", (c) => (raw += c));
-    req.on("end", () => {
+    req.on("end", async () => {
       res.setHeader("Content-Type", "application/json");
       if (req.url?.startsWith("/models")) {
         return res.end(JSON.stringify({ data: mockModels.map((id) => ({ id })) }));
@@ -32,6 +35,9 @@ beforeAll(async () => {
       const parsed = JSON.parse(raw);
       asked.push(parsed.model);
       bodies.push(parsed);
+      const delay = modelDelays.get(parsed.model);
+      if (delay) await new Promise<void>((r) => setTimeout(r, delay));
+      if (res.writableEnded) return; // client already aborted
       const bodyOverride = modelBodyOverrides.get(parsed.model);
       if (bodyOverride !== undefined) {
         res.statusCode = 200;
@@ -305,4 +311,22 @@ describe("vetScript", () => {
     modelStatus = new Map();
     mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
   });
+
+  // Per-model timeout is capped so a slow first call does not exhaust the retry budget.
+  // On main (10 s per-call limit), the first model responds normally after 5 s and is
+  // chosen as the result — the fallback gpt-4o-mini is never reached.
+  // On this branch the per-model cap is ~3866 ms, so the 5 s response arrives after the
+  // abort fires; the loop retries gpt-4.1-nano (503) then succeeds on gpt-4o-mini.
+  it("aborts a slow first model and falls through to gpt-4o-mini — fails on main", async () => {
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano", "openai/gpt-4o-mini"];
+    modelDelays = new Map([["google/gemini-2.5-flash-lite", 5_000]]);
+    modelStatus = new Map([["openai/gpt-4.1-nano", 503]]);
+    const out = await vet();
+    expect(out).toMatchObject({ ok: true, model: "openai/gpt-4o-mini" });
+    expect(asked).toContain("google/gemini-2.5-flash-lite");
+    expect(asked).toContain("openai/gpt-4o-mini");
+    modelDelays = new Map();
+    modelStatus = new Map();
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
+  }, 15_000);
 });

@@ -39,7 +39,7 @@ vi.mock("@/lib/server/writer", () => ({
 }));
 
 vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicitFlag.value }),
+  vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicitFlag.value, modelCalls: [] }),
 }));
 
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
