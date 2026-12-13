@@ -58,6 +58,15 @@ public class WatchConnectivityModule: Module {
             s.transferFile(url, metadata: metadata)
             return true
         }
+
+        // Queues a dictionary for delivery to the watch via transferUserInfo. Used for control
+        // messages (e.g. removeFile) that must arrive even when the watch is not reachable.
+        Function("sendUserInfo") { (info: [String: String]) in
+            guard WCSession.isSupported() else { return }
+            let s = WCSession.default
+            guard s.activationState == .activated else { return }
+            s.transferUserInfo(info)
+        }
     }
 
     // MARK: - Private

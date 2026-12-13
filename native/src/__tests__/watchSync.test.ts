@@ -1,14 +1,15 @@
-// Tests for the in-flight guard added to syncToWatch in native/src/watchSync.ts.
-// Mocks the three seams (watch-connectivity, library, kv) so the guard logic
+// Tests for watchSync.ts: in-flight guard (PR 689) + full multi-sync (issue 691).
+// Mocks the three seams (watch-connectivity, library, kv) so the logic
 // can be exercised without a native iOS build.
 
-import { getWatchState, sendFileToWatch } from "watch-connectivity";
+import { getWatchState, sendFileToWatch, sendUserInfoToWatch } from "watch-connectivity";
 import type { Library } from "@/lib/library/model";
 import { syncToWatch, _resetInflight } from "../watchSync";
 
 jest.mock("watch-connectivity", () => ({
   getWatchState: jest.fn(),
   sendFileToWatch: jest.fn().mockReturnValue(true),
+  sendUserInfoToWatch: jest.fn(),
   onWatchStateChange: jest.fn().mockReturnValue(() => {}),
 }));
 
@@ -29,10 +30,15 @@ jest.mock("../seams/kv", () => ({
 }));
 
 import { library } from "../seams/library";
+import { kv } from "../seams/kv";
 
 const mockGetWatchState = getWatchState as jest.Mock;
 const mockSendFile = sendFileToWatch as jest.Mock;
+const mockSendUserInfo = sendUserInfoToWatch as jest.Mock;
 const mockLoad = (library as jest.Mocked<typeof library>).load;
+const mockAudioUri = (library as jest.Mocked<typeof library>).audioUri;
+const mockKvGet = (kv as jest.Mocked<typeof kv>).get;
+const mockKvSet = (kv as jest.Mocked<typeof kv>).set;
 
 const ACTIVE_STATE = {
   supported: true,
@@ -54,8 +60,12 @@ const ONE_RECORDING = {
 
 beforeEach(() => {
   mockSendFile.mockClear();
+  mockSendUserInfo.mockClear();
+  mockKvGet.mockResolvedValue(null);
+  mockKvSet.mockResolvedValue(true);
   mockGetWatchState.mockReturnValue(ACTIVE_STATE);
   mockLoad.mockResolvedValue(ONE_RECORDING);
+  mockAudioUri.mockResolvedValue("file:///recordings/session-1.m4a");
   _resetInflight();
 });
 
@@ -106,6 +116,117 @@ describe("syncToWatch — in-flight guard", () => {
   it("sends nothing when the library is empty", async () => {
     mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] } as unknown as Library);
     await syncToWatch();
+    expect(mockSendFile).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #691: sync all recordings.
+describe("syncToWatch — full multi-sync (#691)", () => {
+  it("criterion 1: syncs all 10 recordings with audio", async () => {
+    const tenRecordings = {
+      manifestations: Array.from({ length: 10 }, (_, i) => ({
+        id: `r${i + 1}`,
+        title: `Session ${i + 1}`,
+        hasAudio: true,
+        updatedAt: 1000 * (i + 1),
+      })),
+      playlists: [],
+    } as unknown as Library;
+    mockLoad.mockResolvedValueOnce(tenRecordings);
+    mockAudioUri.mockImplementation((id: string) =>
+      Promise.resolve(`file:///recordings/${id}.m4a`)
+    );
+
+    await syncToWatch();
+
+    expect(mockSendFile).toHaveBeenCalledTimes(10);
+  });
+
+  it("criterion 1: idempotency — recording already in delivered map is not re-sent", async () => {
+    // Delivered map has r1 confirmed → skip on next sync.
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+
+    await syncToWatch();
+
+    expect(mockSendFile).not.toHaveBeenCalled();
+  });
+
+  it("criterion 1: sends only recordings not yet in delivered map", async () => {
+    const twoRecordings = {
+      manifestations: [
+        { id: "r1", title: "Session 1", hasAudio: true, updatedAt: 2000 },
+        { id: "r2", title: "Session 2", hasAudio: true, updatedAt: 1000 },
+      ],
+      playlists: [],
+    } as unknown as Library;
+    mockLoad.mockResolvedValueOnce(twoRecordings);
+    mockAudioUri.mockImplementation((id: string) =>
+      Promise.resolve(`file:///recordings/${id}.m4a`)
+    );
+    // r1 already delivered, only r2 should be sent
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "r1.m4a" }));
+      return Promise.resolve(null);
+    });
+
+    await syncToWatch();
+
+    expect(mockSendFile).toHaveBeenCalledTimes(1);
+    expect(mockSendFile).toHaveBeenCalledWith(
+      "file:///recordings/r2.m4a",
+      expect.objectContaining({ id: "r2" })
+    );
+  });
+
+  it("criterion 3: sends removeFile for a deleted recording", async () => {
+    // r2 was delivered previously but is no longer in the library
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r2: "session-2.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce(ONE_RECORDING); // only r1
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "session-2.m4a" });
+  });
+
+  it("criterion 5: persists lastSynced after a successful sync", async () => {
+    await syncToWatch();
+
+    expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String));
+  });
+
+  it("criterion 5: persists delivered map after sending files", async () => {
+    await syncToWatch();
+
+    expect(mockKvSet).toHaveBeenCalledWith(
+      "watch.delivered",
+      expect.stringContaining("r1")
+    );
+  });
+
+  it("criterion 5: clears failure reason after a clean sync", async () => {
+    const mockKvRemove = (kv as jest.Mocked<typeof kv>).remove;
+    await syncToWatch();
+
+    expect(mockKvRemove).toHaveBeenCalledWith("watch.failureReason");
+  });
+
+  it("skips recordings already pending transfer (pendingFiles idempotency)", async () => {
+    mockGetWatchState.mockReturnValue({
+      ...ACTIVE_STATE,
+      pendingFiles: ["session-1.m4a"],
+    });
+
+    await syncToWatch();
+
     expect(mockSendFile).not.toHaveBeenCalled();
   });
 });
