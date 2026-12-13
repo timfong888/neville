@@ -58,8 +58,8 @@ function emptyResp() {
   return okResp("");
 }
 
+// Returning ok:false makes available() return null, so listed() returns all configured models.
 function failCatalog() {
-  // Returning ok:false makes available() return null, so listed() returns all configured models.
   return { ok: false, status: 503, json: () => Promise.resolve({}) };
 }
 
@@ -76,75 +76,62 @@ function genCalls(mockFn: ReturnType<typeof vi.fn>): [string, RequestInit][] {
   );
 }
 
+// ── Shared fetch mock ────────────────────────────────────────────────────────
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+// Sets up fetchMock to fail the catalog and route gen calls to genHandler.
+function withCatalogFail(genHandler: () => unknown) {
+  fetchMock.mockImplementation(async (url: string) => {
+    if ((url as string).endsWith("/models")) return failCatalog();
+    return genHandler();
+  });
+}
+
+// Resets modules, imports the writer, and runs it with default + overrides.
+async function callWriter(overrides: { isAdult?: boolean } = {}) {
+  vi.resetModules();
+  const { writeVisualizationScript } = await import("@/lib/server/writer");
+  return writeVisualizationScript({
+    key: "sk-test",
+    want: "a calm walk",
+    focus: "I am at peace",
+    name: "Sam",
+    durationMinutes: 3,
+    variant: 0,
+    ...overrides,
+  });
+}
+
 // ── AT-725-1 ────────────────────────────────────────────────────────────────
 
 describe("AT-725-1: unusable reply on model[0] → model[1] is tried", () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    // Catalog: fail so all configured models are used.
-    fetchMock.mockImplementation(async (url: string) => {
-      if ((url as string).endsWith("/models")) return failCatalog();
-      return emptyResp(); // All gen calls: empty / unusable
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => withCatalogFail(emptyResp));
 
   it("AT-1: second generation fetch uses model[1], not model[0], after unusable reply", async () => {
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-    });
-
+    await callWriter();
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(2);
-    const secondModel = modelFromCall(calls[1]);
     // On main: second call still uses "std-model" (m not advanced).
     // On branch: second call uses "std-model-fallback".
-    expect(secondModel).toBe("std-model-fallback");
+    expect(modelFromCall(calls[1])).toBe("std-model-fallback");
   });
 });
 
 // ── AT-725-2 ────────────────────────────────────────────────────────────────
 
 describe("AT-725-2: non-allowlisted account → standard models only", () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockImplementation(async (url: string) => {
-      if ((url as string).endsWith("/models")) return failCatalog();
-      return okResp(VALID_SCRIPT_TEXT);
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => withCatalogFail(() => okResp(VALID_SCRIPT_TEXT)));
 
   it("AT-2: without isAdult, the first generation fetch uses a standard model", async () => {
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-      // isAdult deliberately absent → standard path
-    });
-
+    await callWriter(); // isAdult deliberately absent → standard path
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
     expect(modelFromCall(calls[0])).toBe("std-model");
@@ -154,33 +141,10 @@ describe("AT-725-2: non-allowlisted account → standard models only", () => {
 // ── AT-725-3 ────────────────────────────────────────────────────────────────
 
 describe("AT-725-3: allowlisted account (isAdult=true) → adultScriptModels used", () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockImplementation(async (url: string) => {
-      if ((url as string).endsWith("/models")) return failCatalog();
-      return okResp(VALID_SCRIPT_TEXT);
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => withCatalogFail(() => okResp(VALID_SCRIPT_TEXT)));
 
   it("AT-3: with isAdult=true, the first generation fetch uses an adult model", async () => {
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-      isAdult: true,
-    });
-
+    await callWriter({ isAdult: true });
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
     // On main: first call uses "std-model" (isAdult param ignored).
@@ -189,19 +153,7 @@ describe("AT-725-3: allowlisted account (isAdult=true) → adultScriptModels use
   });
 
   it("AT-3b: with isAdult=false, the first generation fetch uses a standard model, not adult", async () => {
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-      isAdult: false,
-    });
-
+    await callWriter({ isAdult: false });
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
     expect(modelFromCall(calls[0])).not.toBe("adult-model");
@@ -211,36 +163,17 @@ describe("AT-725-3: allowlisted account (isAdult=true) → adultScriptModels use
 // ── AT-725-4 ────────────────────────────────────────────────────────────────
 
 describe("AT-725-4: unusable reply is logged with reason and no script text", () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
   let infoSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
     infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    infoSpy.mockRestore();
-  });
+  afterEach(() => infoSpy.mockRestore());
 
   it("AT-4a: empty reply logs unusable_reason='empty' and length=0, never the content", async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if ((url as string).endsWith("/models")) return failCatalog();
-      return emptyResp();
-    });
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-    });
+    withCatalogFail(emptyResp);
+    await callWriter();
 
     // Find the [viz_script_unusable] console.info call(s).
     const unusableCalls = (infoSpy.mock.calls as unknown[][]).filter(
@@ -263,21 +196,8 @@ describe("AT-725-4: unusable reply is logged with reason and no script text", ()
 
   it("AT-4b: first-person reply logs unusable_reason='first_person' and length>0, never the content", async () => {
     const CONTENT = FIRST_PERSON_TEXT;
-    fetchMock.mockImplementation(async (url: string) => {
-      if ((url as string).endsWith("/models")) return failCatalog();
-      return okResp(CONTENT);
-    });
-    vi.resetModules();
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-
-    await writeVisualizationScript({
-      key: "sk-test",
-      want: "a calm walk",
-      focus: "I am at peace",
-      name: "Sam",
-      durationMinutes: 3,
-      variant: 0,
-    });
+    withCatalogFail(() => okResp(CONTENT));
+    await callWriter();
 
     const unusableCalls = (infoSpy.mock.calls as unknown[][]).filter(
       (c) => typeof c[0] === "string" && c[0] === "[viz_script_unusable]",
