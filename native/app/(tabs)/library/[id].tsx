@@ -293,14 +293,17 @@ export default function LibraryDetail() {
   const saveRename = async () => {
     const next = applyRename(m, renameText);
     if (!next) { setRenameMsg("Title cannot be empty."); return; }
+    const cancelTitleOnly = markTitleOnlyChange();
     try {
-      markTitleOnlyChange();
       await library.save(next, undefined);
       setM(next);
       if (mine && active) nowPlaying.setTitle(next.title);
       setRenaming(false);
       setRenameMsg("");
-    } catch (e) { setRenameMsg(e instanceof Error ? e.message : "Could not save."); }
+    } catch (e) {
+      cancelTitleOnly(); // clear the flag; the library subscriber never fired (#728-F3)
+      setRenameMsg(e instanceof Error ? e.message : "Could not save.");
+    }
   };
 
   const remove = async () => {

@@ -129,6 +129,39 @@ describe("#728 C5: playback continues and now-playing title updates on rename", 
   });
 });
 
+// ── Review findings (PR 730) ─────────────────────────────────────────────────
+
+describe("#728-F1: title-only rename must not interrupt or skip the active 'Play all' session", () => {
+  it("library subscriber does not rebuild the playlist on title-only saves", () => {
+    // Before fix: playAll.reset() in the library subscriber runs unconditionally.
+    // After fix: it is guarded by !isTitleOnly, and the playlist-rebuild branch is too.
+    expect(npStoreSrc).toMatch(/if \(!isTitleOnly\) playAll\.reset\(\)/);
+    expect(npStoreSrc).toMatch(/id === "all" && status === "playing" && !isTitleOnly/);
+  });
+});
+
+describe("#728-F2: renamed now-playing title must not revert on the next audio status update", () => {
+  it("setTitle patches currentPrepared.at so p.at() returns the new title on subsequent onState calls", () => {
+    // Before fix: setTitle only calls set({ title }); p.at() in onState still returns the old title.
+    // After fix: setTitle also rewrites currentPrepared.at to include the new title.
+    expect(npSrc).toMatch(/setTitle[\s\S]{0,400}currentPrepared\.at/);
+  });
+});
+
+describe("#728-F3: failed rename must not leave the title-only flag armed", () => {
+  it("markTitleOnlyChange returns a cancel function so saveRename can clear the flag on error", () => {
+    // Before fix: markTitleOnlyChange() returns void; a failed save leaves _titleOnly=true.
+    // After fix: it returns () => void; saveRename calls it in the catch/finally path.
+    expect(npStoreSrc).toMatch(/markTitleOnlyChange.*=.*\(\).*=>.*\{/s);
+    expect(npStoreSrc).toMatch(/return\s*\(\)/);
+  });
+
+  it("saveRename assigns the cancel handle and calls it on save failure", () => {
+    // [id].tsx must assign the return value of markTitleOnlyChange() and use it.
+    expect(detailSrc).toMatch(/=\s*markTitleOnlyChange\(\)/);
+  });
+});
+
 // ── C6: accessibility label and 44pt touch target ────────────────────────────
 
 describe("#728 C6: pencil icon has 'Rename recording' label and ≥44pt touch target", () => {

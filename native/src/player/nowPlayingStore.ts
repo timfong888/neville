@@ -17,15 +17,21 @@ onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).
 // Set this flag before a title-only save to prevent stopping single-item playback (#728).
 let _titleOnly = false;
-export const markTitleOnlyChange = () => { _titleOnly = true; };
+// Returns a cancel fn that clears the flag; call it in a catch/finally if the save rejects
+// before the library subscriber fires (which would otherwise consume the flag itself). (#728-F3)
+export const markTitleOnlyChange = (): (() => void) => {
+  _titleOnly = true;
+  return () => { _titleOnly = false; };
+};
 library.subscribe(() => {
   const isTitleOnly = _titleOnly;
   _titleOnly = false;
   const { id, status, itemId } = nowPlaying.state();
-  playAll.reset();
-  if (id === "all" && status === "playing") {
+  // Title-only renames must not rebuild the playlist or stop single-item playback (#728-F1).
+  if (!isTitleOnly) playAll.reset();
+  if (id === "all" && status === "playing" && !isTitleOnly) {
     void nowPlaying.play(playAll.jobFrom(itemId || null));
-  } else if (id === "all" && status === "stopped-mid") {
+  } else if (id === "all" && status === "stopped-mid" && !isTitleOnly) {
     nowPlaying.stop();
   } else if (id !== "all" && !isTitleOnly) {
     nowPlaying.stop();
