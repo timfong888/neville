@@ -4,6 +4,7 @@ import { ApiError, type Api, type WishRequest } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { lineStarts } from "@/lib/audio";
+import { codeRef } from "@/lib/attemptId";
 import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
 import { VARIANT_COUNT, displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
@@ -134,6 +135,8 @@ export type Made = {
   tone?: ToneId;
   speedStep?: SpeedStep;
   cadenceStep?: CadenceStep;
+  /** True when the failure was a network error that never reached the server (request did not start). */
+  networkError?: true;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -156,40 +159,63 @@ export function noteForReason(reason: string | undefined, term?: string): string
  * `deviceVoice` says whether this device can speak the script itself.
  */
 export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, deviceVoice: boolean, attemptId?: string): Promise<Made> {
-  try {
-    const r = await api.manifest(wishRequest(w), { attemptId });
-    const voice = resolveVoice(r.voiceId);
-    return {
-      title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
-      lines: r.lines,
-      note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-      recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
-      ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
-      ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
-      ...(r.build ? { build: r.build } : {}),
-    };
-  } catch (e) {
-    const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
-    const written = e instanceof ApiError ? scriptLines(e.lines) : null;
-    const how = deviceVoice ? "in your device's own voice" : "to read";
-    const ref = failureRef(e);
-    const support = ref.supportCode ?? ref.attemptId;
-    const gateBlock = e instanceof ApiError && e.code === "content_policy";
-    const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
-    return {
-      // Nothing typed is shown back when the request failed: not in the script, not in the title.
-      title: FALLBACK_TITLE,
-      lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
-      note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
-      recording: null,
-      attemptId,
-      ...(support ? { supportCode: support } : {}),
-      ...(ref.build ? { build: ref.build } : {}),
-      ...(gateBlock ? { gateBlock: true as const } : {}),
-      ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
-      ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
-    };
+  // Try the request; on a network error (non-ApiError) retry once with the same attempt ID
+  // so the server's idempotency guard prevents a double charge.
+  let lastNetworkError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await api.manifest(wishRequest(w), { attemptId });
+      const voice = resolveVoice(r.voiceId);
+      return {
+        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
+        lines: r.lines,
+        note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
+        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+        ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
+        ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
+        ...(r.build ? { build: r.build } : {}),
+      };
+    } catch (e) {
+      // ApiError means the server responded — don't retry; show the server's message.
+      if (e instanceof ApiError) {
+        const why = e.code ? withReset(e) : "Recording is not available just now.";
+        const written = scriptLines(e.lines);
+        const how = deviceVoice ? "in your device's own voice" : "to read";
+        const ref = failureRef(e);
+        const support = ref.supportCode ?? ref.attemptId;
+        const gateBlock = e.code === "content_policy";
+        const adultWriterFailed = e.code === "adult_writer_unavailable";
+        return {
+          title: FALLBACK_TITLE,
+          lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
+          note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+          recording: null,
+          attemptId,
+          ...(support ? { supportCode: support } : {}),
+          ...(ref.build ? { build: ref.build } : {}),
+          ...(gateBlock ? { gateBlock: true as const } : {}),
+          ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
+          ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
+        };
+      }
+      // Network / timeout error on first attempt — retry once with the same attempt ID.
+      lastNetworkError = e;
+    }
   }
+  // Both attempts failed with a network error.
+  const how = deviceVoice ? "in your device's own voice" : "to read";
+  // Use the client-side attempt ID as the support code so the failure screen shows a reference.
+  const support = attemptId ? codeRef(attemptId) : undefined;
+  return {
+    title: FALLBACK_TITLE,
+    lines: neutralScript(w.name.trim()),
+    note: `The recording could not be made just now. Here is a general version ${how}.`,
+    recording: null,
+    attemptId,
+    ...(support ? { supportCode: support } : {}),
+    creditReturned: true as const,
+    networkError: true as const,
+  };
 }
 
 /** The line being spoken at `at`, a share of the clip from 0 to 1. */

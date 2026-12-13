@@ -16,11 +16,11 @@ export function todayUTC(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function recordFailure(reason: string, requestId?: string): void {
+export function recordFailure(reason: string, requestId?: string): number {
   const k = `${todayUTC()}:${reason}`;
   if (requestId) {
     const dedup = `${k}:${requestId}`;
-    if (seen.has(dedup)) return;
+    if (seen.has(dedup)) return mem.get(k)?.count ?? 0;
     seen.add(dedup);
   }
   const e = mem.get(k) ?? { count: 0, sampleIds: [] };
@@ -31,6 +31,7 @@ export function recordFailure(reason: string, requestId?: string): void {
   try {
     waitUntil(work);
   } catch {}
+  return e.count;
 }
 
 async function redisRecord(day: string, reason: string, id?: string): Promise<void> {

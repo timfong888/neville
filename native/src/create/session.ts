@@ -245,6 +245,11 @@ async function generate(variant: number): Promise<void> {
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
   set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
+  // Fire a best-effort client event when the request never reached the server so PostHog
+  // has an attempt_failed row to trace (the server fires attempt_started for all requests it processes).
+  if (made.networkError) {
+    void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest" }).catch(() => {});
+  }
 }
 
 /** The attempt ID for the most recent generation, for the reference display. */
