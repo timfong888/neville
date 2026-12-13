@@ -6,6 +6,10 @@
     {
       "path": "/api/cron/sweep-blobs",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/triage-failures",
+      "schedule": "0 * * * *"
     }
   ]
 }
