@@ -34,7 +34,7 @@ export function DeepenPanel({
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
-  const [tone, setTone] = useState<ToneId>(DEFAULT_TONE_ID);
+  const [tone, setTone] = useState<ToneId>(m.tone ?? DEFAULT_TONE_ID);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -155,6 +155,7 @@ export function DeepenPanel({
         parentId: m.id,
         focus: usedFocus,
         durationMinutes: usedDuration,
+        tone,
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
@@ -209,7 +210,8 @@ export function DeepenPanel({
                 onChange={() => setTone(t.id as ToneId)}
                 disabled={loading || pendingState}
               />
-              {t.label}
+              <span>{t.label}</span>
+              <span className="chip-note small muted">{t.note}</span>
             </label>
           ))}
         </div>
