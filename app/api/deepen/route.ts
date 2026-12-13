@@ -59,8 +59,8 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
 }
 
 /** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match. */
-function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number): string {
-  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant })).digest("hex").slice(0, 16);
+export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string): string {
+  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant, toneId })).digest("hex").slice(0, 16);
 }
 
 function visitor(req: Request): string {
@@ -95,6 +95,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     voiceId?: unknown;
     durationMinutes?: unknown;
     variant?: unknown;
+    tone?: unknown;
   };
   try {
     body = await req.json();
@@ -129,8 +130,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
-  const tone = resolveTone(undefined);
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant);
+  const tone = resolveTone(typeof body.tone === "string" ? body.tone : undefined);
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -193,7 +194,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id,
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote,
   });
 
   if (!scriptResult.ok) {

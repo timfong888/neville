@@ -20,6 +20,7 @@ export type DeepenParams = {
   name: string;
   voiceId: string;
   durationMinutes: VariationDuration;
+  tone?: string;
 };
 
 export type DeepenState = {
@@ -79,6 +80,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
         voiceId: params.voiceId,
         durationMinutes: params.durationMinutes,
         variant: 0,
+        ...(params.tone ? { tone: params.tone } : {}),
       },
       { attemptId },
     );

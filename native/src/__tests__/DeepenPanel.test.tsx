@@ -51,7 +51,7 @@ jest.mock("../seams/voiceList", () => ({
 }));
 
 jest.mock("../seams/settings", () => ({
-  useSettings: () => ({ language: "en" }),
+  useSettings: () => ({ settings: { tone: "calm", voiceId: "v1", language: "en" }, ready: true }),
 }));
 
 jest.mock("../ui/VoiceSection", () => ({

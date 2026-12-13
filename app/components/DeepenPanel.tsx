@@ -5,6 +5,7 @@ import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION
 import { type LibraryStore } from "@/lib/library/store";
 import { resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
 
 /** The account library's errors are the server's own words (storage full, recording gone); a device store's are not for people. */
 function saveFailure(e: unknown, kind: "device" | "account"): string {
@@ -33,6 +34,7 @@ export function DeepenPanel({
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
+  const [tone, setTone] = useState<ToneId>(DEFAULT_TONE_ID);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -94,6 +96,7 @@ export function DeepenPanel({
           voiceId: voiceId || m.voiceId,
           durationMinutes: duration,
           variant: 0,
+          tone,
         }),
       });
       if (!res.ok) {
@@ -193,6 +196,24 @@ export function DeepenPanel({
           })}
         </select>
       </div>
+      <fieldset className="field" role="radiogroup" aria-label="Tone">
+        <legend>Tone</legend>
+        <div className="row">
+          {TONES.map((t) => (
+            <label key={t.id} className={`chip${tone === t.id ? " active" : ""}`}>
+              <input
+                type="radio"
+                name="deepen-tone"
+                value={t.id}
+                checked={tone === t.id}
+                onChange={() => setTone(t.id as ToneId)}
+                disabled={loading || pendingState}
+              />
+              {t.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="field">
         <label>Duration</label>
         <div className="row">

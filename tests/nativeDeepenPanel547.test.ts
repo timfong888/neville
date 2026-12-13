@@ -63,6 +63,14 @@ vi.mock("@/native/src/ui/VoiceSection", () => ({
     React.createElement("VoiceSectionStub", { "data-disabled": String(disabled ?? false) }),
 }));
 
+vi.mock("@/native/src/ui/ToneSection", () => ({
+  ToneSection: () => React.createElement("ToneSectionStub"),
+}));
+
+vi.mock("@/native/src/seams/settings", () => ({
+  useSettings: () => ({ settings: { tone: "calm" }, ready: true }),
+}));
+
 // ── API mock — mutable so each test controls the outcome ──────────────────────
 const apiDeepen = vi.fn();
 
