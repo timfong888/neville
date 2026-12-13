@@ -69,6 +69,52 @@ vi.mock("@/lib/server/namePlacement", () => ({
   applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }),
 }));
 
+// Base limits shared by vi.doMock blocks that need resetModules (tests 8 & 9).
+// Cannot be used in top-level vi.mock() above — that call is hoisted before variables.
+const BASE_LIMITS_OVERRIDABLE = {
+  generationEnabled: true,
+  spendCeilingUsd: 10,
+  perIpPerDay: 6,
+  globalPerDay: 150,
+  maxWantChars: 280,
+  maxScriptChars: 800,
+  scriptMinLines: 2,
+  scriptMinWords: 10,
+  scriptModels: ["test-std-model"],
+  scriptReasoningEffort: "low",
+  scriptMaxTokens: 3000,
+  scriptTimeoutMs: 10000,
+  scriptTryTimeoutMs: 8000,
+  vetModels: ["test-vet"],
+  adultScriptModels: [] as string[],
+  adultTtsFallback: [] as never[],
+  nameEveryWords: 50,
+  nameMin: 2,
+  nameMax: 3,
+  minGapWords: 10,
+  silkEnabled: true,
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function setupDynamicMocks(opts: { limitsOverride?: Record<string, unknown>; titleWriter?: any }) {
+  vi.doMock("@/lib/server/silk", () => ({
+    silkEnabled: () => true,
+    silkApiKey: () => "sk-test-key",
+    callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0001 }),
+    SILK_MODEL: SILK_MODEL_ID,
+    silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+  }));
+  vi.doMock("@/config/limits.json", () => ({ default: { ...BASE_LIMITS_OVERRIDABLE, ...opts.limitsOverride } }));
+  vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
+  vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+  vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+  vi.doMock("@/lib/server/titleWriter", () => ({
+    generateIAmTitle: opts.titleWriter ?? (async () => ({ title: undefined, costUsd: null })),
+  }));
+  vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+  vi.doMock("server-only", () => ({}));
+}
+
 // OpenRouter server for the standard writeScript path
 let orServer: Server;
 
@@ -294,44 +340,7 @@ describe("writeAdultScript — Silk success aggregates prior OpenRouter cost", (
 
   beforeEach(() => {
     vi.resetModules();
-    vi.doMock("@/lib/server/silk", () => ({
-      silkEnabled: () => true,
-      silkApiKey: () => "sk-test-key",
-      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0001 }),
-      SILK_MODEL: SILK_MODEL_ID,
-      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
-    }));
-    vi.doMock("@/config/limits.json", () => ({
-      default: {
-        generationEnabled: true,
-        spendCeilingUsd: 10,
-        perIpPerDay: 6,
-        globalPerDay: 150,
-        maxWantChars: 280,
-        maxScriptChars: 800,
-        scriptMinLines: 2,
-        scriptMinWords: 10,
-        scriptModels: ["test-std-model"],
-        scriptReasoningEffort: "low",
-        scriptMaxTokens: 3000,
-        scriptTimeoutMs: 10000,
-        scriptTryTimeoutMs: 8000,
-        vetModels: ["test-vet"],
-        adultScriptModels: ["or-adult-billed"],
-        adultTtsFallback: [],
-        nameEveryWords: 50,
-        nameMin: 2,
-        nameMax: 3,
-        minGapWords: 10,
-        silkEnabled: true,
-      },
-    }));
-    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
-    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
-    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
-    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: async () => ({ title: undefined, costUsd: null }) }));
-    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
-    vi.doMock("server-only", () => ({}));
+    setupDynamicMocks({ limitsOverride: { adultScriptModels: ["or-adult-billed"] } });
   });
 
   afterEach(() => { vi.resetModules(); });
@@ -357,45 +366,10 @@ describe("writeAdultScript — Silk success invokes adultTitleModel title genera
   beforeEach(() => {
     vi.resetModules();
     generateIAmTitleSpy = vi.fn().mockResolvedValue({ title: "A Confident Step", costUsd: null });
-    vi.doMock("@/lib/server/silk", () => ({
-      silkEnabled: () => true,
-      silkApiKey: () => "sk-test-key",
-      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0001 }),
-      SILK_MODEL: SILK_MODEL_ID,
-      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
-    }));
-    vi.doMock("@/config/limits.json", () => ({
-      default: {
-        generationEnabled: true,
-        spendCeilingUsd: 10,
-        perIpPerDay: 6,
-        globalPerDay: 150,
-        maxWantChars: 280,
-        maxScriptChars: 800,
-        scriptMinLines: 2,
-        scriptMinWords: 10,
-        scriptModels: ["test-std-model"],
-        scriptReasoningEffort: "low",
-        scriptMaxTokens: 3000,
-        scriptTimeoutMs: 10000,
-        scriptTryTimeoutMs: 8000,
-        vetModels: ["test-vet"],
-        adultScriptModels: [],
-        adultTtsFallback: [],
-        nameEveryWords: 50,
-        nameMin: 2,
-        nameMax: 3,
-        minGapWords: 10,
-        silkEnabled: true,
-        adultTitleModel: "or-title-model",
-      },
-    }));
-    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "allow" }) }));
-    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
-    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
-    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: generateIAmTitleSpy }));
-    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
-    vi.doMock("server-only", () => ({}));
+    setupDynamicMocks({
+      limitsOverride: { adultTitleModel: "or-title-model" },
+      titleWriter: generateIAmTitleSpy,
+    });
   });
 
   afterEach(() => { vi.resetModules(); });
