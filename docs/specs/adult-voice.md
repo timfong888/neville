@@ -44,6 +44,31 @@ ledger with its estimated cost. `underCeiling` is checked before each attempt,
 so all recorded speech spend remains subject to `spendCeilingUsd` in
 `config/limits.json`.
 
+## Activation decision (Tim, 2026-12-13)
+
+Tim's exact words: "Go ahead with shared key for now."
+
+**What was decided:** `adultExplicitTtsProvider` is set to `"orpheus-tara"` in
+`config/limits.json`. Orpheus 3B is served via OpenRouter using the existing
+shared production key — no new credential was added.
+
+**Shared-key risk accepted:** The OpenRouter key is used by all production text
+and voice calls. If OpenRouter or DeepInfra (the current Orpheus host) enforces
+its terms against this content category, they can suspend or rate-limit the
+shared key. That action would affect all production text and voice, not only the
+adult route. Tim accepted this risk on 2026-12-13 when asked about it explicitly.
+
+**DeepInfra terms unverified:** Orpheus 3B is currently hosted on DeepInfra via
+OpenRouter. DeepInfra's terms of service for this content category were not
+reviewed: Tim declined to read them. If DeepInfra's terms prohibit this use,
+the OpenRouter requirement to comply with the underlying provider's terms
+(§7: "not in compliance with the Terms of Service for the Model or Provider
+you are using" is prohibited) would be violated. This risk is accepted and
+recorded here.
+
+**Reversibility:** One config-line change (`"adultExplicitTtsProvider": null`)
+reverts to the blocked state without a code deploy.
+
 ## Hosted open-weight policy review (2026-12-11)
 
 | Candidate and host | Host terms evidence | Model license evidence | Decision |
