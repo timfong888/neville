@@ -233,7 +233,7 @@ it("deepen-generating redirects to the Library when opened with no Deepen sessio
 it("deepen-generating does not redirect when Edit script resets the session on its way out", async () => {
   mockUseDeepen.mockReturnValue({
     making: false, wish: "I want peace",
-    failedNote: "Error.", supportCode: null, creditReturned: false, savedId: null,
+    failedNote: "Error.", supportCode: null, creditReturned: true, savedId: null,
   });
   const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
 
@@ -276,7 +276,7 @@ it("deepen-generating shows failed state with reason, credit-restored note, and 
 it("failure Edit script button cancels session and navigates back (form values on detail screen)", async () => {
   mockUseDeepen.mockReturnValue({
     making: false, wish: "I want peace",
-    failedNote: "Error.", supportCode: null, creditReturned: false, savedId: null,
+    failedNote: "Error.", supportCode: null, creditReturned: true, savedId: null,
   });
   const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
 

@@ -21,7 +21,9 @@ export type GeneratingScreenProps = {
   /** True only when the failure path confirmed no credit was consumed. Never set for client timeout. */
   creditReturned?: boolean;
   onRetry: () => void;
-  onEditScript: () => void;
+  /** Omit to hide the Edit script button (e.g. when creditReturned is false and the
+   *  original attempt may still be recoverable). */
+  onEditScript?: () => void;
   /**
    * Navigate away while the request keeps running and its result is saved to Library on
    * completion. Pass it only from a flow that keeps the result after leaving (Deepen): the
@@ -244,13 +246,15 @@ export function GeneratingScreen({
             >
               <Text style={s.btnPrimaryText}>Retry</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              style={[s.btn, s.btnSecondary]}
-              onPress={onEditScript}
-            >
-              <Text style={s.btnSecondaryText}>Edit script</Text>
-            </Pressable>
+            {onEditScript && (
+              <Pressable
+                accessibilityRole="button"
+                style={[s.btn, s.btnSecondary]}
+                onPress={onEditScript}
+              >
+                <Text style={s.btnSecondaryText}>Edit script</Text>
+              </Pressable>
+            )}
           </View>
         ) : (
           <>

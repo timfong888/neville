@@ -43,7 +43,7 @@ export default function DeepenGenerating() {
         creditReturned={d.creditReturned}
         onRetry={() => retryDeepen()}
         onLeave={() => router.back()}
-        onEditScript={() => { cancelDeepen(); router.back(); }}
+        onEditScript={d.creditReturned ? () => { cancelDeepen(); router.back(); } : undefined}
       />
     </>
   );
