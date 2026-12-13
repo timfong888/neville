@@ -240,6 +240,27 @@ describe("P1a — retryDeepen mints a fresh ID after a confirmed refund", () => 
   });
 });
 
+// ── P1-3: retryDeepen in-flight guard — second tap is blocked ────────────────
+
+describe("P1-3 — retryDeepen synchronous guard prevents a double-tap from starting two requests", () => {
+  it("two quick retryDeepen() calls produce one api call (P1-3)", async () => {
+    apiDeepen.mockRejectedValue(new Error("fail"));
+
+    const { startDeepen, retryDeepen } = await import("@/native/src/create/deepenSession");
+
+    startDeepen(TEST_PARAMS);
+    await flushPromises(); // first request fails; state: making=false, failedNote set
+
+    // Synchronous double-tap: second call fires before React re-renders
+    retryDeepen();
+    retryDeepen();
+    await flushPromises();
+
+    // 1 for startDeepen + 1 for the single unblocked retry = 2 total
+    expect(apiDeepen).toHaveBeenCalledTimes(2);
+  });
+});
+
 // ── P1b: cancel resets state; in-flight result is saved silently ──────────────
 //
 // cancelDeepen does NOT abort the api.deepen fetch. The server does not observe an

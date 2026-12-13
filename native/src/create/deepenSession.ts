@@ -139,11 +139,12 @@ export function startDeepen(params: DeepenParams): void {
  *  answers a refunded ID with 409). */
 export function retryDeepen(): void {
   if (!storedParams || !storedAttemptId) return;
+  if (state.making) return; // synchronous guard: second tap fires after state.making is true
 
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.want });
+    set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -160,7 +161,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.want });
+  set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
