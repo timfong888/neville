@@ -55,7 +55,7 @@ vi.mock("@/lib/server/writer", () => ({
 }));
 
 vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => ({ ok: true, model: "v", costUsd: 0 }),
+  vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }),
 }));
 
 vi.mock("@/lib/server/ledger", () => ({

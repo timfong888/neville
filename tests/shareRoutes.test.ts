@@ -52,7 +52,7 @@ beforeEach(() => {
   reserve.mockReset().mockResolvedValue({ ok: true, copy: SAVED, attemptId: "7" });
   released.mockReset();
   budgetOk = true;
-  vet.mockReset().mockResolvedValue({ ok: true, model: "m", costUsd: 0.0001 });
+  vet.mockReset().mockResolvedValue({ ok: true, model: "m", costUsd: 0.0001, explicit: false, modelCalls: [{ model: "m", status: 200, costUsd: 0.0001 }] });
   recorded.mockReset();
   generation = true;
   listed.mockReset().mockResolvedValue([]);
@@ -70,7 +70,7 @@ describe("POST /api/share", () => {
 
   it("content check never reached the model: 503, and the attempt is given back", async () => {
     user.mockResolvedValue({ id: "u-a" });
-    vet.mockResolvedValue({ ok: false, reason: "unavailable" });
+    vet.mockResolvedValue({ ok: false, reason: "unavailable", modelCalls: [] });
     const { POST } = await import("@/app/api/share/route");
     const res = await POST(post());
     expect(res.status).toBe(503);
@@ -82,7 +82,7 @@ describe("POST /api/share", () => {
 
   it("content check rejected it: 422, and the attempt still counts", async () => {
     user.mockResolvedValue({ id: "u-a" });
-    vet.mockResolvedValue({ ok: false, reason: "rejected", model: "m", costUsd: 0.0001 });
+    vet.mockResolvedValue({ ok: false, reason: "rejected", model: "m", costUsd: 0.0001, vetCode: null, lineIndex: null, modelCalls: [{ model: "m", status: 200, costUsd: 0.0001 }] });
     const { POST } = await import("@/app/api/share/route");
     expect((await POST(post())).status).toBe(422);
     expect(released).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe("POST /api/share", () => {
 
   it("a rejected script is still a paid check: recorded in the ledger, 422, no link", async () => {
     user.mockResolvedValue({ id: "u-a" });
-    vet.mockResolvedValue({ ok: false, reason: "rejected", model: "m", costUsd: 0.0001 });
+    vet.mockResolvedValue({ ok: false, reason: "rejected", model: "m", costUsd: 0.0001, vetCode: null, lineIndex: null, modelCalls: [{ model: "m", status: 200, costUsd: 0.0001 }] });
     const { POST } = await import("@/app/api/share/route");
     expect((await POST(post())).status).toBe(422);
     expect(recorded).toHaveBeenCalledTimes(1);
@@ -131,7 +131,7 @@ describe("POST /api/share", () => {
 
   it("a check that never reached the model is not recorded", async () => {
     user.mockResolvedValue({ id: "u-a" });
-    vet.mockResolvedValue({ ok: false, reason: "unavailable" });
+    vet.mockResolvedValue({ ok: false, reason: "unavailable", modelCalls: [] });
     const { POST } = await import("@/app/api/share/route");
     expect((await POST(post())).status).toBe(503);
     expect(recorded).not.toHaveBeenCalled();

@@ -30,7 +30,7 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicit }) }));
+vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicit, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 

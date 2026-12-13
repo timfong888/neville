@@ -13,6 +13,10 @@ const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
 let limited = new Set<string>();
 /** Per-model reply overrides; models not in the map default to "OK". */
 let modelReplies = new Map<string, string>();
+/** Per-model HTTP status overrides (e.g. 503); takes precedence over `limited`. */
+let modelStatus = new Map<string, number>();
+/** Models the /models catalog endpoint returns; default is the 2-model production set. */
+let mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -21,11 +25,16 @@ beforeAll(async () => {
     req.on("end", () => {
       res.setHeader("Content-Type", "application/json");
       if (req.url?.startsWith("/models")) {
-        return res.end(JSON.stringify({ data: [{ id: "google/gemini-2.5-flash-lite" }, { id: "openai/gpt-4.1-nano" }] }));
+        return res.end(JSON.stringify({ data: mockModels.map((id) => ({ id })) }));
       }
       const parsed = JSON.parse(raw);
       asked.push(parsed.model);
       bodies.push(parsed);
+      const overrideStatus = modelStatus.get(parsed.model);
+      if (overrideStatus !== undefined) {
+        res.statusCode = overrideStatus;
+        return res.end(JSON.stringify({ error: { message: `upstream error ${overrideStatus}` } }));
+      }
       if (limited.has(parsed.model)) {
         res.statusCode = 429;
         return res.end(JSON.stringify({ error: { message: "temporarily rate-limited upstream" } }));
@@ -95,7 +104,7 @@ describe("vetScript", () => {
 
   it("fails closed when every model it tries is rate-limited", async () => {
     limited = new Set(["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"]);
-    expect(await vet()).toEqual({ ok: false, reason: "unavailable" });
+    expect(await vet()).toMatchObject({ ok: false, reason: "unavailable" });
     expect(asked).toHaveLength(2);
   });
 
@@ -216,5 +225,58 @@ describe("vetScript", () => {
     const out = await vetLines(["A 22-year-old woman smiles at you."], true);
     expect(out).toMatchObject({ ok: true });
     expect(asked).toHaveLength(1);
+  });
+
+  // --- 716: vet resilience ---
+
+  it("tries a third configured model when both primary models return 503 — fails on main", async () => {
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano", "openai/gpt-4o-mini"];
+    modelStatus = new Map([
+      ["google/gemini-2.5-flash-lite", 503],
+      ["openai/gpt-4.1-nano", 503],
+    ]);
+    const out = await vet();
+    expect(out).toMatchObject({ ok: true, model: "openai/gpt-4o-mini" });
+    expect(asked).toHaveLength(3);
+    expect(asked[2]).toBe("openai/gpt-4o-mini");
+    modelStatus = new Map();
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
+  });
+
+  it("logs model and HTTP status on failure without script content — fails on main", async () => {
+    modelStatus = new Map([["google/gemini-2.5-flash-lite", 503]]);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await vet();
+    const vetFailed = warnSpy.mock.calls.filter(
+      (c) => typeof c[0] === "string" && (c[0] as string).includes("[vet_model_failed]"),
+    );
+    expect(vetFailed.length).toBeGreaterThan(0);
+    const data = JSON.parse(vetFailed[0][1] as string) as Record<string, unknown>;
+    expect(data).toHaveProperty("model", "google/gemini-2.5-flash-lite");
+    expect(data).toHaveProperty("status", 503);
+    // No script text in the log
+    expect(JSON.stringify(data)).not.toContain("You are calm");
+    expect(JSON.stringify(data)).not.toContain("It is done");
+    warnSpy.mockRestore();
+    modelStatus = new Map();
+  });
+
+  it("returns one modelCalls entry per model attempt — fails on main", async () => {
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano", "openai/gpt-4o-mini"];
+    modelStatus = new Map([
+      ["google/gemini-2.5-flash-lite", 503],
+      ["openai/gpt-4.1-nano", 503],
+    ]);
+    const out = await vet();
+    expect(out).toHaveProperty("modelCalls");
+    type MC = { model: string; status: number | string; costUsd: number | null };
+    const calls = (out as unknown as { modelCalls: MC[] }).modelCalls;
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toMatchObject({ model: "google/gemini-2.5-flash-lite", status: 503, costUsd: null });
+    expect(calls[1]).toMatchObject({ model: "openai/gpt-4.1-nano", status: 503, costUsd: null });
+    expect(calls[2]).toMatchObject({ model: "openai/gpt-4o-mini" });
+    expect(calls[2].costUsd).toBeGreaterThanOrEqual(0);
+    modelStatus = new Map();
+    mockModels = ["google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano"];
   });
 });

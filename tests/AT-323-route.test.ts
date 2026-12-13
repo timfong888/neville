@@ -23,7 +23,7 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => [ADULT_MODEL],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0 }) }));
+vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
