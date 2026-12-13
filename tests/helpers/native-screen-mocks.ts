@@ -4,6 +4,7 @@
 import { vi } from "vitest";
 
 export const reactNativeMock = {
+  Modal: "Modal",
   Animated: {
     Value: class { setValue(_n: number) {} },
     createAnimatedComponent: <T>(C: T): T => C,
@@ -24,7 +25,6 @@ export const reactNativeMock = {
   Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
   Alert: { alert: () => {} },
   ScrollView: "ScrollView",
-  Modal: "Modal",
 };
 
 export const libScriptMock = {

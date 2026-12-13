@@ -15,14 +15,19 @@ export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), loa
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).
+// Set this flag before a title-only save to prevent stopping single-item playback (#728).
+let _titleOnly = false;
+export const markTitleOnlyChange = () => { _titleOnly = true; };
 library.subscribe(() => {
+  const isTitleOnly = _titleOnly;
+  _titleOnly = false;
   const { id, status, itemId } = nowPlaying.state();
   playAll.reset();
   if (id === "all" && status === "playing") {
     void nowPlaying.play(playAll.jobFrom(itemId || null));
   } else if (id === "all" && status === "stopped-mid") {
     nowPlaying.stop();
-  } else if (id !== "all") {
+  } else if (id !== "all" && !isTitleOnly) {
     nowPlaying.stop();
   }
 });

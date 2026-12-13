@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
+import { AccessibilityInfo, Modal, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { MAX_TITLE, type Manifestation, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
+import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, isLibraryPlayAllowed, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
@@ -12,7 +12,7 @@ import { planSession } from "@/lib/session/planSession";
 import { library } from "../../../src/seams/library";
 import { audio } from "../../../src/seams/audio";
 import { kv } from "../../../src/seams/kv";
-import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { markTitleOnlyChange, nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { inOrder } from "../../../src/player/copies";
 import { MUSIC_ENABLED } from "../../../src/player/musicStore";
 import { DEMO_ID, demoAudioUri } from "../../../src/player/demo";
@@ -76,6 +76,9 @@ export default function LibraryDetail() {
   const [script, setScript] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [msg, setMsg] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameText, setRenameText] = useState("");
+  const [renameMsg, setRenameMsg] = useState("");
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [creditsError, setCreditsError] = useState(false);
   const [deepenIsActive, setDeepenIsActive] = useState(false);
@@ -287,6 +290,19 @@ export default function LibraryDetail() {
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
+  const saveRename = async () => {
+    const next = applyRename(m, renameText);
+    if (!next) { setRenameMsg("Title cannot be empty."); return; }
+    try {
+      markTitleOnlyChange();
+      await library.save(next, undefined);
+      setM(next);
+      if (mine && active) nowPlaying.setTitle(next.title);
+      setRenaming(false);
+      setRenameMsg("");
+    } catch (e) { setRenameMsg(e instanceof Error ? e.message : "Could not save."); }
+  };
+
   const remove = async () => {
     deleting.current = true;
     try { await library.remove(m.id); toLibrary(); }
@@ -336,6 +352,9 @@ export default function LibraryDetail() {
       <View style={s.titleRow}>
         {active || playlistActive ? <View style={s.dot} /> : null}
         <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
+        <Pressable style={s.renameBtn} accessibilityRole="button" accessibilityLabel="Rename recording" onPress={() => { setRenameText(m.title); setRenameMsg(""); setRenaming(true); }}>
+          <Text style={s.renameBtnText}>✏</Text>
+        </Pressable>
       </View>
       <Text style={type.muted} numberOfLines={1}>
         {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : ` · Saved ${new Date(m.createdAt).toLocaleDateString()}`}
@@ -425,6 +444,30 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
+      {renaming ? (
+        <Modal transparent animationType="fade" onRequestClose={() => setRenaming(false)}>
+          <View style={s.renameOverlay}>
+            <View style={s.renameDialog}>
+              <Text style={s.renameDialogTitle}>Rename recording</Text>
+              <TextInput
+                accessibilityLabel="Recording title"
+                value={renameText}
+                onChangeText={setRenameText}
+                maxLength={MAX_TITLE}
+                style={s.input}
+                placeholderTextColor={colors.muted}
+                autoFocus
+                selectTextOnFocus
+              />
+              {renameMsg ? <Text accessibilityLiveRegion="polite" style={s.warn}>{renameMsg}</Text> : null}
+              <View style={s.acts}>
+                <Button kind="primary" label="Save" onPress={saveRename} />
+                <Button label="Cancel" onPress={() => { setRenaming(false); setRenameMsg(""); }} />
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
       <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || selectedTab === "voice"} fill>
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
@@ -632,5 +675,10 @@ function makeDetailStyles(colors: ThemeColors) {
     scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
     scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
+    renameBtn: { minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: space.sm },
+    renameBtnText: { color: colors.muted, fontSize: 16 },
+    renameOverlay: { flex: 1, backgroundColor: colors.overlay, alignItems: "center" as const, justifyContent: "center" as const, padding: space.lg },
+    renameDialog: { width: "100%" as const, backgroundColor: colors.card, borderRadius: radius.md, padding: space.lg, gap: space.md },
+    renameDialogTitle: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
   });
 }

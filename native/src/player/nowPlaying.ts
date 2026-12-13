@@ -153,6 +153,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     },
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
     stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
+    /** Updates the title shown in the lock screen and now-playing UI without stopping playback. */
+    setTitle: (title: string) => set({ title }),
     /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
      *  queue — always reflects what is audible right now. Returns null when nothing is playing or
      *  when the index is past the end of a non-looping session. For looping sessions, wraps. */
