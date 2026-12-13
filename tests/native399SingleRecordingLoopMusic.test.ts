@@ -142,37 +142,27 @@ describe("issue 399: single-recording loop — music must not gap at loop point"
   // The core regression: expo-audio emits {playing:false, didJustFinish:true} on the last
   // clip of a looping playlist, without a subsequent {playing:false, index:0} event.
   // PlayState.loopWrap=true tells nowPlaying.ts this is a wrap, not a user pause.
-  it("loopWrap=true on last clip does not start the 50 ms pause timer", async () => {
-    const rig = await setupRig(singleRecordingJob());
-    // Voice on the recording (index 0).
-    rig.f.emit({ playing: true, index: 0 });
-    // Gap plays (index 1 — last clip).
-    rig.f.emit({ playing: true, index: 1 });
-    // Loop-wrap event: gap ended, playlist looping back. expo-audio emits didJustFinish=true
-    // on the same index with playing=false BEFORE the next playing=true at index 0.
-    // audio.native.ts translates this to loopWrap:true in PlayState.
-    rig.f.emit({ playing: false, index: 1, loopWrap: true });
-
-    // Advance well past the 50 ms window — no timer should have been armed.
+  it.each([
+    {
+      desc: "single-recording (clips=[rec,gap])",
+      getJob: singleRecordingJob,
+      preEmits: [{ playing: true, index: 0 }, { playing: true, index: 1 }],
+      lastIndex: 1,
+    },
+    {
+      desc: "multi-recording playlist (clips=[r1,gap,r2,gap])",
+      getJob: multiRecordingJob,
+      preEmits: [{ playing: true, index: 3 }],
+      lastIndex: 3,
+    },
+  ])("loopWrap=true on last clip of $desc does not pause music", async ({ getJob, preEmits, lastIndex }) => {
+    const rig = await setupRig(getJob());
+    for (const e of preEmits) rig.f.emit(e);
+    // Loop-wrap: last clip ended, playlist loops back — loopWrap=true suppresses the 50 ms timer.
+    rig.f.emit({ playing: false, index: lastIndex, loopWrap: true });
     await vi.advanceTimersByTimeAsync(100);
     assertMusicActive(rig);
-
-    // Voice restarts (index 0) — still no pause, music still active.
-    rig.f.emit({ playing: true, index: 0 });
-    assertMusicActive(rig);
-  });
-
-  // A playlist wrap (multi-recording) with the same didJustFinish pattern also must not gap.
-  it("loopWrap=true on last clip of multi-recording playlist does not pause music", async () => {
-    const rig = await setupRig(multiRecordingJob());
-    // Voice cycles through recordings; last clip is gap at index 3.
-    rig.f.emit({ playing: true, index: 3 });
-    // Playlist-wrap: last gap ended, looping back.
-    rig.f.emit({ playing: false, index: 3, loopWrap: true });
-    await vi.advanceTimersByTimeAsync(100);
-    assertMusicActive(rig);
-
-    // Playlist restarts at index 0.
+    // Voice restarts at index 0 — music still active, no gap.
     rig.f.emit({ playing: true, index: 0 });
     assertMusicActive(rig);
   });
