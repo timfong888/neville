@@ -501,6 +501,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+    if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}) };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}) };
   };
 
@@ -611,7 +612,8 @@ export async function writeVisualizationScript(opts: {
           },
         };
       }
-      const unusableReason = replyLen > 0 ? "refusal_detected" : "empty";
+      const rawWordCount = typeof text === "string" ? text.trim().split(/\s+/).filter(Boolean).length : 0;
+      const unusableReason = replyLen === 0 ? "empty" : rawWordCount < scaledMinWords ? "word_budget" : "refusal_detected";
       console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
       failure = { reason: "unusable_reply" };
       m++;

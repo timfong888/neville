@@ -295,6 +295,15 @@ export function sexualIn(lines: string[], wish = ""): string | null {
   return null;
 }
 
+/** Returns the first EXPLICIT-tier word found in `lines`, ignoring SENSUAL vocabulary. */
+export function explicitIn(lines: string[]): string | null {
+  for (const l of lines) {
+    const e = EXPLICIT.exec(l);
+    if (e) return e[0];
+  }
+  return null;
+}
+
 /**
  * Transforms first-person speaker pronouns to second-person in one sentence.
  * "I am" → "you are", "I'm" → "you are", "my" → "your", "me" → "you", "myself" → "yourself".

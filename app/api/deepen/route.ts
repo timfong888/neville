@@ -13,7 +13,7 @@ import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
-import { sexualIn } from "@/lib/prompt";
+import { explicitIn } from "@/lib/prompt";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
@@ -151,7 +151,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   let isAdult = false;
   if (userIsAdult) {
     const parentLines = await getRecordingLines(getPool() as unknown as Db, parentId);
-    isAdult = parentLines !== null && sexualIn(parentLines) !== null;
+    isAdult = parentLines !== null && explicitIn(parentLines) !== null;
   }
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
@@ -204,7 +204,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // Hard-block gate: runs for every request. Preserves the existing minor/family
   // pre-checks and adds the full adult input gate so prohibited scenarios (real-person,
   // violence, non-consent) are blocked before any model is called.
-  const gate = adultGate(want, name);
+  const gate = adultGate(`${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();

@@ -147,14 +147,14 @@ afterEach(() => {
   currentUserResult = null;
 });
 
-function deepenReq(overrides: { want?: string; parentId?: string } = {}): Request {
+function deepenReq(overrides: { want?: string; focus?: string; parentId?: string } = {}): Request {
   return new Request("http://localhost/api/deepen", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({
       parentId: overrides.parentId ?? PARENT_UUID,
       want: overrides.want ?? "wake up refreshed every morning",
-      focus: "I am at peace",
+      focus: overrides.focus ?? "I am at peace",
       name: "Sam",
       voiceId: "bram",
       durationMinutes: 3,
@@ -162,8 +162,10 @@ function deepenReq(overrides: { want?: string; parentId?: string } = {}): Reques
   });
 }
 
-// Lines that sexualIn will flag as adult content.
+// Lines that explicitIn will flag as adult content.
 const ADULT_PARENT_LINES = ["You feel the warm naked embrace.", "Sex is natural and yours."];
+// Lines that contain only SENSUAL words (not EXPLICIT) — must stay on standard path.
+const SENSUAL_PARENT_LINES = ["You feel deeply sensual.", "You are caressed by warmth."];
 // Lines that sexualIn will pass as standard content.
 const STANDARD_PARENT_LINES = ["You feel calm.", "Peace is yours."];
 
@@ -219,5 +221,41 @@ describe("AT-725-7: adult parent uses adult models for allowlisted user (fails o
     await POST(deepenReq());
     expect(writeVizArgs.length).toBe(1);
     expect(writeVizArgs[0].isAdult).toBe(true);
+  });
+});
+
+// ── AT-725-8: adultGate blocks prohibited focus even when want is benign ─────
+
+describe("AT-725-8: adultGate applied to focus (fails on main which only gates want)", () => {
+  it("AT-8: prohibited scenario in focus is blocked with 422 content_policy", async () => {
+    // `want` is benign; `focus` contains a two-word proper name that PROPER_NAME matches.
+    const res = await POST(deepenReq({ focus: "I am with John Smith tonight" }));
+    expect(res.status).toBe(422);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("content_policy");
+    expect(writeVizArgs.length).toBe(0);
+  });
+
+  it("AT-8b: safe focus passes through (regression guard)", async () => {
+    writeVizResult = { ok: false, reason: "no_model" };
+    const res = await POST(deepenReq({ focus: "I am calm and at peace" }));
+    expect(writeVizArgs.length).toBe(1);
+    expect(res.status).toBe(422); // writer returned no_model
+  });
+});
+
+// ── AT-725-9: sensual-only parent lines do NOT trigger adult model path ───────
+
+describe("AT-725-9: SENSUAL-only parent does not use adult models (fails on main before explicitIn)", () => {
+  beforeEach(() => {
+    adultTierResult = true;
+    parentLines = SENSUAL_PARENT_LINES; // Contains only SENSUAL words, not EXPLICIT.
+    writeVizResult = { ok: false, reason: "no_model" };
+  });
+
+  it("AT-9: writer is called with isAdult=false when parent has only SENSUAL (not EXPLICIT) content", async () => {
+    await POST(deepenReq());
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(false);
   });
 });
