@@ -555,8 +555,9 @@ export async function writeVisualizationScript(opts: {
       const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      // Adult paths may contain explicit content: skip the sexualIn guard, same as writeAdultScript.
       const rawLines = titleParts
-        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords })
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, { skipSexual: !!opts.isAdult })
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
@@ -589,6 +590,14 @@ export async function writeVisualizationScript(opts: {
             continue;
           }
           return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
+        }
+        // Output gate for adult paths: mirror writeAdultScript; any prohibited category → refuse.
+        if (opts.isAdult) {
+          const verdict = classifyScript(lines);
+          if (verdict.verdict === "refuse") {
+            console.warn("[viz_adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+            return { ok: false, reason: "output_gate" };
+          }
         }
         return {
           ok: true,

@@ -5,12 +5,13 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { type Db, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
+import { type Db, getRecordingLines, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
 import { getPool } from "@/lib/server/db";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
+import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
@@ -24,6 +25,7 @@ import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeou
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { sexualIn } from "@/lib/prompt";
 import { alertFailure } from "@/lib/server/alertFailure";
 
 export const dynamic = "force-dynamic";
@@ -142,7 +144,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   const tester = isUnlimited(session);
   const relaxed = isFilterRelaxed(session);
-  const isAdult = isAdultTierUser(session?.email ?? null);
+  // Preliminary check: is this user on the adult-tier allowlist?
+  // The final `isAdult` flag is computed after the charge, once we have confirmed
+  // the source recording is itself adult (parent-tier check below).
+  const userIsAdult = isAdultTierUser(session?.email ?? null);
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
@@ -191,6 +196,28 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(creditReturned), attemptId);
   }
 
+  // Hard-block gate: same as the manifest route, runs for every account, no off switch.
+  const gate = adultGate(want, name);
+  if (!gate.allowed) {
+    const creditReturned = await charged.refund();
+    await slot?.release();
+    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
+    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
+  }
+
+  // Source-recording tier check: use adult models only when the parent recording is itself adult
+  // (contains explicit content), not just because the account is allowlisted.
+  let isAdult = false;
+  if (userIsAdult) {
+    try {
+      const parentLines = await getRecordingLines(getPool() as unknown as Db, parentId);
+      isAdult = parentLines !== null && sexualIn(parentLines, "") !== null;
+    } catch {
+      // DB error: fail conservatively — standard models only.
+      isAdult = false;
+    }
+  }
+
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
@@ -206,6 +233,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
     if (scriptResult.reason === "withheld") {
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
+    }
+    if (scriptResult.reason === "output_gate") {
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id });
     if (scriptResult.reason === "word_budget") {
