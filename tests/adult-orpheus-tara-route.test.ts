@@ -86,6 +86,7 @@ vi.mock("@/lib/credits", () => ({
 const ORPHEUS_MODEL = "canopylabs/orpheus-3b-0.1-ft";
 
 let audioModels: string[] = [];
+let audioResponseFormats: (string | undefined)[] = [];
 let server: Server;
 let POST: (req: Request) => Promise<Response>;
 let L: typeof import("@/lib/server/ledger");
@@ -99,7 +100,9 @@ beforeAll(async () => {
     req.on("end", () => {
       if (req.url?.startsWith("/audio/speech")) {
         try {
-          audioModels.push((JSON.parse(raw) as { model: string }).model);
+          const body = JSON.parse(raw) as { model: string; response_format?: string };
+          audioModels.push(body.model);
+          audioResponseFormats.push(body.response_format);
         } catch {
           /* ignore */
         }
@@ -143,6 +146,7 @@ beforeEach(() => {
   alertFailureMock.mockClear();
   refundMock.mockClear();
   audioModels = [];
+  audioResponseFormats = [];
   L.setLedger(new L.MemoryLedger());
   L.resetAlerts();
 });
@@ -212,6 +216,19 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     expect(res.headers.get("X-Voice-Route")).toBe("standard");
     expect(res.headers.get("X-Voice-Route")).not.toBe("adult");
   });
+
+  it(
+    "adult explicit route sends response_format: pcm to the provider — FAILS on main (adultExplicitTtsProvider is null)",
+    async () => {
+      // On main: adultExplicitTtsProvider = null → 422 (blocked), no TTS call, no request body captured.
+      // On this branch: orpheus-tara is selected with format: "pcm" in voices.json (but enabled:false).
+      // ALL_VOICES (not ENABLED_VOICES) must supply the format so the outgoing request uses PCM,
+      // preserving line-stitching and cadence behaviour even though Tara is picker-hidden.
+      const res = await POST(makeReq());
+      expect(res.status).toBe(200);
+      expect(audioResponseFormats).toContain("pcm");
+    },
+  );
 });
 
 describe("spend ledger: orpheus-tara explicit route", () => {

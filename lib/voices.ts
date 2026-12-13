@@ -95,6 +95,9 @@ const { all, defaultId } = load();
 
 export const DEFAULT_VOICE_ID = defaultId;
 
+/** All voices, including disabled ones. Use for synthesis metadata lookups that must work for picker-hidden voices. */
+export const ALL_VOICES: Voice[] = all;
+
 /** The voices on offer, in the order of the config file. */
 export const ENABLED_VOICES: Voice[] = all.filter((v) => v.enabled);
 
