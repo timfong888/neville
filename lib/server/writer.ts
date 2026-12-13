@@ -318,6 +318,26 @@ export type AdultScriptResult =
   | { ok: true; script: Script }
   | { ok: false; reason: "output_gate" | "no_model"; category?: string; costUsd?: number };
 
+/** Parse raw model text through the adult pipeline. Returns phrase-repaired lines or null when unusable. */
+function parseAdultText(text: string, want: string, name: string): string[] | null {
+  const parts = splitRefrain(text, want);
+  const titleParts = parts ? splitTitle(parts.script, name) : null;
+  // Adult scripts may contain explicit content: skip the sexualIn guard but keep
+  // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
+  // The output gate (classifyScript) handles content appropriateness instead.
+  const raw = titleParts
+    ? cleanLines(titleParts.script, limits.maxScriptChars, want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
+    : null;
+  // One-pass phrase repair: same contract as writeScript.
+  return raw ? splitPhraseLines(raw) : null;
+}
+
+/** Emit one [adult_script_try] console.info line and matching PostHog event. */
+function logAdultTry(attemptId: string | undefined, model: string, attempt: number, outcome: string, ms: number, extra?: { status?: number }): void {
+  console.info("[adult_script_try]", JSON.stringify({ attempt_id: attemptId ?? null, model, attempt, outcome, ...(extra?.status != null ? { status: extra.status } : {}), ms }));
+  captureEvent("adult_script_try", { attempt_id: attemptId, model, try: attempt, reason: outcome, elapsedMs: ms });
+}
+
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
  * On gate refusal: logs verdict (category only, never content) and returns ok:false.
@@ -392,16 +412,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         continue;
       }
       const text = json.choices?.[0]?.message?.content;
-      const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
-      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
-      // Adult scripts may contain explicit content: skip the sexualIn guard but keep
-      // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
-      // The output gate (classifyScript) handles content appropriateness instead.
-      const rawAdultLines = titleParts
-        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
-        : null;
-      // One-pass phrase repair: same contract as writeScript.
-      const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
+      const lines = typeof text === "string" ? parseAdultText(text, opts.want, opts.name) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
@@ -410,13 +421,11 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         if (verdict.verdict === "refuse") {
           const msGate = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
-          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
+          logAdultTry(opts.attemptId, model, m + 1, "output_gate", msGate);
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
         const msOk = Date.now() - tryStart;
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
-        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
+        logAdultTry(opts.attemptId, model, m + 1, "ok", msOk);
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
         let titleForScript: string | undefined;
@@ -436,8 +445,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       }
       failure = { reason: "unusable_reply", status: res.status };
       const msUn = Date.now() - tryStart;
-      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: msUn }));
-      captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
+      logAdultTry(opts.attemptId, model, m + 1, "unusable_reply", msUn, { status: res.status });
       variant++;
     }
 
@@ -459,25 +467,17 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         const silkMs = Date.now() - silkStart;
         if (!sr.ok) {
           failure = sr.reason === "http_status" ? { reason: "http_status", status: sr.status } : { reason: "exception" };
-          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: sr.reason, ...(sr.reason === "http_status" ? { status: sr.status } : {}), ms: silkMs }));
-          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: sr.reason, elapsedMs: silkMs });
+          logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, sr.reason, silkMs, sr.reason === "http_status" ? { status: sr.status } : undefined);
         } else {
-          const parts = splitRefrain(sr.text, opts.want);
-          const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
-          const rawLines = titleParts
-            ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
-            : null;
-          const lines = rawLines ? splitPhraseLines(rawLines) : null;
+          const lines = parseAdultText(sr.text, opts.want, opts.name);
           if (lines) {
             const verdict = classifyScript(lines);
             if (verdict.verdict === "refuse") {
               console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: SILK_MODEL, elapsedMs: Date.now() - silkStart, attempt_id: opts.attemptId ?? null }));
-              console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "output_gate", ms: silkMs }));
-              captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "output_gate", elapsedMs: silkMs });
+              logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "output_gate", silkMs);
               return { ok: false, reason: "output_gate", category: verdict.category, costUsd: cost + sr.costUsd };
             }
-            console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "ok", ms: silkMs }));
-            captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "ok", elapsedMs: silkMs });
+            logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "ok", silkMs);
             const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
               ?? (limits as unknown as { titleModel?: string }).titleModel;
             let titleForScript: string | undefined;
@@ -497,8 +497,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           }
           cost += sr.costUsd; priced = true;
           failure = { reason: "unusable_reply" };
-          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model: SILK_MODEL, attempt: models.length + 1, outcome: "unusable_reply", ms: silkMs }));
-          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model: SILK_MODEL, try: models.length + 1, reason: "unusable_reply", elapsedMs: silkMs });
+          logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "unusable_reply", silkMs);
         }
       }
     }
