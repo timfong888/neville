@@ -166,7 +166,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
      *  For 'Play all' renames: state.title updates only when this item is audible;
      *  currentPrepared.at is rewritten so only clips with a matching itemId return the new title (#728-P1). */
     setTitleForId(itemId: string, title: string) {
-      if (state.itemId === itemId) set({ title });
+      if (state.itemId === itemId || state.id === itemId) set({ title });
       if (currentPrepared) {
         const prevAt = currentPrepared.at;
         currentPrepared.at = (i) => {

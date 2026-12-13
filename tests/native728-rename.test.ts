@@ -14,6 +14,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_TITLE, applyRename } from "@/lib/library/model";
+import { makeNowPlaying } from "@/native/src/player/nowPlaying";
+import type { PlayState } from "@/native/src/seams/types";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
@@ -191,5 +193,76 @@ describe("#728 C6: pencil icon has 'Rename recording' label and ≥44pt touch ta
     const match = /renameBtn:\s*\{[^}]+minHeight:\s*(\d+)/.exec(detailSrc);
     expect(match, "renameBtn style with minHeight must exist in makeDetailStyles").not.toBeNull();
     expect(parseInt(match![1], 10)).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// ── P1: Play All title update ─────────────────────────────────────────────────
+
+describe("#728-P1: renaming the active 'Play All' item updates the now-playing title", () => {
+  it("setTitleForId updates the now-playing title for a playlist item and persists through onState callbacks", async () => {
+    let onStateCb: ((s: PlayState) => void) | null = null;
+    const fakeAudio = {
+      configure: async () => {},
+      open: (
+        _srcs: string[],
+        o: { title: string; loop?: boolean; onState: (s: PlayState) => void },
+      ) => {
+        onStateCb = o.onState;
+        return { play: () => {}, pause: () => {}, stop: () => {} };
+      },
+      opened: () => 0,
+    };
+
+    const np = makeNowPlaying(fakeAudio);
+
+    // Playlist job: item A at clip index 0, item B at clip index 1
+    void np.play({
+      id: "all",
+      title: "Neville",
+      route: "/library",
+      empty: "",
+      prepare: async () => ({
+        clips: ["clip-a", "clip-b"],
+        loop: false,
+        at: (i: number) => ({
+          title: i === 0 ? "Recording A" : "Recording B",
+          position: i + 1,
+          total: 2,
+          itemId: i === 0 ? "id-a" : "id-b",
+        }),
+      }),
+    });
+
+    // Let prepare() resolve
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    // Audio reports playing at index 0 (item A)
+    onStateCb!({ playing: true, index: 0, ended: false });
+    expect(np.state().status).toBe("playing");
+    expect(np.state().title).toBe("Recording A");
+    expect(np.state().itemId).toBe("id-a");
+
+    // Rename item A
+    const api = np as unknown as { setTitleForId: (id: string, title: string) => void };
+    api.setTitleForId("id-a", "Renamed A");
+
+    // Immediate update
+    expect(np.state().title).toBe("Renamed A");
+    // Playback continues
+    expect(np.state().status).toBe("playing");
+
+    // Audio progress callback — title must NOT revert
+    onStateCb!({ playing: true, index: 0, ended: false, progress: 0.5 });
+    expect(np.state().title).toBe("Renamed A");
+    expect(np.state().status).toBe("playing");
+
+    // Moving to item B — title updates to B's title (rename only affected A)
+    onStateCb!({ playing: true, index: 1, ended: false });
+    expect(np.state().title).toBe("Recording B");
+    expect(np.state().itemId).toBe("id-b");
+  });
+
+  it("saveRename calls nowPlaying.setTitleForId when playlistActive so playlist renames are covered", () => {
+    expect(detailSrc).toContain("nowPlaying.setTitleForId(");
   });
 });
