@@ -363,7 +363,7 @@ export function createApi(opts: ApiOptions) {
     },
 
     /** Fire a client-side telemetry event (e.g. attempt_failed on a network error). Best-effort. */
-    async clientEvent(event: string, props: { attempt_id?: string; route?: string; reason?: string } = {}): Promise<void> {
+    async clientEvent(event: string, props: { attempt_id?: string; route?: string; reason?: string; stage?: string; reason_code?: string } = {}): Promise<void> {
       try {
         await call("/api/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event, ...props }) });
       } catch { /* fire-and-forget */ }

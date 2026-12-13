@@ -34,9 +34,27 @@ export function recordFailure(reason: string, requestId?: string): number {
   return e.count;
 }
 
-async function redisRecord(day: string, reason: string, id?: string): Promise<void> {
+// Like recordFailure but awaits the Redis INCR and returns the durable global count.
+// Use this when the threshold decision must reflect the count across all instances.
+export async function recordFailureDurable(reason: string, requestId?: string): Promise<number> {
+  const k = `${todayUTC()}:${reason}`;
+  if (requestId) {
+    const dedup = `${k}:${requestId}`;
+    if (seen.has(dedup)) return mem.get(k)?.count ?? 0;
+    seen.add(dedup);
+  }
+  const e = mem.get(k) ?? { count: 0, sampleIds: [] };
+  e.count++;
+  if (requestId && e.sampleIds.length < MAX_IDS) e.sampleIds.push(requestId);
+  mem.set(k, e);
+  const redisCount = await redisRecord(todayUTC(), reason, requestId).catch(() => null);
+  return redisCount ?? e.count;
+}
+
+// Returns the new durable count from Redis INCR, or throws on error.
+async function redisRecord(day: string, reason: string, id?: string): Promise<number> {
   const env = redisEnv();
-  if (!env) return;
+  if (!env) return 0;
   const base = `neville:fail:${day}:${reason}`;
   const cmds: (string | number)[][] = [
     ["INCR", `${base}:n`],
@@ -56,6 +74,8 @@ async function redisRecord(day: string, reason: string, id?: string): Promise<vo
     signal: AbortSignal.timeout(2000),
   });
   if (!res.ok) throw new Error(`redis ${res.status}`);
+  const replies = (await res.json()) as Array<{ result: unknown }>;
+  return Number(replies[0]?.result ?? 0); // INCR result = durable daily count
 }
 
 export async function failureSummaryRedis(day: string): Promise<DaySummary | null> {

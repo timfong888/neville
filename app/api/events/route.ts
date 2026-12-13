@@ -27,6 +27,8 @@ export async function POST(req: Request) {
   if (typeof b.attempt_id === "string" && b.attempt_id) props.attempt_id = b.attempt_id;
   if (typeof b.route === "string" && b.route) props.route = b.route;
   if (typeof b.reason === "string" && b.reason) props.reason = b.reason;
+  if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
+  if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
   captureEvent(event, props);
   return NextResponse.json({ ok: true });
 }

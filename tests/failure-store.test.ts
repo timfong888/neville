@@ -158,10 +158,13 @@ describe("alertFailure enrichment (regression)", () => {
   it("records to failureStore so the summary endpoint has data", async () => {
     process.env.POSTHOG_KEY = "phc_testkey";
     vi.resetModules();
+    mockWaitUntil.mockClear();
     const { alertFailure } = await import("@/lib/server/alertFailure");
     const { resetFailureStore, failureSummaryMemory } = await import("@/lib/server/failureStore");
     resetFailureStore();
     alertFailure("voice_failed", { route: "rerecord", model: "google/gemini-tts", status: 503, attempt_id: "req_42" });
+    // alertFailure records via recordFailureDurable inside waitUntil — execute it.
+    if (mockWaitUntil.mock.calls[0]) await mockWaitUntil.mock.calls[0][0];
     const today = new Date().toISOString().slice(0, 10);
     const mem = failureSummaryMemory();
     // The store key uses `kind:reason` — reason defaults to "unknown" when absent
@@ -173,11 +176,14 @@ describe("alertFailure enrichment (regression)", () => {
   it("uses attempt_id as sampleId so the failure is always traceable", async () => {
     process.env.POSTHOG_KEY = "phc_testkey";
     vi.resetModules();
+    mockWaitUntil.mockClear();
     const { alertFailure } = await import("@/lib/server/alertFailure");
     const { resetFailureStore, failureSummaryMemory } = await import("@/lib/server/failureStore");
     resetFailureStore();
     // Without attempt_id, sampleIds gets "unknown" (not empty)
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout" });
+    // alertFailure records via recordFailureDurable inside waitUntil — execute it.
+    if (mockWaitUntil.mock.calls[0]) await mockWaitUntil.mock.calls[0][0];
     const today = new Date().toISOString().slice(0, 10);
     const mem = failureSummaryMemory();
     const entry = mem[today]?.["manifest_timeout:timeout"];
