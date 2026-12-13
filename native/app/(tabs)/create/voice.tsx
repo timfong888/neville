@@ -28,7 +28,7 @@ export default function VoicePicker() {
   useEffect(() => void load(), []);
   const isDefault = c.voiceId === saved.voiceId;
 
-  const filteredVoices = filterVoicesByLanguage(voices, saved.language);
+  const filteredVoices = filterVoicesByLanguage(voices.filter((v) => v.generate), saved.language);
 
   const makeDefault = async () => {
     clearError();
@@ -60,9 +60,8 @@ export default function VoicePicker() {
           <OptionRow
             key={v.id}
             label={v.name}
-            note={[v.generate ? "" : "Sample only", v.id === saved.voiceId ? "Your Settings voice" : "", voiceRowNote(v, SHOW_VOICE_MODEL)].filter(Boolean).join(" · ")}
+            note={[v.id === saved.voiceId ? "Your Settings voice" : "", voiceRowNote(v, SHOW_VOICE_MODEL)].filter(Boolean).join(" · ")}
             selected={c.voiceId === v.id}
-            disabled={!v.generate}
             onPress={() => (setNote(""), clearError(), void pickVoice(v.id))}
             right={<SmallButton label={playing === v.id ? "Stop" : "Play"} a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`} onPress={() => toggle(v.id, v.sample)} />}
           />
