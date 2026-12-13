@@ -25,7 +25,7 @@ import { shouldShowPaywall } from "@/lib/paywall";
 import { CopyCode } from "../../../src/ui/CopyCode";
 import { codeRef, clipboardText } from "@/lib/attemptId";
 
-type RrStatus = { message: string; supportCode?: string; attemptId?: string; refused: boolean } | null;
+type RrStatus = { message: string; supportCode?: string; attemptId?: string; build?: string; refused: boolean } | null;
 
 // Create, step 2: review the generated script before recording. Edits are recorded exactly.
 export default function ReviewScript() {
@@ -183,6 +183,7 @@ export default function ReviewScript() {
         message: rrErrorMessage(apiCode, e instanceof ApiError ? e.message : undefined),
         supportCode,
         attemptId,
+        build: e instanceof ApiError ? e.data?.build : undefined,
         refused: apiCode === "not_recordable",
       });
     } finally {
@@ -237,7 +238,7 @@ export default function ReviewScript() {
             <CopyCode
               prefix="Code"
               code={codeRef(status.code)}
-              text={clipboardText(rrStatus?.attemptId, rrStatus?.supportCode, c.made?.build ?? "")}
+              text={clipboardText(rrStatus?.attemptId, rrStatus?.supportCode, rrStatus?.build ?? "")}
             />
           ) : null}
         </View>
