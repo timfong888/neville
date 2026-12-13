@@ -82,7 +82,7 @@ vi.mock("@/native/src/create/deepenSession", () => ({
   startDeepen: (...args: unknown[]) => mockStartDeepen(...args),
   // useDeepen is called by DeepenPanel to subscribe to error/success state.
   // Return idle state so no inline error UI renders in these tests.
-  useDeepen: () => ({ making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "" }),
+  useDeepen: () => ({ making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "", parentId: null }),
   cancelDeepen: vi.fn(),
   retryDeepen: vi.fn(),
 }));

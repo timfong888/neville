@@ -64,17 +64,20 @@ jest.mock("expo-router", () => ({
 
 jest.mock("../create/deepenSession", () => {
   const { useSyncExternalStore } = require("react") as typeof import("react");
-  let state: { making: boolean; failedNote: string | null; supportCode: string | null; attemptId: string | null; creditReturned: boolean; savedId: string | null; wish: string } = { making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "" };
+  type MockState = { making: boolean; failedNote: string | null; supportCode: string | null; attemptId: string | null; creditReturned: boolean; savedId: string | null; wish: string; parentId: string | null };
+  const IDLE_STATE: MockState = { making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "", parentId: null };
+  let state: MockState = { ...IDLE_STATE };
   const subs = new Set<() => void>();
-  const set = (p: Partial<typeof state>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+  const set = (p: Partial<MockState>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
   return {
     useDeepen: () => useSyncExternalStore(
       (f: () => void) => { subs.add(f); return () => void subs.delete(f); },
       () => state,
       () => state,
     ),
-    startDeepen: jest.fn().mockImplementation(() => {
-      set({ making: true, failedNote: null });
+    __reset: () => set({ ...IDLE_STATE }),
+    startDeepen: jest.fn().mockImplementation((params: { parentId: string }) => {
+      set({ making: true, failedNote: null, parentId: params.parentId });
       // Use require (not dynamic import) so jest.mock intercepts it correctly
       const { api } = require("../api") as { api: { deepen: jest.Mock } };
       void Promise.resolve()
@@ -85,6 +88,13 @@ jest.mock("../create/deepenSession", () => {
     retryDeepen: jest.fn(),
     cancelDeepen: jest.fn(),
   };
+});
+
+beforeEach(() => {
+  const { __reset } = jest.requireMock("../create/deepenSession") as { __reset: () => void };
+  const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
+  __reset();
+  api.deepen.mockReset();
 });
 
 const m = {

@@ -1,0 +1,124 @@
+/**
+ * P1-1 regression: "Try again" must only appear when the failed session belongs
+ * to the recording whose form is open.  Isolated in its own file so its store
+ * state cannot contaminate other tests.
+ */
+import React from "react";
+import { act, fireEvent, render } from "@testing-library/react-native";
+import { DeepenPanel } from "../components/DeepenPanel";
+
+jest.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+jest.mock("@/lib/library/model", () => ({
+  VARIATION_DURATIONS: [3, 5, 10],
+  MAX_FOCUS: 120,
+  defaultFocus: () => "I am at peace",
+  normaliseFocus: (s: string) => s,
+}));
+
+jest.mock("@/lib/api/client", () => ({
+  ApiError: class ApiError extends Error {},
+}));
+
+jest.mock("@/lib/voices", () => ({
+  resolveVoice: () => ({ id: "v1", name: "Test Voice" }),
+}));
+
+jest.mock("@/lib/voice/options", () => ({
+  DEFAULT_SPEED_STEP: "0",
+  DEFAULT_CADENCE_STEP: "0",
+  filterVoicesByLanguage: (voices: unknown[]) => voices,
+}));
+
+jest.mock("@/lib/attemptId", () => ({ newAttemptId: () => "attempt-1" }));
+
+jest.mock("../seams/library", () => ({ library: { save: jest.fn() } }));
+
+jest.mock("../api", () => ({
+  api: { deepen: jest.fn() },
+}));
+
+jest.mock("../appearanceContext", () => ({
+  useTheme: () => ({
+    colors: { text: "#fff", card: "#222", line: "#333", accent: "#0af", muted: "#aaa", accentInk: "#000", accentFaint: "#0af1", accentText: "#fff" },
+    gradients: { action: ["#0af", "#0af"], danger: ["#f00", "#f00"], outline: ["#333", "#333"] },
+    type: { h2: {}, muted: {} },
+  }),
+}));
+
+jest.mock("../seams/voiceList", () => ({
+  resolveVoiceId: () => "v1",
+  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
+}));
+
+jest.mock("../seams/settings", () => ({
+  useSettings: () => ({ language: "en" }),
+}));
+
+jest.mock("../ui/VoiceSection", () => ({
+  VoiceSection: () => null,
+}));
+
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
+}));
+
+jest.mock("../create/deepenSession", () => {
+  const { useSyncExternalStore } = require("react") as typeof import("react");
+  type MockState = { making: boolean; failedNote: string | null; supportCode: string | null; attemptId: string | null; creditReturned: boolean; savedId: string | null; wish: string; parentId: string | null };
+  const IDLE_STATE: MockState = { making: false, failedNote: null, supportCode: null, attemptId: null, creditReturned: false, savedId: null, wish: "", parentId: null };
+  let state: MockState = { ...IDLE_STATE };
+  const subs = new Set<() => void>();
+  const set = (p: Partial<MockState>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
+  return {
+    useDeepen: () => useSyncExternalStore(
+      (f: () => void) => { subs.add(f); return () => void subs.delete(f); },
+      () => state,
+      () => state,
+    ),
+    __reset: () => set({ ...IDLE_STATE }),
+    startDeepen: jest.fn().mockImplementation((params: { parentId: string }) => {
+      set({ making: true, failedNote: null, parentId: params.parentId });
+      const { api } = require("../api") as { api: { deepen: jest.Mock } };
+      void Promise.resolve()
+        .then(() => api.deepen({}))
+        .then(() => set({ making: false, savedId: "new-id" }),
+              (e: unknown) => set({ making: false, failedNote: e instanceof Error ? e.message : "Error" }));
+    }),
+    retryDeepen: jest.fn(),
+    cancelDeepen: jest.fn(),
+  };
+});
+
+const m = {
+  id: "m1",
+  title: "Test",
+  want: "I want peace",
+  firstName: "Tim",
+  lines: ["I am at peace."],
+  voiceId: "v1",
+  voiceName: "Test Voice",
+  hasAudio: true,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+it("Try again only shows when the failed session belongs to this recording (P1-1)", async () => {
+  const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
+  const { __reset } = jest.requireMock("../create/deepenSession") as { __reset: () => void };
+  await act(async () => { __reset(); });
+  api.deepen.mockRejectedValue(new Error("Network error"));
+
+  // Press Create for m1 — creates a failure with parentId: "m1"
+  const screen1 = await render(<DeepenPanel m={m} initiallyOpen />);
+  await act(async () => { fireEvent.press(screen1.getByRole("button", { name: "Create" })); });
+  expect(screen1.getByRole("button", { name: "Try again" })).toBeTruthy();
+  screen1.unmount();
+
+  // A panel for a different recording must NOT show Try again (parentId: "m1" !== "m2")
+  const otherM = { ...m, id: "m2" };
+  const screen2 = await render(<DeepenPanel m={otherM} initiallyOpen />);
+  expect(screen2.queryByRole("button", { name: "Try again" })).toBeNull();
+});

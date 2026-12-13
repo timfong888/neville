@@ -34,6 +34,9 @@ export type DeepenState = {
   /** True only when the server confirmed the refund was written. */
   creditReturned: boolean;
   savedId: string | null;
+  /** parentId of the recording whose Deepen this session belongs to.
+   *  DeepenPanel uses this to avoid showing a stale error from a different recording. */
+  parentId: string | null;
 };
 
 const IDLE: Omit<DeepenState, "wish"> = {
@@ -43,6 +46,7 @@ const IDLE: Omit<DeepenState, "wish"> = {
   attemptId: null,
   creditReturned: false,
   savedId: null,
+  parentId: null,
 };
 
 let state: DeepenState = { ...IDLE, wish: "" };
@@ -123,7 +127,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.want });
+  set({ ...IDLE, making: true, wish: params.want, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 

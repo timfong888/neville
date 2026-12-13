@@ -79,6 +79,8 @@ export function DeepenPanel({
   };
 
   const handleCancel = () => {
+    // Guard: a paid request is in-flight — do not reset making or the submit guard.
+    if (deepenState.making) return;
     cancelDeepen();
     setOpen(false);
     setFocus(defaultFocus(m.title));
@@ -123,7 +125,7 @@ export function DeepenPanel({
         placeholderTextColor={colors.muted}
       />
       <Text style={[ty.muted, { fontSize: 12 }]}>Must start with "I am". Max 120 characters.</Text>
-      {deepenState.failedNote ? (
+      {deepenState.failedNote && deepenState.parentId === m.id ? (
         <View accessibilityRole="alert">
           <Text style={{ color: colors.text }}>{deepenState.failedNote}</Text>
           <Button
@@ -137,11 +139,12 @@ export function DeepenPanel({
           kind="primary"
           label="Create"
           onPress={handleCreate}
-          disabled={disabled}
+          disabled={disabled || deepenState.making}
         />
         <Button
           label="Cancel"
           onPress={handleCancel}
+          disabled={deepenState.making}
         />
       </View>
     </View>
