@@ -472,6 +472,8 @@ export async function writeVisualizationScript(opts: {
   relaxed?: boolean;
   attemptId?: string;
   voiceId?: string;
+  /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
+  isAdult?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
   const withheld = opts.relaxed
@@ -503,13 +505,13 @@ export async function writeVisualizationScript(opts: {
   };
 
   try {
-    const models = await scriptModels();
+    const models = await (opts.isAdult ? adultScriptModels() : scriptModels());
     if (!models.length) return fail();
     const deadline = Date.now() + limits.scriptTimeoutMs;
     let m = 0;
-    for (let i = 0; i < 2 && m < models.length; i++) {
+    for (let i = 0; m < models.length; i++) {
       const left = deadline - Date.now();
-      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
+      if (m > 0 && left < limits.scriptTimeoutMs / 5) break;
       model = models[m];
       let res: Response;
       try {
@@ -550,6 +552,7 @@ export async function writeVisualizationScript(opts: {
         continue;
       }
       const text = json.choices?.[0]?.message?.content;
+      const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       const rawLines = titleParts
@@ -561,14 +564,30 @@ export async function writeVisualizationScript(opts: {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
         if (fpIssue || tyIssue) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          const unusableReason = fpIssue ? "first_person" : "thank_you";
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
+          failure = { reason: "unusable_reply" };
+          variant++;
+          if (m + 1 < models.length) {
+            // More models available: move to the next one.
+            m++;
+            continue;
+          }
+          // Last model: apply transform as final attempt.
           const transformed = pronounTransform(lines);
-          lines = transformed.filter((l) => !thankYouIn([l]));
-          if (!lines.length) { failure = { reason: "unusable_reply" }; break; }
+          const fixed = transformed.filter((l) => !thankYouIn([l]));
+          if (!fixed.length) break;
+          lines = fixed;
         }
         const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
         if (wordCount < minWords || wordCount > maxWords) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: "word_budget", length: replyLen }));
+          failure = { reason: "unusable_reply" };
+          if (m + 1 < models.length) {
+            m++;
+            variant++;
+            continue;
+          }
           return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
         }
         return {
@@ -583,7 +602,10 @@ export async function writeVisualizationScript(opts: {
           },
         };
       }
+      const unusableReason = replyLen > 0 ? "refusal_detected" : "empty";
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
       failure = { reason: "unusable_reply" };
+      m++;
       variant++;
     }
     return fail();
