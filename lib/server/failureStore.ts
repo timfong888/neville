@@ -51,11 +51,41 @@ export async function recordFailureDurable(reason: string, requestId?: string): 
   return redisCount ?? e.count;
 }
 
-// Returns the new durable count from Redis INCR, or throws on error.
-async function redisRecord(day: string, reason: string, id?: string): Promise<number> {
+// Returns the new durable count, or null when Redis is not configured.
+// When an attempt ID is provided, uses SADD to atomically deduplicate across
+// instances: only the first instance to add the ID proceeds with INCR.
+async function redisRecord(day: string, reason: string, id?: string): Promise<number | null> {
   const env = redisEnv();
-  if (!env) return 0;
+  if (!env) return null; // no Redis — caller falls back to in-process count
   const base = `neville:fail:${day}:${reason}`;
+
+  if (id) {
+    // Gate on a Redis-side seen set so a retry on a different cold-start instance
+    // cannot double-count the same attempt ID.
+    const dedupRes = await fetch(`${env.url}/pipeline`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify([
+        ["SADD", `${base}:seen`, id],
+        ["EXPIRE", `${base}:seen`, TTL_SEC, "NX"],
+      ]),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!dedupRes.ok) throw new Error(`redis ${dedupRes.status}`);
+    const [saddReply] = (await dedupRes.json()) as Array<{ result: unknown }>;
+    if (Number(saddReply?.result) !== 1) {
+      // Already counted by another instance — return current count without INCR.
+      const getRes = await fetch(`${env.url}/get/${encodeURIComponent(`${base}:n`)}`, {
+        headers: { Authorization: `Bearer ${env.token}` },
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!getRes.ok) throw new Error(`redis ${getRes.status}`);
+      const { result } = (await getRes.json()) as { result: unknown };
+      return Number(result ?? 0);
+    }
+  }
+
+  // New attempt (or no ID): increment and record sample.
   const cmds: (string | number)[][] = [
     ["INCR", `${base}:n`],
     ["EXPIRE", `${base}:n`, TTL_SEC, "NX"],
@@ -75,7 +105,7 @@ async function redisRecord(day: string, reason: string, id?: string): Promise<nu
   });
   if (!res.ok) throw new Error(`redis ${res.status}`);
   const replies = (await res.json()) as Array<{ result: unknown }>;
-  return Number(replies[0]?.result ?? 0); // INCR result = durable daily count
+  return Number(replies[0]?.result ?? 0);
 }
 
 export async function failureSummaryRedis(day: string): Promise<DaySummary | null> {

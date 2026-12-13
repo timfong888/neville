@@ -3,6 +3,7 @@
 // can fire attempt_started. Fire-and-forget: 200 is returned immediately.
 import { NextResponse } from "next/server";
 import { captureEvent } from "@/lib/server/telemetry";
+import { accountFailureThreshold } from "@/lib/server/alertFailure";
 
 export const dynamic = "force-dynamic";
 
@@ -30,5 +31,12 @@ export async function POST(req: Request) {
   if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
   if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
   captureEvent(event, props);
+  // Route attempt_failed through durable failure accounting so network-only
+  // failures count toward the per-day threshold and can trigger auto-triage.
+  if (event === "attempt_failed") {
+    const reason = typeof b.reason_code === "string" && b.reason_code ? b.reason_code : "network";
+    const attemptId = typeof b.attempt_id === "string" && b.attempt_id ? b.attempt_id : undefined;
+    accountFailureThreshold("manifest_network", { reason, attempt_id: attemptId });
+  }
   return NextResponse.json({ ok: true });
 }

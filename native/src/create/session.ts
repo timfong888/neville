@@ -264,7 +264,7 @@ async function generate(variant: number): Promise<void> {
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
-      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network" }).catch(() => {});
+      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
     } catch (e) {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (run !== mine) return;
@@ -302,7 +302,7 @@ async function generate(variant: number): Promise<void> {
   // Fire a best-effort client event when the request never reached the server so PostHog
   // has an attempt_failed row to trace (the server fires attempt_started for all requests it processes).
   if (made.networkError) {
-    void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest" }).catch(() => {});
+    void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
   }
 }
 

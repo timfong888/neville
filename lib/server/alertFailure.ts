@@ -31,18 +31,10 @@ const BUILD = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7);
 // auto-triage opens a GitHub issue without waiting for the daily orchestrator check.
 const ALERT_THRESHOLD = Number(process.env.FAILURE_ALERT_THRESHOLD ?? "5");
 
-export function alertFailure(kind: AlertKind, fields: SafeFields): void {
-  const provider = fields.provider ?? providerOf(fields.model);
-  const enriched = {
-    ...fields,
-    ...(provider ? { provider } : {}),
-    ...(BUILD ? { build: BUILD } : {}),
-  };
-  console.error("[ALERT]", kind, JSON.stringify(enriched));
-  captureEvent(kind, enriched);
+// Record a failure durably and trigger auto-triage when the daily threshold is crossed.
+// Does not capture a PostHog event — call captureEvent separately when needed.
+export function accountFailureThreshold(kind: string, fields: { reason?: string; attempt_id?: string }): void {
   const reasonKey = `${kind}:${fields.reason ?? "unknown"}`;
-  // Use the durable Redis INCR count for the threshold decision: on serverless
-  // each process starts at 1 in-memory, but Redis holds the global daily total.
   const work = recordFailureDurable(reasonKey, fields.attempt_id ?? "unknown")
     .then((count) => {
       if (count >= ALERT_THRESHOLD) {
@@ -57,4 +49,16 @@ export function alertFailure(kind: AlertKind, fields: SafeFields): void {
   try {
     waitUntil(work);
   } catch { /* outside request context — fire-and-forget is already in-flight */ }
+}
+
+export function alertFailure(kind: AlertKind, fields: SafeFields): void {
+  const provider = fields.provider ?? providerOf(fields.model);
+  const enriched = {
+    ...fields,
+    ...(provider ? { provider } : {}),
+    ...(BUILD ? { build: BUILD } : {}),
+  };
+  console.error("[ALERT]", kind, JSON.stringify(enriched));
+  captureEvent(kind, enriched);
+  accountFailureThreshold(kind, { reason: fields.reason, attempt_id: fields.attempt_id });
 }
