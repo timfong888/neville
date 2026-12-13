@@ -313,4 +313,37 @@ describe("syncToWatch — P1 fixes", () => {
 
     expect(mockSendUserInfo).not.toHaveBeenCalled();
   });
+
+  it("P1-fix4: non-forced in-flight call is coalesced into a follow-up that picks up result.ok", async () => {
+    // Suspend the first cycle at audioUri so a second call can observe _inFlight = true.
+    let resolveAudioUri!: (v: string | null) => void;
+    const deferredUri = new Promise<string | null>((r) => { resolveAudioUri = r; });
+    mockAudioUri.mockReturnValueOnce(deferredUri);
+
+    const p1 = syncToWatch();
+
+    // Simulate the onWatchStateChange completion callback: non-forced, arrives mid-loop.
+    // Before this fix it was silently dropped; now it sets _pendingNonForce = true.
+    const p2 = syncToWatch();
+
+    // Update watch state so the follow-up cycle sees result.ok for session-1.m4a.
+    mockGetWatchState.mockReturnValue({
+      ...ACTIVE_STATE,
+      finished: [{ file: "session-1.m4a", ok: true }],
+    });
+
+    // Unblock the first cycle (which captured the old state — no finished entries).
+    resolveAudioUri("file:///recordings/session-1.m4a");
+    await p1;
+    await p2;
+
+    // Allow the fire-and-forget follow-up cycle to complete.
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The follow-up must have written r1 to the delivered map (result.ok in new state).
+    const deliveredCalls = mockKvSet.mock.calls.filter(([key]: [string]) => key === "watch.delivered");
+    expect(deliveredCalls.length).toBeGreaterThanOrEqual(2);
+    const lastMap = JSON.parse(deliveredCalls.at(-1)![1] as string);
+    expect(lastMap).toHaveProperty("r1", "session-1.m4a");
+  });
 });

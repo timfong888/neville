@@ -36,11 +36,15 @@ const failed = new Set<string>();
 let _inFlight = false;
 // A forced call that arrived while _inFlight was true; drained once the current attempt settles.
 let _pendingForce = false;
+// A non-forced call (e.g. a watch-state completion) that arrived while _inFlight was true.
+// Without this, the completion event is dropped and watch.delivered is never updated.
+let _pendingNonForce = false;
 
 /** One sync cycle. Syncs every recording with audio, sends removals, publishes summary. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
   if (_inFlight) {
     if (force) _pendingForce = true;
+    else _pendingNonForce = true;
     return view.outcome ?? { kind: "nothing" };
   }
   _inFlight = true;
@@ -149,7 +153,11 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     }
     if (_pendingForce) {
       _pendingForce = false;
+      _pendingNonForce = false; // force subsumes non-force
       void syncToWatch(true).catch(() => {});
+    } else if (_pendingNonForce) {
+      _pendingNonForce = false;
+      void syncToWatch(false).catch(() => {});
     }
   }
 }
@@ -158,6 +166,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
 export function _resetInflight(): void {
   _inFlight = false;
   _pendingForce = false;
+  _pendingNonForce = false;
   failed.clear();
   view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 }
