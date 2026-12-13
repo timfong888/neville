@@ -6,6 +6,7 @@ import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { silkEnabled, silkApiKey, callSilk, SILK_MODEL } from "@/lib/server/silk";
+import { record } from "@/lib/server/ledger";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
@@ -338,13 +339,26 @@ function logAdultTry(attemptId: string | undefined, model: string, attempt: numb
   captureEvent("adult_script_try", { attempt_id: attemptId, model, try: attempt, reason: outcome, elapsedMs: ms });
 }
 
+type AdultRoute = "manifest" | "rerecord" | "share" | "deepen";
+
+/** Fetch the adult title via adultTitleModel or titleModel, if configured and time allows. */
+async function fetchAdultTitle(key: string, lines: string[], attemptId: string | undefined, deadline: number): Promise<string | undefined> {
+  const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
+    ?? (limits as unknown as { titleModel?: string }).titleModel;
+  if (!adultTitleModel) return undefined;
+  const titleLeft = deadline - Date.now();
+  if (titleLeft <= 0) return undefined;
+  const { title: t } = await generateIAmTitle({ key, lines, model: adultTitleModel, attemptId, timeoutMs: titleLeft });
+  return t;
+}
+
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
  * On gate refusal: logs verdict (category only, never content) and returns ok:false.
  * Falls back to ok:false/"no_model" when no adult model is configured.
  * Tries every model in adultScriptModels in order within the script time budget.
  */
-export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number; route?: AdultRoute }): Promise<AdultScriptResult> {
   const started = Date.now();
   const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
   const deadline = started + timeoutMs;
@@ -426,20 +440,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         }
         const msOk = Date.now() - tryStart;
         logAdultTry(opts.attemptId, model, m + 1, "ok", msOk);
-        const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
-          ?? (limits as unknown as { titleModel?: string }).titleModel;
-        let titleForScript: string | undefined;
-        const titleLeft = deadline - Date.now();
-        if (adultTitleModel && titleLeft > 0) {
-          const { title: t } = await generateIAmTitle({
-            key: opts.key,
-            lines,
-            model: adultTitleModel,
-            attemptId: opts.attemptId,
-            timeoutMs: titleLeft,
-          });
-          titleForScript = t;
-        }
+        const titleForScript = await fetchAdultTitle(opts.key, lines, opts.attemptId, deadline);
         const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
         return { ok: true, script };
       }
@@ -475,25 +476,19 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
             if (verdict.verdict === "refuse") {
               console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: SILK_MODEL, elapsedMs: Date.now() - silkStart, attempt_id: opts.attemptId ?? null }));
               logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "output_gate", silkMs);
-              return { ok: false, reason: "output_gate", category: verdict.category, costUsd: cost + sr.costUsd };
+              const billedGate = cost + sr.costUsd;
+              if (opts.route && billedGate > 0) {
+                await record({ route: opts.route, kind: "script", source: "model", model: SILK_MODEL, chars: 0, estUsd: billedGate, ok: false, attempt_id: opts.attemptId });
+              }
+              return { ok: false, reason: "output_gate", category: verdict.category, costUsd: billedGate };
             }
             logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "ok", silkMs);
-            const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
-              ?? (limits as unknown as { titleModel?: string }).titleModel;
-            let titleForScript: string | undefined;
-            const titleLeft = deadline - Date.now();
-            if (adultTitleModel && titleLeft > 0) {
-              const { title: t } = await generateIAmTitle({
-                key: opts.key,
-                lines,
-                model: adultTitleModel,
-                attemptId: opts.attemptId,
-                timeoutMs: titleLeft,
-              });
-              titleForScript = t;
-            }
+            const titleForScript = await fetchAdultTitle(opts.key, lines, opts.attemptId, deadline);
             const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: cost + sr.costUsd, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
             return { ok: true, script };
+          }
+          if (opts.route && sr.costUsd > 0) {
+            await record({ route: opts.route, kind: "script", source: "model", model: SILK_MODEL, chars: 0, estUsd: sr.costUsd, ok: false, attempt_id: opts.attemptId });
           }
           cost += sr.costUsd; priced = true;
           failure = { reason: "unusable_reply" };

@@ -463,3 +463,52 @@ describe("writeAdultScript — Silk unusable_reply preserves costUsd in no_model
     }
   });
 });
+
+// ── 12. Billed Silk failure is ledgered before the refund ─────────────────────
+// When Silk returns a billed response but output_gate refuses it, record() must
+// fire BEFORE returning ok:false so the spend is captured even if the caller
+// never sees an ok:true script to ledger.
+
+describe("writeAdultScript — billed Silk output_gate is ledgered before returning ok:false", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.doMock("@/lib/server/silk", () => ({
+      silkEnabled: () => true,
+      silkApiKey: () => "sk-test-key",
+      callSilk: vi.fn().mockResolvedValue({ ok: true, text: GOOD_LINES.join("\n") + "\n\nRefrain: You are whole.", costUsd: 0.0003 }),
+      SILK_MODEL: SILK_MODEL_ID,
+      silkCost: (p: number, c: number) => (p * 0.24 + c * 0.90) / 1_000_000,
+    }));
+    vi.doMock("@/config/limits.json", () => ({ default: { ...BASE_LIMITS_OVERRIDABLE } }));
+    vi.doMock("@/lib/adult/outputGate", () => ({ classifyScript: () => ({ verdict: "refuse", category: "adult_extreme" }) }));
+    vi.doMock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+    vi.doMock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+    vi.doMock("@/lib/server/titleWriter", () => ({ generateIAmTitle: async () => ({ title: undefined, costUsd: null }) }));
+    vi.doMock("@/lib/server/namePlacement", () => ({ applyNamePass: async (_key: unknown, lines: string[]) => ({ lines }) }));
+    vi.doMock("server-only", () => ({}));
+  });
+
+  afterEach(() => { vi.resetModules(); });
+
+  it("emits a [ledger] entry with ok:false before returning output_gate when route is provided", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const r = await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "gate-ledger-1", route: "manifest" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("output_gate");
+    const ledgerLines = infoSpy.mock.calls.filter((c) => c[0] === "[ledger]");
+    expect(ledgerLines.length).toBeGreaterThanOrEqual(1);
+    const entry = JSON.parse(String(ledgerLines[0]?.[1]));
+    expect(entry).toMatchObject({ model: SILK_MODEL_ID, kind: "script", ok: false, estUsd: 0.0003 });
+    infoSpy.mockRestore();
+  });
+
+  it("does not ledger when route is omitted (caller is responsible)", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    await writeAdultScript({ key: "test-or-key", want: "I want to feel powerful", name: "", variant: 0, attemptId: "gate-ledger-2" });
+    const ledgerLines = infoSpy.mock.calls.filter((c) => c[0] === "[ledger]");
+    expect(ledgerLines.length).toBe(0);
+    infoSpy.mockRestore();
+  });
+});
