@@ -261,6 +261,7 @@ describe("vetScript", () => {
     const data = JSON.parse(vetFailed[0][1] as string) as Record<string, unknown>;
     expect(data).toHaveProperty("model", "google/gemini-2.5-flash-lite");
     expect(data).toHaveProperty("status", 503);
+    expect(data).toHaveProperty("reason", "retry");
     // No script text in the log
     expect(JSON.stringify(data)).not.toContain("You are calm");
     expect(JSON.stringify(data)).not.toContain("It is done");

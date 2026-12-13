@@ -129,12 +129,12 @@ export async function vetScript(
     attemptedModels.add(model);
     const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(10_000, left), adultAgePhrase ?? undefined);
     if (outcome.tag === "retry") {
-      console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status }));
+      console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status, reason: "retry" }));
       modelCalls.push({ model, status: outcome.status, costUsd: null });
       continue;
     }
     if (outcome.tag === "unavailable") {
-      console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status }));
+      console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status, reason: "unavailable" }));
       modelCalls.push({ model, status: outcome.status, costUsd: null });
       firstResult = { ok: false, reason: "unavailable", modelCalls };
       break;
@@ -173,7 +173,7 @@ export async function vetScript(
       if (left >= 2_000) {
         const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left), adultAgePhrase ?? undefined);
         if (outcome2.tag === "retry" || outcome2.tag === "unavailable") {
-          console.warn("[vet_model_failed]", JSON.stringify({ model: secondModel, status: outcome2.status }));
+          console.warn("[vet_model_failed]", JSON.stringify({ model: secondModel, status: outcome2.status, reason: outcome2.tag }));
           modelCalls.push({ model: secondModel, status: outcome2.status, costUsd: null });
           // No independent approval — preserve the rejection.
           return firstResult;
