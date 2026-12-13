@@ -37,52 +37,7 @@ import type { AudioSeam, PlayState } from "@/native/src/seams/types";
 
 afterEach(() => { vi.useRealTimers(); });
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-
-type FakeMusicHandle = MusicHandle & {
-  play: ReturnType<typeof vi.fn>;
-  pause: ReturnType<typeof vi.fn>;
-  remove: ReturnType<typeof vi.fn>;
-  setVolume: ReturnType<typeof vi.fn>;
-  fade: ReturnType<typeof vi.fn>;
-  fadePause: ReturnType<typeof vi.fn>;
-  fadeResume: ReturnType<typeof vi.fn>;
-};
-
-function rigMusic() {
-  const made: FakeMusicHandle[] = [];
-  const waiting: Array<{ ok(): void }> = [];
-  const engine: MusicEngine = {
-    load: () =>
-      new Promise<MusicHandle>((resolve) => {
-        const h: FakeMusicHandle = {
-          play: vi.fn(), pause: vi.fn(), remove: vi.fn(), setVolume: vi.fn(),
-          fade: vi.fn(), fadePause: vi.fn(), fadeResume: vi.fn(),
-        };
-        made.push(h);
-        waiting.push({ ok: () => resolve(h) });
-      }),
-  };
-  const finish = async (n: number) => {
-    waiting[n].ok();
-    await Promise.resolve(); await Promise.resolve();
-  };
-  return { engine, made, waiting, finish };
-}
-
-function fakeAudioSeam() {
-  let onState: ((s: PlayState) => void) | null = null;
-  let opened = 0;
-  const session = { play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
-  const seam: Pick<AudioSeam, "configure" | "open" | "opened"> = {
-    configure: async () => {},
-    opened: () => opened,
-    open(_srcs, o) { opened++; onState = o.onState; return session; },
-  };
-  const emit = (s: Partial<PlayState> & { playing: boolean }) =>
-    onState?.({ index: 0, ended: false, ...s });
-  return { seam, emit, session };
-}
+// ── job factories ─────────────────────────────────────────────────────────────
 
 /** Single-recording loop job: clips=[recording, gap], loop=true, music=true */
 function singleRecordingJob(): PlayJob {
@@ -106,32 +61,61 @@ function multiRecordingJob(): PlayJob {
   };
 }
 
-const track = (): Track => ({ id: "night-tide" as const, src: "night-tide.mp3", volume: 0.3 });
+const targetTrack = (): Track => ({ id: "night-tide" as const, src: "night-tide.mp3", volume: 0.3 });
 const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
-// ── shared per-test rig ───────────────────────────────────────────────────────
+// ── per-test rig ──────────────────────────────────────────────────────────────
+// Builds the full music+audio rig in one place: creates the fake MusicEngine whose
+// loads resolve on demand, wires a fake AudioSeam that lets tests emit PlayState
+// events, starts nowPlaying, and waits for the initial music load to settle.
 
-type Rig = {
-  r: ReturnType<typeof rigMusic>;
-  f: ReturnType<typeof fakeAudioSeam>;
-  mp: ReturnType<typeof makeMusicPlayer>;
+type FakeMusicHandle = MusicHandle & {
+  play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>; setVolume: ReturnType<typeof vi.fn>;
+  fade: ReturnType<typeof vi.fn>; fadePause: ReturnType<typeof vi.fn>;
+  fadeResume: ReturnType<typeof vi.fn>;
 };
 
-async function setupRig(job: PlayJob): Promise<Rig> {
-  const r = rigMusic();
-  const f = fakeAudioSeam();
-  const mp = makeMusicPlayer(r.engine);
-  const np = makeNowPlaying(f.seam, mp);
-  mp.setTarget(track());
+async function buildRig(job: PlayJob) {
+  // — music engine: loads resolve when the caller calls resolveLoad(n) —
+  const handles: FakeMusicHandle[] = [];
+  const pending: Array<{ resolve(): void }> = [];
+  const engine: MusicEngine = {
+    load: () => new Promise<MusicHandle>((ok) => {
+      const h: FakeMusicHandle = {
+        play: vi.fn(), pause: vi.fn(), remove: vi.fn(), setVolume: vi.fn(),
+        fade: vi.fn(), fadePause: vi.fn(), fadeResume: vi.fn(),
+      };
+      handles.push(h);
+      pending.push({ resolve: () => ok(h) });
+    }),
+  };
+  const resolveLoad = async (n: number) => {
+    pending[n].resolve();
+    await Promise.resolve(); await Promise.resolve();
+  };
+
+  // — audio seam: captures the onState callback so tests can emit PlayState events —
+  let onState: ((s: PlayState) => void) | null = null;
+  let sessionCount = 0;
+  const audioSession = { play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
+  const seam: Pick<AudioSeam, "configure" | "open" | "opened"> = {
+    configure: async () => {},
+    opened: () => sessionCount,
+    open(_srcs, o) { sessionCount++; onState = o.onState; return audioSession; },
+  };
+  const emit = (s: Partial<PlayState> & { playing: boolean }) =>
+    onState?.({ index: 0, ended: false, ...s });
+
+  // — wire nowPlaying, set music target, start playback —
+  const mp = makeMusicPlayer(engine);
+  const np = makeNowPlaying(seam, mp);
+  mp.setTarget(targetTrack());
   void np.play(job);
   await flush();
-  await r.finish(0);
-  return { r, f, mp };
-}
+  await resolveLoad(0);
 
-function assertMusicActive(rig: Rig) {
-  expect(rig.r.made[0].fadePause).not.toHaveBeenCalled();
-  expect(rig.mp.view().active).toBe(true);
+  return { mp, emit, firstHandle: handles[0] };
 }
 
 // ── issue-399 regression tests ───────────────────────────────────────────────
@@ -156,26 +140,27 @@ describe("issue 399: single-recording loop — music must not gap at loop point"
       lastIndex: 3,
     },
   ])("loopWrap=true on last clip of $desc does not pause music", async ({ getJob, preEmits, lastIndex }) => {
-    const rig = await setupRig(getJob());
-    for (const e of preEmits) rig.f.emit(e);
+    const rig = await buildRig(getJob());
+    for (const e of preEmits) rig.emit(e);
     // Loop-wrap: last clip ended, playlist loops back — loopWrap=true suppresses the 50 ms timer.
-    rig.f.emit({ playing: false, index: lastIndex, loopWrap: true });
+    rig.emit({ playing: false, index: lastIndex, loopWrap: true });
     await vi.advanceTimersByTimeAsync(100);
-    assertMusicActive(rig);
+    expect(rig.firstHandle.fadePause).not.toHaveBeenCalled();
+    expect(rig.mp.view().active).toBe(true);
     // Voice restarts at index 0 — music still active, no gap.
-    rig.f.emit({ playing: true, index: 0 });
-    assertMusicActive(rig);
+    rig.emit({ playing: true, index: 0 });
+    expect(rig.mp.view().active).toBe(true);
   });
 
   // Sanity: a real external pause (no loopWrap) still pauses music after 50 ms.
   it("a real external pause (loopWrap absent) still pauses music after 50 ms", async () => {
-    const rig = await setupRig(singleRecordingJob());
-    rig.f.emit({ playing: true, index: 0 });
+    const rig = await buildRig(singleRecordingJob());
+    rig.emit({ playing: true, index: 0 });
     // Lock-screen pause: playing=false, same index, no loopWrap.
-    rig.f.emit({ playing: false, index: 0 });
-    expect(rig.r.made[0].fadePause).not.toHaveBeenCalled();
+    rig.emit({ playing: false, index: 0 });
+    expect(rig.firstHandle.fadePause).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(51);
-    expect(rig.r.made[0].fadePause).toHaveBeenCalledWith(0.4);
+    expect(rig.firstHandle.fadePause).toHaveBeenCalledWith(0.4);
   });
 });
