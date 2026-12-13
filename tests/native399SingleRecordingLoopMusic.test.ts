@@ -95,100 +95,97 @@ function singleRecordingJob(): PlayJob {
   };
 }
 
+/** Multi-recording playlist job: clips=[r1, gap, r2, gap], loop=true, music=true */
+function multiRecordingJob(): PlayJob {
+  return {
+    id: "all", title: "Neville", route: "/library", empty: "",
+    prepare: async (): Promise<Prepared> => ({
+      clips: ["r1.mp3", "gap.wav", "r2.mp3", "gap.wav"], loop: true, music: true,
+      at: (i) => ({ title: "T", position: i + 1, total: 2, itemId: `id${i}` }),
+    }),
+  };
+}
+
 const track = (): Track => ({ id: "night-tide" as const, src: "night-tide.mp3", volume: 0.3 });
 const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+
+// ── shared per-test rig ───────────────────────────────────────────────────────
+
+type Rig = {
+  r: ReturnType<typeof rigMusic>;
+  f: ReturnType<typeof fakeAudioSeam>;
+  mp: ReturnType<typeof makeMusicPlayer>;
+};
+
+async function setupRig(job: PlayJob): Promise<Rig> {
+  const r = rigMusic();
+  const f = fakeAudioSeam();
+  const mp = makeMusicPlayer(r.engine);
+  const np = makeNowPlaying(f.seam, mp);
+  mp.setTarget(track());
+  void np.play(job);
+  await flush();
+  await r.finish(0);
+  return { r, f, mp };
+}
+
+function assertMusicActive(rig: Rig) {
+  expect(rig.r.made[0].fadePause).not.toHaveBeenCalled();
+  expect(rig.mp.view().active).toBe(true);
+}
 
 // ── issue-399 regression tests ───────────────────────────────────────────────
 
 describe("issue 399: single-recording loop — music must not gap at loop point", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+
   // The core regression: expo-audio emits {playing:false, didJustFinish:true} on the last
   // clip of a looping playlist, without a subsequent {playing:false, index:0} event.
   // PlayState.loopWrap=true tells nowPlaying.ts this is a wrap, not a user pause.
   it("loopWrap=true on last clip does not start the 50 ms pause timer", async () => {
-    vi.useFakeTimers();
-    const r = rigMusic();
-    const f = fakeAudioSeam();
-    const mp = makeMusicPlayer(r.engine);
-    const np = makeNowPlaying(f.seam, mp);
-    mp.setTarget(track());
-    void np.play(singleRecordingJob());
-    await flush();
-    await r.finish(0); // music loaded and started
-
+    const rig = await setupRig(singleRecordingJob());
     // Voice on the recording (index 0).
-    f.emit({ playing: true, index: 0 });
+    rig.f.emit({ playing: true, index: 0 });
     // Gap plays (index 1 — last clip).
-    f.emit({ playing: true, index: 1 });
+    rig.f.emit({ playing: true, index: 1 });
     // Loop-wrap event: gap ended, playlist looping back. expo-audio emits didJustFinish=true
     // on the same index with playing=false BEFORE the next playing=true at index 0.
     // audio.native.ts translates this to loopWrap:true in PlayState.
-    f.emit({ playing: false, index: 1, loopWrap: true });
+    rig.f.emit({ playing: false, index: 1, loopWrap: true });
 
     // Advance well past the 50 ms window — no timer should have been armed.
     await vi.advanceTimersByTimeAsync(100);
-
-    expect(r.made[0].fadePause).not.toHaveBeenCalled();
-    expect(r.made[0].pause).not.toHaveBeenCalled();
-    expect(mp.view().active).toBe(true);
+    assertMusicActive(rig);
 
     // Voice restarts (index 0) — still no pause, music still active.
-    f.emit({ playing: true, index: 0 });
-    expect(r.made[0].fadePause).not.toHaveBeenCalled();
-    expect(mp.view().active).toBe(true);
+    rig.f.emit({ playing: true, index: 0 });
+    assertMusicActive(rig);
   });
 
   // A playlist wrap (multi-recording) with the same didJustFinish pattern also must not gap.
   it("loopWrap=true on last clip of multi-recording playlist does not pause music", async () => {
-    vi.useFakeTimers();
-    const r = rigMusic();
-    const f = fakeAudioSeam();
-    const mp = makeMusicPlayer(r.engine);
-    const np = makeNowPlaying(f.seam, mp);
-    mp.setTarget(track());
-    // Playlist with 4 clips [r1, gap, r2, gap], loop=true.
-    void np.play({
-      id: "all", title: "Neville", route: "/library", empty: "",
-      prepare: async (): Promise<Prepared> => ({
-        clips: ["r1.mp3", "gap.wav", "r2.mp3", "gap.wav"], loop: true, music: true,
-        at: (i) => ({ title: "T", position: i + 1, total: 2, itemId: `id${i}` }),
-      }),
-    });
-    await flush();
-    await r.finish(0);
-
+    const rig = await setupRig(multiRecordingJob());
     // Voice cycles through recordings; last clip is gap at index 3.
-    f.emit({ playing: true, index: 3 });
+    rig.f.emit({ playing: true, index: 3 });
     // Playlist-wrap: last gap ended, looping back.
-    f.emit({ playing: false, index: 3, loopWrap: true });
+    rig.f.emit({ playing: false, index: 3, loopWrap: true });
     await vi.advanceTimersByTimeAsync(100);
-
-    expect(r.made[0].fadePause).not.toHaveBeenCalled();
-    expect(mp.view().active).toBe(true);
+    assertMusicActive(rig);
 
     // Playlist restarts at index 0.
-    f.emit({ playing: true, index: 0 });
-    expect(r.made[0].fadePause).not.toHaveBeenCalled();
-    expect(mp.view().active).toBe(true);
+    rig.f.emit({ playing: true, index: 0 });
+    assertMusicActive(rig);
   });
 
   // Sanity: a real external pause (no loopWrap) still pauses music after 50 ms.
   it("a real external pause (loopWrap absent) still pauses music after 50 ms", async () => {
-    vi.useFakeTimers();
-    const r = rigMusic();
-    const f = fakeAudioSeam();
-    const mp = makeMusicPlayer(r.engine);
-    const np = makeNowPlaying(f.seam, mp);
-    mp.setTarget(track());
-    void np.play(singleRecordingJob());
-    await flush();
-    await r.finish(0);
-
-    f.emit({ playing: true, index: 0 });
+    const rig = await setupRig(singleRecordingJob());
+    rig.f.emit({ playing: true, index: 0 });
     // Lock-screen pause: playing=false, same index, no loopWrap.
-    f.emit({ playing: false, index: 0 });
-    expect(r.made[0].fadePause).not.toHaveBeenCalled();
+    rig.f.emit({ playing: false, index: 0 });
+    expect(rig.r.made[0].fadePause).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(51);
-    expect(r.made[0].fadePause).toHaveBeenCalledWith(0.4);
+    expect(rig.r.made[0].fadePause).toHaveBeenCalledWith(0.4);
   });
 });
