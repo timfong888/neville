@@ -1,0 +1,144 @@
+// Issue #728: Rename a recording from its screen.
+// One failing test per criterion. All tests fail on main; pass on this branch.
+//
+// Criteria:
+// C1: Tapping the pencil icon opens a rename dialog with the current title.
+// C2: Save updates only title + updatedAt; script, voice, audio, editCount unchanged.
+// C3: Empty / whitespace title is refused with a message; old title kept.
+// C4: The input stops at MAX_TITLE characters.
+// C5: Playback continues and the now-playing title updates on rename.
+// C6: Pencil icon has accessibilityLabel "Rename recording" and ≥44pt touch target.
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { MAX_TITLE, applyRename } from "@/lib/library/model";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
+const npSrc = readFileSync(join(root, "native/src/player/nowPlaying.ts"), "utf8");
+const npStoreSrc = readFileSync(join(root, "native/src/player/nowPlayingStore.ts"), "utf8");
+
+const baseM = {
+  id: "00000000-0000-0000-0000-000000000001",
+  title: "My Recording",
+  want: "test",
+  firstName: "Test",
+  lines: ["line 1", "line 2"],
+  voiceId: "v1",
+  voiceName: "Voice",
+  hasAudio: true,
+  createdAt: 1000,
+  updatedAt: 2000,
+  editCount: 3,
+};
+
+// ── C1: pencil icon opens rename dialog ──────────────────────────────────────
+
+describe("#728 C1: pencil icon opens rename dialog with current title", () => {
+  it("titleRow contains a button with accessibilityLabel 'Rename recording'", () => {
+    expect(detailSrc).toContain('"Rename recording"');
+  });
+
+  it("component tracks renaming state to show/hide the dialog", () => {
+    expect(detailSrc).toContain("renaming");
+  });
+
+  it("rename input is pre-populated from the current title (renameText state)", () => {
+    expect(detailSrc).toContain("renameText");
+  });
+});
+
+// ── C2: save updates only title + updatedAt ───────────────────────────────────
+
+describe("#728 C2: save updates title + updatedAt only; script/voice/editCount unchanged", () => {
+  it("applyRename returns a new manifestation with the cleaned title", () => {
+    const next = applyRename(baseM, "  New Title  ", 3000);
+    expect(next).not.toBeNull();
+    expect(next!.title).toBe("New Title");
+  });
+
+  it("applyRename does not change editCount", () => {
+    const next = applyRename(baseM, "New Title", 3000)!;
+    expect(next.editCount).toBe(3);
+  });
+
+  it("applyRename does not change lines", () => {
+    const next = applyRename(baseM, "New Title", 3000)!;
+    expect(next.lines).toEqual(["line 1", "line 2"]);
+  });
+
+  it("applyRename does not change voiceId or hasAudio", () => {
+    const next = applyRename(baseM, "New Title", 3000)!;
+    expect(next.voiceId).toBe("v1");
+    expect(next.hasAudio).toBe(true);
+  });
+
+  it("applyRename advances updatedAt to the supplied timestamp", () => {
+    const next = applyRename(baseM, "New Title", 3000)!;
+    expect(next.updatedAt).toBe(3000);
+    expect(next.updatedAt).toBeGreaterThan(baseM.updatedAt);
+  });
+});
+
+// ── C3: empty / whitespace title is refused ───────────────────────────────────
+
+describe("#728 C3: empty or whitespace-only title is refused", () => {
+  it("applyRename returns null for an empty string", () => {
+    expect(applyRename(baseM, "", 3000)).toBeNull();
+  });
+
+  it("applyRename returns null for whitespace-only input", () => {
+    expect(applyRename(baseM, "   ", 3000)).toBeNull();
+  });
+
+  it("rename dialog tracks an error message state (renameMsg)", () => {
+    expect(detailSrc).toContain("renameMsg");
+  });
+});
+
+// ── C4: title capped at MAX_TITLE ─────────────────────────────────────────────
+
+describe("#728 C4: title input stops at MAX_TITLE characters", () => {
+  it("applyRename clips titles longer than MAX_TITLE", () => {
+    const long = "a".repeat(MAX_TITLE + 10);
+    const next = applyRename(baseM, long, 3000)!;
+    expect(next).not.toBeNull();
+    expect(next.title.length).toBeLessThanOrEqual(MAX_TITLE);
+  });
+
+  it("rename dialog TextInput has maxLength={MAX_TITLE}", () => {
+    expect(detailSrc).toMatch(/maxLength=\{MAX_TITLE\}/);
+  });
+});
+
+// ── C5: playback continues and now-playing title updates on rename ─────────────
+
+describe("#728 C5: playback continues and now-playing title updates on rename", () => {
+  it("makeNowPlaying exposes a setTitle method for in-flight title updates", () => {
+    expect(npSrc).toContain("setTitle");
+  });
+
+  it("nowPlayingStore exports markTitleOnlyChange to suppress the stop-on-library-change", () => {
+    expect(npStoreSrc).toContain("markTitleOnlyChange");
+  });
+
+  it("library/[id].tsx calls markTitleOnlyChange before saving a rename", () => {
+    expect(detailSrc).toContain("markTitleOnlyChange");
+  });
+});
+
+// ── C6: accessibility label and 44pt touch target ────────────────────────────
+
+describe("#728 C6: pencil icon has 'Rename recording' label and ≥44pt touch target", () => {
+  it("pencil button has accessibilityLabel 'Rename recording'", () => {
+    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"/);
+  });
+
+  it("pencil button style renameBtn has minHeight of at least 44", () => {
+    const match = /renameBtn:\s*\{[^}]+minHeight:\s*(\d+)/.exec(detailSrc);
+    expect(match, "renameBtn style with minHeight must exist in makeDetailStyles").not.toBeNull();
+    expect(parseInt(match![1], 10)).toBeGreaterThanOrEqual(44);
+  });
+});
