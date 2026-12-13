@@ -209,7 +209,7 @@ describe("syncToWatch — full multi-sync (#691)", () => {
     await syncToWatch();
 
     expect(mockSendFile).toHaveBeenCalledTimes(1); // was queued
-    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    const deliveredCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.delivered");
     expect(deliveredCall).toBeDefined();
     const map = JSON.parse(deliveredCall![1] as string);
     expect(map).not.toHaveProperty("r1"); // not confirmed yet
@@ -223,7 +223,7 @@ describe("syncToWatch — full multi-sync (#691)", () => {
 
     await syncToWatch();
 
-    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    const deliveredCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.delivered");
     expect(deliveredCall).toBeDefined();
     const map = JSON.parse(deliveredCall![1] as string);
     expect(map).toHaveProperty("r1", "session-1.m4a");
@@ -274,7 +274,7 @@ describe("syncToWatch — P1 fixes", () => {
 
     await syncToWatch();
 
-    const deliveredCall = mockKvSet.mock.calls.find(([key]) => key === "watch.delivered");
+    const deliveredCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.delivered");
     expect(deliveredCall).toBeDefined();
     expect(JSON.parse(deliveredCall![1] as string)).toEqual({});
     expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String));
@@ -284,7 +284,7 @@ describe("syncToWatch — P1 fixes", () => {
     // Simulate a prior cycle that queued a removal but couldn't confirm it was enqueued.
     mockKvGet.mockImplementation((key: string) => {
       if (key === "watch.pendingRemovals")
-        return Promise.resolve(JSON.stringify({ r2: "old-session.m4a" }));
+        return Promise.resolve(JSON.stringify(["old-session.m4a"]));
       return Promise.resolve(null);
     });
 
@@ -293,9 +293,9 @@ describe("syncToWatch — P1 fixes", () => {
     // The retry cycle must re-send the removal for the pending entry.
     expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "old-session.m4a" });
     // pendingRemovals should be cleared after the retry.
-    const pendingCall = mockKvSet.mock.calls.find(([key]) => key === "watch.pendingRemovals");
+    const pendingCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.pendingRemovals");
     expect(pendingCall).toBeDefined();
-    expect(JSON.parse(pendingCall![1] as string)).toEqual({});
+    expect(JSON.parse(pendingCall![1] as string)).toEqual([]);
   });
 
   it("P1-fix5: adds to pendingRemovals when a recording is deleted, so removal is retried", async () => {
@@ -308,9 +308,9 @@ describe("syncToWatch — P1 fixes", () => {
 
     await syncToWatch();
 
-    const pendingCall = mockKvSet.mock.calls.find(([key]) => key === "watch.pendingRemovals");
+    const pendingCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.pendingRemovals");
     expect(pendingCall).toBeDefined();
-    expect(JSON.parse(pendingCall![1] as string)).toEqual({ r1: "session-1.m4a" });
+    expect(JSON.parse(pendingCall![1] as string)).toContain("session-1.m4a");
   });
 
   it("P1-fix2: sends removeFile for the old filename when a recording is re-recorded", async () => {
@@ -374,9 +374,131 @@ describe("syncToWatch — P1 fixes", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     // The follow-up must have written r1 to the delivered map (result.ok in new state).
-    const deliveredCalls = mockKvSet.mock.calls.filter(([key]) => key === "watch.delivered");
+    const deliveredCalls = mockKvSet.mock.calls.filter((args) => args[0] === "watch.delivered");
     expect(deliveredCalls.length).toBeGreaterThanOrEqual(2);
     const lastMap = JSON.parse(deliveredCalls.at(-1)![1] as string);
     expect(lastMap).toHaveProperty("r1", "session-1.m4a");
+  });
+});
+
+// Regression tests — one per new finding, each fails without its specific fix.
+describe("syncToWatch — P2 / follow-up fixes", () => {
+  it("P1-91: deletion adds filename to pendingRemovals so the next cycle retries the removal", async () => {
+    // r2 was delivered; now the library only has r1.
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r2: "session-2.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce(ONE_RECORDING);
+
+    await syncToWatch();
+
+    const prCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.pendingRemovals");
+    expect(prCall).toBeDefined();
+    expect(JSON.parse(prCall![1] as string)).toContain("session-2.m4a");
+
+    // Simulate a fresh cycle that loads the persisted pendingRemovals → retries sendUserInfo.
+    mockSendUserInfo.mockClear();
+    mockKvGet.mockReset().mockImplementation((key: string) => {
+      if (key === "watch.pendingRemovals")
+        return Promise.resolve(JSON.stringify(["session-2.m4a"]));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce(ONE_RECORDING);
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "session-2.m4a" });
+  });
+
+  it("P1-120: re-record removal adds superseded filename to pendingRemovals", async () => {
+    mockKvGet.mockImplementation((key: string) => {
+      if (key === "watch.delivered")
+        return Promise.resolve(JSON.stringify({ r1: "old-recording.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockAudioUri.mockResolvedValue("file:///recordings/new-recording.m4a");
+
+    await syncToWatch();
+
+    const prCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.pendingRemovals");
+    expect(prCall).toBeDefined();
+    expect(JSON.parse(prCall![1] as string)).toContain("old-recording.m4a");
+  });
+
+  it("Sinatra-P1: syncToWatch queues a transfer even when the watch is unreachable", async () => {
+    // WCSession.transferFile supports offline delivery; reachable=false must not block sync.
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, reachable: false });
+
+    await syncToWatch();
+
+    expect(mockSendFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("P2-85: sends removeFile for a recording deleted while its transfer was still queued", async () => {
+    // First cycle: r1 is queued (sendFileToWatch returns true, stored in queuedMap).
+    await syncToWatch();
+
+    const queuedCall = mockKvSet.mock.calls.find((args) => args[0] === "watch.queued");
+    expect(queuedCall).toBeDefined();
+    expect(JSON.parse(queuedCall![1] as string)).toHaveProperty("r1", "session-1.m4a");
+
+    // Second cycle: r1 deleted from library; it was only queued, not in deliveredMap.
+    mockSendUserInfo.mockClear();
+    mockKvGet.mockReset().mockImplementation((key: string) => {
+      if (key === "watch.queued")
+        return Promise.resolve(JSON.stringify({ r1: "session-1.m4a" }));
+      return Promise.resolve(null);
+    });
+    mockLoad.mockResolvedValueOnce({ manifestations: [], playlists: [] } as unknown as Library);
+
+    await syncToWatch();
+
+    expect(mockSendUserInfo).toHaveBeenCalledWith({ removeFile: "session-1.m4a" });
+  });
+
+  it("P2-135: re-recording after a failed transfer auto-syncs without force", async () => {
+    // First cycle: r1 as "old.m4a" cannot be queued.
+    mockSendFile.mockReturnValueOnce(false);
+    mockAudioUri.mockResolvedValueOnce("file:///recordings/old.m4a");
+
+    await syncToWatch();
+
+    expect(mockSendFile).toHaveBeenCalledTimes(1);
+
+    // Second cycle: r1 is re-recorded as "new.m4a". Without the fix, failed.has("r1") would
+    // suppress it. With the fix keyed by "r1:filename", "r1:new.m4a" is not in failed.
+    mockSendFile.mockReturnValue(true);
+    mockAudioUri.mockResolvedValue("file:///recordings/new.m4a");
+
+    await syncToWatch(); // non-forced
+
+    expect(mockSendFile).toHaveBeenCalledWith(
+      "file:///recordings/new.m4a",
+      expect.objectContaining({ id: "r1" }),
+    );
+  });
+
+  it("P1-51: non-forced mid-cycle state-change arrival triggers a follow-up cycle", async () => {
+    // mockLoad is never reset between tests, so check the delta from this test only.
+    const loadsBefore = mockLoad.mock.calls.length;
+
+    let resolveLoad!: (v: Library) => void;
+    const deferred = new Promise<Library>((r) => { resolveLoad = r; });
+    mockLoad.mockReturnValueOnce(deferred);
+
+    const p1 = syncToWatch();
+    // Simulates onWatchStateChange callback arriving while the loop is awaiting audioUri.
+    void syncToWatch(false); // non-forced — sets _pendingNonForced
+
+    resolveLoad(ONE_RECORDING);
+    await p1;
+
+    // Allow the follow-up cycle's microtasks to settle.
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    // library.load is called once for cycle 1 and once for the follow-up cycle.
+    expect(mockLoad.mock.calls.length - loadsBefore).toBe(2);
   });
 });
