@@ -14,7 +14,7 @@ import { redisEnv } from "@/lib/server/redis";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
-const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout"]);
+const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error"]);
 const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IP_RATE_LIMIT = 20; // max attempt_failed events per IP per 60-second window
 

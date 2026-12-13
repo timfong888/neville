@@ -59,6 +59,14 @@ describe("696 — events route: reason_code validation", () => {
     );
   });
 
+  it("passes 'settings_error' through as its own bucket, not collapsed into network", async () => {
+    await POST(makeReq({ event: "attempt_failed", reason_code: "settings_error" }));
+    expect(mockRecordFailureDurable).toHaveBeenCalledWith(
+      "manifest_network:settings_error",
+      expect.any(String),
+    );
+  });
+
   it("replaces an unknown reason_code with 'network'", async () => {
     await POST(makeReq({ event: "attempt_failed", reason_code: "__proto__injection" }));
     expect(mockRecordFailureDurable).toHaveBeenCalledWith(
