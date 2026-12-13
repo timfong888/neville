@@ -73,6 +73,7 @@ export default function ReviewScript() {
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
           supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
           attemptId={!c.making && c.made ? (c.made.attemptId ?? undefined) : undefined}
+          build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
           onEditScript={() => setShowFailed(false)}

@@ -130,6 +130,26 @@ it("GeneratingScreen failure: CopyCode text prop uses clipboardText format with 
   expect(lastCall.text).toContain(SUPPORT_CODE);
 });
 
+// 1d. When build is provided, GeneratingScreen forwards it to the clipboard text.
+it("GeneratingScreen failure: CopyCode text prop includes build when provided", async () => {
+  await render(
+    <GeneratingScreen
+      wish="I am wealthy and free"
+      making={false}
+      failedNote="Something went wrong"
+      supportCode={SUPPORT_CODE}
+      attemptId={ATTEMPT_ID}
+      build={BUILD}
+      onRetry={jest.fn()}
+      onEditScript={jest.fn()}
+    />,
+  );
+  await act(async () => {});
+  expect(mockCopyCode).toHaveBeenCalled();
+  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
+  expect(lastCall.text).toContain(BUILD);
+});
+
 // 2. Re-record failure — RerecordFailureFeedback currently uses Button+onCopy (FAILS on main).
 it("RerecordFailureFeedback with reference: uses CopyCode and does not call Share.share", async () => {
   await render(
