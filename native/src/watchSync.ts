@@ -23,31 +23,60 @@ const publish = (outcome: SyncOutcome | null, state = getWatchState()) => {
 /** Files that failed in this process. Not retried on their own, so a broken file cannot loop; "Sync now" clears it. */
 const failed = new Set<string>();
 
+// In-flight guard: coalesces concurrent syncToWatch calls so each file is
+// transferred at most once per sync cycle.  Multiple entry points (launch,
+// AppState foreground, library change, native connectivity state, Sync now)
+// can fire within the same event loop turn; without this flag they would each
+// read the same pending snapshot and queue duplicates.
+let _inFlight = false;
+// A forced call that arrived while _inFlight was true; drained once the
+// current attempt settles so "Sync now" is never silently dropped.
+let _pendingForce = false;
+
 /** One attempt. `force` sends even when the record says this file was delivered or it failed earlier. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
-  const state = getWatchState();
-  const blocked = blockedBy(state);
-  if (blocked) return (publish(blocked, state), blocked);
-  const m = pickForWatch(await library.load());
-  const uri = m ? await library.audioUri(m.id) : null;
-  if (!m || !uri) return (publish({ kind: "nothing" }, state), { kind: "nothing" });
-  const file = fileNameOf(uri);
-  const key = syncKey(m, uri);
-  if (force) failed.delete(file);
-  let outcome: SyncOutcome;
-  // A result the system reported since launch settles it before anything else is queued.
-  const result = resultFor(state.finished, file);
-  if (result?.ok && (await kv.get(KEY)) !== key) await kv.set(KEY, key);
-  // The watch can report, after the system's successful didFinish, that it could not keep the file.
-  if (result && !result.ok && (await kv.get(KEY)) === key) await kv.remove(KEY);
-  if (state.pendingFiles.includes(file)) outcome = { kind: "sending", title: m.title };
-  else if (!force && (await kv.get(KEY)) === key) outcome = { kind: "delivered", title: m.title };
-  else if (!force && (failed.has(file) || (result && !result.ok))) outcome = { kind: "failed", title: m.title, error: result?.error };
-  else if (sendFileToWatch(uri, { id: m.id, title: m.title })) outcome = { kind: "sending", title: m.title };
-  else outcome = { kind: "failed", title: m.title };
-  if (outcome.kind === "failed") failed.add(file);
-  publish(outcome, state);
-  return outcome;
+  if (_inFlight) {
+    if (force) _pendingForce = true;
+    return view.outcome ?? { kind: "nothing" };
+  }
+  _inFlight = true;
+  try {
+    const state = getWatchState();
+    const blocked = blockedBy(state);
+    if (blocked) return (publish(blocked, state), blocked);
+    const m = pickForWatch(await library.load());
+    const uri = m ? await library.audioUri(m.id) : null;
+    if (!m || !uri) return (publish({ kind: "nothing" }, state), { kind: "nothing" });
+    const file = fileNameOf(uri);
+    const key = syncKey(m, uri);
+    if (force) failed.delete(file);
+    let outcome: SyncOutcome;
+    // A result the system reported since launch settles it before anything else is queued.
+    const result = resultFor(state.finished, file);
+    if (result?.ok && (await kv.get(KEY)) !== key) await kv.set(KEY, key);
+    // The watch can report, after the system's successful didFinish, that it could not keep the file.
+    if (result && !result.ok && (await kv.get(KEY)) === key) await kv.remove(KEY);
+    if (state.pendingFiles.includes(file)) outcome = { kind: "sending", title: m.title };
+    else if (!force && (await kv.get(KEY)) === key) outcome = { kind: "delivered", title: m.title };
+    else if (!force && (failed.has(file) || (result && !result.ok))) outcome = { kind: "failed", title: m.title, error: result?.error };
+    else if (sendFileToWatch(uri, { id: m.id, title: m.title })) outcome = { kind: "sending", title: m.title };
+    else outcome = { kind: "failed", title: m.title };
+    if (outcome.kind === "failed") failed.add(file);
+    publish(outcome, state);
+    return outcome;
+  } finally {
+    _inFlight = false;
+    if (_pendingForce) {
+      _pendingForce = false;
+      void syncToWatch(true).catch(() => {});
+    }
+  }
+}
+
+/** Resets the in-flight guard. Call in test `beforeEach` only. */
+export function _resetInflight(): void {
+  _inFlight = false;
+  _pendingForce = false;
 }
 
 let started = false;

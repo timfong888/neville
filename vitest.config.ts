@@ -39,6 +39,11 @@ export default defineConfig({
       "react-native-sortables": fileURLToPath(new URL("./tests/stubs/react-native-sortables.ts", import.meta.url)),
       "react-native-reanimated": fileURLToPath(new URL("./tests/stubs/react-native-reanimated.ts", import.meta.url)),
       "react-native-gesture-handler": fileURLToPath(new URL("./tests/stubs/react-native-gesture-handler.ts", import.meta.url)),
+      // watch-connectivity is a native iOS module that imports expo-modules-core
+      // (which requires __DEV__). Alias it to a stub for all test levels so
+      // Vitest never loads the device runtime, regardless of whether native deps
+      // are installed.
+      "watch-connectivity": fileURLToPath(new URL("./tests/stubs/watch-connectivity.ts", import.meta.url)),
       // Force a single React instance across the workspace. native/ has its own
       // node_modules/react (19.3.0) which differs from the root (19.3.1). Without
       // this alias, react-test-renderer and LibraryRow use different React instances,
