@@ -150,6 +150,12 @@ const makeReq = () =>
     body: JSON.stringify({ want: "Tim, you are enough", name: "Tim" }),
   });
 
+/** Asserts the response did not take the adult explicit route (standard or non-adult path). */
+function assertNotAdultExplicitRoute(res: Response) {
+  expect(res.headers.get("X-Voice-Route")).toBeNull();
+  expect(res.headers.get("X-Adult")).toBeNull();
+}
+
 describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
   it(
     "allowlisted adult with explicit script reaches orpheus-tara — FAILS on main (adultExplicitTtsProvider is null)",
@@ -168,9 +174,7 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     // no X-Adult header, no X-Voice-Route header. The standard path uses orpheus-tara as the
     // default voice but via the standard chain, not the gated adult explicit route.
     isAllowlisted.value = false;
-    const res = await POST(makeReq());
-    expect(res.headers.get("X-Voice-Route")).toBeNull();
-    expect(res.headers.get("X-Adult")).toBeNull();
+    assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("relaxed filtering alone does not trigger the adult explicit route", async () => {
@@ -178,17 +182,13 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     // The route must stay on the standard path.
     isAllowlisted.value = false;
     isRelaxed.value = true;
-    const res = await POST(makeReq());
-    expect(res.headers.get("X-Voice-Route")).toBeNull();
-    expect(res.headers.get("X-Adult")).toBeNull();
+    assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("standard (non-adult, non-explicit) path never takes the adult explicit route", async () => {
     isAllowlisted.value = false;
     vetExplicitFlag.value = false;
-    const res = await POST(makeReq());
-    expect(res.headers.get("X-Voice-Route")).toBeNull();
-    expect(res.headers.get("X-Adult")).toBeNull();
+    assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("kids / standard path with no adult-tier account never takes the adult explicit route", async () => {
@@ -196,9 +196,7 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     isAllowlisted.value = false;
     isRelaxed.value = false;
     vetExplicitFlag.value = false;
-    const res = await POST(makeReq());
-    expect(res.headers.get("X-Voice-Route")).toBeNull();
-    expect(res.headers.get("X-Adult")).toBeNull();
+    assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("non-explicit script on an allowlisted adult does NOT take the adult explicit route", async () => {
