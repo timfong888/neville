@@ -25,12 +25,12 @@ vi.mock("@/lib/server/writer", () => ({
   }),
 }));
 
-// ── synthesize spy — captures speed and pauseMs ───────────────────────────────
-let lastSynthArgs: { speed?: number; pauseMs?: number } | null = null;
+// ── synthesize spy — captures speed, pauseMs, and pauseMsPerGap ───────────────
+let lastSynthArgs: { speed?: number; pauseMs?: number; pauseMsPerGap?: number[] } | null = null;
 
 vi.mock("@/lib/server/tts", () => ({
-  synthesize: async (args: { speed?: number; pauseMs?: number }) => {
-    lastSynthArgs = { speed: args.speed, pauseMs: args.pauseMs };
+  synthesize: async (args: { speed?: number; pauseMs?: number; pauseMsPerGap?: number[] }) => {
+    lastSynthArgs = { speed: args.speed, pauseMs: args.pauseMs, pauseMsPerGap: args.pauseMsPerGap };
     return { ok: true, audio: new ArrayBuffer(100_000), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 };
   },
 }));
@@ -157,6 +157,20 @@ describe("AT-707-6b: cadenceStep reaches synthesize", () => {
     const res = await POST(req({ cadenceStep: "short" }, "attempt-707-6b2"));
     expect(res.status).toBe(200);
     expect(lastSynthArgs?.pauseMs).toBe(900);
+  });
+
+  it("cadenceStep long omits pauseMsPerGap so selected pauseMs is not shadowed", async () => {
+    const res = await POST(req({ cadenceStep: "long" }, "attempt-707-6b3"));
+    expect(res.status).toBe(200);
+    // pauseMsPerGap must be absent; when present it overrides pauseMs in PCM stitching
+    expect(lastSynthArgs?.pauseMsPerGap).toBeUndefined();
+  });
+
+  it("omitting cadenceStep preserves pauseMsPerGap for default per-gap timing", async () => {
+    const res = await POST(req({}, "attempt-707-6b4"));
+    expect(res.status).toBe(200);
+    // Without a cadence override the route still passes per-gap pauses
+    expect(lastSynthArgs?.pauseMsPerGap).toBeDefined();
   });
 });
 

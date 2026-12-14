@@ -324,7 +324,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       lines: pausedLines,
       tail: 0,
       pauseMs,
-      pauseMsPerGap,
+      // When the user has selected a cadence step, omit per-gap overrides so
+      // the uniform pauseMs is used instead of the default sentence/phrase gaps.
+      pauseMsPerGap: cadenceOpt ? undefined : pauseMsPerGap,
       speed,
       format: vcFormat,
       compact: true,
