@@ -56,7 +56,7 @@ export const PUBLIC_FIGURE_SEEDS: readonly string[] = [
   "Bono", "Oprah", "Liberace", "Fabio", "Cher",
 ];
 
-export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; listenerName: string | null };
+export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; tone: string | null; listenerName: string | null };
 
 export type Parsed = { ok: true; value: RerecordInput } | { ok: false; error: string };
 
@@ -65,7 +65,7 @@ const MAX_LINES = 40;
 /** Validates the browser's request. `maxChars` is config/limits.json's maxScriptChars. */
 export function parseRerecord(body: unknown, maxChars: number): Parsed {
   if (!body || typeof body !== "object") return { ok: false, error: "Send JSON." };
-  const b = body as { lines?: unknown; voiceId?: unknown; speedStep?: unknown; cadenceStep?: unknown; listenerName?: unknown };
+  const b = body as { lines?: unknown; voiceId?: unknown; speedStep?: unknown; cadenceStep?: unknown; tone?: unknown; listenerName?: unknown };
   if (!Array.isArray(b.lines) || !b.lines.every((l) => typeof l === "string")) {
     return { ok: false, error: "Send the script as a list of lines." };
   }
@@ -88,6 +88,7 @@ export function parseRerecord(body: unknown, maxChars: number): Parsed {
       voiceId: typeof b.voiceId === "string" ? b.voiceId : null,
       speedStep: typeof b.speedStep === "string" ? b.speedStep : null,
       cadenceStep: typeof b.cadenceStep === "string" ? b.cadenceStep : null,
+      tone: typeof b.tone === "string" ? b.tone : null,
       listenerName,
     },
   };
