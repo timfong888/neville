@@ -74,7 +74,7 @@ function applyFilters<T extends { gender?: string; pitch?: string }>(
 function ChipRow<T extends string>({
   items, selected, onSelect, label, chipStyle, disabled,
 }: {
-  items: { id: T; label: string }[];
+  items: readonly { id: T; label: string }[];
   selected: T;
   onSelect: (id: T) => void;
   label: string;
