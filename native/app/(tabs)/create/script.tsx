@@ -3,7 +3,8 @@ import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
@@ -240,10 +241,17 @@ export default function ReviewScript() {
           ) : null}
         </View>
       ) : null}
-      <View style={s.row}>
-        <Text style={s.muted}>Voice: <Text style={s.p}>{c.voiceName}</Text></Text>
-        <Button small label="Change" onPress={() => router.push("/create/voice")} />
-      </View>
+      <DeliverySection
+        voiceId={c.voiceId}
+        voiceName={c.voiceName}
+        toneId={c.tone}
+        speedStep={c.speedStep}
+        cadenceStep={c.cadenceStep}
+        onPickVoice={(id) => void pickVoice(id)}
+        onPickTone={(id) => void pickTone(id)}
+        onPickSpeed={(id) => void pickSpeed(id)}
+        onPickCadence={(id) => void pickCadence(id)}
+      />
       <View style={s.row}>
         <Button
           label={scriptDiffers ? "Re-record with my edits" : "Record this"}
