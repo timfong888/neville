@@ -48,6 +48,20 @@ it("renders a transparent logo mark and no image tile behind it", async () => {
   expect(screen.queryByTestId("logo-tile")).toBeNull();
 });
 
+// 742. LogoMark must render the PNG image asset, never the old pill Views.
+//      Fails if the two-lobes + dot View construction is re-introduced.
+it("logo-mark is an Image element, not pill Views (#742)", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  const logoMark = screen.getByTestId("logo-mark");
+  // The Image component has a `source` prop; Views do not.
+  expect(logoMark.props.source).toBeDefined();
+  // No mustacheRow or lobe views anywhere in the tree.
+  expect(screen.queryByTestId("mustache-row")).toBeNull();
+  expect(screen.queryByTestId("lobe-left")).toBeNull();
+  expect(screen.queryByTestId("lobe-right")).toBeNull();
+});
+
 // 2. Animation runs on mount and stops cleanly on unmount.
 it("starts animation on mount and unmounts without error", async () => {
   await render(<GeneratingScreen {...baseProps} />);
