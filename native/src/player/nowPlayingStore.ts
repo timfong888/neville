@@ -6,6 +6,7 @@ import { musicPlayer } from "../seams/music";
 import { bellNow, onBellChange } from "./bellStore";
 import { libraryRecordings } from "./copies";
 import { MUSIC_ENABLED } from "./musicStore";
+import { onLibraryChange } from "./libraryChange";
 import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
@@ -15,28 +16,8 @@ export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), loa
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).
-// Set this flag before a title-only save to prevent stopping single-item playback (#728).
-let _titleOnly = false;
-// Returns a cancel fn that clears the flag; call it in a catch/finally if the save rejects
-// before the library subscriber fires (which would otherwise consume the flag itself). (#728-F3)
-export const markTitleOnlyChange = (): (() => void) => {
-  _titleOnly = true;
-  return () => { _titleOnly = false; };
-};
-library.subscribe(() => {
-  const isTitleOnly = _titleOnly;
-  _titleOnly = false;
-  const { id, status, itemId } = nowPlaying.state();
-  // Title-only renames must not rebuild the playlist or stop single-item playback (#728-F1).
-  if (!isTitleOnly) playAll.reset();
-  if (id === "all" && status === "playing" && !isTitleOnly) {
-    void nowPlaying.play(playAll.jobFrom(itemId || null));
-  } else if (id === "all" && status === "stopped-mid" && !isTitleOnly) {
-    nowPlaying.stop();
-  } else if (id !== "all" && !isTitleOnly) {
-    nowPlaying.stop();
-  }
-});
+// A rename keeps the recording, so playback goes on and only the title follows (#728).
+library.subscribe((change) => onLibraryChange(change, nowPlaying, playAll));
 
 // Watchdog: if position does not advance for 10 s while playing, rebuild the queue once (#237).
 // A second stall after the rebuild stops everything and shows a note.

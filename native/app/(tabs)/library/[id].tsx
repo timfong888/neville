@@ -12,7 +12,7 @@ import { planSession } from "@/lib/session/planSession";
 import { library } from "../../../src/seams/library";
 import { audio } from "../../../src/seams/audio";
 import { kv } from "../../../src/seams/kv";
-import { markTitleOnlyChange, nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { nowPlaying, playAll, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { inOrder } from "../../../src/player/copies";
 import { MUSIC_ENABLED } from "../../../src/player/musicStore";
 import { DEMO_ID, demoAudioUri } from "../../../src/player/demo";
@@ -292,22 +292,17 @@ export default function LibraryDetail() {
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
+  // Only the title and updatedAt change. The player hears of the save from the library and keeps
+  // playing with the new title (#728); nothing here touches it.
   const saveRename = async () => {
     const next = applyRename(m, renameText);
     if (!next) { setRenameMsg("Title cannot be empty."); return; }
-    const cancelTitleOnly = markTitleOnlyChange();
     try {
       await library.save(next, undefined);
       setM(next);
-      playAll.setItemTitle(m.id, next.title);
-      if (mine && active) nowPlaying.setTitle(next.title);
-      else if (playlistActive) nowPlaying.setTitleForId(m.id, next.title);
       setRenaming(false);
       setRenameMsg("");
-    } catch (e) {
-      cancelTitleOnly(); // clear the flag; the library subscriber never fired (#728-F3)
-      setRenameMsg(e instanceof Error ? e.message : "Could not save.");
-    }
+    } catch (e) { setRenameMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
   };
 
   const remove = async () => {
@@ -359,7 +354,7 @@ export default function LibraryDetail() {
       <View style={s.titleRow}>
         {active || playlistActive ? <View style={s.dot} /> : null}
         <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
-        <Pressable style={s.renameBtn} accessibilityRole="button" accessibilityLabel="Rename recording" onPress={() => { setRenameText(m.title); setRenameMsg(""); setRenaming(true); }}>
+        <Pressable style={s.renameBtn} accessibilityRole="button" accessibilityLabel="Rename recording" disabled={isRecording} accessibilityState={{ disabled: isRecording }} onPress={() => { setRenameText(m.title); setRenameMsg(""); setRenaming(true); }}>
           <Text style={s.renameBtnText}>✏</Text>
         </Pressable>
       </View>
