@@ -8,14 +8,13 @@ it("places the fixed speaking line above transport in the recording hero", () =>
   expect(hero.indexOf("<CurrentLinePanel")).toBeLessThan(hero.indexOf("{/* Transport */}"));
 });
 
-it("opens voice controls in a bottom sheet so the full voice list is reachable", () => {
+it("voice tab uses a contained DeliverySection so controls below the viewport scroll", () => {
   const src = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
-  // Sheet replaces the old inline accordion; page scroll is no longer needed for the voice tab.
-  expect(src).toContain("VoiceSheet");
-  expect(src).toContain("voiceSheetOpen");
-  // Page scroll is not widened for the voice tab — the sheet handles its own scroll.
-  const frame = src.slice(src.indexOf("<Screen hero="), src.indexOf("{tabPanel}"));
-  expect(frame).not.toContain('selectedTab === "voice"');
+  // DeliverySection with contained+initiallyOpen handles its own scroll — no VoiceSheet needed.
+  const voiceTab = src.slice(src.indexOf('selectedTab === "voice"'), src.indexOf('selectedTab === "edit"'));
+  expect(voiceTab).toContain("DeliverySection");
+  expect(voiceTab).toContain("contained");
+  expect(voiceTab).toContain("voiceTabPanel");
 });
 
 it("sends Edit-tab Deepen through the existing credits gate", () => {
