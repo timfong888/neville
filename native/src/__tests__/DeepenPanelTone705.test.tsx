@@ -273,3 +273,32 @@ describe("AT-705-6-delayed: DeepenPanel syncs tone after async settings load", (
     expect(checked).toBe(true);
   });
 });
+
+// ── AT-707-9: speed/cadence fall back to Settings for legacy recordings ────────
+
+describe("AT-707-9: DeepenPanel falls back to Settings speed/cadence for legacy recordings", () => {
+  it("startDeepen receives settings.speedStep when recording has no stored speedStep", async () => {
+    (mockSettingsValue as unknown as Record<string, unknown>) = { settings: { tone: "calm", speedStep: "faster", cadenceStep: "natural" }, ready: true };
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    const screen = await render(<DeepenPanel m={m} initiallyOpen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({ speedStep: "faster" }));
+  });
+
+  it("startDeepen receives settings.cadenceStep when recording has no stored cadenceStep", async () => {
+    (mockSettingsValue as unknown as Record<string, unknown>) = { settings: { tone: "calm", speedStep: "slower", cadenceStep: "long" }, ready: true };
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    const screen = await render(<DeepenPanel m={m} initiallyOpen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({ cadenceStep: "long" }));
+  });
+
+  it("recording-level speedStep wins over Settings speedStep", async () => {
+    (mockSettingsValue as unknown as Record<string, unknown>) = { settings: { tone: "calm", speedStep: "faster", cadenceStep: "natural" }, ready: true };
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    const mWithSpeed = { ...m, speedStep: "slower" as const };
+    const screen = await render(<DeepenPanel m={mWithSpeed} initiallyOpen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({ speedStep: "slower" }));
+  });
+});
