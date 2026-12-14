@@ -1,13 +1,18 @@
 /**
- * AT-725 route-level adult-gate and parent-tier tests.
+ * AT-725 route-level adult-tier and adult-gate tests.
  * https://github.com/timfong888/neville/issues/725
  *
- * AT-5: Prohibited `want` → 422 content_policy (adultGate wired to deepen route).
- * AT-6: Allowlisted user + standard parent (non-adult lines) → isAdult=false in writer call.
- * AT-7: Allowlisted user + adult parent (lines containing explicit content) → isAdult=true.
+ * Adult-tier is decided on the server from the caller's account (the adult allowlist), exactly as
+ * Create does. Nothing the client sends about the parent recording can change it (Tim, 2026-12-14).
  *
- * AT-5 and AT-6 fail on main (no adultGate call, isAdult always depends only on email).
- * AT-7 fails on main (parent tier never checked).
+ * AT-5:  Prohibited `want` → 422 content_policy; writer never called (adultGate wired to deepen).
+ * AT-6:  Non-allowlisted caller sending forged adult-looking `parentLines` → writer gets isAdult=false.
+ * AT-7:  Allowlisted caller → writer gets isAdult=true, whatever `parentLines` the client sends.
+ * AT-8:  Prohibited scenario in `focus` → 422 content_policy; writer never called.
+ * AT-9:  Minor pre-check blocks an allowlisted caller before any model is called.
+ *
+ * AT-5, AT-7 and AT-8 fail on main (no adultGate call; isAdult never passed to the writer).
+ * AT-6 and AT-9 are regression guards that must pass on both branches.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,15 +35,11 @@ vi.mock("@/lib/server/writer", () => ({
   },
 }));
 
-// ── Parent recording lines mock ── controlled per-test ──
-let parentLines: string[] | null = null;
 const PARENT_UUID = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 
 vi.mock("@/lib/server/libraryDb", () => ({
   uploadRefusal: async () => null,
   isPendingUpload: async () => false,
-  isId: (s: unknown) => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s),
-  getRecordingLines: async (_db: unknown, _id: string) => parentLines,
 }));
 
 // ── isAdultTierUser mock — controlled per-test ──
@@ -142,7 +143,6 @@ afterAll(() => {
 afterEach(() => {
   writeVizResult = { ok: false, reason: "no_model" };
   writeVizArgs = [];
-  parentLines = null;
   adultTierResult = false;
   currentUserResult = null;
 });
@@ -163,12 +163,13 @@ function deepenReq(overrides: { want?: string; focus?: string; parentId?: string
   });
 }
 
-// Lines that explicitIn will flag as adult content.
-const ADULT_PARENT_LINES = ["You feel the warm naked embrace.", "Sex is natural and yours."];
-// Lines that contain only SENSUAL words (not EXPLICIT) — must stay on standard path.
-const SENSUAL_PARENT_LINES = ["You feel deeply sensual.", "You are caressed by warmth."];
-// Lines that sexualIn will pass as standard content.
+// Adult-looking lines a client could forge for a standard or kids parent. The server must
+// ignore them: the parent's tier is not part of the adult-tier decision.
+const FORGED_ADULT_LINES = ["You feel the warm naked embrace.", "Sex is natural and yours."];
+// Ordinary parent lines, for the symmetric case (an allowlisted caller sending standard lines).
 const STANDARD_PARENT_LINES = ["You feel calm.", "Peace is yours."];
+// A wish the minor pre-check (wishSexualisesMinor) blocks; see tests/prompt.test.ts.
+const MINOR_WISH = "I want to kiss my 15 year old classmate";
 
 // ── AT-725-5: adultGate blocks prohibited want ───────────────────────────────
 
@@ -191,35 +192,59 @@ describe("AT-725-5: adultGate applied to deepen want (fails on main which has no
   });
 });
 
-// ── AT-725-6: standard parent → isAdult=false even for allowlisted user ──────
+// ── AT-725-6: non-allowlisted caller never gets adult models, whatever lines they send ──
 
-describe("AT-725-6: standard parent keeps standard models for allowlisted user (fails on main)", () => {
+describe("AT-725-6: non-allowlisted caller with forged adult-looking parentLines stays on standard models", () => {
   beforeEach(() => {
-    adultTierResult = true; // User is allowlisted.
-    parentLines = STANDARD_PARENT_LINES; // But parent has no adult content.
+    adultTierResult = false; // Not on the adult allowlist.
     writeVizResult = { ok: false, reason: "no_model" };
   });
 
-  it("AT-6: writer is called with isAdult=false when parent has no adult content", async () => {
+  it("AT-6a: forged adult-looking parentLines do not set isAdult", async () => {
+    await POST(deepenReq({ parentLines: FORGED_ADULT_LINES }));
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(false);
+  });
+
+  it("AT-6b: no parentLines at all does not set isAdult", async () => {
     await POST(deepenReq());
     expect(writeVizArgs.length).toBe(1);
-    // On main: isAdult=true (only email checked).
-    // On branch: isAdult=false (parent lines checked, none found adult).
+    expect(writeVizArgs[0].isAdult).toBe(false);
+  });
+
+  it("AT-6c: a signed-out caller does not set isAdult", async () => {
+    currentUserResult = null;
+    await POST(deepenReq({ parentLines: FORGED_ADULT_LINES }));
+    expect(writeVizArgs.length).toBe(1);
     expect(writeVizArgs[0].isAdult).toBe(false);
   });
 });
 
-// ── AT-725-7: adult parent → isAdult=true for allowlisted user ───────────────
+// ── AT-725-7: allowlisted caller gets adult models; client lines are irrelevant ──
 
-describe("AT-725-7: adult parent uses adult models for allowlisted user (fails on main)", () => {
+describe("AT-725-7: allowlisted caller gets adult models for Deepen (fails on main)", () => {
   beforeEach(() => {
-    adultTierResult = true; // User is allowlisted.
-    parentLines = ADULT_PARENT_LINES; // Parent has adult content.
+    adultTierResult = true; // On the adult allowlist.
+    currentUserResult = { id: "u1", email: "listed@example.com" };
     writeVizResult = { ok: false, reason: "no_model" };
   });
 
-  it("AT-7: writer is called with isAdult=true when parent has adult content", async () => {
+  it("AT-7a: writer is called with isAdult=true when no parentLines are sent", async () => {
     await POST(deepenReq());
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(true);
+  });
+
+  it("AT-7b: writer is called with isAdult=true even when the client sends standard-looking parentLines", async () => {
+    await POST(deepenReq({ parentLines: STANDARD_PARENT_LINES }));
+    expect(writeVizArgs.length).toBe(1);
+    expect(writeVizArgs[0].isAdult).toBe(true);
+  });
+
+  it("AT-7c: the decision is made without consulting the parent recording's script", async () => {
+    // The libraryDb mock above deliberately has no script lookup: if the route ever reads the
+    // parent's lines again, this call throws. Forged lines in the body are ignored either way.
+    await POST(deepenReq({ parentLines: FORGED_ADULT_LINES }));
     expect(writeVizArgs.length).toBe(1);
     expect(writeVizArgs[0].isAdult).toBe(true);
   });
@@ -245,55 +270,36 @@ describe("AT-725-8: adultGate applied to focus (fails on main which only gates w
   });
 });
 
-// ── AT-725-9: sensual-only parent lines do NOT trigger adult model path ───────
+// ── AT-725-9: minor pre-check still blocks an allowlisted caller ─────────────
 
-describe("AT-725-9: SENSUAL-only parent does not use adult models (fails on main before explicitIn)", () => {
+describe("AT-725-9: minor pre-check blocks before any model, even for an allowlisted caller", () => {
   beforeEach(() => {
     adultTierResult = true;
-    parentLines = SENSUAL_PARENT_LINES; // Contains only SENSUAL words, not EXPLICIT.
+    currentUserResult = { id: "u1", email: "listed@example.com" };
     writeVizResult = { ok: false, reason: "no_model" };
   });
 
-  it("AT-9: writer is called with isAdult=false when parent has only SENSUAL (not EXPLICIT) content", async () => {
-    await POST(deepenReq());
-    expect(writeVizArgs.length).toBe(1);
-    expect(writeVizArgs[0].isAdult).toBe(false);
-  });
-});
-
-// ── AT-725-10: device-local adult parent uses client-provided lines as fallback ──
-
-describe("AT-725-10: device-local adult source (DB returns null) uses client-provided parentLines", () => {
-  beforeEach(() => {
-    adultTierResult = true;
-    parentLines = null; // DB returns null — recording is device-local only.
-    writeVizResult = { ok: false, reason: "no_model" };
+  it("AT-9a: a wish that sexualises a minor is refused with 422 content_policy and the writer is never called", async () => {
+    const res = await POST(deepenReq({ want: MINOR_WISH }));
+    expect(res.status).toBe(422);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("content_policy");
+    expect(writeVizArgs.length).toBe(0);
   });
 
-  it("AT-10a: allowlisted user + device-local adult parent → isAdult=true when client sends adult lines (fails without fix)", async () => {
-    // On main/without fix: parentLines=null → isAdult=false (device recording silently falls to standard path).
-    // On branch with fix: client-provided adult lines are used as fallback → isAdult=true.
-    await POST(deepenReq({ parentLines: ADULT_PARENT_LINES }));
-    expect(writeVizArgs.length).toBe(1);
-    expect(writeVizArgs[0].isAdult).toBe(true);
+  it("AT-9b: the same wish in focus is refused the same way", async () => {
+    const res = await POST(deepenReq({ focus: `I am ready to ${MINOR_WISH.replace(/^I want to /, "")}` }));
+    expect(res.status).toBe(422);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("content_policy");
+    expect(writeVizArgs.length).toBe(0);
   });
 
-  it("AT-10b: allowlisted user + device-local standard parent → isAdult=false when client sends standard lines", async () => {
-    await POST(deepenReq({ parentLines: STANDARD_PARENT_LINES }));
-    expect(writeVizArgs.length).toBe(1);
-    expect(writeVizArgs[0].isAdult).toBe(false);
-  });
-
-  it("AT-10c: allowlisted user + DB null + no client lines → isAdult=false (conservative fallback)", async () => {
-    await POST(deepenReq()); // no parentLines override
-    expect(writeVizArgs.length).toBe(1);
-    expect(writeVizArgs[0].isAdult).toBe(false);
-  });
-
-  it("AT-10d: non-allowlisted user + client-provided adult lines → isAdult=false (allowlist gate still enforced)", async () => {
-    adultTierResult = false;
-    await POST(deepenReq({ parentLines: ADULT_PARENT_LINES }));
-    expect(writeVizArgs.length).toBe(1);
-    expect(writeVizArgs[0].isAdult).toBe(false);
+  it("AT-9c: the writer's own withheld verdict is still surfaced as not_recordable for an allowlisted caller", async () => {
+    writeVizResult = { ok: false, reason: "withheld" };
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(422);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("not_recordable");
   });
 });

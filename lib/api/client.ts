@@ -149,8 +149,6 @@ export type DeepenRequest = {
   voiceId: string;
   durationMinutes: 3 | 5 | 10;
   variant?: number;
-  /** Parent recording's script lines — fallback for device-local recordings not yet synced to Postgres. */
-  parentLines?: string[];
 };
 
 /** What POST /api/deepen returns. Extends Recording with variation-specific fields. */

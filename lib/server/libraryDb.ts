@@ -386,24 +386,6 @@ export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
   if (keys.length) await db.query(`delete from blob_tombstone where key = any($1::text[])`, [keys]);
 }
 
-/**
- * Fetch the most recent script lines for a recording by id, without profile restriction.
- * Used for a read-only adult-tier check in the deepen route.
- */
-export async function getRecordingLines(db: Db, id: string): Promise<string[] | null> {
-  if (!isId(id)) return null;
-  const { rows } = await db.query(
-    `select r.script from rendition r
-      join manifestation m on m.id = r.manifestation_id
-      where m.id = $1
-      order by r.created_at desc limit 1`,
-    [id],
-  );
-  if (!rows.length) return null;
-  const script = rows[0].script;
-  return Array.isArray(script) ? (script as string[]) : null;
-}
-
 /** Edit-count histogram for the admin chart (N445). */
 export async function editCountStats(db: Db): Promise<{ editCount: number; recordings: number }[]> {
   const { rows } = await db.query(

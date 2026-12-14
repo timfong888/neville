@@ -74,7 +74,6 @@ export function DeepenPanel({
       name: m.firstName,
       voiceId: voiceId || m.voiceId,
       durationMinutes: duration,
-      parentLines: m.lines,
     });
     router.push('/library/deepen-generating');
   };

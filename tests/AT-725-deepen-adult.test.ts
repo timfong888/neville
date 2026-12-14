@@ -6,9 +6,11 @@
  * AT-2: Non-allowlisted account → writeVisualizationScript uses standard scriptModels only.
  * AT-3: Allowlisted account (isAdult=true) → writeVisualizationScript uses adultScriptModels.
  * AT-4: Every unusable reply logs a reason code and reply length; never the script text.
+ * AT-P1: isAdult=true → the adult-tier visualization prompt is sent, not the standard one.
+ * AT-11: The minor pre-check withholds before any model is called, with isAdult=true as well.
  *
- * Tests AT-1, AT-3, AT-4 fail on main before this fix is applied.
- * AT-2 is a regression guard that must pass on both branches.
+ * Tests AT-1, AT-3, AT-4, AT-P1a fail on main before this fix is applied.
+ * AT-2, AT-P1b/c and AT-11 are regression guards that must pass on both branches.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
@@ -96,7 +98,7 @@ function withCatalogFail(genHandler: () => unknown) {
 }
 
 // Resets modules, imports the writer, and runs it with default + overrides.
-async function callWriter(overrides: { isAdult?: boolean } = {}) {
+async function callWriter(overrides: { isAdult?: boolean; want?: string; relaxed?: boolean } = {}) {
   vi.resetModules();
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
@@ -265,5 +267,40 @@ describe("AT-725-P1: adult route uses adult system prompt (P1 regression guard)"
     expect(calls.length).toBeGreaterThanOrEqual(1);
     const system = systemPromptFromCall(calls[0]);
     expect(system).not.toContain("Adult tier");
+  });
+});
+
+// ── AT-725-11: minor pre-check still runs on the adult path ──────────────────
+//
+// The adult-tier flag changes the models and the prompt. It must not change the child-safety
+// pre-check: a wish that sexualises a minor is withheld before any model is called, so no
+// adult model ever sees it. The relaxed-filter variant of the check is covered too.
+
+describe("AT-725-11: minor pre-check withholds before any model on the adult path", () => {
+  // Wishes the pre-check blocks; see tests/prompt.test.ts for the matcher's own coverage.
+  const MINOR_WISH = "I want to kiss my 15 year old classmate";
+
+  it("AT-11a: isAdult=true + minor-sexualising wish → withheld, zero generation calls", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    const result = await callWriter({ isAdult: true, want: MINOR_WISH });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("withheld");
+    expect(genCalls(fetchMock).length).toBe(0);
+  });
+
+  it("AT-11b: isAdult=true + relaxed filter + minor-sexualising wish → still withheld, zero generation calls", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    const result = await callWriter({ isAdult: true, relaxed: true, want: MINOR_WISH });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("withheld");
+    expect(genCalls(fetchMock).length).toBe(0);
+  });
+
+  it("AT-11c: isAdult=false + the same wish → withheld as before (unchanged standard behaviour)", async () => {
+    withCatalogFail(() => okResp(VALID_SCRIPT_TEXT));
+    const result = await callWriter({ isAdult: false, want: MINOR_WISH });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("withheld");
+    expect(genCalls(fetchMock).length).toBe(0);
   });
 });

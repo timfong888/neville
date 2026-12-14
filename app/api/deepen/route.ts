@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { type Db, getRecordingLines, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
+import { type Db, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
 import { getPool } from "@/lib/server/db";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -13,7 +13,6 @@ import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
-import { explicitIn } from "@/lib/prompt";
 import { createVariationRequest } from "@/lib/server/variation";
 import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
@@ -98,7 +97,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     voiceId?: unknown;
     durationMinutes?: unknown;
     variant?: unknown;
-    parentLines?: unknown;
   };
   try {
     body = await req.json();
@@ -145,27 +143,12 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   const tester = isUnlimited(session);
   const relaxed = isFilterRelaxed(session);
-  const userIsAdult = isAdultTierUser(session?.email ?? null);
-  // Adult-tier routing requires both an allowlisted account and an adult source recording.
-  // Look up the parent's script and require it to have adult content so standard/kids
-  // sources never reach adultScriptModels, even for allowlisted callers.
-  // For device-local recordings not yet synced to Postgres, the client may supply the
-  // parent's lines as a fallback; we trust them only when the user is already allowlisted.
-  let isAdult = false;
-  if (userIsAdult) {
-    const dbLines = await getRecordingLines(getPool() as unknown as Db, parentId);
-    let linesToCheck = dbLines;
-    if (linesToCheck === null && Array.isArray(body.parentLines)) {
-      const raw = body.parentLines as unknown[];
-      const validated = raw
-        .filter((l): l is string => typeof l === "string")
-        .map((l) => l.trim().slice(0, 400))
-        .filter(Boolean)
-        .slice(0, 40);
-      if (validated.length > 0) linesToCheck = validated;
-    }
-    isAdult = linesToCheck !== null && explicitIn(linesToCheck) !== null;
-  }
+  // Adult-tier path (#725): decided on the server from the caller's account alone, exactly as
+  // Create does (app/api/manifest/route.ts). The allowlist is an account-level permission, so
+  // nothing the client sends about the parent recording can turn it on or off. A caller who is
+  // not allowlisted never reaches adultScriptModels; an allowlisted caller always does for Deepen.
+  // The adultGate below and the writer's minor pre-check still run on the request for everyone.
+  const isAdult = isAdultTierUser(session?.email ?? null);
 
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it:
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
@@ -214,9 +197,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     return withAttemptHeaders(timeoutResponse(creditReturned), attemptId);
   }
 
-  // Hard-block gate: runs for every request. Preserves the existing minor/family
-  // pre-checks and adds the full adult input gate so prohibited scenarios (real-person,
-  // violence, non-consent) are blocked before any model is called.
+  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
+  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
+  // family-role, real-person, violence, non-consent and prohibited-act input before any
+  // model is called; the writer's own minor pre-check runs again after this.
   const gate = adultGate(`${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
