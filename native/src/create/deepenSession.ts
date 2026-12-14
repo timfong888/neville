@@ -21,6 +21,7 @@ export type DeepenParams = {
   name: string;
   voiceId: string;
   durationMinutes: VariationDuration;
+  tone?: string;
 };
 
 export type DeepenState = {
@@ -83,6 +84,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
         voiceId: params.voiceId,
         durationMinutes: params.durationMinutes,
         variant: 0,
+        ...(params.tone ? { tone: params.tone } : {}),
       },
       { attemptId },
     );
@@ -112,6 +114,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     parentId: params.parentId,
     focus: r.focus || params.focus,
     durationMinutes: r.durationMinutes ?? params.durationMinutes,
+    ...(params.tone ? { tone: params.tone as import("@/lib/delivery").ToneId } : {}),
   };
   // Paid for and on the device now. keepAndSave writes it to the pending store before the first
   // save attempt, so leaving, starting another Deepen or a force-quit cannot lose it; a save that

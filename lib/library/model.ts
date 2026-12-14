@@ -1,5 +1,6 @@
 // Framework-free: no Next, React or browser APIs, so a native app and the
 // server store can import it. The saved library: manifestations and playlists.
+import type { ToneId } from "../delivery";
 
 export const VARIATION_DURATIONS = [3, 5, 10] as const;
 export type VariationDuration = (typeof VARIATION_DURATIONS)[number];
@@ -60,6 +61,8 @@ export type Manifestation = {
   durationMinutes?: VariationDuration;
   /** How many times the script has been edited. 0 for new items or items created before N445. */
   editCount?: number;
+  /** Tone used when this variation was generated. Absent for recordings created before tone was added. */
+  tone?: ToneId;
 };
 
 /** A named, ordered set of manifestations. */

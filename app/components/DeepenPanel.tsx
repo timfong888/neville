@@ -5,6 +5,9 @@ import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
+import { readToneChoice } from "@/lib/deliveryStore";
+import { TonePicker } from "./TonePicker";
 
 /** The account library's errors are the server's own words (storage full, recording gone); a device store's are not for people. */
 function saveFailure(e: unknown, kind: "device" | "account"): string {
@@ -33,6 +36,7 @@ export function DeepenPanel({
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
+  const [tone, setTone] = useState<ToneId>(m.tone ?? DEFAULT_TONE_ID);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,6 +49,10 @@ export function DeepenPanel({
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; cleared on success or cancel.
   const attemptIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!m.tone) setTone(readToneChoice());
+  }, [m.tone]);
 
   useEffect(() => {
     if (error && errorRef.current) {
@@ -94,6 +102,7 @@ export function DeepenPanel({
           voiceId: voiceId || m.voiceId,
           durationMinutes: duration,
           variant: 0,
+          tone,
         }),
       });
       if (!res.ok) {
@@ -154,6 +163,7 @@ export function DeepenPanel({
         parentId: m.id,
         focus: usedFocus,
         durationMinutes: usedDuration,
+        tone,
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
@@ -195,6 +205,7 @@ export function DeepenPanel({
           })}
         </select>
       </div>
+      <TonePicker value={tone} onChange={(id) => setTone(id)} disabled={loading || pendingState} radioName="deepen-tone" />
       <div className="field">
         <label>Duration</label>
         <div className="row">

@@ -11,11 +11,14 @@ import {
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { Button } from "../ui/Button";
 import { VoiceSection } from "../ui/VoiceSection";
+import { ToneSection } from "../ui/ToneSection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { cancelDeepen, retryDeepen, startDeepen, useDeepen } from "../create/deepenSession";
+import { useSettings } from "../seams/settings";
 import { useRouter } from "expo-router";
 
 /**
@@ -49,6 +52,7 @@ export function DeepenPanel({
   const deepenState = useDeepen();
   const submittingRef = useRef(false);
   const [open, setOpen] = useState(initiallyOpen);
+  const { settings, ready } = useSettings();
 
   // Reset the in-flight guard whenever the deepen session settles (success, error, or cancel),
   // so the Create button is live again if the user returns to the form after an error.
@@ -58,6 +62,17 @@ export function DeepenPanel({
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
+  const userPickedTone = useRef(false);
+  // Recording-level tone wins (Requirement 2). Falls back to Settings once settings has loaded.
+  const [tone, setTone] = useState<ToneId>(m.tone ?? DEFAULT_TONE_ID);
+
+  // When the recording has no stored tone, sync from Settings once settings has loaded.
+  // Guard: once the user picks a tone manually, don't overwrite it on subsequent settings updates.
+  useEffect(() => {
+    if (ready && !userPickedTone.current && !m.tone) {
+      setTone(settings.tone ?? DEFAULT_TONE_ID);
+    }
+  }, [ready, settings.tone, m.tone]);
 
   if (!open) {
     return <Button label="Deepen" onPress={() => setOpen(true)} disabled={disabled} />;
@@ -74,6 +89,7 @@ export function DeepenPanel({
       name: m.firstName,
       voiceId: voiceId || m.voiceId,
       durationMinutes: duration,
+      tone,
     });
     router.push('/library/deepen-generating');
   };
@@ -102,6 +118,7 @@ export function DeepenPanel({
         onPickSpeed={() => undefined}
         onPickCadence={() => undefined}
       />
+      <ToneSection toneId={tone} onSelect={(id) => { userPickedTone.current = true; setTone(id); }} disabled={deepenState.making} />
       <Text style={ty.muted}>Duration</Text>
       <View style={s.row}>
         {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (

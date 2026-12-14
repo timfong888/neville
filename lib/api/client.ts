@@ -151,6 +151,7 @@ export type DeepenRequest = {
   voiceId: string;
   durationMinutes: 3 | 5 | 10;
   variant?: number;
+  tone?: string;
 };
 
 /** What POST /api/deepen returns. Extends Recording with variation-specific fields. */

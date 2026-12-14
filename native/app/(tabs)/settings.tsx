@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { DEFAULT_TONE_ID, TONES } from "@/lib/delivery";
+import { TONES } from "@/lib/delivery";
 import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS } from "@/lib/voice/options";
 import { useVoices } from "../../src/seams/voiceList";
 import { useSample } from "../../src/create/useSample";
@@ -11,6 +11,7 @@ import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
 import { musicPlayer } from "../../src/seams/music";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
+import { ToneSection } from "../../src/ui/ToneSection";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 import { space } from "../../src/theme";
@@ -68,12 +69,10 @@ export default function SettingsScreen() {
           <OptionRow key={c.id} label={c.label} isDefault={c.id === DEFAULT_CADENCE_STEP} selected={chosen.cadenceStep === c.id} onPress={() => save({ cadenceStep: c.id }, `${c.label} set`)} />
         ))}
       </View>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Tone" style={s.list}>
-        <Text style={type.muted}>Tone</Text>
-        {TONES.map((t) => (
-          <OptionRow key={t.id} label={t.label} note={t.note} isDefault={t.id === DEFAULT_TONE_ID} selected={chosen.tone === t.id} onPress={() => save({ tone: t.id }, `${t.label} tone is set`)} />
-        ))}
-      </View>
+      <ToneSection
+        toneId={chosen.tone}
+        onSelect={(id) => { void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`); }}
+      />
       <Text style={type.muted}>
         Speed and pauses shape how the recording is read. Tone shapes the script and voice character. Voices differ in how much they follow.
       </Text>
