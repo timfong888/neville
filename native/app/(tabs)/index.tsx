@@ -1,68 +1,77 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, AppState, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  AppState,
+  Easing,
+  Image,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
-import { buildQueue, gapClip, roundAt } from "@/lib/playerQueue";
-import { planSession } from "@/lib/session/planSession";
+import { gapClip } from "@/lib/playerQueue";
 import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
-import { nowPlaying, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { DEFAULT_SESSION_MODE, DEFAULT_TIME, makeSessionStore, type SessionMode } from "../../src/player/sessionStore";
-import { LOOP_GAP_MS, loopQueue, playerGapName } from "../../src/player/loop";
+import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, parseLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
 import { space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
 import { startQuoteCycle } from "@/lib/quoteCycle";
 import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
+import { streakStore } from "../../src/player/streakStore";
+import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
 
-const sessionStore = makeSessionStore(kv);
-
+const loopStore = makeLoopStore(kv);
 
 export default function HomeScreen() {
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready } = useLibrary();
   const np = useNowPlaying();
-  const hero = selectHeroItem(lib.manifestations);
-  const recent = lib.manifestations
-    .filter((m) => m.hasAudio && m.id !== hero?.id)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 4);
 
-  const isHeroPlaying = hero && (np.id === hero.id) && np.status === "playing";
-  const progress = isHeroPlaying ? np.progress : 0;
+  // ── hero follows playback ──────────────────────────────────────────────────
+  const lastPlayedIdRef = useRef("");
+  useEffect(() => {
+    if (np.itemId) lastPlayedIdRef.current = np.itemId;
+  }, [np.itemId]);
 
+  const heroId = np.itemId || lastPlayedIdRef.current;
+  const hero: Manifestation | null = useMemo(() => {
+    if (heroId) {
+      const found = lib.manifestations.find((m) => m.id === heroId && m.hasAudio);
+      if (found) return found;
+    }
+    return selectHeroItem(lib.manifestations);
+  }, [heroId, lib.manifestations]);
+
+  // Ordered list for prev/next navigation — newest-first by createdAt (matches playAll default order).
+  const itemsWithAudio = useMemo(
+    () => lib.manifestations.filter((m) => m.hasAudio).sort((a, b) => b.createdAt - a.createdAt),
+    [lib.manifestations],
+  );
+
+  const heroIdx = useMemo(() => itemsWithAudio.findIndex((m) => m.id === hero?.id), [hero?.id, itemsWithAudio]);
+
+  const isPlaying = np.status === "playing";
+  const isStopped = np.status === "stopped-mid";
+  const progress = hero && np.itemId === hero.id ? np.progress : 0;
+
+  // ── hero audio pre-load ────────────────────────────────────────────────────
   const heroRef = useRef<{ src: string; seconds: number } | null>(null);
   const [heroReady, setHeroReady] = useState(false);
-  const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
-  const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
 
-  // Neville quote cycling state
-  const [quote, setQuote] = useState(() => QUOTES[Math.floor(Math.random() * QUOTES.length)]);
-  const quoteStateRef = useRef<QuoteState>(emptyQuoteState());
-  const fadeAnim = useRef(new Animated.Value(1)).current;
-  // quoteRef mirrors quote state so the loop can read it without re-running.
-  const quoteRef = useRef(quote);
-  useEffect(() => { quoteRef.current = quote; }, [quote]);
-
-  // Conservative default: assume reduce motion is on until the async pref resolves.
-  // isReduceMotionEnabled() returns in < 1 ms; the first animation timer fires after
-  // durationMs + 2000 ms (≥ 6 s), so makeLoop restarts with the correct preference
-  // well before any animation would have played.
-  const [reduceMotion, setReduceMotion] = useState(true);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
-    return () => sub.remove();
-  }, []);
-
-  // Load audio URI + duration for hero so Play is instant on tap.
   useEffect(() => {
     if (!hero?.id) { heroRef.current = null; setHeroReady(false); return; }
     let live = true;
@@ -79,19 +88,157 @@ export default function HomeScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hero?.id, lib]);
 
-  // Read saved session preferences.
+  // ── loop mode ──────────────────────────────────────────────────────────────
+  const [loopMode, setLoopMode] = useState<LoopMode>("off");
+
   useEffect(() => {
-    let live = true;
-    void sessionStore.readMode().then((mode) => {
-      if (!live) return;
-      setSessionMode(mode);
-      void sessionStore.readTarget(mode).then((t) => live && setSessionTarget(t));
+    if (!ready) return;
+    void kv.get(LOOP_KEY).then((raw) => {
+      if (raw !== null) {
+        setLoopMode(parseLoop(raw));
+      } else {
+        // Smart default: loop all when multiple recordings, else loop one.
+        const n = itemsWithAudio.length;
+        setLoopMode(n > 1 ? "all" : "one");
+      }
     });
-    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  const cycleLoop = useCallback(() => {
+    const next: LoopMode = loopMode === "off" ? "all" : loopMode === "all" ? "one" : "off";
+    setLoopMode(next);
+    void loopStore.write(next);
+  }, [loopMode]);
+
+  // ── streak ─────────────────────────────────────────────────────────────────
+  const [streak, setStreak] = useState({ days: 0, todayDone: false });
+  useFocusEffect(
+    useCallback(() => {
+      void streakStore.read().then(setStreak);
+    }, []),
+  );
+
+  // ── play button animation ──────────────────────────────────────────────────
+  const pulseScale = useRef(new Animated.Value(1)).current;
+  const pulseOpacity = useRef(new Animated.Value(0)).current;
+
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => sub.remove();
   }, []);
 
-  // Neville quote cycling — one loop, ease in-out, pauses off-screen.
-  // isFocusedRef lets AppState restart the loop only when the screen is visible.
+  useEffect(() => {
+    if (isPlaying && !reduceMotion) {
+      const anim = Animated.loop(
+        Animated.parallel([
+          Animated.sequence([
+            Animated.timing(pulseScale, { toValue: 1.6, duration: 900, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+            Animated.timing(pulseScale, { toValue: 1, duration: 900, easing: Easing.in(Easing.ease), useNativeDriver: true }),
+          ]),
+          Animated.sequence([
+            Animated.timing(pulseOpacity, { toValue: 0.5, duration: 450, useNativeDriver: true }),
+            Animated.timing(pulseOpacity, { toValue: 0, duration: 1350, useNativeDriver: true }),
+          ]),
+        ]),
+      );
+      anim.start();
+      return () => { anim.stop(); pulseOpacity.setValue(0); pulseScale.setValue(1); };
+    }
+    pulseOpacity.setValue(0);
+    pulseScale.setValue(1);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, reduceMotion]);
+
+  // ── transport handlers ─────────────────────────────────────────────────────
+  const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode) => {
+    if (mode === "all") {
+      const idx = itemsWithAudio.findIndex((m) => m.id === item.id);
+      void nowPlaying.play(idx <= 0 ? playAll.job : playAll.jobFrom(itemsWithAudio[idx - 1].id));
+      void streakStore.recordListen();
+      return;
+    }
+    const uri = await library.audioUri(item.id).catch(() => null);
+    if (!uri) return;
+    const looping = mode === "one";
+    void nowPlaying.play({
+      id: item.id,
+      title: item.title || "Neville",
+      route: `/library/${item.id}`,
+      empty: "No audio for this recording.",
+      prepare: async () => {
+        await audio.configure().catch(() => {});
+        if (looping) {
+          const gap = await audio.save(playerGapName(true, true), gapClip(true, LOOP_GAP_MS), "audio/wav");
+          const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
+          return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+        }
+        return { clips: [uri], loop: false, music: false, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+      },
+    });
+    void streakStore.recordListen();
+  }, [loopMode, itemsWithAudio]);
+
+  const handlePlayPause = useCallback(() => {
+    if (isPlaying) { nowPlaying.pause(); return; }
+    if (isStopped) { nowPlaying.resume(); return; }
+    if (!hero) return;
+    void playItemWithMode(hero);
+  }, [isPlaying, isStopped, hero, playItemWithMode]);
+
+  const handleNext = useCallback(() => {
+    if (itemsWithAudio.length <= 1) return;
+    const baseIdx = heroIdx >= 0 ? heroIdx : 0;
+    const next = itemsWithAudio[(baseIdx + 1) % itemsWithAudio.length];
+    void playItemWithMode(next);
+  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+
+  const handlePrev = useCallback(() => {
+    if (itemsWithAudio.length <= 1) return;
+    const baseIdx = heroIdx >= 0 ? heroIdx : 0;
+    const prev = itemsWithAudio[(baseIdx - 1 + itemsWithAudio.length) % itemsWithAudio.length];
+    void playItemWithMode(prev);
+  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+
+  // ── swipe gesture ──────────────────────────────────────────────────────────
+  const swipePan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gs) =>
+        Math.abs(gs.dx) > 15 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.5,
+      onPanResponderRelease: (_, gs) => {
+        if (gs.dx < -60) handleNext();
+        else if (gs.dx > 60) handlePrev();
+      },
+    }),
+  ).current;
+
+  // Update swipe handlers when handleNext/Prev change — PanResponder callbacks
+  // are captured at creation; use refs to call the latest version.
+  const handleNextRef = useRef(handleNext);
+  const handlePrevRef = useRef(handlePrev);
+  useEffect(() => { handleNextRef.current = handleNext; }, [handleNext]);
+  useEffect(() => { handlePrevRef.current = handlePrev; }, [handlePrev]);
+
+  const swipePanDynamic = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gs) =>
+        Math.abs(gs.dx) > 15 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.5,
+      onPanResponderRelease: (_, gs) => {
+        if (gs.dx < -60) handleNextRef.current();
+        else if (gs.dx > 60) handlePrevRef.current();
+      },
+    }),
+  ).current;
+
+  // ── Neville quote cycling ──────────────────────────────────────────────────
+  const [quote, setQuote] = useState(() => QUOTES[Math.floor(Math.random() * QUOTES.length)]);
+  const quoteStateRef = useRef<QuoteState>(emptyQuoteState());
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const quoteRef = useRef(quote);
+  useEffect(() => { quoteRef.current = quote; }, [quote]);
+
   const isFocusedRef = useRef(false);
   const stopLoopRef = useRef<(() => void) | null>(null);
 
@@ -109,7 +256,6 @@ export default function HomeScreen() {
       quoteRef.current = next;
       setQuote(next);
     },
-    // One macrotask delay lets React render the new text before opacity rises.
     nextTick: (fn) => { setTimeout(fn, 0); },
     fadeIn: (onDone) => {
       if (reduceMotion) { onDone(); return () => {}; }
@@ -120,7 +266,6 @@ export default function HomeScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [reduceMotion]);
 
-  // Start loop on focus; stop on blur (tab switch or navigate away).
   useFocusEffect(useCallback(() => {
     isFocusedRef.current = true;
     stopLoopRef.current?.();
@@ -132,7 +277,6 @@ export default function HomeScreen() {
     };
   }, [makeLoop]));
 
-  // Pause when the app goes to the background; resume without a burst.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState: string) => {
       if (nextState === "active" && isFocusedRef.current) {
@@ -147,43 +291,11 @@ export default function HomeScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [makeLoop]);
 
-  const plan = (() => {
-    const v = heroRef.current;
-    if (!v || sessionMode === "until-stopped") return null;
-    const gapSec = LOOP_GAP_MS / 1000;
-    return planSession([v.seconds + gapSec], sessionMode, sessionTarget, undefined, gapSec);
-  })();
-
-  const handlePlay = () => {
-    if (!hero) return;
-    if (isHeroPlaying) { nowPlaying.pause(); return; }
-    if (np.id === hero.id && np.status === "stopped-mid") { nowPlaying.resume(); return; }
-    const v = heroRef.current;
-    if (!v) return;
-    const item = hero;
-    const looping = sessionMode === "until-stopped";
-    const repeats = plan?.loops != null ? plan.loops - 1 : 0;
-    void nowPlaying.play({
-      id: item.id,
-      title: item.title || "Neville",
-      route: `/library/${item.id}`,
-      empty: "No audio for this recording.",
-      prepare: async () => {
-        const hasGap = looping || repeats > 0;
-        const gap = hasGap ? await audio.save(playerGapName(looping, true), gapClip(true, LOOP_GAP_MS), "audio/wav") : "";
-        const clips = looping
-          ? loopQueue("one", [], item.id, gap, { id: item.id, src: v.src, title: item.title }).clips
-          : buildQueue(v.src, gap, repeats);
-        const total = plan?.loops ?? 1;
-        return { clips, loop: looping, music: MUSIC_ENABLED, at: (i) => ({ title: item.title, position: roundAt(i).round, total, itemId: item.id }) };
-      },
-    });
-  };
-
-  // Background gradient layers from named theme tokens
+  // ── theme ──────────────────────────────────────────────────────────────────
   const bgBase = tc.bg;
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
+  const canNav = itemsWithAudio.length > 1;
 
   return (
     <View style={s.root}>
@@ -192,7 +304,16 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-          <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
+          <View style={s.headRow}>
+            <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
+            {streak.days > 0 && (
+              <View style={[s.streakBadge, { backgroundColor: tc.accentFaint, borderColor: tc.accent }]}>
+                <Text style={[s.streakText, { color: tc.accentText }]}>
+                  {streak.days} day{streak.days > 1 ? "s" : ""}{streak.todayDone ? " ✓" : ""}
+                </Text>
+              </View>
+            )}
+          </View>
 
           {/* Hero card */}
           <View style={s.heroWrap}>
@@ -208,20 +329,105 @@ export default function HomeScreen() {
                 <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
             ) : hero ? (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel={`Hero: ${hero.title}`}>
-                <Text style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]} numberOfLines={2}>{hero.title}</Text>
-                <View style={[s.progressTrack, { backgroundColor: tc.border }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 1, now: progress }}>
+              <View
+                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
+                accessibilityLabel={`Now playing: ${hero.title}`}
+                {...swipePanDynamic.panHandlers}
+              >
+                {/* Title + Open */}
+                <View style={s.heroTitleRow}>
+                  <Text
+                    style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
+                    numberOfLines={2}
+                  >
+                    {hero.title}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel="Open recording"
+                    style={s.openBtn}
+                    onPress={() => router.push(`/library/${hero.id}`)}
+                  >
+                    <Text style={[s.openText, { color: tc.accentText }]}>Open →</Text>
+                  </Pressable>
+                </View>
+
+                {/* Progress bar */}
+                <View
+                  style={[s.progressTrack, { backgroundColor: tc.border }]}
+                  accessibilityRole="progressbar"
+                  accessibilityValue={{ min: 0, max: 1, now: progress }}
+                >
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={isHeroPlaying ? "Pause" : "Play"}
-                  style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && s.playBtnDisabled]}
-                  onPress={handlePlay}
-                  disabled={!heroReady && !isHeroPlaying}
-                >
-                  <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isHeroPlaying ? "⏸" : "▶"}</Text>
-                </Pressable>
+
+                {/* Transport row: [loop] [prev] [play/pause] [next] */}
+                <View style={s.transport}>
+                  {/* Loop button */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Loop: ${loopMode}`}
+                    onPress={cycleLoop}
+                    style={s.transportBtn}
+                    hitSlop={12}
+                  >
+                    <View>
+                      <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
+                      {loopMode === "one" && (
+                        <View style={[s.loopBadge, { backgroundColor: tc.accent }]}>
+                          <Text style={[s.loopBadgeText, { color: tc.accentInk }]}>1</Text>
+                        </View>
+                      )}
+                    </View>
+                  </Pressable>
+
+                  {/* Previous */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Previous"
+                    onPress={handlePrev}
+                    disabled={!canNav}
+                    style={[s.transportBtn, !canNav && s.transportDim]}
+                    hitSlop={12}
+                  >
+                    <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏮</Text>
+                  </Pressable>
+
+                  {/* Play / Pause — big button with pulse ring */}
+                  <View style={s.playBtnWrap}>
+                    <Animated.View
+                      style={[
+                        s.pulseRing,
+                        { backgroundColor: tc.accent, transform: [{ scale: pulseScale }], opacity: pulseOpacity },
+                      ]}
+                      pointerEvents="none"
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={isPlaying ? "Pause" : isStopped ? "Resume" : "Play"}
+                      style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && !isPlaying && s.playBtnDisabled]}
+                      onPress={handlePlayPause}
+                      disabled={!heroReady && !isPlaying && !isStopped}
+                    >
+                      <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isPlaying ? "⏸" : "▶"}</Text>
+                    </Pressable>
+                  </View>
+
+                  {/* Next */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Next"
+                    onPress={handleNext}
+                    disabled={!canNav}
+                    style={[s.transportBtn, !canNav && s.transportDim]}
+                    hitSlop={12}
+                  >
+                    <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏭</Text>
+                  </Pressable>
+
+                  {/* Spacer to balance loop icon */}
+                  <View style={s.transportBtn} />
+                </View>
               </View>
             ) : (
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
@@ -231,31 +437,16 @@ export default function HomeScreen() {
             )}
           </View>
 
-          {/* Neville quote — fades in and out, fixed 3-line height */}
+          {/* Neville quote */}
           <Animated.View style={[s.quoteWrap, { opacity: fadeAnim }]}>
-            <Text style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]} numberOfLines={3} ellipsizeMode="tail">
+            <Text
+              style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]}
+              numberOfLines={3}
+              ellipsizeMode="tail"
+            >
               &ldquo;{quote.text}&rdquo;
             </Text>
           </Animated.View>
-
-          {/* Recent list */}
-          {recent.length > 0 && (
-            <View style={s.section}>
-              <Text style={[s.sectionLabel, { color: tc.muted }]}>Recent</Text>
-              {recent.map((m) => (
-                <Pressable
-                  key={m.id}
-                  style={[s.recentRow, { borderBottomColor: tc.border }]}
-                  accessibilityRole="button"
-                  accessibilityLabel={m.title}
-                  onPress={() => router.push(`/library/${m.id}`)}
-                >
-                  <View style={[s.recentDot, { backgroundColor: tc.accent }]} />
-                  <Text style={[s.recentTitle, { color: tc.text }]} numberOfLines={1}>{m.title}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
 
           {/* CTA */}
           <Pressable
@@ -277,26 +468,35 @@ const s = StyleSheet.create({
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
   scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
+  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
+  streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
+  streakText: { fontSize: 12, fontWeight: "600" },
   heroWrap: { position: "relative", minHeight: 200 },
   watermark: { position: "absolute", width: 220, height: 220, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
   watermarkLight: { opacity: 0.05 },
   heroCard: { borderRadius: 16, borderWidth: 1, padding: space.xl, gap: space.md, zIndex: 1 },
+  heroTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   heroTitle: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
+  openBtn: { paddingTop: 3 },
+  openText: { fontSize: 13, fontWeight: "600" },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 3, borderRadius: 2 },
-  playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: space.sm },
+  transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
+  transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  transportDim: { opacity: 0.3 },
+  transportGlyph: { fontSize: 20 },
+  loopBadge: { position: "absolute", top: -4, right: -6, width: 14, height: 14, borderRadius: 7, alignItems: "center", justifyContent: "center" },
+  loopBadgeText: { fontSize: 9, fontWeight: "700", lineHeight: 14 },
+  playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
+  pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
+  playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
   playBtnDisabled: { opacity: 0.4 },
   playGlyph: { fontSize: 22 },
   quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
   quoteText: { fontSize: 15, lineHeight: QUOTE_LINE_HEIGHT, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
-  section: { gap: space.sm },
-  sectionLabel: { fontSize: 12, fontWeight: "600", letterSpacing: 1, textTransform: "uppercase" },
-  recentRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1 },
-  recentDot: { width: 6, height: 6, borderRadius: 3 },
-  recentTitle: { fontSize: 15, flex: 1 },
   cta: { borderRadius: 12, borderWidth: 1, paddingVertical: space.lg, alignItems: "center" },
   ctaText: { fontSize: 15, fontWeight: "600" },
 });
