@@ -40,11 +40,12 @@ jest.mock("../accountStore", () => ({ refreshAccount: jest.fn(() => Promise.reso
 jest.mock("../create/session", () => ({
   clearPaywallError: jest.fn(),
   create: (...args: unknown[]) => mockCreate(...args),
-  edit: jest.fn(), load: jest.fn(), pickCadence: jest.fn(), pickSpeed: jest.fn(), pickVoice: jest.fn(), reset: jest.fn(), setScriptMode: jest.fn(),
+  edit: jest.fn(), load: jest.fn(), pickCadence: jest.fn(), pickSpeed: jest.fn(), pickTone: jest.fn(), pickVoice: jest.fn(), reset: jest.fn(), setScriptMode: jest.fn(),
   useCreate: (...args: unknown[]) => mockUseCreate(...args),
 }));
 jest.mock("../profileNameStore", () => ({ loadProfileName: jest.fn(), useFirstName: () => "" }));
 jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
+jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
 jest.mock("../config", () => ({ PAYWALL_ENABLED: true }));
 jest.mock("@/lib/paywall", () => ({ needsRecordingFirst: () => false, shouldShowPaywall: () => false }));
 jest.mock("../creditsStore", () => ({ fetchCredits: jest.fn(() => Promise.resolve()), refreshCredits: jest.fn(), settleCreditsAfterPurchase: jest.fn(), useCredits: () => ({ paywallEnabled: true, balance: 1, unlimited: false }) }));
