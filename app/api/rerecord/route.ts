@@ -88,6 +88,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
   const cadenceOpt = parsed.value.cadenceStep !== null ? resolveCadence(parsed.value.cadenceStep) : null;
+  const toneOpt = resolveTone(parsed.value.tone ?? undefined);
 
   // A configured tester must be signed in before their network slot is skipped.
   // This lookup happens even while the paywall is off, so tester access stays useful during testing.
@@ -267,13 +268,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
             ...DEFAULT_DELIVERY,
             ...(speedOpt ? { speed: speedOpt.speed } : {}),
             ...(cadenceOpt ? { pauseMs: cadenceOpt.pauseMs } : {}),
+            instructions: styleInstruction(DEFAULT_PACE, toneOpt),
             atomic: true,
           }
         : {
             lines,
-            instructions: TAKES_STYLE.test(v.model) ? STYLE : undefined,
-            speed: speedOpt ? speedOpt.speed : DEFAULT_DELIVERY.speed,
-            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : DEFAULT_DELIVERY.pauseMs,
+            instructions: TAKES_STYLE.test(v.model) ? styleInstruction(DEFAULT_PACE, toneOpt) : undefined,
+            speed: speedOpt ? speedOpt.speed : speedFor(DEFAULT_PACE, toneOpt),
+            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : pauseFor(DEFAULT_PACE, toneOpt),
           }),
     });
 
