@@ -10,7 +10,7 @@ import {
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
-import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { Button } from "../ui/Button";
 import { DeliverySection } from "../ui/DeliverySection";
@@ -59,8 +59,8 @@ export function DeepenPanel({
     if (!deepenState.making) submittingRef.current = false;
   }, [deepenState.making]);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
-  const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
-  const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
+  const [rrSpeed, setRrSpeed] = useState<SpeedStep>(resolveSpeed(m.speedStep).id);
+  const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(m.cadenceStep).id);
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const userPickedTone = useRef(false);

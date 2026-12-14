@@ -29,6 +29,8 @@ jest.mock("@/lib/voices", () => ({
 jest.mock("@/lib/voice/options", () => ({
   DEFAULT_SPEED_STEP: "0",
   DEFAULT_CADENCE_STEP: "0",
+  resolveSpeed: (id: unknown) => ({ id: id || "0", label: String(id || "0") }),
+  resolveCadence: (id: unknown) => ({ id: id || "0", label: String(id || "0") }),
   filterVoicesByLanguage: (voices: unknown[]) => voices,
 }));
 

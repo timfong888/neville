@@ -99,3 +99,15 @@ it("AT-707-5: DeepenPanel renders DeliverySection with toneId when open", async 
   expect(deliveryTracker.callCount).toBeGreaterThan(0);
   expect(deliveryTracker.lastProps).toMatchObject({ toneId: "calm" });
 });
+
+it("AT-707-7: DeepenPanel preselects speedStep and cadenceStep from recording", async () => {
+  const mWithDelivery = { ...m, speedStep: "faster", cadenceStep: "long" };
+  await render(<DeepenPanel m={mWithDelivery} initiallyOpen />);
+  expect(deliveryTracker.lastProps).toMatchObject({ speedStep: "faster", cadenceStep: "long" });
+});
+
+it("AT-707-7b: DeepenPanel falls back to defaults when recording has no delivery settings", async () => {
+  const mNoDelivery = { ...m, speedStep: undefined, cadenceStep: undefined };
+  await render(<DeepenPanel m={mNoDelivery} initiallyOpen />);
+  expect(deliveryTracker.lastProps).toMatchObject({ speedStep: "normal", cadenceStep: "natural" });
+});
