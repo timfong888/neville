@@ -46,6 +46,9 @@ function withAttemptHeaders(res: Response, attemptId: string): Response {
   return res;
 }
 
+/** Response headers that describe the moment of generation and must not be replayed from a stored answer. */
+const STALE_ON_REPLAY = new Set(["X-Attempt-Id", "X-Build", "X-Credits-Left"]);
+
 /** The answer for a recording too long for one response: JSON naming the stored file, under the usual headers. */
 function storedAnswer(reply: StoredReply): Response {
   return new NextResponse(JSON.stringify(reply.body), { headers: reply.headers });
@@ -400,20 +403,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
-  // Only the headers the client needs for playback are stored; stale data (credits balance, build sha) is excluded (fix f).
+  // It carries every playback header the inline answer does, so a replay keeps the selected voice and its
+  // provider. Only the fields that describe the moment of generation are dropped (fix f): the attempt id is
+  // re-applied on replay, and the build sha and credit balance would be stale.
   const storedReply: StoredReply | undefined = stored && {
     body: { ...stored, mime: speech.mime, inputHash: digest },
     headers: {
+      ...Object.fromEntries(Object.entries(responseHeaders).filter(([k]) => !STALE_ON_REPLAY.has(k))),
       "Content-Type": "application/json",
-      "X-Script-Lines": JSON.stringify(script.lines),
-      "X-Script-Source": script.source,
-      "X-Script-Refrain": script.refrain,
-      "X-Voice-Id": routedVoice.id,
-      ...(isAdult ? { "X-Voice-Route": voiceRoute } : {}),
-      "X-Variation-Focus": varReq.focus,
-      "X-Variation-Duration": String(durationMinutes),
-      ...(script.title ? { "X-Script-Title": script.title } : {}),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
     },
   };
 

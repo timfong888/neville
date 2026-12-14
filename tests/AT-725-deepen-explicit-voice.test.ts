@@ -14,162 +14,84 @@
  * AT-14: explicit adult script while the dedicated provider is disabled → 422, no speech, refund.
  * AT-15: non-allowlisted caller never reaches the classifier or the explicit route.
  * AT-16: classifier unavailable → the generated script keeps its path, as in Create.
+ * AT-17: a stored (over-cap) answer and its replay carry the voice headers; stale fields are dropped.
  *
- * AT-12, AT-14 fail on the previous head (speech always used the requested voice).
+ * AT-12, AT-14 and AT-17 fail on the head before their fix (speech always used the requested
+ * voice; the stored answer listed its headers by hand and omitted the new ones).
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_AUDIO_BYTES } from "@/lib/delivery";
 
 vi.mock("server-only", () => ({}));
 
-const { state } = vi.hoisted(() => ({
-  state: {
-    allowlisted: false,
-    vet: { ok: true, model: "vet-model", costUsd: 0, explicit: false } as Record<string, unknown>,
-    synthCalls: [] as Array<Record<string, unknown>>,
-    refunds: 0,
-    writerArgs: [] as Array<Record<string, unknown>>,
-    limits: null as Record<string, unknown> | null,
-  },
+const { state } = await vi.hoisted(async () => ({
+  state: (await import("./helpers/deepen-route-mocks")).newDeepenState(),
 }));
+const H = () => import("./helpers/deepen-route-mocks");
 
-const SCRIPT_LINES = ["You breathe out and let the day go.", "Warmth settles into you.", "Rest is yours now."];
-
-vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async (opts: Record<string, unknown>) => {
-    state.writerArgs.push({ ...opts });
-    return { ok: true, script: { lines: SCRIPT_LINES, refrain: "Rest is yours now.", source: "model", model: "script-model", costUsd: 0 } };
-  },
-}));
-
-vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => state.vet,
-}));
-
-vi.mock("@/lib/adult/tier", () => ({
-  isAdultTierUser: () => state.allowlisted,
-  adultTierEnabled: () => true,
-}));
-
-// Real limits (config/limits.json) so adultExplicitTtsProvider and adultTtsCandidates are the shipped
-// values; only the slot and ceiling helpers are replaced. LIMITS is a mutable copy so one test can
-// switch the dedicated provider off.
-vi.mock("@/lib/server/limits", async (importActual) => {
-  const actual = await importActual<typeof import("@/lib/server/limits")>();
-  state.limits = { ...(actual.LIMITS as unknown as Record<string, unknown>) };
-  return {
-    ...actual,
-    LIMITS: state.limits,
-    takeSlot: async () => null,
-    underCeiling: async () => ({ ok: true, usage: 0 }),
-  };
-});
-
-vi.mock("@/lib/server/tts", () => ({
-  synthesize: async (opts: Record<string, unknown>) => {
-    state.synthCalls.push({ model: opts.model, voice: opts.voice, format: opts.format, atomic: opts.atomic });
-    return { ok: true, audio: new ArrayBuffer(1000), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 10 };
-  },
-}));
-
-vi.mock("@/lib/server/libraryDb", () => ({
-  uploadRefusal: async () => null,
-  isPendingUpload: async () => false,
-}));
-vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
-vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
-
-vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number; charged?: unknown; charging?: boolean; timedOut?: boolean }) => Promise<Response>) =>
-    fn({
-      deadlineAt: Date.now() + 60_000,
-      get timedOut() { return false; },
-      set timedOut(_v: boolean | undefined) {},
-    }),
-  charge: async () => ({
-    left: 10,
-    refund: async () => { state.refunds++; return true; },
-    fulfil: async () => {},
-  }),
-  priorAttempt: async () => null,
-  whoIsAsking: async () => ({ email: "test@test.com", id: "u1" }),
-  timeoutResponse: (creditReturned?: boolean) =>
-    new Response(JSON.stringify({ code: "timeout", ...(creditReturned !== undefined ? { creditReturned } : {}) }), { status: 504 }),
-  timeoutAnswer: () => new Response("timeout", { status: 503 }),
-  voiceBudget: (_: unknown, ms: number) => ms,
-  paywallEnabled: () => false,
-}));
-
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
-
-vi.mock("@/lib/server/accounts", () => ({
-  MAX_STORED_AUDIO_BYTES: 50_000_000,
-  currentUser: async () => ({ id: "u1", email: "test@test.com" }),
-  reserveAudioKey: async () => "audio/u1/test.wav",
-  reserveGuestAudioKey: async () => "deepen/test.wav",
-  storeAudio: async () => undefined,
-  sweepStaleAudio: async () => 0,
-}));
-
-vi.mock("@/lib/server/ledger", () => ({
-  record: async () => undefined,
-  estimateSpeech: async () => 0,
-}));
-vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
-vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
-vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => {}, warn: () => {} }) }));
+vi.mock("@/lib/server/writer", async () => (await H()).writerMock(state));
+vi.mock("@/lib/server/vet", async () => (await H()).vetMock(state));
+vi.mock("@/lib/adult/tier", async () => (await H()).tierMock(state));
+vi.mock("@/lib/server/limits", async (importActual) => (await H()).limitsMock(state, await importActual()));
+vi.mock("@/lib/server/tts", async () => (await H()).ttsMock(state));
+vi.mock("@/lib/server/libraryDb", async () => (await H()).libraryDbMock(state));
+vi.mock("@/lib/server/db", async () => (await H()).dbMock());
+vi.mock("@vercel/functions", async () => (await H()).vercelFunctionsMock());
+vi.mock("@/lib/server/paywall", async () => (await H()).paywallMock(state));
+vi.mock("@/lib/credits", async () => (await H()).creditsMock());
+vi.mock("@/lib/server/accounts", async () => (await H()).accountsMock(state));
+vi.mock("@/lib/server/ledger", async () => (await H()).ledgerMock());
+vi.mock("@/lib/server/alertFailure", async () => (await H()).alertFailureMock());
+vi.mock("@/lib/server/telemetry", async () => (await H()).telemetryMock());
+vi.mock("@/lib/server/logger", async () => (await H()).loggerMock());
 
 let POST: (req: Request) => Promise<Response>;
+let deepenReq: (overrides?: Record<string, unknown>) => Request;
+let reset: () => void;
+let okSpeech: (bytes?: number) => typeof state.speech;
+
+const SCRIPT_LINES = ["You breathe out and let the day go.", "Warmth settles into you.", "Rest is yours now."];
+const SCRIPT = { ok: true as const, script: { lines: SCRIPT_LINES, refrain: "Rest is yours now.", source: "model" as const, model: "script-model", costUsd: 0 } };
 
 // The shipped dedicated explicit provider (config/limits.json adultTtsCandidates).
 const EXPLICIT_PROVIDER_ID = "orpheus-tara";
 const EXPLICIT_MODEL = "canopylabs/orpheus-3b-0.1-ft";
 const EXPLICIT_VOICE = "tara";
-// A normal selectable voice the caller asks for (config/voices.json).
+// A normal selectable voice the caller asks for (config/voices.json; the deepenRequest default).
 const REQUESTED_VOICE_ID = "heygen-bram";
 const REQUESTED_MODEL = "heygen/heygen-voice-1-turbo";
 
+const vetExplicit = () => ({ ok: true, model: "vet-model", costUsd: 0, explicit: true });
+const vetClean = () => ({ ok: true, model: "vet-model", costUsd: 0, explicit: false });
+
 beforeAll(async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
+  const h = await H();
+  deepenReq = h.deepenRequest;
+  okSpeech = h.okSpeech;
+  reset = () => h.resetDeepenState(state);
   vi.resetModules();
   ({ POST } = await import("@/app/api/deepen/route"));
 });
 
+afterAll(() => {
+  delete process.env.OPENROUTER_API_KEY;
+});
+
 beforeEach(() => {
-  state.allowlisted = false;
-  state.vet = { ok: true, model: "vet-model", costUsd: 0, explicit: false };
-  state.synthCalls = [];
-  state.writerArgs = [];
-  state.refunds = 0;
-  if (state.limits) state.limits.adultExplicitTtsProvider = EXPLICIT_PROVIDER_ID;
+  state.user = { id: "u1", email: "test@test.com" };
+  state.writer = SCRIPT;
 });
 
 afterEach(() => {
+  reset();
   if (state.limits) state.limits.adultExplicitTtsProvider = EXPLICIT_PROVIDER_ID;
 });
-
-function deepenReq(): Request {
-  return new Request("http://localhost/api/deepen", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-    body: JSON.stringify({
-      parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-      want: "wake up refreshed every morning",
-      focus: "I am at peace",
-      name: "Sam",
-      voiceId: REQUESTED_VOICE_ID,
-      durationMinutes: 3,
-    }),
-  });
-}
 
 describe("AT-725-12: explicit adult script routes speech to the dedicated provider (fails on previous head)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = { ok: true, model: "vet-model", costUsd: 0, explicit: true };
+    state.vet = vetExplicit();
   });
 
   it("AT-12a: speech is synthesized with the explicit provider, not the requested standard voice", async () => {
@@ -194,7 +116,7 @@ describe("AT-725-12: explicit adult script routes speech to the dedicated provid
 describe("AT-725-13: non-explicit adult script keeps the requested voice", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = { ok: true, model: "vet-model", costUsd: 0, explicit: false };
+    state.vet = vetClean();
   });
 
   it("AT-13a: speech is synthesized with the requested voice", async () => {
@@ -216,7 +138,7 @@ describe("AT-725-13: non-explicit adult script keeps the requested voice", () =>
 describe("AT-725-14: explicit adult script fails closed while the dedicated provider is disabled (fails on previous head)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = { ok: true, model: "vet-model", costUsd: 0, explicit: true };
+    state.vet = vetExplicit();
     if (state.limits) state.limits.adultExplicitTtsProvider = null;
   });
 
@@ -239,7 +161,7 @@ describe("AT-725-15: non-allowlisted caller never reaches the explicit route", (
   beforeEach(() => {
     state.allowlisted = false;
     // Even a classifier that would say "explicit" is irrelevant: it is not consulted.
-    state.vet = { ok: true, model: "vet-model", costUsd: 0, explicit: true };
+    state.vet = vetExplicit();
   });
 
   it("AT-15a: speech uses the requested voice and no voice-route header is set", async () => {
@@ -272,5 +194,67 @@ describe("AT-725-16: an unavailable classifier does not change a generated scrip
     expect(state.synthCalls.length).toBe(1);
     expect(state.synthCalls[0].model).toBe(REQUESTED_MODEL);
     expect(res.headers.get("X-Voice-Route")).toBe("standard");
+  });
+});
+
+// ── AT-725-17: a stored answer and its replay keep the voice headers ─────────
+//
+// Audio over MAX_AUDIO_BYTES is stored and answered with JSON naming the file; that answer is
+// kept with the spend and served again for a retry of the attempt (priorAttempt). Both must
+// carry the same playback headers as the inline answer, including the used voice, the requested
+// voice and the provider. Only fields that describe the moment of generation are dropped.
+
+describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-Voice-Provider (fails on previous head)", () => {
+  const VOICE_HEADERS = {
+    "X-Voice-Route": "adult",
+    "X-Voice-Id": EXPLICIT_PROVIDER_ID,
+    "X-Requested-Voice-Id": REQUESTED_VOICE_ID,
+    "X-Voice-Provider": EXPLICIT_MODEL.split("/")[0],
+  };
+
+  beforeEach(() => {
+    state.allowlisted = true;
+    state.vet = vetExplicit();
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+  });
+
+  function expectVoiceHeaders(res: Response) {
+    for (const [k, v] of Object.entries(VOICE_HEADERS)) expect(res.headers.get(k), k).toBe(v);
+    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toEqual(SCRIPT_LINES);
+    expect(res.headers.get("X-Variation-Duration")).toBe("3");
+  }
+
+  it("AT-17a: the stored answer is JSON naming the file and carries every voice header", async () => {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    const body = await res.json() as Record<string, unknown>;
+    expect(typeof body.audioUrl).toBe("string");
+    expectVoiceHeaders(res);
+  });
+
+  it("AT-17b: what is kept for a retry drops only the stale fields", async () => {
+    await POST(deepenReq());
+    const kept = state.fulfilled[0] as { headers: Record<string, string> };
+    expect(kept).toBeTruthy();
+    for (const [k, v] of Object.entries(VOICE_HEADERS)) expect(kept.headers[k], k).toBe(v);
+    expect(kept.headers["X-Credits-Left"]).toBeUndefined();
+    expect(kept.headers["X-Build"]).toBeUndefined();
+    expect(kept.headers["X-Attempt-Id"]).toBeUndefined();
+    expect(kept.headers["Content-Type"]).toBe("application/json");
+  });
+
+  it("AT-17c: a replay of the stored answer carries the same voice headers", async () => {
+    await POST(deepenReq());
+    const kept = state.fulfilled[0] as { body: Record<string, unknown>; headers: Record<string, string> };
+    state.prior = kept;
+    state.pendingUpload = true;
+    state.synthCalls = [];
+    const replay = await POST(deepenReq());
+    expect(replay.status).toBe(200);
+    expect(state.synthCalls.length).toBe(0); // answered from the stored reply, nothing regenerated
+    expectVoiceHeaders(replay);
+    expect(replay.headers.get("X-Attempt-Id")).toBeTruthy(); // re-applied for this request
+    expect(replay.headers.get("X-Credits-Left")).toBeNull();
   });
 });
