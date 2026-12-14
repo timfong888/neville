@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
 import { readCadenceStepChoice, readSpeedStepChoice, readToneChoice, writeCadenceStepChoice, writeSpeedStepChoice, writeToneChoice } from "@/lib/deliveryStore";
+import { TonePicker } from "@/app/components/TonePicker";
 import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 
 export default function DeliveryPicker() {
@@ -72,30 +73,14 @@ export default function DeliveryPicker() {
           </div>
         ))}
       </fieldset>
-      <fieldset className="voicelist">
-        <legend className="small muted">Tone</legend>
-        {TONES.map((t) => (
-          <div key={t.id} className={`voicerow${tone === t.id ? " on" : ""}`}>
-            <label>
-              <input
-                type="radio"
-                name="tone"
-                value={t.id}
-                checked={tone === t.id}
-                onChange={() => {
-                  setTone(t.id);
-                  saved(writeToneChoice(t.id), `${t.label} tone is set`);
-                }}
-              />
-              <span className="vname">
-                {t.label}
-                {t.id === DEFAULT_TONE_ID && <span className="pill">Default</span>}
-              </span>
-              <span className="small muted">{t.note}</span>
-            </label>
-          </div>
-        ))}
-      </fieldset>
+      <TonePicker
+        value={tone}
+        onChange={(id) => {
+          setTone(id);
+          const label = TONES.find((t) => t.id === id)?.label ?? id;
+          saved(writeToneChoice(id), `${label} tone is set`);
+        }}
+      />
       <p className="toast" role="status">
         {note}
       </p>
