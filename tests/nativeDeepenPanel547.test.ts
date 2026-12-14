@@ -37,8 +37,10 @@ vi.mock("@/native/src/seams/library", () => ({
 }));
 
 vi.mock("@/lib/voice/options", () => ({
-  DEFAULT_CADENCE_STEP: "normal",
+  DEFAULT_CADENCE_STEP: "natural",
   DEFAULT_SPEED_STEP: "normal",
+  resolveSpeed: (id: unknown) => ({ id: id || "normal", label: String(id || "normal") }),
+  resolveCadence: (id: unknown) => ({ id: id || "natural", label: String(id || "natural") }),
 }));
 
 vi.mock("@/lib/voices", () => ({
@@ -68,7 +70,8 @@ vi.mock("@/native/src/ui/ToneSection", () => ({
 }));
 
 vi.mock("@/native/src/ui/DeliverySection", () => ({
-  DeliverySection: () => React.createElement("DeliverySectionStub"),
+  DeliverySection: ({ disabled }: { disabled?: boolean }) =>
+    React.createElement("DeliverySectionStub", { "data-disabled": String(disabled ?? false) }),
 }));
 
 vi.mock("@/native/src/seams/settings", () => ({
@@ -144,11 +147,11 @@ describe("AT-2: generating state — form disabled while loading (PR #547)", () 
     expect(findButtonByLabel(root, "Create")).toBeDefined();
   });
 
-  it("VoiceSection is not disabled while panel is idle (enabled state baseline)", () => {
+  it("DeliverySection is not disabled while panel is idle (enabled state baseline)", () => {
     let root!: ReturnType<typeof create>;
     act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
     act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
-    expect(root.root.findByType("VoiceSectionStub").props["data-disabled"]).toBe("false");
+    expect(root.root.findByType("DeliverySectionStub").props["data-disabled"]).toBe("false");
   });
 
   it("pressing Create calls startDeepen with correct params and navigates to deepen-generating (PR #672)", () => {
