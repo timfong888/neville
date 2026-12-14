@@ -110,12 +110,16 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const relaxed = isFilterRelaxed(session);
   if (relaxed && session) console.info("[relaxed]", session.id);
   const slot = tester ? null : await takeSlot(visitor(req));
-  if (slot?.refusal) return NextResponse.json(slot.refusal, { status: slot.refusal.status });
+  if (slot?.refusal) {
+    const { status, ...body } = slot.refusal;
+    return reply(attemptId, status, body);
+  }
 
   const budget = await underCeiling(key);
   if (!budget.ok) {
     await slot?.release();
-    return NextResponse.json(budget.refusal, { status: budget.refusal.status });
+    const { status, ...body } = budget.refusal;
+    return reply(attemptId, status, body);
   }
 
   // Sign-in comes after the IP, daily and spend-ceiling guards, which stay the backstop for every request. A
@@ -130,7 +134,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   if ("response" in who) {
     if (who.response.status !== 401) await slot?.release();
-    return who.response;
+    return withAttemptHeaders(who.response, attemptId);
   }
 
   // Taken before the first paid call (the vet); given back below unless a recording is made.
@@ -140,7 +144,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   });
   if ("response" in charged) {
     await slot?.release();
-    return charged.response;
+    return withAttemptHeaders(charged.response, attemptId);
   }
   state.charged = charged;
   if (state.timedOut) {

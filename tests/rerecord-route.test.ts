@@ -176,6 +176,33 @@ describe("POST /api/rerecord", () => {
     expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
   });
 
+  it("quota refusals carry the attempt id and X-Build like every other error reply (#715)", async () => {
+    // The spend ceiling: refused before any paid call.
+    usage = limits.spendCeilingUsd * 2.5;
+    const ceiling = await POST(req(script));
+    expect(ceiling.status).toBe(429);
+    expect(ceiling.headers.get("X-Build")).toBe("0123abcd");
+    const ceilingId = ceiling.headers.get("X-Attempt-Id");
+    expect(ceilingId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(((await ceiling.json()) as { attemptId?: string }).attemptId).toBe(ceilingId);
+
+    // The visitor's daily slots: the request past the limit is refused with the id it sent.
+    usage = 0;
+    vetReply = "NO";
+    const from = (ip: string, attemptId?: string) =>
+      new Request("http://localhost/api/rerecord", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": ip, ...(attemptId ? { "X-Attempt-Id": attemptId } : {}) },
+        body: JSON.stringify(script),
+      });
+    for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.7.7.7"))).status).toBe(422);
+    const slot = await POST(from("10.7.7.7", "quota-attempt-00000001"));
+    expect(slot.status).toBe(429);
+    expect(slot.headers.get("X-Build")).toBe("0123abcd");
+    expect(slot.headers.get("X-Attempt-Id")).toBe("quota-attempt-00000001");
+    expect(((await slot.json()) as { attemptId?: string }).attemptId).toBe("quota-attempt-00000001");
+  });
+
   it("records nothing at the spend ceiling, and does not ask the text model", async () => {
     usage = limits.spendCeilingUsd * 2.5;
     const res = await POST(req(script));
