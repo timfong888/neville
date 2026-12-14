@@ -10,7 +10,7 @@ import { CLOSING } from "@/lib/prompt";
 import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
 import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, renameRecording, save, updateMade, useCreate } from "../../../src/create/session";
-import { codeRef } from "@/lib/attemptId";
+import { codeRef, newAttemptId } from "@/lib/attemptId";
 import { type FailureRef, failureRef } from "@/lib/failureRef";
 import { referenceText } from "../../../src/reference";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
@@ -216,8 +216,10 @@ export default function Recording() {
     setRrRef({});
     setRrCode(undefined);
     const snapshot = made;
+    // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
+    const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
@@ -226,7 +228,7 @@ export default function Recording() {
       const msg = e instanceof ApiError ? e.message : undefined;
       setRrError(rrErrorMessage(code, msg));
       setRrCode(code);
-      setRrRef(failureRef(e));
+      setRrRef(failureRef(e, { attemptId }));
     } finally {
       setRerecording(false);
     }

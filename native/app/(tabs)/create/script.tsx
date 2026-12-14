@@ -24,7 +24,7 @@ import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { CopyCode } from "../../../src/ui/CopyCode";
-import { codeRef } from "@/lib/attemptId";
+import { codeRef, newAttemptId } from "@/lib/attemptId";
 import { referenceText } from "../../../src/reference";
 
 type RrStatus = ({ message: string; refused: boolean } & FailureRef) | null;
@@ -169,17 +169,18 @@ export default function ReviewScript() {
     if (!lines.length || over > 0) return;
     setRerecording(true);
     setRrStatus(null);
+    // This re-record's own attempt id, sent with the request: a failure with no answer (network, timeout)
+    // is still copied under the id of this attempt, not the generation's.
+    const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       router.push("/create/recording");
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
-      // The ids fall back to the generation's when this re-record got no answer; the build never
-      // does, because the generation may have run on an older deploy.
       setRrStatus({
         message: rrErrorMessage(apiCode, e instanceof ApiError ? e.message : undefined),
-        ...failureRef(e, { supportCode: c.made?.supportCode, attemptId: c.made?.attemptId }),
+        ...failureRef(e, { attemptId }),
         refused: apiCode === "not_recordable",
       });
     } finally {
