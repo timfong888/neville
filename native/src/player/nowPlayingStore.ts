@@ -11,6 +11,7 @@ import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
 import { streakStore } from "./streakStore";
+import { wireStreakSub } from "./midnightStreak";
 
 export const nowPlaying = makeNowPlaying(audio, musicPlayer);
 export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
@@ -68,15 +69,13 @@ nowPlaying.subscribe(() => {
   }
 });
 
-// Record a listen at the shared playback boundary so Library and detail plays count (#729).
-// Called whenever status transitions into "playing" (idempotent per local calendar day).
-let _streakPrevStatus = "";
-nowPlaying.subscribe(() => {
-  const { status, itemId } = nowPlaying.state();
-  if (status === "playing" && _streakPrevStatus !== "playing" && itemId) {
-    void streakStore.recordListen();
-  }
-  _streakPrevStatus = status;
+// Record a listen whenever a new item starts playing: covers initial play, resume,
+// and Play All track advances — including sessions that cross local midnight (#740).
+// Intentionally not stored — app singleton, never torn down.
+wireStreakSub({
+  subscribe: nowPlaying.subscribe,
+  state: nowPlaying.state,
+  recordListen: (now) => streakStore.recordListen(now),
 });
 
 export const useNowPlaying = () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state);

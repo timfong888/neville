@@ -256,6 +256,7 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     updatedAt: now,
     ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(typeof w.tone === "string" ? { tone: w.tone as import("./delivery").ToneId } : {}),
     ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
     ...(audioEnds && audioEnds.length === made.lines.length ? { lineEnds: audioEnds } : {}),
   };

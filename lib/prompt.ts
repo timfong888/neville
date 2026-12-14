@@ -786,6 +786,7 @@ export function visualizationMessage(opts: {
   wordBudget: number;
   variant: number;
   toneNote?: string;
+  lengthNote?: string;
 }): string {
   return JSON.stringify({
     wish: opts.want,
@@ -794,6 +795,7 @@ export function visualizationMessage(opts: {
     first_name: opts.name || null,
     ...(opts.toneNote ? { feel: opts.toneNote } : {}),
     ...(opts.variant ? { note: `Version ${opts.variant + 1}: use fresh wording and a different sensory detail.` } : {}),
+    ...(opts.lengthNote ? { length_instruction: opts.lengthNote } : {}),
   });
 }
 

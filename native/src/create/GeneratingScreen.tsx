@@ -1,6 +1,6 @@
 // Generating and Generating Failed full-screen views for the create flow.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 import { useTheme, type ThemeColors } from "../appearanceContext";
@@ -8,6 +8,9 @@ import { WaitingPhrases } from "./WaitingPhrases";
 import { MagicDust } from "./MagicDust";
 import { CopyCode } from "../ui/CopyCode";
 import { referenceText } from "../reference";
+
+const logoLight = require('../../assets/logo-light.png');
+const logoDark = require('../../assets/logo-dark.png');
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -48,27 +51,17 @@ function useReduceMotion() {
   return reduceMotion;
 }
 
-/** Transparent brand mark — moustache lobes + blue dot, no tile or background. */
-function LogoMark({ c }: { c: ThemeColors }) {
-  const lm = useMemo(() => logoMarkStyles(c), [c]);
+/** Transparent brand mark — real moustache + blue dot from icon.png, no tile or background. */
+function LogoMark({ scheme }: { scheme: 'dark' | 'light' }) {
   return (
-    <View style={lm.mark} testID="logo-mark" accessible accessibilityLabel="Neville">
-      <View style={lm.mustacheRow}>
-        <View style={lm.lobe} />
-        <View style={lm.lobe} />
-      </View>
-      <View style={lm.dot} />
-    </View>
+    <Image
+      source={scheme === 'dark' ? logoDark : logoLight}
+      style={{ width: 56, height: 56 }}
+      testID="logo-mark"
+      accessible
+      accessibilityLabel="Neville"
+    />
   );
-}
-
-function logoMarkStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    mark: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
-    mustacheRow: { flexDirection: 'row', gap: 4, alignItems: 'flex-end' },
-    lobe: { width: 19, height: 12, borderRadius: 10, backgroundColor: c.text },
-    dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.blue },
-  });
 }
 
 export function GeneratingScreen({
@@ -83,7 +76,7 @@ export function GeneratingScreen({
   onEditScript,
   onLeave,
 }: GeneratingScreenProps) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const startMs = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -204,7 +197,7 @@ export function GeneratingScreen({
           <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
             {failed
               ? <Text style={s.failIcon}>✕</Text>
-              : <LogoMark c={colors} />
+              : <LogoMark scheme={scheme} />
             }
           </Animated.View>
         </View>
