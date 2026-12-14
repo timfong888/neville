@@ -58,6 +58,10 @@ jest.mock("../ui/VoiceSection", () => ({
   VoiceSection: () => null,
 }));
 
+jest.mock("../ui/DeliverySection", () => ({
+  DeliverySection: () => null,
+}));
+
 jest.mock("../appearanceContext", () => ({
   useTheme: () => ({
     colors: {
@@ -104,6 +108,8 @@ jest.mock("@/lib/voices", () => ({
 jest.mock("@/lib/voice/options", () => ({
   DEFAULT_CADENCE_STEP: "natural",
   DEFAULT_SPEED_STEP: "normal",
+  resolveSpeed: (id: unknown) => ({ id: id || "normal", label: String(id || "normal") }),
+  resolveCadence: (id: unknown) => ({ id: id || "natural", label: String(id || "natural") }),
 }));
 
 const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });

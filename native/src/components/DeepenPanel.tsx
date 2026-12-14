@@ -10,11 +10,10 @@ import {
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
-import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
+import { resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { Button } from "../ui/Button";
-import { VoiceSection } from "../ui/VoiceSection";
-import { ToneSection } from "../ui/ToneSection";
+import { DeliverySection } from "../ui/DeliverySection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { cancelDeepen, retryDeepen, startDeepen, useDeepen } from "../create/deepenSession";
@@ -60,9 +59,13 @@ export function DeepenPanel({
     if (!deepenState.making) submittingRef.current = false;
   }, [deepenState.making]);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
+  const [rrSpeed, setRrSpeed] = useState<SpeedStep>(resolveSpeed(m.speedStep).id);
+  const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(m.cadenceStep).id);
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const userPickedTone = useRef(false);
+  const userPickedSpeed = useRef(false);
+  const userPickedCadence = useRef(false);
   // Recording-level tone wins (Requirement 2). Falls back to Settings once settings has loaded.
   const [tone, setTone] = useState<ToneId>(m.tone ?? DEFAULT_TONE_ID);
 
@@ -73,6 +76,19 @@ export function DeepenPanel({
       setTone(settings.tone ?? DEFAULT_TONE_ID);
     }
   }, [ready, settings.tone, m.tone]);
+
+  // Same pattern for speed and cadence: recording value wins; fall back to Settings for legacy.
+  useEffect(() => {
+    if (ready && !userPickedSpeed.current && !m.speedStep) {
+      setRrSpeed(resolveSpeed(settings.speedStep).id);
+    }
+  }, [ready, settings.speedStep, m.speedStep]);
+
+  useEffect(() => {
+    if (ready && !userPickedCadence.current && !m.cadenceStep) {
+      setRrCadence(resolveCadence(settings.cadenceStep).id);
+    }
+  }, [ready, settings.cadenceStep, m.cadenceStep]);
 
   if (!open) {
     return <Button label="Deepen" onPress={() => setOpen(true)} disabled={disabled} />;
@@ -90,6 +106,8 @@ export function DeepenPanel({
       voiceId: voiceId || m.voiceId,
       durationMinutes: duration,
       tone,
+      speedStep: rrSpeed,
+      cadenceStep: rrCadence,
     });
     router.push('/library/deepen-generating');
   };
@@ -107,18 +125,19 @@ export function DeepenPanel({
     <View style={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
-      <Text style={ty.muted}>Voice</Text>
-      <VoiceSection
+      <DeliverySection
         voiceId={voiceId || m.voiceId}
         voiceName={resolveVoice(voiceId || m.voiceId).name}
-        speedStep={DEFAULT_SPEED_STEP}
-        cadenceStep={DEFAULT_CADENCE_STEP}
-        disabled={false}
+        toneId={tone}
+        speedStep={rrSpeed}
+        cadenceStep={rrCadence}
+        disabled={deepenState.making}
+        initiallyOpen
         onPickVoice={(id) => setVoiceId(id)}
-        onPickSpeed={() => undefined}
-        onPickCadence={() => undefined}
+        onPickTone={(id) => { userPickedTone.current = true; setTone(id); }}
+        onPickSpeed={(id) => { userPickedSpeed.current = true; setRrSpeed(resolveSpeed(id).id); }}
+        onPickCadence={(id) => { userPickedCadence.current = true; setRrCadence(resolveCadence(id).id); }}
       />
-      <ToneSection toneId={tone} onSelect={(id) => { userPickedTone.current = true; setTone(id); }} disabled={deepenState.making} />
       <Text style={ty.muted}>Duration</Text>
       <View style={s.row}>
         {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (

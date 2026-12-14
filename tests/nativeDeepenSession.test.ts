@@ -880,3 +880,31 @@ describe("P1 delivered item — the kept copy is removed, the library item is no
     expect(getPendingSavesState().failed).toBe(1);
   });
 });
+
+// ── P1-707: delivery params saved to variation ────────────────────────────────
+
+describe("P1-707 — speedStep and cadenceStep are saved to the variation", () => {
+  it("saves speedStep and cadenceStep in the variation when provided", async () => {
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen } = await import("@/native/src/create/deepenSession");
+    startDeepen({ ...TEST_PARAMS, speedStep: "faster" as const, cadenceStep: "long" as const });
+    await flushPromises();
+
+    const savedVariation = vi.mocked(library.save).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(savedVariation?.speedStep).toBe("faster");
+    expect(savedVariation?.cadenceStep).toBe("long");
+  });
+
+  it("omits speedStep and cadenceStep from the variation when not provided", async () => {
+    apiDeepen.mockResolvedValue(SUCCESS_RESPONSE);
+
+    const { startDeepen } = await import("@/native/src/create/deepenSession");
+    startDeepen(TEST_PARAMS);
+    await flushPromises();
+
+    const savedVariation = vi.mocked(library.save).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(savedVariation?.speedStep).toBeUndefined();
+    expect(savedVariation?.cadenceStep).toBeUndefined();
+  });
+});
