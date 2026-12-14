@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { describeVoice } from "@/lib/voices";
 import { ApiError } from "@/lib/api/client";
+import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
@@ -22,6 +23,8 @@ export type DeepenParams = {
   voiceId: string;
   durationMinutes: VariationDuration;
   tone?: string;
+  speedStep?: SpeedStep;
+  cadenceStep?: CadenceStep;
 };
 
 export type DeepenState = {
@@ -85,6 +88,8 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
         durationMinutes: params.durationMinutes,
         variant: 0,
         ...(params.tone ? { tone: params.tone } : {}),
+        ...(params.speedStep !== undefined ? { speedStep: params.speedStep } : {}),
+        ...(params.cadenceStep !== undefined ? { cadenceStep: params.cadenceStep } : {}),
       },
       { attemptId },
     );

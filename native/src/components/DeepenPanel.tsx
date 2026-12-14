@@ -91,6 +91,8 @@ export function DeepenPanel({
       voiceId: voiceId || m.voiceId,
       durationMinutes: duration,
       tone,
+      speedStep: rrSpeed,
+      cadenceStep: rrCadence,
     });
     router.push('/library/deepen-generating');
   };

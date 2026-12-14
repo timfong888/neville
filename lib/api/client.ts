@@ -152,6 +152,8 @@ export type DeepenRequest = {
   durationMinutes: 3 | 5 | 10;
   variant?: number;
   tone?: string;
+  speedStep?: unknown;
+  cadenceStep?: unknown;
 };
 
 /** What POST /api/deepen returns. Extends Recording with variation-specific fields. */

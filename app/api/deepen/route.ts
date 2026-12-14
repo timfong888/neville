@@ -20,6 +20,7 @@ import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { DEFAULT_TONE_ID, MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
+import { DEFAULT_SPEED_STEP, DEFAULT_CADENCE_STEP, resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -52,9 +53,12 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
 }
 
 /** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match.
- * Default tone (calm) is omitted from the hash to preserve backward compatibility with pre-tone digests. */
-export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string): string {
-  const extra = toneId !== DEFAULT_TONE_ID ? { toneId } : {};
+ * Default tone, speed, and cadence are omitted from the hash to preserve backward compatibility with pre-delivery digests. */
+export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string, speedStep?: string, cadenceStep?: string): string {
+  const extra: Record<string, string> = {};
+  if (toneId !== DEFAULT_TONE_ID) extra.toneId = toneId;
+  if (speedStep && speedStep !== DEFAULT_SPEED_STEP) extra.speedStep = speedStep;
+  if (cadenceStep && cadenceStep !== DEFAULT_CADENCE_STEP) extra.cadenceStep = cadenceStep;
   return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant, ...extra })).digest("hex").slice(0, 16);
 }
 
@@ -90,6 +94,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     durationMinutes?: unknown;
     variant?: unknown;
     tone?: unknown;
+    speedStep?: unknown;
+    cadenceStep?: unknown;
   };
   try {
     body = await req.json();
@@ -125,7 +131,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(typeof body.tone === "string" ? body.tone : undefined);
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id);
+  // speedStep / cadenceStep override the pace/tone computed values, matching the Create route pattern.
+  const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
+  const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -299,8 +308,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const text = pausedLines.join("\n\n");
   const spoken = pausedLines.join(" ").length;
 
-  const speed = speedFor(pace, tone);
-  const pauseMs = pauseFor(pace, tone);
+  const speed = speedOpt ? speedOpt.speed : speedFor(pace, tone);
+  const pauseMs = cadenceOpt ? cadenceOpt.pauseMs : pauseFor(pace, tone);
   // ALL_VOICES, not ENABLED_VOICES: the dedicated adult voice is picker-hidden but still needs its format.
   const vcFormat = ALL_VOICES.find((v) => v.id === routedVoice.id)?.format;
   const TAKES_STYLE = /^google\/gemini/;
