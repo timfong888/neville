@@ -106,6 +106,7 @@ jest.mock("@/lib/voiceDisplay", () => ({
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
+  useFocusEffect: () => {},
 }));
 
 jest.mock("../create/deepenSession", () => {
