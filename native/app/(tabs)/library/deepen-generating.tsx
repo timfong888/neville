@@ -40,6 +40,7 @@ export default function DeepenGenerating() {
         failedNote={failed ? (d.failedNote ?? undefined) : undefined}
         supportCode={d.supportCode ?? undefined}
         attemptId={d.attemptId ?? undefined}
+        build={d.build ?? undefined}
         creditReturned={d.creditReturned}
         onRetry={() => retryDeepen()}
         onLeave={() => router.back()}

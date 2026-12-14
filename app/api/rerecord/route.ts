@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
-import { newAttemptId } from "@/lib/attemptId";
 import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { parseRerecord } from "@/lib/rerecord";
@@ -17,6 +16,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
+import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -43,15 +43,6 @@ function visitor(req: Request): string {
   );
 }
 
-/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
-function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
-  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
-  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
-  r.headers.set("X-Attempt-Id", attemptId);
-  r.headers.set("X-Support-Code", supportCode);
-  return r;
-}
-
 /** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
 function allowlistReason(session: { email?: string | null } | null | undefined): "flag_off" | "no_email" | "not_listed" | "listed" {
   if (!adultTierEnabled()) return "flag_off";
@@ -59,19 +50,17 @@ function allowlistReason(session: { email?: string | null } | null | undefined):
   return isAdultTierUser(session.email) ? "listed" : "not_listed";
 }
 
-
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The text model vets the
 // script but does not rewrite it. Nothing is stored.
 // With PAYWALL_ENABLED=true it also needs sign-in and spends credits (config/credits.json, costs.rerecord);
 // the credits are given back if no recording is made (#168).
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state));
+  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
 }
 
-async function handle(req: Request, state: PaidState): Promise<Response> {
-  const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
+  const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
     return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });
@@ -119,12 +108,16 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const relaxed = isFilterRelaxed(session);
   if (relaxed && session) console.info("[relaxed]", session.id);
   const slot = tester ? null : await takeSlot(visitor(req));
-  if (slot?.refusal) return NextResponse.json(slot.refusal, { status: slot.refusal.status });
+  if (slot?.refusal) {
+    const { status, ...body } = slot.refusal;
+    return reply(attemptId, status, body);
+  }
 
   const budget = await underCeiling(key);
   if (!budget.ok) {
     await slot?.release();
-    return NextResponse.json(budget.refusal, { status: budget.refusal.status });
+    const { status, ...body } = budget.refusal;
+    return reply(attemptId, status, body);
   }
 
   // Sign-in comes after the IP, daily and spend-ceiling guards, which stay the backstop for every request. A
@@ -298,7 +291,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
   }
 
-
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
@@ -320,8 +312,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
-    rrFailRes.headers.set("X-Attempt-Id", attemptId);
-    rrFailRes.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
     return rrFailRes;
   }
   await record({

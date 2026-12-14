@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { type RerecordEvent, type RerecordState, INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
 import { newAttemptId } from "@/lib/attemptId";
 import { resolveVoice } from "@/lib/voices";
@@ -125,9 +126,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
     const code = e instanceof ApiError ? e.code : undefined;
     const hint = e instanceof ApiError ? e.data?.hint : undefined;
-    const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? undefined) : undefined;
-    const attemptId2 = e instanceof ApiError ? (e.data?.attemptId ?? undefined) : undefined;
-    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, supportCode, attemptId: attemptId2 });
+    // attemptId, supportCode and build together: the Library failure row copies all three.
+    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, ...failureRef(e, { attemptId }) });
   }
 }
 

@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
 
@@ -31,6 +32,8 @@ export type DeepenState = {
   supportCode: string | null;
   /** Full attempt ID — copied to clipboard; separate from the short supportCode. */
   attemptId: string | null;
+  /** Short build tag from the server, included in the clipboard reference line. */
+  build: string | null;
   /** True only when the server confirmed the refund was written. */
   creditReturned: boolean;
   savedId: string | null;
@@ -44,6 +47,7 @@ const IDLE: Omit<DeepenState, "wish"> = {
   failedNote: null,
   supportCode: null,
   attemptId: null,
+  build: null,
   creditReturned: false,
   savedId: null,
   parentId: null,
@@ -85,10 +89,9 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   } catch (e) {
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
-    const sc = e instanceof ApiError ? e.data?.supportCode : undefined;
-    const aid = e instanceof ApiError ? e.data?.attemptId : undefined;
+    const ref = failureRef(e, { attemptId });
     const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
-    set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, creditReturned });
+    set({ making: false, failedNote: reason, supportCode: ref.supportCode ?? null, attemptId: ref.attemptId ?? null, build: ref.build ?? null, creditReturned });
     return;
   }
 

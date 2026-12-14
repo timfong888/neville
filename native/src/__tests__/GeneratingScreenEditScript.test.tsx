@@ -28,6 +28,7 @@ jest.mock("../create/generatingSteps", () => ({
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../create/MagicDust", () => ({ MagicDust: () => null }));
 jest.mock("../ui/CopyCode", () => ({ CopyCode: () => null }));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 
 it("Edit script button is hidden when onEditScript is omitted (uncertain failure, creditReturned false)", async () => {
   // onEditScript omitted — deepen-generating.tsx passes undefined when !creditReturned

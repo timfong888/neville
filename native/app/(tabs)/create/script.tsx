@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Share, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
@@ -15,6 +15,7 @@ import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rr
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
+import { type FailureRef, failureRef } from "@/lib/failureRef";
 import { space } from "../../../src/theme";
 import { useTheme } from "../../../src/appearanceContext";
 import { PAYWALL_ENABLED } from "../../../src/config";
@@ -22,8 +23,11 @@ import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../s
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { shouldShowPaywall } from "@/lib/paywall";
+import { CopyCode } from "../../../src/ui/CopyCode";
+import { codeRef, newAttemptId } from "@/lib/attemptId";
+import { referenceText } from "../../../src/reference";
 
-type RrStatus = { message: string; code?: string; refused: boolean } | null;
+type RrStatus = ({ message: string; refused: boolean } & FailureRef) | null;
 
 // Create, step 2: review the generated script before recording. Edits are recorded exactly.
 export default function ReviewScript() {
@@ -40,8 +44,6 @@ export default function ReviewScript() {
   const [editScript, setEditScript] = useState(() => editScriptFromMade(c.made));
   const [rerecording, setRerecording] = useState(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
-  const [copyLabel, setCopyLabel] = useState("Copy");
-  const [madeCodeCopyLabel, setMadeCodeCopyLabel] = useState("Copy");
   // Reset to show GeneratingFailedScreen whenever a new failed result arrives
   const [showFailed, setShowFailed] = useState(true);
   useEffect(() => { if (!c.made?.recording) setShowFailed(true); }, [c.made]);
@@ -72,6 +74,8 @@ export default function ReviewScript() {
           making={c.making}
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
           supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
+          attemptId={!c.making && c.made ? (c.made.attemptId ?? undefined) : undefined}
+          build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
           onEditScript={() => setShowFailed(false)}
@@ -144,7 +148,7 @@ export default function ReviewScript() {
   // Fix #301: derive a single status from the current state.
   const status = deriveReviewStatus({
     rrMessage: rrStatus?.message ?? "",
-    rrCode: rrStatus?.code,
+    rrCode: rrStatus?.supportCode ?? rrStatus?.attemptId,
     rrRefused: rrStatus?.refused ?? false,
     scriptDiffers,
     over,
@@ -165,35 +169,23 @@ export default function ReviewScript() {
     if (!lines.length || over > 0) return;
     setRerecording(true);
     setRrStatus(null);
+    // This re-record's own attempt id, sent with the request: a failure with no answer (network, timeout)
+    // is still copied under the id of this attempt, not the generation's.
+    const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       router.push("/create/recording");
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
-      const support = e instanceof ApiError
-        ? (e.data?.supportCode ?? e.data?.attemptId ?? c.made?.supportCode ?? c.made?.attemptId)
-        : (c.made?.supportCode ?? c.made?.attemptId);
       setRrStatus({
         message: rrErrorMessage(apiCode, e instanceof ApiError ? e.message : undefined),
-        code: support,
+        ...failureRef(e, { attemptId }),
         refused: apiCode === "not_recordable",
       });
     } finally {
       setRerecording(false);
     }
-  };
-
-  const handleCopy = async (code: string) => {
-    await Share.share({ message: `Code: ${code}` });
-    setCopyLabel("Copied");
-    setTimeout(() => setCopyLabel("Copy"), 2000);
-  };
-
-  const handleMadeCodeCopy = async (code: string) => {
-    await Share.share({ message: `Code: ${code}` });
-    setMadeCodeCopyLabel("Copied");
-    setTimeout(() => setMadeCodeCopyLabel("Copy"), 2000);
   };
 
   if (rerecording) {
@@ -213,10 +205,11 @@ export default function ReviewScript() {
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
       {/* #315: show support code with Copy when the initial generation was refused at the gate. */}
       {topNote && c.made?.supportCode ? (
-        <View style={s.row}>
-          <Text style={[s.muted, { fontSize: 12 }]}>Code: {c.made.supportCode}</Text>
-          <Button small label={madeCodeCopyLabel} onPress={() => void handleMadeCodeCopy(c.made!.supportCode!)} />
-        </View>
+        <CopyCode
+          prefix="Code"
+          code={c.made.supportCode.slice(0, 8)}
+          text={referenceText(c.made)}
+        />
       ) : null}
       <Text style={[s.muted, { fontSize: 12 }]}>✏ Tap to edit any word.</Text>
       <TextInput
@@ -237,10 +230,13 @@ export default function ReviewScript() {
             style={[s.muted, { fontSize: 12 }, status.isError ? { color: colors.warn } : {}]}
           >
             {status.message}
-            {status.code ? `  Code: ${status.code}` : ""}
           </Text>
           {status.code ? (
-            <Button small label={copyLabel} onPress={() => void handleCopy(status.code!)} />
+            <CopyCode
+              prefix="Code"
+              code={codeRef(status.code)}
+              text={referenceText(rrStatus ?? {})}
+            />
           ) : null}
         </View>
       ) : null}

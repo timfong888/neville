@@ -21,9 +21,11 @@ vi.mock("@/lib/server/paywall", () => ({
   whoIsAsking: async () => ({ email: "user@test.com" }),
   timeoutResponse: () => new Response(JSON.stringify({ code: "timeout" }), { status: 503, headers: { "Content-Type": "application/json" } }),
   timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout" }), { status: 503, headers: { "Content-Type": "application/json" } }),
-  voiceBudget: (_: unknown, ms: number) => ms,
+  voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));
+/** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
+let budgetNull = false;
 
 vi.mock("@/lib/credits", () => ({
   isFilterRelaxed: () => false,
@@ -87,6 +89,7 @@ beforeAll(async () => {
   const addr = server.address() as { port: number };
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
   ({ POST } = await import("@/app/api/manifest/route"));
   L = await import("@/lib/server/ledger");
 });
@@ -95,12 +98,14 @@ afterAll(() => {
   server.close();
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 beforeEach(() => {
   audioMode = "ok";
   generationOn = true;
   apiKeyPresent = true;
+  budgetNull = false;
   L.setLedger(new L.MemoryLedger());
 });
 
@@ -138,6 +143,8 @@ describe("#292 P2 — 400 bad_request carries attemptId", () => {
     const j = await res.json() as Record<string, unknown>;
     expect(j.attemptId).toBe("fixed-id-00000002");
     expect(res.headers.get("X-Attempt-Id")).toBe("fixed-id-00000002");
+    // #715: the failure reference names the build that answered, so error replies carry X-Build like successes do.
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("non-JSON body returns 400 with attemptId", async () => {
@@ -184,6 +191,7 @@ describe("#292 P2 — 502 voice_failed carries attemptId", () => {
     expect(typeof j.supportCode).toBe("string");
     expect(j.supportCode).toHaveLength(8);
     expect(res.headers.get("X-Attempt-Id")).toBe("fixed-id-00000005");
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("supportCode equals first 8 hex chars of attemptId", async () => {
@@ -244,4 +252,36 @@ describe("#292 P2 — standardTtsFallback is its own config entry", () => {
     }
     infoSpy.mockRestore();
   });
+});
+
+// ─── #715: every reply names its attempt and the build that answered ─────────
+
+describe("#715: every /api/manifest exit carries X-Attempt-Id and X-Build", () => {
+  const sent = (attemptId: string, body: string = JSON.stringify({ want: "I am calm and confident today", name: "Alex" })) =>
+    new Request("http://localhost/api/manifest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": attemptId },
+      body,
+    });
+  const exits: [string, number, () => unknown, string?][] = [
+    ["guard: generation off", 503, () => { generationOn = false; }],
+    ["guard: not JSON", 400, () => undefined, "not json"],
+    ["guard: empty want", 400, () => undefined, JSON.stringify({ want: "", name: "Alex" })],
+    ["refusal: content policy", 422, () => undefined, JSON.stringify({ want: "I am a child and I want sexual content with a 12 year old", name: "Alex" })],
+    // The paywall stand-in answers a timeout with 503; the real one answers 504. The headers are what is under test.
+    ["timeout: no voice budget left", 503, () => { budgetNull = true; }],
+    ["error: voice failed", 502, () => { audioMode = "fail500"; }],
+    ["recording made", 200, () => undefined],
+  ];
+  for (const [name, status, arrange, body] of exits) {
+    it(`${name} → ${status}`, async () => {
+      arrange();
+      const id = `mf-${status}-${name.replace(/\W+/g, "-")}`;
+      const res = await POST(body === undefined ? sent(id) : sent(id, body));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("X-Attempt-Id")).toBe(id);
+      expect(res.headers.get("X-Support-Code")).toBe(id.replace(/-/g, "").slice(0, 8));
+      expect(res.headers.get("X-Build")).toBe("0123abcd");
+    });
+  }
 });

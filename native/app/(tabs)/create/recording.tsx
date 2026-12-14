@@ -10,7 +10,9 @@ import { CLOSING } from "@/lib/prompt";
 import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
 import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, renameRecording, save, updateMade, useCreate } from "../../../src/create/session";
-import { codeRef, copyLine } from "@/lib/attemptId";
+import { codeRef, newAttemptId } from "@/lib/attemptId";
+import { type FailureRef, failureRef } from "@/lib/failureRef";
+import { referenceText } from "../../../src/reference";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED, useMusic } from "../../../src/player/musicStore";
@@ -80,8 +82,8 @@ export default function Recording() {
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
   const [rrError, setRrError] = useState("");
-  const [rrSupportCode, setRrSupportCode] = useState<string | undefined>(undefined);
-  const [rrAttemptId, setRrAttemptId] = useState<string | undefined>(undefined);
+  /** The failed re-record's reference (attempt id, support code, build), copied by the row under the error. */
+  const [rrRef, setRrRef] = useState<FailureRef>({});
   const [rrCode, setRrCode] = useState<string | undefined>(undefined);
   const [prevMade, setPrevMade] = useState<typeof made>(null);
   const [initVoiceId] = useState(() => made?.recording?.voiceId ?? c.voiceId);
@@ -118,6 +120,13 @@ export default function Recording() {
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
   const voiceChanged = c.voiceId !== initVoiceId;
+  const rrReference = rrRef.supportCode ?? rrRef.attemptId;
+  const rrErrorRow = rrError ? (
+    <>
+      <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text>
+      {rrReference ? <CopyCode prefix="Code" code={codeRef(rrReference)} text={referenceText(rrRef)} /> : null}
+    </>
+  ) : null;
   const speedChanged = c.speedStep !== initSpeedStep;
   const cadenceChanged = c.cadenceStep !== initCadenceStep;
   const rrBtnLabel = rrButtonLabel(
@@ -204,12 +213,13 @@ export default function Recording() {
     stop();
     setRerecording(true);
     setRrError("");
-    setRrSupportCode(undefined);
-    setRrAttemptId(undefined);
+    setRrRef({});
     setRrCode(undefined);
     const snapshot = made;
+    // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
+    const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
@@ -218,8 +228,7 @@ export default function Recording() {
       const msg = e instanceof ApiError ? e.message : undefined;
       setRrError(rrErrorMessage(code, msg));
       setRrCode(code);
-      setRrSupportCode(e instanceof ApiError ? e.data?.supportCode : undefined);
-      setRrAttemptId(e instanceof ApiError ? e.data?.attemptId : undefined);
+      setRrRef(failureRef(e, { attemptId }));
     } finally {
       setRerecording(false);
     }
@@ -266,9 +275,9 @@ export default function Recording() {
         {prevMade && !scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged ? (
           <Button small label="Undo re-record" onPress={() => void undoNativeRerecord()} />
         ) : null}
-        {rrError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text> : null}
+        {rrErrorRow}
         {!made.recording && made.attemptId ? (
-          <CopyCode prefix="Code" code={codeRef(made.attemptId)} text={copyLine(made.attemptId!, made.build ?? "")} />
+          <CopyCode prefix="Code" code={codeRef(made.attemptId)} text={referenceText(made)} />
         ) : null}
         <Button small label="Done" onPress={() => setEditingScript(false)} />
       </Screen>
@@ -325,7 +334,7 @@ export default function Recording() {
           {done ? <Text style={[r.scriptLine, r.pastLine]}>{CLOSING}</Text> : null}
         </ScrollView>
 
-        {rrError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text> : null}
+        {rrErrorRow}
         {toast ? <Text accessibilityRole="alert" style={s.muted}>{toast}</Text> : null}
 
         {/* Transport */}

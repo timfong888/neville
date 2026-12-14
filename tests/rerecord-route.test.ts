@@ -7,6 +7,13 @@ import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
 
 vi.mock("server-only", () => ({}));
 
+/** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
+let budgetNull = false;
+vi.mock("@/lib/server/paywall", async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import("@/lib/server/paywall");
+  return { ...actual, voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)) };
+});
+
 const { session } = vi.hoisted(() => ({ session: { value: null as { id: string; email: string } | null } }));
 vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => session.value }));
 
@@ -60,6 +67,7 @@ beforeAll(async () => {
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
   process.env.ALERT_WEBHOOK_URL = `http://127.0.0.1:${addr.port}/hook`;
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
   ({ POST } = await import("@/app/api/rerecord/route"));
   L = await import("@/lib/server/ledger");
 });
@@ -69,6 +77,7 @@ afterAll(() => {
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
   delete process.env.ALERT_WEBHOOK_URL;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 beforeEach(() => {
@@ -78,6 +87,7 @@ beforeEach(() => {
   webhookHits = [];
   speechFails = false;
   speechFailsForVoice = "";
+  budgetNull = false;
   session.value = null;
   (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
   (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
@@ -165,6 +175,40 @@ describe("POST /api/rerecord", () => {
     const res = await POST(req(script));
     expect(res.status).toBe(422);
     expect(paths()).not.toContain("/audio/speech");
+  });
+
+  it("error replies name the build that answered (X-Build), for the copied failure reference (#715)", async () => {
+    vetReply = "NO";
+    expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
+    speechFails = true;
+    expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
+  });
+
+  it("quota refusals carry the attempt id and X-Build like every other error reply (#715)", async () => {
+    // The spend ceiling: refused before any paid call.
+    usage = limits.spendCeilingUsd * 2.5;
+    const ceiling = await POST(req(script));
+    expect(ceiling.status).toBe(429);
+    expect(ceiling.headers.get("X-Build")).toBe("0123abcd");
+    const ceilingId = ceiling.headers.get("X-Attempt-Id");
+    expect(ceilingId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(((await ceiling.json()) as { attemptId?: string }).attemptId).toBe(ceilingId);
+
+    // The visitor's daily slots: the request past the limit is refused with the id it sent.
+    usage = 0;
+    vetReply = "NO";
+    const from = (ip: string, attemptId?: string) =>
+      new Request("http://localhost/api/rerecord", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": ip, ...(attemptId ? { "X-Attempt-Id": attemptId } : {}) },
+        body: JSON.stringify(script),
+      });
+    for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.7.7.7"))).status).toBe(422);
+    const slot = await POST(from("10.7.7.7", "quota-attempt-00000001"));
+    expect(slot.status).toBe(429);
+    expect(slot.headers.get("X-Build")).toBe("0123abcd");
+    expect(slot.headers.get("X-Attempt-Id")).toBe("quota-attempt-00000001");
+    expect(((await slot.json()) as { attemptId?: string }).attemptId).toBe("quota-attempt-00000001");
   });
 
   it("records nothing at the spend ceiling, and does not ask the text model", async () => {
@@ -422,4 +466,36 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(200);
     expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
   });
+});
+
+// ─── #715: every reply names its attempt and the build that answered ─────────
+
+describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () => {
+  const sent = (attemptId: string, body: unknown = script) =>
+    new Request("http://localhost/api/rerecord", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": `10.4.4.${++ipN}`, "X-Attempt-Id": attemptId },
+      body: JSON.stringify(body),
+    });
+  const exits: [string, number, () => unknown][] = [
+    ["guard: kill switch", 503, () => { process.env.SPEECH_ENABLED = "false"; }],
+    ["guard: over-long script", 400, () => undefined],
+    ["refusal: spend ceiling", 429, () => { usage = limits.spendCeilingUsd * 2.5; }],
+    ["refusal: vet says no", 422, () => { vetReply = "NO"; }],
+    ["error: vet unavailable", 503, () => { vetReply = "<empty>"; }],
+    ["timeout: no voice budget left", 504, () => { budgetNull = true; }],
+    ["error: voice failed", 502, () => { speechFails = true; }],
+    ["recording made", 200, () => undefined],
+  ];
+  for (const [name, status, arrange] of exits) {
+    it(`${name} → ${status}`, async () => {
+      arrange();
+      const id = `rr-${status}-${name.replace(/\W+/g, "-")}`;
+      const res = await POST(sent(id, name.includes("over-long") ? { lines: ["a".repeat(limits.maxScriptChars + 1)] } : script));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("X-Attempt-Id")).toBe(id);
+      expect(res.headers.get("X-Support-Code")).toBe(id.replace(/-/g, "").slice(0, 8));
+      expect(res.headers.get("X-Build")).toBe("0123abcd");
+    });
+  }
 });
