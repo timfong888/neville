@@ -33,8 +33,12 @@ jest.mock("@/lib/voices", () => ({
 }));
 
 jest.mock("@/lib/voice/options", () => ({
-  DEFAULT_SPEED_STEP: "0",
-  DEFAULT_CADENCE_STEP: "0",
+  DEFAULT_SPEED_STEP: "normal",
+  DEFAULT_CADENCE_STEP: "natural",
+  SPEED_OPTIONS: [{ id: "slower", label: "Slower" }, { id: "normal", label: "Normal" }, { id: "faster", label: "Faster" }],
+  CADENCE_OPTIONS: [{ id: "short", label: "Short" }, { id: "natural", label: "Natural" }, { id: "long", label: "Long" }],
+  resolveSpeed: (id: string) => ({ id: id || "normal", label: id || "Normal" }),
+  resolveCadence: (id: string) => ({ id: id || "natural", label: id || "Natural" }),
   filterVoicesByLanguage: (voices: unknown[]) => voices,
 }));
 
@@ -87,6 +91,18 @@ jest.mock("../seams/settings", () => ({
 jest.mock("../ui/VoiceSection", () => ({
   VoiceSection: () => null,
 }));
+
+jest.mock("../create/useSample", () => ({
+  useSample: () => ({ playing: null, play: jest.fn(), stop: jest.fn() }),
+}));
+
+jest.mock("../config", () => ({ SHOW_VOICE_MODEL: false, PAYWALL_ENABLED: false }));
+
+jest.mock("@/lib/voiceDisplay", () => ({
+  filterVoicesByLanguage: (voices: unknown[]) => voices,
+  voiceRowNote: () => "",
+}));
+
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),

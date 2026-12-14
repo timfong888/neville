@@ -58,6 +58,10 @@ jest.mock("../ui/VoiceSection", () => ({
   VoiceSection: () => null,
 }));
 
+jest.mock("../ui/DeliverySection", () => ({
+  DeliverySection: () => null,
+}));
+
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
 }));

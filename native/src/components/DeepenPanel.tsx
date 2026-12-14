@@ -10,11 +10,10 @@ import {
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
-import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
+import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { Button } from "../ui/Button";
-import { VoiceSection } from "../ui/VoiceSection";
-import { ToneSection } from "../ui/ToneSection";
+import { DeliverySection } from "../ui/DeliverySection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { cancelDeepen, retryDeepen, startDeepen, useDeepen } from "../create/deepenSession";
@@ -60,6 +59,8 @@ export function DeepenPanel({
     if (!deepenState.making) submittingRef.current = false;
   }, [deepenState.making]);
   const [voiceId, setVoiceId] = useState(m.voiceId || "");
+  const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
+  const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [duration, setDuration] = useState<VariationDuration>(5);
   const [focus, setFocus] = useState(defaultFocus(m.title));
   const userPickedTone = useRef(false);
@@ -107,18 +108,19 @@ export function DeepenPanel({
     <View style={s.container}>
       <Text style={ty.h2}>Deepen this recording</Text>
       <Text style={ty.muted}>Create a guided visualization variation of your belief.</Text>
-      <Text style={ty.muted}>Voice</Text>
-      <VoiceSection
+      <DeliverySection
         voiceId={voiceId || m.voiceId}
         voiceName={resolveVoice(voiceId || m.voiceId).name}
-        speedStep={DEFAULT_SPEED_STEP}
-        cadenceStep={DEFAULT_CADENCE_STEP}
-        disabled={false}
+        toneId={tone}
+        speedStep={rrSpeed}
+        cadenceStep={rrCadence}
+        disabled={deepenState.making}
+        initiallyOpen
         onPickVoice={(id) => setVoiceId(id)}
-        onPickSpeed={() => undefined}
-        onPickCadence={() => undefined}
+        onPickTone={(id) => { userPickedTone.current = true; setTone(id); }}
+        onPickSpeed={(id) => setRrSpeed(resolveSpeed(id).id)}
+        onPickCadence={(id) => setRrCadence(resolveCadence(id).id)}
       />
-      <ToneSection toneId={tone} onSelect={(id) => { userPickedTone.current = true; setTone(id); }} disabled={deepenState.making} />
       <Text style={ty.muted}>Duration</Text>
       <View style={s.row}>
         {VARIATION_DURATIONS.filter((d) => d !== 10).map((d) => (
