@@ -4,9 +4,9 @@ import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
 import { refreshAccount, useAccountView } from "../../../src/accountStore";
-import { create, edit, load, pickCadence, pickSpeed, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
+import { create, edit, load, pickCadence, pickSpeed, pickTone, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
 import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
-import { VoiceSection } from "../../../src/ui/VoiceSection";
+import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { PAYWALL_ENABLED } from "../../../src/config";
 import { needsRecordingFirst } from "@/lib/paywall";
 import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
@@ -133,12 +133,14 @@ export default function Wish() {
             <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
             <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
-          <VoiceSection
+          <DeliverySection
             voiceId={c.voiceId}
             voiceName={c.voiceName}
+            toneId={c.tone}
             speedStep={c.speedStep}
             cadenceStep={c.cadenceStep}
             onPickVoice={(id) => void pickVoice(id)}
+            onPickTone={(id) => void pickTone(id)}
             onPickSpeed={(id) => void pickSpeed(id)}
             onPickCadence={(id) => void pickCadence(id)}
           />
