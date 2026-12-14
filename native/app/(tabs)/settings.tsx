@@ -1,24 +1,20 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
 import { TONES } from "@/lib/delivery";
-import { CADENCE_OPTIONS, DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, SPEED_OPTIONS } from "@/lib/voice/options";
-import { useVoices } from "../../src/seams/voiceList";
-import { useSample } from "../../src/create/useSample";
+import { resolveVoice } from "@/lib/voices";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
 import type { AppearanceMode } from "../../src/seams/settingsCore";
 import { isActive } from "../../src/player/nowPlaying";
 import { useNowPlaying } from "../../src/player/nowPlayingStore";
 import { musicPlayer } from "../../src/seams/music";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
-import { ToneSection } from "../../src/ui/ToneSection";
+import { DeliverySection } from "../../src/ui/DeliverySection";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 import { space } from "../../src/theme";
 import { useTheme } from "../../src/appearanceContext";
-import { appVersion, gitSha, nativeBuildVersion, SHOW_VOICE_MODEL } from "../../src/config";
+import { appVersion, gitSha, nativeBuildVersion } from "../../src/config";
 import { SettingsFooter } from "../../src/ui/SettingsFooter";
-import { filterVoicesByLanguage, resolveVoiceForLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 import { useWatchSync } from "../../src/watchSync";
 import { describeSummary } from "../../src/watchSyncCore";
 
@@ -31,47 +27,32 @@ const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isD
 // Voice, pace and tone: the same options, defaults and wording as the website's Settings page.
 export default function SettingsScreen() {
   const { settings: chosen } = useSettings();
-  const { voices, defaultId, ready } = useVoices();
   const [note, setNote] = useState("");
-  const { playing, error, toggle, stop, clearError } = useSample();
   const np = useNowPlaying();
   const [showMusicDiag, setShowMusicDiag] = useState(false);
-  useFocusEffect(useCallback(() => stop, [stop]));
 
   const save = async (patch: Partial<Settings>, what: string) => {
-    clearError();
     const ok = await settings.write(patch);
     setNote(ok ? `Saved. ${what} on this device.` : `${what} for now. This device would not save it, so it resets when you leave.`);
   };
-
-  const filteredVoices = filterVoicesByLanguage(voices, chosen.language);
-  const { id: resolvedVoiceId, notice: languageFallbackNotice } = resolveVoiceForLanguage(
-    chosen.voiceId,
-    voices.map((v) => ({ ...v, generate: v.generate ?? false })),
-    chosen.language,
-    defaultId,
-  );
 
   const { type } = useTheme();
 
   return (
     <Screen title="Settings" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
       <Text accessibilityRole="header" style={type.h2}>Delivery</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
-        <Text style={type.muted}>Speed</Text>
-        {SPEED_OPTIONS.map((sp) => (
-          <OptionRow key={sp.id} label={sp.label} isDefault={sp.id === DEFAULT_SPEED_STEP} selected={chosen.speedStep === sp.id} onPress={() => save({ speedStep: sp.id }, `${sp.label} speed is set`)} />
-        ))}
-      </View>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
-        <Text style={type.muted}>Pauses</Text>
-        {CADENCE_OPTIONS.map((c) => (
-          <OptionRow key={c.id} label={c.label} isDefault={c.id === DEFAULT_CADENCE_STEP} selected={chosen.cadenceStep === c.id} onPress={() => save({ cadenceStep: c.id }, `${c.label} set`)} />
-        ))}
-      </View>
-      <ToneSection
+      <DeliverySection
+        voiceId={chosen.voiceId}
+        voiceName={resolveVoice(chosen.voiceId).name}
         toneId={chosen.tone}
-        onSelect={(id) => { void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`); }}
+        speedStep={chosen.speedStep}
+        cadenceStep={chosen.cadenceStep}
+        alwaysOpen
+        showSampleVoices
+        onPickVoice={(id) => void save({ voiceId: id }, `${resolveVoice(id).name} is your voice`)}
+        onPickTone={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)}
+        onPickSpeed={(id) => void save({ speedStep: id }, `${id} speed is set`)}
+        onPickCadence={(id) => void save({ cadenceStep: id }, `${id} pauses set`)}
       />
       <Text style={type.muted}>
         Speed and pauses shape how the recording is read. Tone shapes the script and voice character. Voices differ in how much they follow.
@@ -89,26 +70,7 @@ export default function SettingsScreen() {
         />
       </View>
 
-      <Text accessibilityRole="header" style={type.h2}>Voice</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-        {ready
-          ? <Text style={type.muted}>{filteredVoices.length} voices. Samples are pre-made, so listening is free.</Text>
-          : <Text style={type.muted}>Loading voices…</Text>}
-        {languageFallbackNotice ? <Text style={type.muted}>{languageFallbackNotice}</Text> : null}
-        {filteredVoices.map((v) => (
-          <OptionRow
-            key={v.id}
-            label={v.name}
-            note={[v.generate ? "" : "Sample only", voiceRowNote(v, SHOW_VOICE_MODEL)].filter(Boolean).join(" · ")}
-            isDefault={v.id === defaultId}
-            selected={resolvedVoiceId === v.id}
-            disabled={!v.generate}
-            onPress={() => save({ voiceId: v.id }, `${v.name} is your voice`)}
-            right={<SmallButton label={playing === v.id ? "Stop" : "Play"} a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`} onPress={() => (setNote(""), toggle(v.id, v.sample))} />}
-          />
-        ))}
-      </View>
-      <Text accessibilityLiveRegion="polite" style={type.body}>{error || note}</Text>
+      <Text accessibilityLiveRegion="polite" style={type.body}>{note}</Text>
       <Text style={type.muted}>
         Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
       </Text>

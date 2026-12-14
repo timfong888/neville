@@ -1,8 +1,9 @@
 // Shared delivery-controls section: voice, tone, speed and pauses in one
 // expandable panel. Used on Create, the Review your script screen, the
 // player Voice tab, Deepen and Settings (issue #707).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { CADENCE_OPTIONS, SPEED_OPTIONS, resolveSpeed, resolveCadence, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
 import { resolveVoiceId, useVoices } from "../seams/voiceList";
@@ -71,27 +72,34 @@ function applyFilters<T extends { gender?: string; pitch?: string }>(
   });
 }
 
-function FilterChipRow<T extends string>({
-  items, selected, onSelect, label,
+function ChipRow<T extends string>({
+  label, items, selected, onSelect, disabled, chipStyle,
 }: {
-  items: { id: T; label: string }[];
+  label: string;
+  items: readonly { id: T; label: string }[];
   selected: T;
   onSelect: (id: T) => void;
-  label: string;
+  disabled?: boolean;
+  chipStyle: "filter" | "option";
 }) {
   const { colors } = useTheme();
   return (
-    <View style={s.filterRow} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {items.map((f) => (
+    <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {items.map((item) => (
         <TouchableOpacity
-          key={f.id}
+          key={item.id}
           accessibilityRole="radio"
-          accessibilityState={{ checked: selected === f.id }}
-          accessibilityLabel={f.label}
-          style={[s.filterChip, { borderColor: selected === f.id ? colors.text : colors.line, backgroundColor: selected === f.id ? colors.text : colors.card }]}
-          onPress={() => onSelect(f.id)}
+          accessibilityState={{ checked: selected === item.id }}
+          accessibilityLabel={item.label}
+          disabled={disabled}
+          style={[
+            chipStyle === "filter" ? s.filterChip : s.chip,
+            { borderColor: selected === item.id ? colors.text : colors.line, backgroundColor: selected === item.id ? colors.text : colors.card },
+            disabled && s.chipDim,
+          ]}
+          onPress={() => onSelect(item.id)}
         >
-          <Text style={{ color: selected === f.id ? colors.bg : colors.text, fontSize: 14 }}>{f.label}</Text>
+          <Text style={{ color: selected === item.id ? colors.bg : colors.text, fontSize: 14 }}>{item.label}</Text>
         </TouchableOpacity>
       ))}
     </View>
@@ -113,7 +121,8 @@ function Controls({
   const { colors, type: ty } = useTheme();
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
-  const { playing, toggle } = useSample();
+  const { playing, toggle, stop } = useSample();
+  useFocusEffect(useCallback(() => stop, [stop]));
   const { voices, defaultId } = useVoices();
   const { settings } = useSettings();
 
@@ -147,8 +156,8 @@ function Controls({
       )}
       {voiceFallbackNotice ? <Text style={ty.muted}>{voiceFallbackNotice}</Text> : null}
 
-      <FilterChipRow items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} label="Gender filter" />
-      <FilterChipRow items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} label="Pitch filter" />
+      <ChipRow label="Gender filter" items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} chipStyle="filter" />
+      <ChipRow label="Pitch filter" items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} chipStyle="filter" />
 
       <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
         {visibleVoices.length === 0 ? (
@@ -186,38 +195,10 @@ function Controls({
       <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />
 
       <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
-      <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Speed">
-        {SPEED_OPTIONS.map((opt) => (
-          <TouchableOpacity
-            key={opt.id}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: speedStep === opt.id }}
-            accessibilityLabel={opt.label}
-            disabled={disabled}
-            style={[s.chip, { borderColor: speedStep === opt.id ? colors.text : colors.line, backgroundColor: speedStep === opt.id ? colors.text : colors.card }, disabled && s.chipDim]}
-            onPress={() => onPickSpeed(opt.id)}
-          >
-            <Text style={{ color: speedStep === opt.id ? colors.bg : colors.text, fontSize: 14 }}>{opt.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
 
       <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
-      <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Pauses">
-        {CADENCE_OPTIONS.map((opt) => (
-          <TouchableOpacity
-            key={opt.id}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: cadenceStep === opt.id }}
-            accessibilityLabel={opt.label}
-            disabled={disabled}
-            style={[s.chip, { borderColor: cadenceStep === opt.id ? colors.text : colors.line, backgroundColor: cadenceStep === opt.id ? colors.text : colors.card }, disabled && s.chipDim]}
-            onPress={() => onPickCadence(opt.id)}
-          >
-            <Text style={{ color: cadenceStep === opt.id ? colors.bg : colors.text, fontSize: 14 }}>{opt.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
     </ScrollView>
   );
 }
@@ -287,6 +268,5 @@ const s = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.sm, borderWidth: 1 },
   chipDim: { opacity: 0.4 },
-  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   filterChip: { borderWidth: 1, borderRadius: 20, paddingVertical: 6, paddingHorizontal: 14, justifyContent: "center", alignItems: "center" },
 });

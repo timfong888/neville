@@ -170,6 +170,24 @@ describe("POST /api/rerecord", () => {
     expect((speechCalls[1]?.body as { input: string }).input).toBe("You are calm and steady.");
   });
 
+  it("applies tone-derived speed to an atomic (Gemini) voice re-record", async () => {
+    // Before the fix, atomic voices spread DEFAULT_DELIVERY (Calm's speed) and only
+    // overrode instructions. With tone:"sleep" (speedFactor 0.92), speed must come from
+    // toneOpt. (pauseMs is handled by synthesizeAtomic/fitPause, not the speech endpoint body.)
+    const D = await import("@/lib/delivery");
+    const pace = D.resolvePace(undefined);
+    const toneOpt = D.resolveTone("sleep");
+    const expectedSpeed = D.speedFor(pace, toneOpt);
+    const calmSpeed = D.speedFor(pace, D.resolveTone(undefined));
+    // Precondition: sleep (speedFactor 0.92) must differ from calm (speedFactor 1.0).
+    expect(expectedSpeed).not.toBe(calmSpeed);
+
+    const res = await POST(req({ ...script, voiceId: "gemini-achernar", tone: "sleep" }));
+    expect(res.status).toBe(200);
+    const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
+    expect((speech?.body as { speed: number }).speed).toBe(expectedSpeed);
+  });
+
   it("records nothing when the model says no", async () => {
     vetReply = "NO";
     const res = await POST(req(script));
