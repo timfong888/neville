@@ -21,8 +21,8 @@ const mockUseCredits = jest.fn();
 const DEFAULT_CREATE_STATE = {
   want: "I am calm", used: 0, making: true, gate: false, made: null as null,
   paywallError: null, voiceId: "voice", voiceName: "Voice",
-  speedStep: "normal" as const, cadenceStep: "normal" as const, scriptMode: "enhance" as const,
-  variant: 0, picked: null, savedId: "",
+  speedStep: "normal" as const, cadenceStep: "normal" as const, tone: "calm" as const,
+  scriptMode: "enhance" as const, variant: 0, picked: null, savedId: "",
 };
 
 jest.mock("expo-router", () => {
@@ -41,6 +41,10 @@ jest.mock("../create/session", () => ({
   newVariation: (...args: unknown[]) => mockNewVariation(...args),
   useCreate: (...args: unknown[]) => mockUseCreate(...args),
   updateMade: jest.fn(),
+  pickTone: jest.fn(),
+  pickSpeed: jest.fn(),
+  pickCadence: jest.fn(),
+  pickVoice: jest.fn(),
 }));
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
 jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
@@ -114,6 +118,7 @@ jest.mock("../paywall/PaywallSheet", () => ({
   },
 }));
 jest.mock("@/lib/paywall", () => ({ shouldShowPaywall: () => false }));
+jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
 
 afterEach(() => cleanup());
 

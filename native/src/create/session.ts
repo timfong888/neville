@@ -96,16 +96,16 @@ export async function load(): Promise<void> {
   });
 }
 
-/** Picks the speed step for the next recording and remembers it. */
-export async function pickSpeed(id: SpeedStep): Promise<boolean> {
+/** Picks the speed step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickSpeed(id: SpeedStep, asDefault = true): Promise<boolean> {
   set({ speedStep: resolveSpeed(id).id });
-  return settings.write({ speedStep: id });
+  return asDefault ? settings.write({ speedStep: id }) : true;
 }
 
-/** Picks the cadence step for the next recording and remembers it. */
-export async function pickCadence(id: CadenceStep): Promise<boolean> {
+/** Picks the cadence step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickCadence(id: CadenceStep, asDefault = true): Promise<boolean> {
   set({ cadenceStep: resolveCadence(id).id });
-  return settings.write({ cadenceStep: id });
+  return asDefault ? settings.write({ cadenceStep: id }) : true;
 }
 
 /** Picks the tone for this creation only — does not change the Settings default. */
@@ -190,6 +190,9 @@ async function generate(variant: number): Promise<void> {
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         attemptId: r.attemptId ?? attemptId,
         ...(r.build ? { build: r.build } : {}),
+        tone,
+        speedStep,
+        cadenceStep,
       };
       set({ making: false, made });
     } catch (e) {
@@ -224,6 +227,7 @@ async function generate(variant: number): Promise<void> {
         ...(ref.build ? { build: ref.build } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
         ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+        tone, speedStep, cadenceStep,
       };
       asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
@@ -240,7 +244,7 @@ async function generate(variant: number): Promise<void> {
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
-  set({ making: false, made });
+  set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
 }
 
 /** The attempt ID for the most recent generation, for the reference display. */
@@ -306,6 +310,9 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       voiceName: used.name,
       starts: made.recording?.starts ?? [],
     },
+    tone: state.tone,
+    speedStep: state.speedStep,
+    cadenceStep: state.cadenceStep,
   };
   set({ made: updated });
   if (state.savedId) {

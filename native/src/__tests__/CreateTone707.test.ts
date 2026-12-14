@@ -86,3 +86,17 @@ it("AT-707-P1-1b: toManifestation omits tone when wish does not carry it", () =>
   const m = toManifestation(MADE_STUB, wish, "id1");
   expect("tone" in m).toBe(false);
 });
+
+it("AT-707-P1-save: toManifestation uses made delivery settings over wish (re-record after delivery change)", () => {
+  const madeWithDelivery = {
+    ...MADE_STUB,
+    tone: "energetic" as const,
+    speedStep: "faster" as const,
+    cadenceStep: "short" as const,
+  };
+  const wish = { want: "I am calm", name: "Alex", speedStep: "slower", cadenceStep: "natural", tone: "calm" };
+  const m = toManifestation(madeWithDelivery, wish, "id-rerecord");
+  expect(m.tone).toBe("energetic");
+  expect(m.speedStep).toBe("faster");
+  expect(m.cadenceStep).toBe("short");
+});

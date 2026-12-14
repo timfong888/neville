@@ -8,6 +8,8 @@ import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
 import { VARIANT_COUNT, displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { resolveVoice } from "@/lib/voices";
+import type { ToneId } from "@/lib/delivery";
+import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
 
 export { MAX_NAME, MAX_WANT };
 
@@ -128,6 +130,10 @@ export type Made = {
   adultWriterFailed?: true;
   /** True when the failure path confirmed the credit was not consumed (e.g. network error, quota block). */
   creditReturned?: true;
+  /** Delivery settings used to produce this recording; absent for pre-707 recordings. */
+  tone?: ToneId;
+  speedStep?: SpeedStep;
+  cadenceStep?: CadenceStep;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -254,9 +260,9 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     hasAudio: !!made.recording,
     createdAt: now,
     updatedAt: now,
-    ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
-    ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
-    ...(typeof w.tone === "string" ? { tone: w.tone as import("./delivery").ToneId } : {}),
+    ...(typeof made.speedStep === "string" ? { speedStep: made.speedStep } : typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
+    ...(typeof made.cadenceStep === "string" ? { cadenceStep: made.cadenceStep } : typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(typeof made.tone === "string" ? { tone: made.tone as import("./delivery").ToneId } : typeof w.tone === "string" ? { tone: w.tone as import("./delivery").ToneId } : {}),
     ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
     ...(audioEnds && audioEnds.length === made.lines.length ? { lineEnds: audioEnds } : {}),
   };

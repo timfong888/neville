@@ -3,7 +3,8 @@ import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
@@ -11,6 +12,8 @@ import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { Screen } from "../../../src/ui/Screen";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
+import { DEFAULT_TONE_ID } from "@/lib/delivery";
+import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
 import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rrErrorMessage } from "@/lib/scriptEdit";
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
@@ -143,6 +146,11 @@ export default function ReviewScript() {
   if (!c.made) return <Redirect href="/create" />;
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
+  const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
+    c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
+    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
+    c.voiceId !== (c.made.recording?.voiceId ?? c.voiceId);
+  const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 
   // Fix #301: derive a single status from the current state.
@@ -161,11 +169,11 @@ export default function ReviewScript() {
 
   const recordThis = async () => {
     if (rerecording) return;
-    if (!scriptDiffers) {
+    const lines = linesFromText(editScript);
+    if (!needsRerecord) {
       router.push("/create/recording");
       return;
     }
-    const lines = linesFromText(editScript);
     if (!lines.length || over > 0) return;
     setRerecording(true);
     setRrStatus(null);
@@ -173,7 +181,7 @@ export default function ReviewScript() {
     // is still copied under the id of this attempt, not the generation's.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       router.push("/create/recording");
     } catch (e) {
@@ -240,13 +248,21 @@ export default function ReviewScript() {
           ) : null}
         </View>
       ) : null}
-      <View style={s.row}>
-        <Text style={s.muted}>Voice: <Text style={s.p}>{c.voiceName}</Text></Text>
-        <Button small label="Change" onPress={() => router.push("/create/voice")} />
-      </View>
+      <DeliverySection
+        voiceId={c.voiceId}
+        voiceName={c.voiceName}
+        toneId={c.tone}
+        speedStep={c.speedStep}
+        cadenceStep={c.cadenceStep}
+        initiallyOpen
+        onPickVoice={(id) => void pickVoice(id)}
+        onPickTone={(id) => void pickTone(id)}
+        onPickSpeed={(id) => void pickSpeed(id, false)}
+        onPickCadence={(id) => void pickCadence(id, false)}
+      />
       <View style={s.row}>
         <Button
-          label={scriptDiffers ? "Re-record with my edits" : "Record this"}
+          label={needsRerecord ? "Re-record with my edits" : "Record this"}
           onPress={() => void recordThis()}
           disabled={over > 0}
         />
