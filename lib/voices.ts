@@ -113,6 +113,16 @@ export function resolveVoice(id: string | null | undefined): Voice {
   );
 }
 
+/**
+ * Metadata for the voice the server says it used, for saving and display. Unlike resolveVoice it
+ * also knows picker-hidden voices (the dedicated adult voice is `enabled: false`), so a library
+ * entry keeps the voice that actually spoke it. Never use it to choose a voice for synthesis:
+ * that permission check stays with resolveVoice.
+ */
+export function describeVoice(id: string | null | undefined): Voice {
+  return ALL_VOICES.find((v) => v.id === id) ?? resolveVoice(id);
+}
+
 
 export const TIER_LABEL: Record<Tier, string> = {
   free: "Free",

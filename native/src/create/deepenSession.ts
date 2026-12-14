@@ -7,7 +7,7 @@
 // once the server has started the paid step the spend is real.
 import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice } from "@/lib/voices";
 import { ApiError } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
@@ -95,7 +95,9 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     return;
   }
 
-  const usedVoice = resolveVoice(r.voiceId);
+  // The voice that actually spoke, as the server names it. describeVoice also knows the
+  // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.
+  const usedVoice = describeVoice(r.voiceId);
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
