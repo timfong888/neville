@@ -391,8 +391,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Script-Refrain": script.refrain,
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
-    // As in Create: an adult-tier item is marked so clients give it no share link and no gallery entry.
-    // The stored answer and its replay derive from these headers, so they carry the mark too.
+    // X-Adult marks an adult-tier answer, as Create's does. It is information for clients, not the
+    // enforcement: sharing is refused server-side by POST /api/share, which vets the account's saved
+    // copy under the standard rules whatever route produced it. The stored answer and its replay
+    // derive from these headers, so they carry the mark too.
     ...(isAdult ? { "X-Adult": "1", "X-Voice-Route": voiceRoute } : {}),
     ...(voiceProvider ? { "X-Voice-Provider": voiceProvider } : {}),
     "X-Variation-Parent": parentId,

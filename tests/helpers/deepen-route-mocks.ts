@@ -129,7 +129,7 @@ export function libraryDbMock(state: DeepenState) {
 }
 
 export function dbMock() {
-  return { getPool: () => ({}) };
+  return { getPool: () => ({}), dbConfigured: () => true, withTx: (fn: (db: object) => unknown) => fn({}) };
 }
 
 export function vercelFunctionsMock() {
@@ -181,6 +181,9 @@ export function creditsMock() {
 export function accountsMock(state: DeepenState) {
   return {
     MAX_STORED_AUDIO_BYTES: 50_000_000,
+    accountsEnabled: () => true,
+    PRIMARY_ORIGIN: "https://neville.test",
+    LEGACY_ORIGINS: [] as string[],
     currentUser: async () => state.user,
     reserveAudioKey: async (userId: string, mime: string) => `audio/${userId}/test.${mime === "audio/mpeg" ? "mp3" : "wav"}`,
     reserveGuestAudioKey: async (mime: string) => `deepen/test.${mime === "audio/mpeg" ? "mp3" : "wav"}`,
