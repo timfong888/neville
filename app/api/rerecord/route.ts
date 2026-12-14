@@ -265,9 +265,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       ...(v.atomic === true
         ? {
             lines,
-            ...DEFAULT_DELIVERY,
-            ...(speedOpt ? { speed: speedOpt.speed } : {}),
-            ...(cadenceOpt ? { pauseMs: cadenceOpt.pauseMs } : {}),
+            speed: speedOpt ? speedOpt.speed : speedFor(DEFAULT_PACE, toneOpt),
+            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : pauseFor(DEFAULT_PACE, toneOpt),
             instructions: styleInstruction(DEFAULT_PACE, toneOpt),
             atomic: true,
           }
