@@ -62,7 +62,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
 
   const attemptId = newAttemptId();
   try {
-    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined, attemptId });
+    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

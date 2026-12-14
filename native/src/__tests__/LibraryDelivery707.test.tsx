@@ -188,6 +188,8 @@ beforeEach(() => {
   deliveryTracker.lastProps = null;
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
   lib.library.get.mockResolvedValue(m);
+  const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
+  rr.startRecording.mockClear();
 });
 
 it("AT-707-4: library voice tab renders DeliverySection with toneId", async () => {
@@ -200,4 +202,22 @@ it("AT-707-4: library voice tab renders DeliverySection with toneId", async () =
 
   expect(deliveryTracker.callCount).toBeGreaterThan(0);
   expect(deliveryTracker.lastProps).toMatchObject({ toneId: "calm" });
+});
+
+it("AT-707-P1-2: pressing Record sends tone with the re-record request", async () => {
+  const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
+  const screen = await render(<LibraryDetail />);
+
+  // Load the manifestation and switch to voice tab
+  await act(async () => {
+    fireEvent.press(screen.getByTestId("voice-tab-btn"));
+  });
+
+  // Press Record — should call startRecording with the current rrTone
+  await act(async () => {
+    fireEvent.press(screen.getByText("Record"));
+  });
+
+  expect(rr.startRecording).toHaveBeenCalledTimes(1);
+  expect(rr.startRecording.mock.calls[0][0]).toMatchObject({ tone: "calm" });
 });
