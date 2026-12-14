@@ -127,7 +127,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     const code = e instanceof ApiError ? e.code : undefined;
     const hint = e instanceof ApiError ? e.data?.hint : undefined;
     // attemptId, supportCode and build together: the Library failure row copies all three.
-    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, ...failureRef(e) });
+    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, ...failureRef(e, { attemptId }) });
   }
 }
 

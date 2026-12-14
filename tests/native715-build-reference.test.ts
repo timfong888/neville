@@ -11,7 +11,7 @@ import { makeManifestation } from "@/lib/create";
 import { transition, type RerecordState } from "@/lib/rerecordState";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: { manifest: vi.fn(), rerecord: vi.fn() } }));
+const { apiMock } = vi.hoisted(() => ({ apiMock: { manifest: vi.fn(), rerecord: vi.fn(), deepen: vi.fn() } }));
 const signedIn = { enabled: true as const, user: { id: "u1", name: "Tim", email: "t@test.com", image: null } };
 const resolved = <T,>(v: T) => vi.fn().mockResolvedValue(v);
 
@@ -26,6 +26,7 @@ vi.mock("@/native/src/seams/settings", () => ({
 vi.mock("@/native/src/seams/audio", () => ({ audio: { play: vi.fn() } }));
 vi.mock("@/native/src/player/nowPlayingStore", () => ({ nowPlaying: { play: vi.fn() } }));
 vi.mock("@/native/src/creditsStore", () => ({ refreshCredits: resolved(undefined) }));
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: { put: resolved(undefined), list: resolved([]), remove: resolved(undefined) } }));
 
 const ATTEMPT_ID = "f4ed7135-5b44-42b3-8f92-d29db7a12577";
 const SUPPORT_CODE = "f4ed7135";
@@ -34,6 +35,9 @@ const BUILD = "1a2b3c4d";
 const voiceFailed = () =>
   new ApiError("The voice had a problem recording.", 502, "voice_failed", undefined, { attemptId: ATTEMPT_ID, supportCode: SUPPORT_CODE, build: BUILD, creditReturned: true });
 const settle = () => new Promise<void>((r) => setTimeout(r, 50));
+/** A failure with no server answer: no ApiError, so no ids or build from the response. */
+const noAnswer = () => new Error("Network request failed");
+const UUID = /^[0-9a-f-]{36}$/;
 
 describe("failureRef: one reading of an API failure's reference", () => {
   it("keeps attemptId, supportCode and build from the error", () => {
@@ -98,5 +102,35 @@ describe("P1: Library re-record failure keeps the build for its reference", () =
     expect(state.attemptId).toBe(ATTEMPT_ID);
     expect(state.supportCode).toBe(SUPPORT_CODE);
     expect(state.build).toBe(BUILD);
+  });
+
+  it("re-record session, no answer: the failed state keeps the attempt id that was sent, so the row still copies", async () => {
+    const rr = await import("@/native/src/rerecordSession");
+    const m = { id: "m-715-b", title: "Calm", want: "I am calm", firstName: "Tim", lines: ["You are calm."], voiceId: DEFAULT_VOICE_ID, voiceName: "Voice", hasAudio: true, createdAt: 0, updatedAt: 0 };
+    apiMock.rerecord.mockRejectedValueOnce(noAnswer());
+    rr.initSession(m.id, true);
+    await rr.startRecording(m);
+    const sent = (apiMock.rerecord.mock.calls.at(-1)?.[2] as { attemptId?: string }).attemptId;
+    expect(sent).toMatch(UUID);
+    const state = rr.getRerecordState(m.id);
+    expect(state.status).toBe("failed");
+    expect(state.attemptId).toBe(sent);
+    expect(state.build).toBeUndefined();
+  });
+});
+
+describe("P1: Deepen failure with no answer keeps the attempt id that was sent", () => {
+  it("deepen session: failed state carries the sent attempt id, so GeneratingScreen shows the copy row", async () => {
+    const deepen = await import("@/native/src/create/deepenSession");
+    apiMock.deepen.mockRejectedValueOnce(noAnswer());
+    deepen.startDeepen({ parentId: "m1", want: "I am calm", focus: "I am calm", name: "Tim", voiceId: DEFAULT_VOICE_ID, durationMinutes: 5 });
+    await settle();
+    const sent = (apiMock.deepen.mock.calls.at(-1)?.[1] as { attemptId?: string }).attemptId;
+    expect(sent).toMatch(UUID);
+    const state = deepen.getDeepenState();
+    expect(state.making).toBe(false);
+    expect(state.failedNote).toBe("Network request failed");
+    expect(state.attemptId).toBe(sent);
+    expect(state.build).toBeNull();
   });
 });

@@ -89,7 +89,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   } catch (e) {
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
-    const ref = failureRef(e);
+    const ref = failureRef(e, { attemptId });
     const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
     set({ making: false, failedNote: reason, supportCode: ref.supportCode ?? null, attemptId: ref.attemptId ?? null, build: ref.build ?? null, creditReturned });
     return;
