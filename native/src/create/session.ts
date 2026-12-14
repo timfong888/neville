@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
 import { newAttemptId } from "@/lib/attemptId";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, resolveTone, type ToneId } from "@/lib/delivery";
 import { DRAFT_STORAGE_KEY, parseDraft } from "@/lib/draftStore";
 import { createAccess, isSignedIn } from "@/lib/createGate";
 import { getFirstName } from "../profileNameStore";
@@ -37,6 +38,8 @@ export type CreateState = {
   voiceName: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
+  /** The tone for the next recording; loaded from Settings and persisted there. */
+  tone: ToneId;
   made: Made | null;
   /** The Library id of `made` once saved; empty until then. */
   savedId: string;
@@ -46,7 +49,7 @@ export type CreateState = {
   scriptMode: ScriptMode;
 };
 
-let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
+let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, tone: DEFAULT_TONE_ID, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
 const subs = new Set<() => void>();
 const set = <P extends Partial<CreateState>>(p: P): P => {
   state = { ...state, ...p };
@@ -88,6 +91,7 @@ export async function load(): Promise<void> {
     ...voiceNow(chosen.voiceId),
     speedStep: resolveSpeed(chosen.speedStep).id,
     cadenceStep: resolveCadence(chosen.cadenceStep).id,
+    tone: resolveTone(chosen.tone).id,
     scriptMode,
   });
 }
@@ -102,6 +106,12 @@ export async function pickSpeed(id: SpeedStep): Promise<boolean> {
 export async function pickCadence(id: CadenceStep): Promise<boolean> {
   set({ cadenceStep: resolveCadence(id).id });
   return settings.write({ cadenceStep: id });
+}
+
+/** Picks the tone for the next recording and persists it to Settings. */
+export async function pickTone(id: ToneId): Promise<boolean> {
+  set({ tone: resolveTone(id).id });
+  return settings.write({ tone: id });
 }
 
 /** Typing saves the draft, so a trip to Settings or a restart keeps it (#100). */
