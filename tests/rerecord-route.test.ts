@@ -7,6 +7,13 @@ import { VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
 
 vi.mock("server-only", () => ({}));
 
+/** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
+let budgetNull = false;
+vi.mock("@/lib/server/paywall", async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import("@/lib/server/paywall");
+  return { ...actual, voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)) };
+});
+
 const { session } = vi.hoisted(() => ({ session: { value: null as { id: string; email: string } | null } }));
 vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => session.value }));
 
@@ -80,6 +87,7 @@ beforeEach(() => {
   webhookHits = [];
   speechFails = false;
   speechFailsForVoice = "";
+  budgetNull = false;
   session.value = null;
   (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
   (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
@@ -458,4 +466,36 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(200);
     expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(1);
   });
+});
+
+// ─── #715: every reply names its attempt and the build that answered ─────────
+
+describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () => {
+  const sent = (attemptId: string, body: unknown = script) =>
+    new Request("http://localhost/api/rerecord", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": `10.4.4.${++ipN}`, "X-Attempt-Id": attemptId },
+      body: JSON.stringify(body),
+    });
+  const exits: [string, number, () => unknown][] = [
+    ["guard: kill switch", 503, () => { process.env.SPEECH_ENABLED = "false"; }],
+    ["guard: over-long script", 400, () => undefined],
+    ["refusal: spend ceiling", 429, () => { usage = limits.spendCeilingUsd * 2.5; }],
+    ["refusal: vet says no", 422, () => { vetReply = "NO"; }],
+    ["error: vet unavailable", 503, () => { vetReply = "<empty>"; }],
+    ["timeout: no voice budget left", 504, () => { budgetNull = true; }],
+    ["error: voice failed", 502, () => { speechFails = true; }],
+    ["recording made", 200, () => undefined],
+  ];
+  for (const [name, status, arrange] of exits) {
+    it(`${name} → ${status}`, async () => {
+      arrange();
+      const id = `rr-${status}-${name.replace(/\W+/g, "-")}`;
+      const res = await POST(sent(id, name.includes("over-long") ? { lines: ["a".repeat(limits.maxScriptChars + 1)] } : script));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("X-Attempt-Id")).toBe(id);
+      expect(res.headers.get("X-Support-Code")).toBe(id.replace(/-/g, "").slice(0, 8));
+      expect(res.headers.get("X-Build")).toBe("0123abcd");
+    });
+  }
 });

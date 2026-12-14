@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
-import { newAttemptId } from "@/lib/attemptId";
 import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { parseRerecord } from "@/lib/rerecord";
@@ -17,7 +16,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
-import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
+import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -57,11 +56,10 @@ function allowlistReason(session: { email?: string | null } | null | undefined):
 // With PAYWALL_ENABLED=true it also needs sign-in and spends credits (config/credits.json, costs.rerecord);
 // the credits are given back if no recording is made (#168).
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state));
+  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
 }
 
-async function handle(req: Request, state: PaidState): Promise<Response> {
-  const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
   const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
@@ -134,7 +132,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   if ("response" in who) {
     if (who.response.status !== 401) await slot?.release();
-    return withAttemptHeaders(who.response, attemptId);
+    return who.response;
   }
 
   // Taken before the first paid call (the vet); given back below unless a recording is made.
@@ -144,7 +142,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   });
   if ("response" in charged) {
     await slot?.release();
-    return withAttemptHeaders(charged.response, attemptId);
+    return charged.response;
   }
   state.charged = charged;
   if (state.timedOut) {
@@ -314,7 +312,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
-    return withAttemptHeaders(rrFailRes, attemptId);
+    return rrFailRes;
   }
   await record({
     route: "rerecord",

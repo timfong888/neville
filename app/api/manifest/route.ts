@@ -9,7 +9,6 @@ import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
-import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
@@ -21,7 +20,7 @@ import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
-import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
+import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 // Fluid Compute's current Hobby ceiling is 300 s.  The application still has
@@ -68,14 +67,13 @@ function visitor(req: Request): string {
 // sign-in and one credit per recording (lib/server/paywall.ts, #168); a credit is given back if
 // the recording fails after it was taken.
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state));
+  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
 }
 
-async function handle(req: Request, state: PaidState): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
   // The platform allows longer work, but this route intentionally gives writing
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
-  const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
   const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
@@ -148,7 +146,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   if ("response" in who) {
     if (who.response.status !== 401) await slot?.release();
-    return withAttemptHeaders(who.response, attemptId);
+    return who.response;
   }
 
   // The last gate before anything is paid for: the guards above are the backstop, this is the account's quota.
@@ -158,14 +156,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   });
   if ("response" in charged) {
     await slot?.release();
-    return withAttemptHeaders(charged.response, attemptId);
+    return charged.response;
   }
   state.charged = charged;
   if (state.timedOut) {
     // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return withAttemptHeaders(timeoutResponse(true), attemptId);
+    return timeoutResponse(true);
   }
 
   // Hard-block gate: runs for every account, no off switch.
@@ -267,7 +265,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
     if (state.timedOut) {
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
-      return withAttemptHeaders(timeoutResponse(true), attemptId);
+      return timeoutResponse(true);
     }
     // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
     // The requested voice is first; config fallbacks follow if it refuses or errors.
@@ -298,7 +296,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        return withAttemptHeaders(await timeoutAnswer(state), attemptId);
+        return await timeoutAnswer(state);
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
@@ -403,14 +401,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return withAttemptHeaders(timeoutResponse(true), attemptId);
+    return timeoutResponse(true);
   }
   // Speech has a fixed 30-second reservation, independent of the writer's
   // speed. The paywall can shorten it only to avoid a late billed completion.
   const voiceMs = voiceBudget(state, VOICE_CHAIN_BUDGET_MS);
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return withAttemptHeaders(await timeoutAnswer(state), attemptId);
+    return await timeoutAnswer(state);
   }
 
   // Try the primary voice, then one fallback from standardTtsFallback if it fails or throws.

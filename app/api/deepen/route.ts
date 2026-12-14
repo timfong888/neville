@@ -12,7 +12,6 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { createVariationRequest } from "@/lib/server/variation";
-import { newAttemptId } from "@/lib/attemptId";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
@@ -24,7 +23,7 @@ import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
-import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
+import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -59,12 +58,11 @@ function visitor(req: Request): string {
 }
 
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state), { deadlineMs: 290_000 });
+  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId), { deadlineMs: 290_000 }));
 }
 
-async function handle(req: Request, state: PaidState): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
   const started = Date.now();
-  const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
   const build = BUILD;
   const log = forAttempt(attemptId, build);
 
@@ -136,7 +134,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
     return replayStored(reply);
   });
-  if (prior) return withAttemptHeaders(prior, attemptId);
+  if (prior) return prior;
 
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
@@ -160,20 +158,20 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   if ("response" in who) {
     if (who.response.status !== 401) await slot?.release();
-    return withAttemptHeaders(who.response, attemptId);
+    return who.response;
   }
 
   state.charging = true;
   const charged = await charge(who, "deepen", { attemptId }).finally(() => { state.charging = false; });
   if ("response" in charged) {
     await slot?.release();
-    return withAttemptHeaders(charged.response, attemptId);
+    return charged.response;
   }
   state.charged = charged;
   if (state.timedOut) {
     // The flag reports what refund() did, as every other refunding branch here does.
     const creditReturned = await charged.refund();
-    return withAttemptHeaders(timeoutResponse(creditReturned), attemptId);
+    return timeoutResponse(creditReturned);
   }
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
@@ -206,13 +204,13 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return withAttemptHeaders(timeoutResponse(true), attemptId);
+    return timeoutResponse(true);
   }
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(280_000, 295_000 - (Date.now() - started))));
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return withAttemptHeaders(await timeoutAnswer(state), attemptId);
+    return await timeoutAnswer(state);
   }
 
   const segments = segmentLines(script.lines, 0);
