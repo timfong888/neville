@@ -12,6 +12,8 @@ import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { Screen } from "../../../src/ui/Screen";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
+import { DEFAULT_TONE_ID } from "@/lib/delivery";
+import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
 import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rrErrorMessage } from "@/lib/scriptEdit";
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
@@ -144,6 +146,10 @@ export default function ReviewScript() {
   if (!c.made) return <Redirect href="/create" />;
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
+  const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
+    c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
+    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP);
+  const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 
   // Fix #301: derive a single status from the current state.
@@ -162,11 +168,11 @@ export default function ReviewScript() {
 
   const recordThis = async () => {
     if (rerecording) return;
-    if (!scriptDiffers) {
+    const lines = linesFromText(editScript);
+    if (!needsRerecord) {
       router.push("/create/recording");
       return;
     }
-    const lines = linesFromText(editScript);
     if (!lines.length || over > 0) return;
     setRerecording(true);
     setRrStatus(null);
@@ -174,7 +180,7 @@ export default function ReviewScript() {
     // is still copied under the id of this attempt, not the generation's.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines);
       router.push("/create/recording");
     } catch (e) {
@@ -254,7 +260,7 @@ export default function ReviewScript() {
       />
       <View style={s.row}>
         <Button
-          label={scriptDiffers ? "Re-record with my edits" : "Record this"}
+          label={needsRerecord ? "Re-record with my edits" : "Record this"}
           onPress={() => void recordThis()}
           disabled={over > 0}
         />

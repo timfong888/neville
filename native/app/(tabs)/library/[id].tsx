@@ -44,9 +44,10 @@ import { editSaved, initSession, startRecording, useRerecordState } from "../../
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
-import { VoiceSheet } from "../../../src/ui/VoiceSheet";
+import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { resolveVoice } from "@/lib/voices";
 
 /** Off unless the build sets EXPO_PUBLIC_IMAGES=1. */
@@ -89,7 +90,7 @@ export default function LibraryDetail() {
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
-  const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
   const [bellOn, setBellOn] = useState(true);
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
@@ -135,6 +136,7 @@ export default function LibraryDetail() {
       setRrVoiceId(m.voiceId || null);
       setRrSpeed(resolveSpeed(m.speedStep).id);
       setRrCadence(resolveCadence(m.cadenceStep).id);
+      setRrTone((m as { tone?: ToneId }).tone ?? DEFAULT_TONE_ID);
     }
   }, [id, m]);
 
@@ -423,24 +425,25 @@ export default function LibraryDetail() {
       {MUSIC_ENABLED ? <PlayOptions /> : <Text style={type.muted}>Background music is unavailable in this build.</Text>}
     </View>
   ) : selectedTab === "voice" ? (
-    <View style={s.tabPanel} testID="recording-tab-voice">
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence })} /> : null}
+    <View style={[s.tabPanel, s.voiceTabPanel]} testID="recording-tab-voice">
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
-      <Button label={`Voice: ${resolveVoice(rrVoiceId ?? m.voiceId).name}`} onPress={() => setVoiceSheetOpen(true)} />
-      <VoiceSheet
-        visible={voiceSheetOpen}
-        onClose={() => setVoiceSheetOpen(false)}
+      <DeliverySection
         voiceId={rrVoiceId ?? m.voiceId}
         voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
+        toneId={rrTone}
         speedStep={rrSpeed}
         cadenceStep={rrCadence}
         disabled={isRecording}
         onPickVoice={setRrVoiceId}
+        onPickTone={setRrTone}
         onPickSpeed={setRrSpeed}
         onPickCadence={setRrCadence}
+        initiallyOpen
+        contained
       />
     </View>
   ) : (

@@ -102,4 +102,18 @@ describe("AT-725 follow-up: rerecordSession saves the voice the server actually 
     const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
     expect(saved.voiceId).toBe("heygen-bram");
   });
+
+  it("AT-707-tone: saves selected tone in the updated recording so reopening the Voice tab initialises correctly", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply("heygen-bram"));
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-rr-tone";
+    initSession(id, true);
+    // Caller passes the new tone selection as part of the manifestation (matches library/[id].tsx:429).
+    await startRecording({ ...baseM, id, tone: "sleep" as const });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
+    expect(saved.tone).toBe("sleep");
+  });
 });

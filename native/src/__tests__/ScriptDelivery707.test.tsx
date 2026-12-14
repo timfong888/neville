@@ -5,9 +5,23 @@
  * Fails without the fix (script.tsx showed only "Voice: … · Change").
  */
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
+
+const BASE_MADE = {
+  title: "Neville", lines: ["I am calm."], note: "",
+  recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Sample Voice", starts: [] },
+  attemptId: "a1",
+  tone: "calm", speedStep: "slower", cadenceStep: "natural",
+};
+let mockCreateState = {
+  want: "I am calm", used: 0, making: false, gate: false,
+  made: BASE_MADE, paywallError: null,
+  voiceId: "v1", voiceName: "Sample Voice",
+  speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as const,
+  variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
+};
 
 jest.mock("expo-router", () => ({
   Redirect: () => null,
@@ -27,29 +41,7 @@ jest.mock("../create/session", () => ({
   pickSpeed: jest.fn(),
   pickCadence: jest.fn(),
   updateMade: jest.fn(),
-  useCreate: () => ({
-    want: "I am calm",
-    used: 0,
-    making: false,
-    gate: false,
-    made: {
-      title: "Neville",
-      lines: ["I am calm."],
-      note: "",
-      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Sample Voice", starts: [] },
-      attemptId: "a1",
-    },
-    paywallError: null,
-    voiceId: "v1",
-    voiceName: "Sample Voice",
-    speedStep: "slower" as const,
-    cadenceStep: "natural" as const,
-    tone: "calm" as const,
-    variant: 0,
-    picked: null,
-    savedId: "",
-    scriptMode: "enhance" as const,
-  }),
+  useCreate: () => mockCreateState,
 }));
 
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
@@ -118,12 +110,21 @@ jest.mock("../ui/DeliverySection", () => ({
 }));
 
 import ReviewScript from "../../app/(tabs)/create/script";
+import { api } from "../api";
 
 // ── Test ──────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
   deliveryTracker.callCount = 0;
   deliveryTracker.lastProps = null;
+  (api.rerecord as jest.Mock).mockClear();
+  mockCreateState = {
+    want: "I am calm", used: 0, making: false, gate: false,
+    made: BASE_MADE, paywallError: null,
+    voiceId: "v1", voiceName: "Sample Voice",
+    speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as const,
+    variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
+  };
 });
 
 it("AT-707-2: script screen renders DeliverySection with tone from create state", async () => {
@@ -139,4 +140,20 @@ it("AT-707-2: DeliverySection on script screen receives voiceId and speedStep fr
     speedStep: "slower",
     cadenceStep: "natural",
   });
+});
+
+it("AT-707-P1: pressing Record this when tone changed triggers re-record with the chosen tone", async () => {
+  const mockRerecord = api.rerecord as jest.Mock;
+  mockRerecord.mockResolvedValueOnce({
+    audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Voice", starts: [],
+  });
+  // User changed tone to energetic while recording was made with calm
+  mockCreateState = { ...mockCreateState, tone: "energetic" as const };
+
+  const screen = await render(<ReviewScript />);
+  await act(async () => {
+    fireEvent.press(screen.getByText("Re-record with my edits"));
+  });
+  expect(mockRerecord).toHaveBeenCalledTimes(1);
+  expect(mockRerecord.mock.calls[0][2]).toMatchObject({ tone: "energetic" });
 });
