@@ -67,6 +67,10 @@ vi.mock("@/native/src/ui/ToneSection", () => ({
   ToneSection: () => React.createElement("ToneSectionStub"),
 }));
 
+vi.mock("@/native/src/ui/DeliverySection", () => ({
+  DeliverySection: () => React.createElement("DeliverySectionStub"),
+}));
+
 vi.mock("@/native/src/seams/settings", () => ({
   useSettings: () => ({ settings: { tone: "calm" }, ready: true }),
 }));
