@@ -394,7 +394,9 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     "X-Script-Refrain": script.refrain,
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
-    ...(isAdult ? { "X-Voice-Route": voiceRoute } : {}),
+    // As in Create: an adult-tier item is marked so clients give it no share link and no gallery entry.
+    // The stored answer and its replay derive from these headers, so they carry the mark too.
+    ...(isAdult ? { "X-Adult": "1", "X-Voice-Route": voiceRoute } : {}),
     ...(voiceProvider ? { "X-Voice-Provider": voiceProvider } : {}),
     "X-Variation-Parent": parentId,
     "X-Variation-Focus": varReq.focus,

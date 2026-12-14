@@ -15,9 +15,12 @@
  * AT-15: non-allowlisted caller never reaches the classifier or the explicit route.
  * AT-16: classifier unavailable → the generated script keeps its path, as in Create.
  * AT-17: a stored (over-cap) answer and its replay carry the voice headers; stale fields are dropped.
+ * AT-18: an adult Deepen answer carries X-Adult: 1 like Create, inline, stored and replayed; a
+ *        standard caller's answer never does.
  *
- * AT-12, AT-14 and AT-17 fail on the head before their fix (speech always used the requested
- * voice; the stored answer listed its headers by hand and omitted the new ones).
+ * AT-12, AT-14, AT-17 and AT-18 fail on the head before their fix (speech always used the
+ * requested voice; the stored answer listed its headers by hand and omitted the new ones; no
+ * adult mark was sent).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AUDIO_BYTES } from "@/lib/delivery";
@@ -256,5 +259,58 @@ describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-V
     expectVoiceHeaders(replay);
     expect(replay.headers.get("X-Attempt-Id")).toBeTruthy(); // re-applied for this request
     expect(replay.headers.get("X-Credits-Left")).toBeNull();
+  });
+});
+
+// ── AT-725-18: adult Deepen answers carry X-Adult: 1, as Create's do ─────────
+//
+// Create marks an adult-tier item with X-Adult: 1 so clients give it no share link and no
+// gallery entry. Deepen mirrors it on every form of the answer: inline audio, the stored JSON
+// answer for an over-cap recording, and the replay of that answer for a retry. A caller who is
+// not allowlisted never gets the mark.
+
+describe("AT-725-18: adult Deepen answers carry X-Adult: 1 like Create (fails on previous head)", () => {
+  beforeEach(() => {
+    state.allowlisted = true;
+    state.vet = vetClean();
+  });
+
+  it("AT-18a: the inline audio answer carries X-Adult: 1", async () => {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("audio/wav");
+    expect(res.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18b: an explicit answer on the dedicated voice carries it too", async () => {
+    state.vet = vetExplicit();
+    const res = await POST(deepenReq());
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18c: the stored answer, what is kept for a retry, and the replay all carry it", async () => {
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+    const res = await POST(deepenReq());
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(res.headers.get("X-Adult")).toBe("1");
+    const kept = state.fulfilled[0] as { body: Record<string, unknown>; headers: Record<string, string> };
+    expect(kept.headers["X-Adult"]).toBe("1");
+    state.prior = kept;
+    state.pendingUpload = true;
+    const replay = await POST(deepenReq());
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18d: a caller who is not allowlisted never gets the mark, inline or stored", async () => {
+    state.allowlisted = false;
+    expect((await POST(deepenReq())).headers.get("X-Adult")).toBeNull();
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+    const stored = await POST(deepenReq());
+    expect(stored.headers.get("Content-Type")).toBe("application/json");
+    expect(stored.headers.get("X-Adult")).toBeNull();
+    const kept = state.fulfilled[1] as { headers: Record<string, string> };
+    expect(kept.headers["X-Adult"]).toBeUndefined();
   });
 });
