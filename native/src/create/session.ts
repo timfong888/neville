@@ -12,6 +12,7 @@ import { lineStarts } from "@/lib/audio";
 import { displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { resolveVoice } from "@/lib/voices";
 import { FALLBACK_VOICE_ID } from "../seams/voiceConstants";
 import { currentView } from "../accountStore";
@@ -200,7 +201,8 @@ async function generate(variant: number): Promise<void> {
         : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
       const how = canSpeak() ? "in your device's own voice" : "to read";
-      const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+      const ref = failureRef(e);
+      const support = ref.supportCode ?? ref.attemptId;
       const gateBlock = e instanceof ApiError && e.code === "content_policy";
       const made: Made = {
         title: FALLBACK_TITLE,
@@ -209,6 +211,7 @@ async function generate(variant: number): Promise<void> {
         recording: null,
         attemptId,
         ...(support ? { supportCode: support } : {}),
+        ...(ref.build ? { build: ref.build } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
         ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
       };

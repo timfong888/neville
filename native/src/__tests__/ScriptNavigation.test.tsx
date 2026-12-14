@@ -76,17 +76,8 @@ jest.mock("../create/GeneratingScreen", () => ({
     return mockReact.createElement(MockText, { testID: "generating-screen" }, making ? "Creating…" : "Failed");
   },
 }));
-jest.mock("@/lib/attemptId", () => ({
-  codeRef: (id: string) => (id ?? "").replace(/-/g, "").slice(0, 8).toLowerCase(),
-  clipboardText: (attemptId?: string | null, supportCode?: string | null) => `ref:${attemptId ?? supportCode ?? ""}`,
-}));
-jest.mock("../ui/CopyCode", () => ({
-  CopyCode: (props: { code: string; prefix?: string }) => {
-    const mockReact = require("react");
-    const { Text: MockText } = require("react-native");
-    return mockReact.createElement(MockText, { testID: "copy-code" }, `${props.prefix ?? "Support"}: ${props.code}`);
-  },
-}));
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 jest.mock("@/lib/scriptEdit", () => ({
   charOverage: () => 0,
   editEnablesRerecord: () => false,

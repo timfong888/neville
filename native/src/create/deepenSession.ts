@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
 
@@ -88,11 +89,9 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   } catch (e) {
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
-    const sc = e instanceof ApiError ? e.data?.supportCode : undefined;
-    const aid = e instanceof ApiError ? e.data?.attemptId : undefined;
-    const bld = e instanceof ApiError ? e.data?.build : undefined;
+    const ref = failureRef(e);
     const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
-    set({ making: false, failedNote: reason, supportCode: sc ?? null, attemptId: aid ?? null, build: bld ?? null, creditReturned });
+    set({ making: false, failedNote: reason, supportCode: ref.supportCode ?? null, attemptId: ref.attemptId ?? null, build: ref.build ?? null, creditReturned });
     return;
   }
 

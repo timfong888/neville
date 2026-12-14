@@ -60,6 +60,7 @@ beforeAll(async () => {
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
   process.env.ALERT_WEBHOOK_URL = `http://127.0.0.1:${addr.port}/hook`;
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
   ({ POST } = await import("@/app/api/rerecord/route"));
   L = await import("@/lib/server/ledger");
 });
@@ -69,6 +70,7 @@ afterAll(() => {
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
   delete process.env.ALERT_WEBHOOK_URL;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 beforeEach(() => {
@@ -165,6 +167,13 @@ describe("POST /api/rerecord", () => {
     const res = await POST(req(script));
     expect(res.status).toBe(422);
     expect(paths()).not.toContain("/audio/speech");
+  });
+
+  it("error replies name the build that answered (X-Build), for the copied failure reference (#715)", async () => {
+    vetReply = "NO";
+    expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
+    speechFails = true;
+    expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("records nothing at the spend ceiling, and does not ask the text model", async () => {

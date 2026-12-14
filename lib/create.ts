@@ -1,6 +1,7 @@
 // The Create flow's rules: a wish in, a script and its recording out. Framework-free,
 // so the native app, the web build and tests share them. Wording matches app/page.tsx.
 import { ApiError, type Api, type WishRequest } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { lineStarts } from "@/lib/audio";
 import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
@@ -165,7 +166,8 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
     const written = e instanceof ApiError ? scriptLines(e.lines) : null;
     const how = deviceVoice ? "in your device's own voice" : "to read";
-    const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+    const ref = failureRef(e);
+    const support = ref.supportCode ?? ref.attemptId;
     const gateBlock = e instanceof ApiError && e.code === "content_policy";
     const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
     return {
@@ -176,6 +178,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       recording: null,
       attemptId,
       ...(support ? { supportCode: support } : {}),
+      ...(ref.build ? { build: ref.build } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
       ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
       ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),

@@ -24,23 +24,10 @@ import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
+import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
-  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
-  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
-  r.headers.set("X-Attempt-Id", attemptId);
-  r.headers.set("X-Support-Code", supportCode);
-  return r;
-}
-
-function withAttemptHeaders(res: Response, attemptId: string): Response {
-  res.headers.set("X-Attempt-Id", attemptId);
-  res.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
-  return res;
-}
 
 /** The answer for a recording too long for one response: JSON naming the stored file, under the usual headers. */
 function storedAnswer(reply: StoredReply): Response {
@@ -78,7 +65,7 @@ export async function POST(req: Request) {
 async function handle(req: Request, state: PaidState): Promise<Response> {
   const started = Date.now();
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+  const build = BUILD;
   const log = forAttempt(attemptId, build);
 
   if (!generationEnabled()) {

@@ -10,7 +10,8 @@ import { CLOSING } from "@/lib/prompt";
 import { type Playback, play } from "../../../src/create/playback";
 import { pauseWatch } from "../../../src/create/pauseWatch";
 import { canSpeak, leave, newVariation, pickCadence, pickSpeed, pickVoice, renameRecording, save, updateMade, useCreate } from "../../../src/create/session";
-import { codeRef, copyLine } from "@/lib/attemptId";
+import { codeRef } from "@/lib/attemptId";
+import { referenceText } from "../../../src/reference";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { setBell, useBell } from "../../../src/player/bellStore";
 import { MUSIC_ENABLED, useMusic } from "../../../src/player/musicStore";
@@ -268,7 +269,7 @@ export default function Recording() {
         ) : null}
         {rrError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{rrError}</Text> : null}
         {!made.recording && made.attemptId ? (
-          <CopyCode prefix="Code" code={codeRef(made.attemptId)} text={copyLine(made.attemptId!, made.build ?? "")} />
+          <CopyCode prefix="Code" code={codeRef(made.attemptId)} text={referenceText(made)} />
         ) : null}
         <Button small label="Done" onPress={() => setEditingScript(false)} />
       </Screen>

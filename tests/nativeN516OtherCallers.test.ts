@@ -195,6 +195,7 @@ vi.mock("@/lib/voice/options", () => ({
 vi.mock("@/native/src/api", () => ({
   api: { rerecord: vi.fn() },
 }));
+vi.mock("@/native/src/config", () => ({ gitSha: "dev" }));
 
 vi.mock("@/lib/api/client", () => ({
   ApiError: class ApiError extends Error {

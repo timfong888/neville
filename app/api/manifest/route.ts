@@ -21,6 +21,7 @@ import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
+import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 // Fluid Compute's current Hobby ceiling is 300 s.  The application still has
@@ -34,22 +35,6 @@ export const VOICE_CHAIN_BUDGET_MS = 30_000;
 
 function voiceAttemptBudget(deadline: number, attemptsLeft: number): number {
   return Math.max(1_000, Math.floor((deadline - Date.now()) / attemptsLeft));
-}
-
-/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
-function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
-  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
-  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
-  r.headers.set("X-Attempt-Id", attemptId);
-  r.headers.set("X-Support-Code", supportCode);
-  return r;
-}
-
-/** Attaches X-Attempt-Id and X-Support-Code to any response. */
-function withAttemptHeaders(res: Response, attemptId: string): Response {
-  res.headers.set("X-Attempt-Id", attemptId);
-  res.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
-  return res;
 }
 
 /** Resolved speed and pauseMs for a recording, honouring the simpler create-flow chips when present. */
@@ -91,7 +76,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+  const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
     return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });

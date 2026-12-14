@@ -1,25 +1,10 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { RerecordFailureFeedback } from "../ui/RerecordFailureFeedback";
+import { mockCopyCode } from "../testing/copyCodeMock";
 
-jest.mock("@/lib/attemptId", () => ({
-  codeRef: (id: string) => (id ?? "").replace(/-/g, "").slice(0, 8).toLowerCase(),
-  clipboardText: (attemptId?: string | null, supportCode?: string | null, build = "") => {
-    const id = attemptId ?? supportCode ?? "";
-    return build ? `Neville ref ${id} 2026 ${build}` : `Neville ref ${id} 2026`;
-  },
-}));
-
-const mockCopyCode = jest.fn();
-jest.mock("../ui/CopyCode", () => ({
-  CopyCode: (props: unknown) => {
-    mockCopyCode(props);
-    const { code, prefix = "Support" } = props as { code: string; prefix?: string };
-    const mockReact = require("react");
-    const { Text } = require("react-native");
-    return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
-  },
-}));
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 
 jest.mock("expo-linear-gradient", () => ({ LinearGradient: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: { warn: "#d00" }, type: { muted: {} } }) }));

@@ -1,46 +1,26 @@
 /**
- * Tests for issue #715 — all failure screens use CopyCode, not Share.share.
- * Test 1 (GeneratingScreen) passes on main; tests 2–4 fail on main and pass after the fix.
+ * Issue #715: every failure screen copies its reference with CopyCode (one tap, no share sheet),
+ * and the copied text is the same line everywhere, build tag included.
+ *
+ * Deepen and Create generation failures render GeneratingScreen; the Library re-record failure
+ * renders RerecordFailureFeedback. Both take their text from `referenceText`, which is exercised
+ * here for real: only the copy control and the app build are stand-ins.
  */
 import React from "react";
-import { render, act } from "@testing-library/react-native";
+import { render, act, screen } from "@testing-library/react-native";
 import { Animated, AccessibilityInfo, Share } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
 import { RerecordFailureFeedback } from "../ui/RerecordFailureFeedback";
+import { lastCopyCode, mockCopyCode } from "../testing/copyCodeMock";
 
 const ATTEMPT_ID = "f4ed7135-5b44-42b3-8f92-d29db7a12577";
-const SUPPORT_CODE = "sc123456";
-const BUILD = "b200";
+const SUPPORT_CODE = "f4ed7135";
+const SERVER_BUILD = "1a2b3c4d";
+const APP_BUILD = "app0e0f0";
 
-jest.mock("@/lib/attemptId", () => ({
-  newAttemptId: () => "attempt-1",
-  codeRef: (id: string) => (id ?? "").replace(/-/g, "").slice(0, 8).toLowerCase(),
-  shortRef: (id: string) => {
-    const h = (id ?? "").replace(/-/g, "").slice(0, 8).toUpperCase();
-    return `${h.slice(0, 4)}-${h.slice(4, 8)}`;
-  },
-  copyLine: (id: string, build = "") => {
-    const t = "2026-12-13T00:00:00.000Z";
-    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
-  },
-  clipboardText: (attemptId?: string | null, supportCode?: string | null, build = "") => {
-    const id = attemptId ?? supportCode ?? "";
-    const t = "2026-12-13T00:00:00.000Z";
-    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
-  },
-}));
-
-const mockCopyCode = jest.fn((_: unknown) => null);
-jest.mock("../ui/CopyCode", () => ({
-  CopyCode: (props: unknown) => {
-    mockCopyCode(props);
-    const { code, prefix = "Support" } = props as { code: string; prefix?: string };
-    const mockReact = require("react");
-    const { Text } = require("react-native");
-    return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
-  },
-}));
-
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
+jest.mock("../config", () => ({ gitSha: "app0e0f0", PAYWALL_ENABLED: false }));
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -75,123 +55,55 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
-// 1. Deepen/Create generation failure — GeneratingScreen already uses CopyCode on main (passes on main).
-it("GeneratingScreen failure: uses CopyCode and does not call Share.share", async () => {
+type Ref = { attemptId?: string; supportCode?: string; build?: string };
+
+/** Renders the Deepen/Create generation failure screen and returns the text its Copy control would write. */
+async function generationFailureText(ref: Ref): Promise<string> {
   await render(
-    <GeneratingScreen
-      wish="I am wealthy and free"
-      making={false}
-      failedNote="Something went wrong"
-      supportCode={SUPPORT_CODE}
-      attemptId={ATTEMPT_ID}
-      onRetry={jest.fn()}
-      onEditScript={jest.fn()}
-    />,
+    <GeneratingScreen wish="I am wealthy and free" making={false} failedNote="Something went wrong" {...ref} onRetry={jest.fn()} onEditScript={jest.fn()} />,
   );
   await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
+  return lastCopyCode().text;
+}
+
+/** Renders the Library re-record failure row and returns the text its Copy control would write. */
+async function rerecordFailureText(ref: Ref): Promise<string> {
+  await render(<RerecordFailureFeedback message="Recording failed." {...ref} onEditScript={jest.fn()} />);
+  await act(async () => {});
+  return lastCopyCode().text;
+}
+
+/** The line the reference must be: "Neville ref <id> <time> <build>", at the (frozen) fake-timer clock. */
+const line = (id: string, build: string) => `Neville ref ${id} ${new Date().toISOString()} ${build}`;
+
+it("generation failure: one CopyCode, no share sheet", async () => {
+  await generationFailureText({ attemptId: ATTEMPT_ID, supportCode: SUPPORT_CODE });
+  expect(screen.getAllByTestId("copy-code")).toHaveLength(1);
   expect(shareSpy).not.toHaveBeenCalled();
 });
 
-// 1b. GeneratingScreen passes the shared clipboardText format in `text` prop.
-it("GeneratingScreen failure: CopyCode text prop uses clipboardText format with attemptId", async () => {
-  await render(
-    <GeneratingScreen
-      wish="I am wealthy and free"
-      making={false}
-      failedNote="Something went wrong"
-      supportCode={SUPPORT_CODE}
-      attemptId={ATTEMPT_ID}
-      onRetry={jest.fn()}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
-  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
-  expect(lastCall.text).toContain(ATTEMPT_ID);
-});
-
-// 1c. When only supportCode is present, GeneratingScreen copies it via clipboardText.
-it("GeneratingScreen failure: CopyCode text prop uses clipboardText format with supportCode only", async () => {
-  await render(
-    <GeneratingScreen
-      wish="I am wealthy and free"
-      making={false}
-      failedNote="Something went wrong"
-      supportCode={SUPPORT_CODE}
-      onRetry={jest.fn()}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
-  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
-  expect(lastCall.text).toContain(SUPPORT_CODE);
-});
-
-// 1d. When build is provided, GeneratingScreen forwards it to the clipboard text.
-it("GeneratingScreen failure: CopyCode text prop includes build when provided", async () => {
-  await render(
-    <GeneratingScreen
-      wish="I am wealthy and free"
-      making={false}
-      failedNote="Something went wrong"
-      supportCode={SUPPORT_CODE}
-      attemptId={ATTEMPT_ID}
-      build={BUILD}
-      onRetry={jest.fn()}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
-  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
-  expect(lastCall.text).toContain(BUILD);
-});
-
-// 2. Re-record failure — RerecordFailureFeedback currently uses Button+onCopy (FAILS on main).
-it("RerecordFailureFeedback with reference: uses CopyCode and does not call Share.share", async () => {
-  await render(
-    <RerecordFailureFeedback
-      message="Recording failed. Try again."
-      supportCode={SUPPORT_CODE}
-      attemptId={ATTEMPT_ID}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
+it("re-record failure: one CopyCode, no share sheet", async () => {
+  await rerecordFailureText({ attemptId: ATTEMPT_ID, supportCode: SUPPORT_CODE });
+  expect(screen.getAllByTestId("copy-code")).toHaveLength(1);
   expect(shareSpy).not.toHaveBeenCalled();
 });
 
-// 3. CopyCode receives the full attemptId in `text` from RerecordFailureFeedback (FAILS on main).
-it("RerecordFailureFeedback passes full attemptId to CopyCode text prop", async () => {
-  await render(
-    <RerecordFailureFeedback
-      message="Recording failed."
-      supportCode={SUPPORT_CODE}
-      attemptId={ATTEMPT_ID}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
-  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
-  expect(lastCall.text).toContain(ATTEMPT_ID);
+it("the same attempt copies the identical line on both screens: full id, time, server build", async () => {
+  const ref = { attemptId: ATTEMPT_ID, supportCode: SUPPORT_CODE, build: SERVER_BUILD };
+  const expected = line(ATTEMPT_ID, SERVER_BUILD);
+  expect(await generationFailureText(ref)).toBe(expected);
+  expect(await rerecordFailureText(ref)).toBe(expected);
 });
 
-// 4. When only supportCode is present, CopyCode receives it in text (FAILS on main).
-it("RerecordFailureFeedback with only supportCode: uses CopyCode with supportCode in text", async () => {
-  await render(
-    <RerecordFailureFeedback
-      message="Recording failed."
-      supportCode={SUPPORT_CODE}
-      onEditScript={jest.fn()}
-    />,
-  );
-  await act(async () => {});
-  expect(mockCopyCode).toHaveBeenCalled();
-  const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { text: string };
-  expect(lastCall.text).toContain(SUPPORT_CODE);
+it("no server build (nothing answered): both screens still name a build, this app's own", async () => {
+  const ref = { attemptId: ATTEMPT_ID, supportCode: SUPPORT_CODE };
+  const expected = line(ATTEMPT_ID, APP_BUILD);
+  expect(await generationFailureText(ref)).toBe(expected);
+  expect(await rerecordFailureText(ref)).toBe(expected);
+});
+
+it("only a support code: it stands in for the id, build still present", async () => {
+  const expected = line(SUPPORT_CODE, SERVER_BUILD);
+  expect(await generationFailureText({ supportCode: SUPPORT_CODE, build: SERVER_BUILD })).toBe(expected);
+  expect(await rerecordFailureText({ supportCode: SUPPORT_CODE, build: SERVER_BUILD })).toBe(expected);
 });

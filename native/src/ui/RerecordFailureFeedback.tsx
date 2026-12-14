@@ -1,7 +1,8 @@
 import { Text, View } from "react-native";
 import { Button } from "./Button";
 import { CopyCode } from "./CopyCode";
-import { codeRef, clipboardText } from "@/lib/attemptId";
+import { codeRef } from "@/lib/attemptId";
+import { referenceText } from "../reference";
 import { useTheme } from "../appearanceContext";
 import { space } from "../theme";
 
@@ -24,7 +25,7 @@ export function RerecordFailureFeedback({ message, hint, failCode, supportCode, 
       <Text accessibilityLiveRegion="polite" style={[type.muted, { color: colors.warn }]}>{message}</Text>
       {hint ? <Text accessibilityLiveRegion="polite" style={type.muted}>{hint}</Text> : null}
       {failCode === "not_recordable" ? <Button label="Edit script" onPress={onEditScript} /> : null}
-      {reference ? <CopyCode code={codeRef(reference)} text={clipboardText(attemptId, supportCode, build)} /> : null}
+      {reference ? <CopyCode code={codeRef(reference)} text={referenceText({ attemptId: attemptId ?? undefined, supportCode: supportCode ?? undefined, build })} /> : null}
     </View>
   );
 }

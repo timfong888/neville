@@ -87,6 +87,7 @@ beforeAll(async () => {
   const addr = server.address() as { port: number };
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
   ({ POST } = await import("@/app/api/manifest/route"));
   L = await import("@/lib/server/ledger");
 });
@@ -95,6 +96,7 @@ afterAll(() => {
   server.close();
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 beforeEach(() => {
@@ -138,6 +140,8 @@ describe("#292 P2 — 400 bad_request carries attemptId", () => {
     const j = await res.json() as Record<string, unknown>;
     expect(j.attemptId).toBe("fixed-id-00000002");
     expect(res.headers.get("X-Attempt-Id")).toBe("fixed-id-00000002");
+    // #715: the failure reference names the build that answered, so error replies carry X-Build like successes do.
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("non-JSON body returns 400 with attemptId", async () => {
@@ -184,6 +188,7 @@ describe("#292 P2 — 502 voice_failed carries attemptId", () => {
     expect(typeof j.supportCode).toBe("string");
     expect(j.supportCode).toHaveLength(8);
     expect(res.headers.get("X-Attempt-Id")).toBe("fixed-id-00000005");
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("supportCode equals first 8 hex chars of attemptId", async () => {

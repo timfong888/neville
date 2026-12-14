@@ -4,24 +4,7 @@ import React from "react";
 import { render, screen, act, fireEvent } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
-
-jest.mock("@/lib/attemptId", () => ({
-  newAttemptId: () => "attempt-1",
-  codeRef: (id: string) => (id ?? "").replace(/-/g, "").slice(0, 8).toLowerCase(),
-  shortRef: (id: string) => {
-    const h = (id ?? "").replace(/-/g, "").slice(0, 8).toUpperCase();
-    return `${h.slice(0, 4)}-${h.slice(4, 8)}`;
-  },
-  copyLine: (id: string, build = "") => {
-    const t = "2026-12-13T00:00:00.000Z";
-    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
-  },
-  clipboardText: (attemptId?: string | null, supportCode?: string | null, build = "") => {
-    const id = attemptId ?? supportCode ?? "";
-    const t = "2026-12-13T00:00:00.000Z";
-    return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
-  },
-}));
+import { mockCopyCode } from "../testing/copyCodeMock";
 
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -31,16 +14,8 @@ jest.mock("../create/MagicDust", () => ({
   MagicDust: (props: unknown) => mockMagicDust(props),
 }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
-const mockCopyCode = jest.fn((_: unknown) => null);
-jest.mock("../ui/CopyCode", () => ({
-  CopyCode: (props: unknown) => {
-    mockCopyCode(props);
-    const { code, prefix } = props as { code: string; prefix: string };
-    const mockReact = require("react");
-    const { Text } = require("react-native");
-    return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
-  },
-}));
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 
 const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
 

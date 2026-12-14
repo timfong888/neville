@@ -150,6 +150,7 @@ beforeAll(async () => {
   const addr = server.address() as AddressInfo;
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
 
   vi.resetModules();
   ({ POST } = await import("@/app/api/deepen/route"));
@@ -159,6 +160,7 @@ afterAll(() => {
   server.close();
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 afterEach(() => {
@@ -218,12 +220,13 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
     expect(body.error).toMatch(/please try again/i);
   });
 
-  it("response body carries attemptId and supportCode", async () => {
+  it("response body carries attemptId and supportCode; headers carry X-Build (#715)", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-c"));
     const body = await res.json() as Record<string, unknown>;
     expect(body.attemptId).toBeTruthy();
     expect(body.supportCode).toBeTruthy();
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("refund is called once when writer returns word_budget", async () => {

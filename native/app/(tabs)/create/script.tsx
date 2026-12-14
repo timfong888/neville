@@ -15,6 +15,7 @@ import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rr
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
+import { type FailureRef, failureRef } from "@/lib/failureRef";
 import { space } from "../../../src/theme";
 import { useTheme } from "../../../src/appearanceContext";
 import { PAYWALL_ENABLED } from "../../../src/config";
@@ -23,9 +24,10 @@ import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { shouldShowPaywall } from "@/lib/paywall";
 import { CopyCode } from "../../../src/ui/CopyCode";
-import { codeRef, clipboardText } from "@/lib/attemptId";
+import { codeRef } from "@/lib/attemptId";
+import { referenceText } from "../../../src/reference";
 
-type RrStatus = { message: string; supportCode?: string; attemptId?: string; build?: string; refused: boolean } | null;
+type RrStatus = ({ message: string; refused: boolean } & FailureRef) | null;
 
 // Create, step 2: review the generated script before recording. Edits are recorded exactly.
 export default function ReviewScript() {
@@ -173,17 +175,11 @@ export default function ReviewScript() {
       router.push("/create/recording");
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
-      const supportCode = e instanceof ApiError
-        ? (e.data?.supportCode ?? c.made?.supportCode)
-        : c.made?.supportCode;
-      const attemptId = e instanceof ApiError
-        ? (e.data?.attemptId ?? c.made?.attemptId)
-        : c.made?.attemptId;
+      // The ids fall back to the generation's when this re-record got no answer; the build never
+      // does, because the generation may have run on an older deploy.
       setRrStatus({
         message: rrErrorMessage(apiCode, e instanceof ApiError ? e.message : undefined),
-        supportCode,
-        attemptId,
-        build: e instanceof ApiError ? e.data?.build : undefined,
+        ...failureRef(e, { supportCode: c.made?.supportCode, attemptId: c.made?.attemptId }),
         refused: apiCode === "not_recordable",
       });
     } finally {
@@ -211,7 +207,7 @@ export default function ReviewScript() {
         <CopyCode
           prefix="Code"
           code={c.made.supportCode.slice(0, 8)}
-          text={clipboardText(c.made.attemptId, c.made.supportCode, c.made.build ?? "")}
+          text={referenceText(c.made)}
         />
       ) : null}
       <Text style={[s.muted, { fontSize: 12 }]}>✏ Tap to edit any word.</Text>
@@ -238,7 +234,7 @@ export default function ReviewScript() {
             <CopyCode
               prefix="Code"
               code={codeRef(status.code)}
-              text={clipboardText(rrStatus?.attemptId, rrStatus?.supportCode, rrStatus?.build ?? "")}
+              text={referenceText(rrStatus ?? {})}
             />
           ) : null}
         </View>

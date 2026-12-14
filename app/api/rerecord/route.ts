@@ -17,6 +17,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
+import { BUILD, reply, withAttemptHeaders } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -43,22 +44,12 @@ function visitor(req: Request): string {
   );
 }
 
-/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
-function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
-  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
-  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
-  r.headers.set("X-Attempt-Id", attemptId);
-  r.headers.set("X-Support-Code", supportCode);
-  return r;
-}
-
 /** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
 function allowlistReason(session: { email?: string | null } | null | undefined): "flag_off" | "no_email" | "not_listed" | "listed" {
   if (!adultTierEnabled()) return "flag_off";
   if (!session?.email) return "no_email";
   return isAdultTierUser(session.email) ? "listed" : "not_listed";
 }
-
 
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The text model vets the
@@ -71,7 +62,7 @@ export async function POST(req: Request) {
 
 async function handle(req: Request, state: PaidState): Promise<Response> {
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+  const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
     return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });
@@ -298,7 +289,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     }
   }
 
-
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
@@ -320,9 +310,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
-    rrFailRes.headers.set("X-Attempt-Id", attemptId);
-    rrFailRes.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
-    return rrFailRes;
+    return withAttemptHeaders(rrFailRes, attemptId);
   }
   await record({
     route: "rerecord",
