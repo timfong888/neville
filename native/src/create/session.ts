@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
 import { newAttemptId } from "@/lib/attemptId";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, resolveTone, type ToneId } from "@/lib/delivery";
 import { DRAFT_STORAGE_KEY, parseDraft } from "@/lib/draftStore";
 import { createAccess, isSignedIn } from "@/lib/createGate";
 import { getFirstName } from "../profileNameStore";
@@ -37,6 +38,8 @@ export type CreateState = {
   voiceName: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
+  /** The tone for the next recording; loaded from Settings and persisted there. */
+  tone: ToneId;
   made: Made | null;
   /** The Library id of `made` once saved; empty until then. */
   savedId: string;
@@ -46,7 +49,7 @@ export type CreateState = {
   scriptMode: ScriptMode;
 };
 
-let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
+let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, tone: DEFAULT_TONE_ID, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
 const subs = new Set<() => void>();
 const set = <P extends Partial<CreateState>>(p: P): P => {
   state = { ...state, ...p };
@@ -88,6 +91,7 @@ export async function load(): Promise<void> {
     ...voiceNow(chosen.voiceId),
     speedStep: resolveSpeed(chosen.speedStep).id,
     cadenceStep: resolveCadence(chosen.cadenceStep).id,
+    tone: resolveTone(chosen.tone).id,
     scriptMode,
   });
 }
@@ -102,6 +106,11 @@ export async function pickSpeed(id: SpeedStep): Promise<boolean> {
 export async function pickCadence(id: CadenceStep): Promise<boolean> {
   set({ cadenceStep: resolveCadence(id).id });
   return settings.write({ cadenceStep: id });
+}
+
+/** Picks the tone for this creation only — does not change the Settings default. */
+export function pickTone(id: ToneId): void {
+  set({ tone: resolveTone(id).id });
 }
 
 /** Typing saves the draft, so a trip to Settings or a restart keeps it (#100). */
@@ -136,14 +145,15 @@ export const getCreateState = () => state;
 let run = 0;
 let currentAttemptId = "";
 /** The wish the current `made` was asked for. The form can change afterwards. */
-let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string } = { want: "", name: "" };
+let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string; tone?: string } = { want: "", name: "" };
 async function generate(variant: number): Promise<void> {
   const mine = ++run;
   const attemptId = newAttemptId();
   currentAttemptId = attemptId;
-  // Capture speed/cadence from state before the async settings.read(): pickSpeed/pickCadence
+  // Capture speed/cadence/tone from state before the async settings.read(): pickSpeed/pickCadence
   // update state synchronously but write to storage async, so storage may be stale.
-  const { speedStep, cadenceStep } = state;
+  // tone is captured here because pickTone is a per-creation override that never writes to settings.
+  const { speedStep, cadenceStep, tone } = state;
   // Capture the user's on-screen pick before the async settings.read(), because
   // voiceNow() may clear state.picked if it detects the settings voice changed.
   const capturedPicked = state.picked;
@@ -167,10 +177,10 @@ async function generate(variant: number): Promise<void> {
       const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
       const voiceId = capturedPicked ?? resolvedVoiceId;
       const scriptMode = state.scriptMode;
-      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }), { attemptId, signal: controller.signal });
+      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
       clearTimeout(timeoutId);
       if (run !== mine) return;
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       const voice = resolveVoice(r.voiceId);
       const made: Made = {
         title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
@@ -215,7 +225,7 @@ async function generate(variant: number): Promise<void> {
         ...(gateBlock ? { gateBlock: true as const } : {}),
         ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
       };
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
     }
     return;
@@ -226,10 +236,10 @@ async function generate(variant: number): Promise<void> {
   const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
   const voiceId = capturedPicked ?? resolvedVoiceId;
   const scriptMode = state.scriptMode;
-  const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }, canSpeak(), attemptId);
+  const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }, canSpeak(), attemptId);
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
-  asked = { ...wish, speedStep, cadenceStep };
+  asked = { ...wish, speedStep, cadenceStep, tone };
   set({ making: false, made });
 }
 
