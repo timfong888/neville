@@ -1,6 +1,6 @@
 // Generating and Generating Failed full-screen views for the create flow.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { stepStates, stepStatesOnFail, primaryError, type GeneratingStep } from "./generatingSteps";
 import { useTheme, type ThemeColors } from "../appearanceContext";
@@ -48,28 +48,27 @@ function useReduceMotion() {
   return reduceMotion;
 }
 
-/** Transparent brand mark — moustache lobes + blue dot, no tile or background. */
-function LogoMark({ c }: { c: ThemeColors }) {
-  const lm = useMemo(() => logoMarkStyles(c), [c]);
+const logoMarkSources = {
+  dark: require('../../assets/logo-mark-dark.png') as number,
+  light: require('../../assets/logo-mark-light.png') as number,
+};
+
+/** Real moustache + blue dot from native/assets/icon.png, transparent, theme-matched. */
+function LogoMark() {
+  const { scheme } = useTheme();
   return (
-    <View style={lm.mark} testID="logo-mark" accessible accessibilityLabel="Neville">
-      <View style={lm.mustacheRow}>
-        <View style={lm.lobe} />
-        <View style={lm.lobe} />
-      </View>
-      <View style={lm.dot} />
-    </View>
+    <Image
+      source={logoMarkSources[scheme]}
+      style={logoMarkStyle}
+      testID="logo-mark"
+      accessible
+      accessibilityLabel="Neville"
+      resizeMode="contain"
+    />
   );
 }
 
-function logoMarkStyles(c: ThemeColors) {
-  return StyleSheet.create({
-    mark: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', gap: 4 },
-    mustacheRow: { flexDirection: 'row', gap: 4, alignItems: 'flex-end' },
-    lobe: { width: 19, height: 12, borderRadius: 10, backgroundColor: c.text },
-    dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.blue },
-  });
-}
+const logoMarkStyle = { width: 56, height: 32 } as const;
 
 export function GeneratingScreen({
   wish,
@@ -204,7 +203,7 @@ export function GeneratingScreen({
           <Animated.View style={[s.orbWrap, { transform: [{ scale }] }]}>
             {failed
               ? <Text style={s.failIcon}>✕</Text>
-              : <LogoMark c={colors} />
+              : <LogoMark />
             }
           </Animated.View>
         </View>

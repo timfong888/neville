@@ -48,6 +48,18 @@ it("renders a transparent logo mark and no image tile behind it", async () => {
   expect(screen.queryByTestId("logo-tile")).toBeNull();
 });
 
+// #742 regression guard: logo-mark must be a real Image (no pill Views inside).
+// Fails if the two-pill View implementation returns.
+it("logo-mark is a real PNG Image with no child pill views", async () => {
+  await render(<GeneratingScreen {...baseProps} />);
+  await act(async () => {});
+  const logoMark = screen.getByTestId("logo-mark");
+  // Image has no child views — this assertion fails if pills (child Views) are restored
+  expect(logoMark.children).toHaveLength(0);
+  // source prop is present on Image; absent on a plain View
+  expect(logoMark.props.source).toBeDefined();
+});
+
 // 2. Animation runs on mount and stops cleanly on unmount.
 it("starts animation on mount and unmounts without error", async () => {
   await render(<GeneratingScreen {...baseProps} />);
