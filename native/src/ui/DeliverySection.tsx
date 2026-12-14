@@ -1,8 +1,9 @@
 // Shared delivery-controls section: voice, tone, speed and pauses in one
 // expandable panel. Used on Create, the Review your script screen, the
 // player Voice tab, Deepen and Settings (issue #707).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { CADENCE_OPTIONS, SPEED_OPTIONS, resolveSpeed, resolveCadence, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
 import { resolveVoiceId, useVoices } from "../seams/voiceList";
@@ -113,7 +114,8 @@ function Controls({
   const { colors, type: ty } = useTheme();
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
-  const { playing, toggle } = useSample();
+  const { playing, toggle, stop } = useSample();
+  useFocusEffect(useCallback(() => stop, [stop]));
   const { voices, defaultId } = useVoices();
   const { settings } = useSettings();
 

@@ -1,9 +1,7 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
 import { TONES } from "@/lib/delivery";
 import { resolveVoice } from "@/lib/voices";
-import { useSample } from "../../src/create/useSample";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
 import type { AppearanceMode } from "../../src/seams/settingsCore";
 import { isActive } from "../../src/player/nowPlaying";
@@ -30,10 +28,8 @@ const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string; note: string; isD
 export default function SettingsScreen() {
   const { settings: chosen } = useSettings();
   const [note, setNote] = useState("");
-  const { stop } = useSample();
   const np = useNowPlaying();
   const [showMusicDiag, setShowMusicDiag] = useState(false);
-  useFocusEffect(useCallback(() => stop, [stop]));
 
   const save = async (patch: Partial<Settings>, what: string) => {
     const ok = await settings.write(patch);
