@@ -227,8 +227,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     }
     if (adultScript !== undefined) {
-    // No share link and no gallery for adult-tier items.
-    // The X-Adult header tells the native app to suppress share/gallery controls.
+    // X-Adult marks this response as adult-tier. No client reads it yet to suppress
+    // share/gallery — the server-side share vet is the enforcement path. A client-side
+    // hide of share/gallery controls is a later change once the adult tier opens wider.
     // The adult writer has already applied its hard output gate. This vet call
     // only obtains the explicit marker for voice routing; an unavailable or
     // conservative classification must not change a generated script's path.

@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
 import { newAttemptId } from "@/lib/attemptId";
-import { resolveVoice } from "@/lib/voices";
+import { resolveVoice, describeVoice } from "@/lib/voices";
 import type { Manifestation } from "@/lib/library/model";
 import { PAYWALL_ENABLED } from "./config";
 import { api } from "./api";
@@ -79,7 +79,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     }
 
     // Persist the new recording to the library.
-    const usedVoice = resolveVoice(r.voiceId);
+    // describeVoice (not resolveVoice) so a picker-hidden dedicated voice keeps its own id/name.
+    const usedVoice = describeVoice(r.voiceId);
     const updated: Manifestation = {
       ...m,
       voiceId: usedVoice.id,
