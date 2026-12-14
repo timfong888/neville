@@ -19,7 +19,7 @@ import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
-import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
+import { DEFAULT_TONE_ID, MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -51,9 +51,11 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
   return storedAnswer(reply);
 }
 
-/** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match. */
+/** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match.
+ * Default tone (calm) is omitted from the hash to preserve backward compatibility with pre-tone digests. */
 export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string): string {
-  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant, toneId })).digest("hex").slice(0, 16);
+  const extra = toneId !== DEFAULT_TONE_ID ? { toneId } : {};
+  return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant, ...extra })).digest("hex").slice(0, 16);
 }
 
 function visitor(req: Request): string {
@@ -301,6 +303,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const pauseMs = pauseFor(pace, tone);
   // ALL_VOICES, not ENABLED_VOICES: the dedicated adult voice is picker-hidden but still needs its format.
   const vcFormat = ALL_VOICES.find((v) => v.id === routedVoice.id)?.format;
+  const TAKES_STYLE = /^google\/gemini/;
   const audioStart = Date.now();
   let speech: Awaited<ReturnType<typeof synthesize>>;
   try {
@@ -322,6 +325,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // Audio over the response cap is stored and fetched instead (below). Create does
       // not set this and stays under the cap.
       maxBytes: MAX_STORED_AUDIO_BYTES,
+      instructions: TAKES_STYLE.test(routedVoice.model) ? styleInstruction(pace, tone) : undefined,
     });
   } catch (e) {
     const eName = e instanceof Error ? e.name : "unknown";

@@ -5,11 +5,14 @@
  * AT-705-2: An unknown tone falls back to the default (calm).
  * AT-705-3: Same inputs with two different tones give two different digests.
  * AT-705-4: Same inputs with the same tone give the same digest (charges once).
+ * AT-705-5: Style instruction passed to synthesize based on voice model.
+ * AT-705-6: Default-tone digest is backward-compatible with pre-tone legacy hash.
  *
  * Tests 1 and 2 fail on main because the route calls resolveTone(undefined) always.
  * Tests 3 and 4 fail on main because tone is not part of inputDigest.
  */
 
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -76,11 +79,17 @@ vi.mock("@/lib/server/libraryDb", () => ({ uploadRefusal: async () => null }));
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
 vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 
+// ── synthesize spy — captures args per call ───────────────────────────────────
+let lastSynthesizeArgs: Record<string, unknown> | null = null;
+
 vi.mock("@/lib/server/tts", () => ({
-  synthesize: async () => ({
-    ok: true, audio: new ArrayBuffer(100_000), mime: "audio/wav",
-    requests: 1, ids: [], speedApplied: true, sentChars: 100, starts: undefined,
-  }),
+  synthesize: async (args: Record<string, unknown>) => {
+    lastSynthesizeArgs = args;
+    return {
+      ok: true, audio: new ArrayBuffer(100_000), mime: "audio/wav",
+      requests: 1, ids: [], speedApplied: true, sentChars: 100, starts: undefined,
+    };
+  },
 }));
 
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
@@ -121,6 +130,7 @@ afterAll(() => {
 
 afterEach(() => {
   lastWriteVizOpts = null;
+  lastSynthesizeArgs = null;
   currentUserResult = null;
 });
 
@@ -223,5 +233,78 @@ describe("AT-705-4: same inputs with same tone give the same digest", () => {
     const d = inputDigest(FOCUS, DURATION, VOICE, WANT, PARENT, NAME, VARIANT, "calm");
     expect(typeof d).toBe("string");
     expect(d.length).toBe(16);
+  });
+});
+
+// ── AT-705-5: style instruction reaches synthesize for TAKES_STYLE voices ─────
+
+describe("AT-705-5: style instruction passed to synthesize based on voice model", () => {
+  it("TAKES_STYLE voice (google/gemini): synthesize receives a non-empty instructions string", async () => {
+    // gemini-achernar uses model google/gemini-3.8-flash-lite-tts which matches TAKES_STYLE
+    const req = new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "attempt-705-5a" },
+      body: JSON.stringify({
+        parentId: "parent-uuid-1",
+        want: "wake up refreshed every morning",
+        focus: "I am a natural early riser",
+        name: "Tim",
+        voiceId: "gemini-achernar",
+        durationMinutes: 3,
+        tone: "calm",
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(typeof lastSynthesizeArgs?.instructions).toBe("string");
+    expect((lastSynthesizeArgs?.instructions as string).length).toBeGreaterThan(0);
+  });
+
+  it("non-TAKES_STYLE voice (falls back to default orpheus): synthesize receives instructions: undefined", async () => {
+    // voiceId "bogus" falls back to default voice orpheus-leah (canopylabs/orpheus-3b-0.1-ft)
+    const req = new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "attempt-705-5b" },
+      body: JSON.stringify({
+        parentId: "parent-uuid-1",
+        want: "wake up refreshed every morning",
+        focus: "I am a natural early riser",
+        name: "Tim",
+        voiceId: "bogus-not-found",
+        durationMinutes: 3,
+        tone: "calm",
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(lastSynthesizeArgs?.instructions).toBeUndefined();
+  });
+});
+
+// ── AT-705-6: default-tone digest is backward-compatible with pre-tone legacy hash ──
+
+describe("AT-705-6: default-tone digest matches pre-tone legacy hash", () => {
+  const FOCUS = "I am a natural early riser";
+  const DURATION = 3;
+  const VOICE = "bram";
+  const WANT = "wake up refreshed every morning";
+  const PARENT = "parent-uuid-1";
+  const NAME = "Tim";
+  const VARIANT = 0;
+
+  function legacyDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number): string {
+    return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant })).digest("hex").slice(0, 16);
+  }
+
+  it("default tone (calm) produces the same digest as the pre-tone legacy hash", () => {
+    const legacy = legacyDigest(FOCUS, DURATION, VOICE, WANT, PARENT, NAME, VARIANT);
+    const withDefault = inputDigest(FOCUS, DURATION, VOICE, WANT, PARENT, NAME, VARIANT, "calm");
+    expect(withDefault).toBe(legacy);
+  });
+
+  it("non-default tone (sleep) does NOT match the legacy hash", () => {
+    const legacy = legacyDigest(FOCUS, DURATION, VOICE, WANT, PARENT, NAME, VARIANT);
+    const withSleep = inputDigest(FOCUS, DURATION, VOICE, WANT, PARENT, NAME, VARIANT, "sleep");
+    expect(withSleep).not.toBe(legacy);
   });
 });
