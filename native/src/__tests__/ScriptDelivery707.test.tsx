@@ -113,6 +113,7 @@ jest.mock("../ui/DeliverySection", () => ({
 
 import ReviewScript from "../../app/(tabs)/create/script";
 import { api } from "../api";
+import { pickSpeed, pickCadence } from "../create/session";
 
 // ── Test ──────────────────────────────────────────────────────────────────────
 
@@ -170,6 +171,15 @@ it("AT-707-P1: voice-only change triggers re-record", async () => {
   mockCreateState = { ...mockCreateState, voiceId: "v2" };
   const screen = await render(<ReviewScript />);
   expect(screen.getByText("Re-record with my edits")).toBeTruthy();
+});
+
+it("AT-707-P1: speed/cadence picks on script screen do not persist to Settings (asDefault=false)", async () => {
+  await render(<ReviewScript />);
+  const { onPickSpeed, onPickCadence } = deliveryTracker.lastProps as Record<string, (id: string) => void>;
+  onPickSpeed("faster");
+  onPickCadence("long");
+  expect(pickSpeed).toHaveBeenCalledWith("faster", false);
+  expect(pickCadence).toHaveBeenCalledWith("long", false);
 });
 
 it("AT-707-P1: pressing Record this when tone changed triggers re-record with the chosen tone", async () => {

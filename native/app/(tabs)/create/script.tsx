@@ -257,8 +257,8 @@ export default function ReviewScript() {
         initiallyOpen
         onPickVoice={(id) => void pickVoice(id)}
         onPickTone={(id) => void pickTone(id)}
-        onPickSpeed={(id) => void pickSpeed(id)}
-        onPickCadence={(id) => void pickCadence(id)}
+        onPickSpeed={(id) => void pickSpeed(id, false)}
+        onPickCadence={(id) => void pickCadence(id, false)}
       />
       <View style={s.row}>
         <Button

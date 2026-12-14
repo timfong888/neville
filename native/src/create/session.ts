@@ -96,16 +96,16 @@ export async function load(): Promise<void> {
   });
 }
 
-/** Picks the speed step for the next recording and remembers it. */
-export async function pickSpeed(id: SpeedStep): Promise<boolean> {
+/** Picks the speed step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickSpeed(id: SpeedStep, asDefault = true): Promise<boolean> {
   set({ speedStep: resolveSpeed(id).id });
-  return settings.write({ speedStep: id });
+  return asDefault ? settings.write({ speedStep: id }) : true;
 }
 
-/** Picks the cadence step for the next recording and remembers it. */
-export async function pickCadence(id: CadenceStep): Promise<boolean> {
+/** Picks the cadence step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickCadence(id: CadenceStep, asDefault = true): Promise<boolean> {
   set({ cadenceStep: resolveCadence(id).id });
-  return settings.write({ cadenceStep: id });
+  return asDefault ? settings.write({ cadenceStep: id }) : true;
 }
 
 /** Picks the tone for this creation only — does not change the Settings default. */
