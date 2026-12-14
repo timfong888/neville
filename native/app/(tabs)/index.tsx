@@ -183,10 +183,11 @@ export default function HomeScreen() {
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    if (isStopped) { nowPlaying.resume(); return; }
+    // Only resume if the stopped item is the displayed hero — otherwise start fresh.
+    if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
     if (!hero) return;
     void playItemWithMode(hero);
-  }, [isPlaying, isStopped, hero, playItemWithMode]);
+  }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode]);
 
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
@@ -203,19 +204,7 @@ export default function HomeScreen() {
   }, [heroIdx, itemsWithAudio, playItemWithMode]);
 
   // ── swipe gesture ──────────────────────────────────────────────────────────
-  const swipePan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gs) =>
-        Math.abs(gs.dx) > 15 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.5,
-      onPanResponderRelease: (_, gs) => {
-        if (gs.dx < -60) handleNext();
-        else if (gs.dx > 60) handlePrev();
-      },
-    }),
-  ).current;
-
-  // Update swipe handlers when handleNext/Prev change — PanResponder callbacks
-  // are captured at creation; use refs to call the latest version.
+  // PanResponder callbacks are captured at creation; use refs to call the latest version.
   const handleNextRef = useRef(handleNext);
   const handlePrevRef = useRef(handlePrev);
   useEffect(() => { handleNextRef.current = handleNext; }, [handleNext]);

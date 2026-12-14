@@ -72,4 +72,14 @@ describe("streakStore", () => {
     expect(state.days).toBe(0);
     expect(state.todayDone).toBe(false);
   });
+
+  it("read returns days=0 when streak is broken (lastDay 2+ days old)", async () => {
+    const s = makeStreakStore(makeKv());
+    await s.recordListen(D0);
+    await s.recordListen(D1);
+    // D3 is two days after D1 — streak broke, badge must not show stale count
+    const state = await s.read(D3);
+    expect(state.days).toBe(0);
+    expect(state.todayDone).toBe(false);
+  });
 });

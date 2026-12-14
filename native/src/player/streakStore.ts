@@ -35,6 +35,10 @@ export function makeStreakStore(kvImpl: KV) {
       const stored = parseStored(raw);
       if (!stored) return { days: 0, todayDone: false };
       const today = toUTCDay(now);
+      const yesterday = toUTCDay(now - 86_400_000);
+      // Streak is live only if the last listen was today or yesterday.
+      // Anything older means the streak broke; show 0 so the badge is accurate.
+      if (stored.lastDay !== today && stored.lastDay !== yesterday) return { days: 0, todayDone: false };
       return { days: stored.days, todayDone: stored.lastDay === today };
     },
     async recordListen(now = Date.now()): Promise<void> {
