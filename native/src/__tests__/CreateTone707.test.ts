@@ -1,0 +1,67 @@
+/**
+ * AT-707-P1-1: pickTone is a per-creation override — it must NOT write to Settings.
+ * Settings stays the default; the tone chosen on Create applies to that request only.
+ */
+
+const mockSettingsWrite = jest.fn().mockResolvedValue(true);
+const mockSettingsRead = jest.fn().mockResolvedValue({
+  voiceId: "v1",
+  tone: "calm",
+  speedStep: "slower",
+  cadenceStep: "natural",
+  language: "en",
+  pace: "slow",
+  appearance: "system",
+});
+const mockSettingsSubscribe = jest.fn().mockReturnValue(() => {});
+
+jest.mock("../../src/seams/settings", () => ({
+  settings: {
+    write: mockSettingsWrite,
+    read: mockSettingsRead,
+    subscribe: mockSettingsSubscribe,
+  },
+  useSettings: () => ({
+    settings: { tone: "calm", voiceId: "v1", language: "en", speedStep: "slower", cadenceStep: "natural", appearance: "system" },
+    ready: true,
+  }),
+  DEFAULT_SETTINGS: { tone: "calm" },
+}));
+
+jest.mock("../../src/seams/kv", () => ({
+  kv: { get: jest.fn().mockResolvedValue(null), set: jest.fn(), remove: jest.fn() },
+}));
+
+jest.mock("@/lib/delivery", () => ({
+  DEFAULT_TONE_ID: "calm",
+  resolveTone: (id: string) => ({ id, label: id }),
+}));
+
+jest.mock("@/lib/voice/options", () => ({
+  DEFAULT_SPEED_STEP: "slower",
+  DEFAULT_CADENCE_STEP: "natural",
+  resolveSpeed: (id: string) => ({ id }),
+  resolveCadence: (id: string) => ({ id }),
+}));
+
+jest.mock("../../src/seams/voiceConstants", () => ({ FALLBACK_VOICE_ID: "v1" }));
+jest.mock("@/lib/voices", () => ({ resolveVoice: (id: string) => ({ id, name: "Voice" }) }));
+jest.mock("../../src/profileNameStore", () => ({ getFirstName: () => "" }));
+jest.mock("../../src/config", () => ({ PAYWALL_ENABLED: false }));
+jest.mock("../../src/api", () => ({ api: { manifest: jest.fn(), rerecord: jest.fn() } }));
+
+import { pickTone } from "../../src/create/session";
+
+beforeEach(() => {
+  mockSettingsWrite.mockClear();
+});
+
+it("pickTone does not write to settings (AT-707-P1-1)", () => {
+  pickTone("energetic");
+  expect(mockSettingsWrite).not.toHaveBeenCalled();
+});
+
+it("pickTone does not return a Promise (it is sync)", () => {
+  const result = pickTone("soft");
+  expect(result).toBeUndefined();
+});

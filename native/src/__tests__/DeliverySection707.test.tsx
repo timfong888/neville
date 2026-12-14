@@ -41,8 +41,11 @@ jest.mock("@/lib/delivery", () => ({
   resolveTone: (id: string) => ({ id, label: id === "energetic" ? "Energetic" : id === "calm" ? "Calm" : id === "soft" ? "Soft" : "Sleep" }),
 }));
 
+type MockVoice = { id: string; name: string; generate: boolean; label: string; sample: string; gender?: string; pitch?: string };
+let mockVoices: MockVoice[] = [{ id: "v1", name: "Sample Voice", generate: true, label: "", sample: "" }];
+
 jest.mock("../seams/voiceList", () => ({
-  useVoices: () => ({ voices: [{ id: "v1", name: "Sample Voice", generate: true }], defaultId: "v1" }),
+  useVoices: () => ({ voices: mockVoices, defaultId: "v1" }),
   resolveVoiceId: (id: string) => id,
 }));
 
@@ -69,22 +72,25 @@ jest.mock("@/lib/voiceDisplay", () => ({
 }));
 
 jest.mock("../ui/OptionRow", () => ({
-  OptionRow: ({ label, onPress, selected }: { label: string; onPress?: () => void; selected?: boolean }) => {
-    const { Pressable, Text } = require("react-native");
+  OptionRow: ({ label, onPress, selected, right }: { label: string; onPress?: () => void; selected?: boolean; right?: React.ReactNode }) => {
+    const { Pressable, Text, View } = require("react-native");
     return (
-      <Pressable
-        accessibilityRole="radio"
-        accessibilityState={{ checked: selected }}
-        accessibilityLabel={label}
-        onPress={onPress}
-      >
-        <Text>{label}</Text>
-      </Pressable>
+      <View>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: selected }}
+          accessibilityLabel={label}
+          onPress={onPress}
+        >
+          <Text>{label}</Text>
+        </Pressable>
+        {right}
+      </View>
     );
   },
-  SmallButton: ({ label, onPress }: { label: string; onPress?: () => void }) => {
+  SmallButton: ({ label, a11y, onPress, disabled }: { label: string; a11y?: string; onPress?: () => void; disabled?: boolean }) => {
     const { Pressable, Text } = require("react-native");
-    return <Pressable onPress={onPress}><Text>{label}</Text></Pressable>;
+    return <Pressable accessibilityLabel={a11y ?? label} accessibilityState={{ disabled: !!disabled }} onPress={onPress}><Text>{label}</Text></Pressable>;
   },
 }));
 
@@ -191,6 +197,25 @@ describe("AT-707-1: DeliverySection renders all four control groups when expande
       fireEvent.press(screen.getByLabelText("Long pauses"));
     });
     expect(onPickCadence).toHaveBeenCalledWith("long");
+  });
+});
+
+describe("AT-707-P1-3: sample-only voices can be played in Settings (showSampleVoices)", () => {
+  afterEach(() => {
+    mockVoices = [{ id: "v1", name: "Sample Voice", generate: true, label: "", sample: "" }];
+  });
+
+  it("Play button for a sample-only voice is enabled when not recording", async () => {
+    mockVoices = [
+      { id: "v-gen", name: "Gen Voice", generate: true, label: "", sample: "s1.mp3" },
+      { id: "v-sample", name: "Sample Only", generate: false, label: "", sample: "s2.mp3" },
+    ];
+    await render(<DeliverySection {...baseProps} showSampleVoices alwaysOpen />);
+    // The play button for the sample-only voice must not be disabled
+    const playBtn = screen.getByLabelText("Play sample of Sample Only");
+    expect(playBtn).toBeTruthy();
+    // accessibilityState.disabled must be falsy (not disabled)
+    expect(playBtn.props.accessibilityState?.disabled).toBeFalsy();
   });
 });
 

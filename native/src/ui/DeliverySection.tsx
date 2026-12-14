@@ -174,7 +174,7 @@ function Controls({
                     label={playing === v.id ? "Stop" : "Play"}
                     a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`}
                     onPress={() => toggle(v.id, (v as { sample?: string }).sample ?? "")}
-                    disabled={isDisabled && playing !== v.id}
+                    disabled={disabled && playing !== v.id}
                   />
                 }
               />
