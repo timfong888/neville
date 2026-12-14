@@ -6,6 +6,7 @@
  */
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
+import { type ToneId } from "@/lib/delivery";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -19,7 +20,7 @@ let mockCreateState = {
   want: "I am calm", used: 0, making: false, gate: false,
   made: BASE_MADE, paywallError: null,
   voiceId: "v1", voiceName: "Sample Voice",
-  speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as const,
+  speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as ToneId,
   variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
 };
 
@@ -122,7 +123,7 @@ beforeEach(() => {
     want: "I am calm", used: 0, making: false, gate: false,
     made: BASE_MADE, paywallError: null,
     voiceId: "v1", voiceName: "Sample Voice",
-    speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as const,
+    speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as ToneId,
     variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
   };
 });

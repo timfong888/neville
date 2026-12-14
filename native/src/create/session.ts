@@ -190,6 +190,7 @@ async function generate(variant: number): Promise<void> {
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         attemptId: r.attemptId ?? attemptId,
         ...(r.build ? { build: r.build } : {}),
+        tone, speedStep, cadenceStep,
       };
       set({ making: false, made });
     } catch (e) {
@@ -224,6 +225,7 @@ async function generate(variant: number): Promise<void> {
         ...(ref.build ? { build: ref.build } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
         ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+        tone, speedStep, cadenceStep,
       };
       asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
@@ -240,7 +242,7 @@ async function generate(variant: number): Promise<void> {
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
-  set({ making: false, made });
+  set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
 }
 
 /** The attempt ID for the most recent generation, for the reference display. */
@@ -306,6 +308,9 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       voiceName: used.name,
       starts: made.recording?.starts ?? [],
     },
+    tone: state.tone,
+    speedStep: state.speedStep,
+    cadenceStep: state.cadenceStep,
   };
   set({ made: updated });
   if (state.savedId) {
