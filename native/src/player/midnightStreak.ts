@@ -15,7 +15,7 @@ export function wireStreakSub(opts: {
     const { status, itemId } = opts.state();
     if (status === "playing" && itemId && itemId !== lastItemId) {
       lastItemId = itemId;
-      void opts.recordListen(getNow());
+      void opts.recordListen(getNow()).catch((e) => console.error("[streak_record_failed]", e));
     } else if (status !== "playing") {
       lastItemId = "";
     }

@@ -71,6 +71,7 @@ nowPlaying.subscribe(() => {
 
 // Record a listen whenever a new item starts playing: covers initial play, resume,
 // and Play All track advances — including sessions that cross local midnight (#740).
+// Intentionally not stored — app singleton, never torn down.
 wireStreakSub({
   subscribe: nowPlaying.subscribe,
   state: nowPlaying.state,

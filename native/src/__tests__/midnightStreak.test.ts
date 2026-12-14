@@ -56,7 +56,7 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
     expect(recordListen).toHaveBeenNthCalledWith(2, POST_MIDNIGHT);
   });
 
-  it("same-day track advances do not inflate the call count (idempotency is in recordListen)", () => {
+  it("fires recordListen once per unique new track advance (same-day idempotency is in streakStore)", () => {
     const recordListen = jest.fn().mockResolvedValue(undefined);
     const { subscribe, notify } = makeNotifier();
     let currentState = { status: "idle", itemId: "" };
@@ -68,8 +68,8 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
       notify();
     }
 
-    // wireStreakSub fires once per unique new item (3 items → 3 calls).
-    // recordListen's internal idempotency collapses same-day calls to 1 streak day.
+    // wireStreakSub fires once per unique new item (3 items → 3 calls here).
+    // streakStore.recordListen's idempotency collapses same-day calls to 1 streak day.
     expect(recordListen).toHaveBeenCalledTimes(3);
     expect(recordListen).toHaveBeenNthCalledWith(1, D0);
     expect(recordListen).toHaveBeenNthCalledWith(2, D0);
