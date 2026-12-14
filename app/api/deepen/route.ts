@@ -246,11 +246,12 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
 
   // Explicit-content voice isolation, as in Create (app/api/manifest/route.ts) and rerecord.
-  // The adult writer has already applied its hard output gate. This vet call only obtains
-  // the explicit marker for voice routing; an unavailable or conservative classification
-  // must not change a generated script's path. An explicit script goes only to the
-  // dedicated adult provider; while none is configured the request fails closed rather
-  // than sending flagged material to an ordinary voice. Standard callers never reach this.
+  // The adult writer has already applied its hard output gate. The vet call obtains the explicit
+  // marker for voice routing. An explicit script goes only to the dedicated adult provider; while
+  // none is configured the request fails closed rather than sending flagged material to an
+  // ordinary voice. A vet that did not answer leaves the content unknown, and unknown is treated
+  // as explicit: never an ordinary provider. A vet that rejected the script stops the request.
+  // Standard callers never reach this.
   let routedVoice = voice;
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
@@ -259,16 +260,27 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
+    if (!scriptVet.ok && scriptVet.reason === "rejected") {
+      // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
+      // Reason code only; never the line or the matched term.
+      log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
+      const creditReturned = await charged.refund();
+      // Do not release the slot: the vet call already ran and the quota cost is real.
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+    }
+    // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.
+    const explicit = scriptVet.ok ? scriptVet.explicit : true;
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
-      explicit: scriptVet.ok && scriptVet.explicit,
+      explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });
-    if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
-      log.info("[voice_route]", { route: "blocked_no_provider" });
+    if (explicit && !explicitRoute.voice) {
+      log.info("[voice_route]", { route: "blocked_no_provider", vet: scriptVet.ok ? "explicit" : scriptVet.reason });
       const creditReturned = await charged.refund();
-      // Do not release the slot: the vet call already ran and the quota cost is real.
+      // A check that never answered gives the slot back; one that ran keeps it, as the quota cost is real.
+      if (!scriptVet.ok && scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
         error: "Explicit scripts need an adult voice provider that is not set up yet.",

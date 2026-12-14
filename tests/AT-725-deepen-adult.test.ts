@@ -8,9 +8,12 @@
  * AT-4: Every unusable reply logs a reason code and reply length; never the script text.
  * AT-P1: isAdult=true → the adult-tier visualization prompt is sent, not the standard one.
  * AT-11: The minor pre-check withholds before any model is called, with isAdult=true as well.
+ * AT-19: The adult output gate runs again on the final lines: a prohibited phrase that only appears
+ *        once the thank-you filter removes a line (last model) is refused, never returned.
  *
  * Tests AT-1, AT-3, AT-4, AT-P1a fail on main before this fix is applied.
  * AT-2, AT-P1b/c and AT-11 are regression guards that must pass on both branches.
+ * AT-19 fails on the head before its fix (the gate ran only before the transform).
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
@@ -302,5 +305,53 @@ describe("AT-725-11: minor pre-check withholds before any model on the adult pat
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe("withheld");
     expect(genCalls(fetchMock).length).toBe(0);
+  });
+});
+
+// ── AT-725-19: output gate re-runs on the final lines after the thank-you filter ──
+//
+// The early classifyScript call runs on the lines as the model wrote them, so it can drive the
+// model fallback. On the last model the thank-you filter removes a line, and the words either
+// side of it join. Here "against her" and "will tonight." are separated by a thank-you line, so
+// the early check passes; once the line is removed the joined text reads "against her will",
+// which the non-consent matcher refuses. Speech must never receive those lines.
+
+describe("AT-725-19: prohibited phrase joined by the thank-you filter is refused (fails on previous head)", () => {
+  // 4 lines for cleanLines; the thank-you line is removed on the last model, leaving 12 words (budget 8–12).
+  const SPLIT_PHRASE_TEXT = "Calm settles as nothing moves against her\nThank you.\nwill tonight.\nRest is here.\n";
+
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("AT-19a: both adult models reply with the split phrase → output_gate, no script returned", async () => {
+    withCatalogFail(() => okResp(SPLIT_PHRASE_TEXT));
+    const result = await callWriter({ isAdult: true });
+    // Model 1: thank-you line → unusable → advance. Model 2 (last): transform + filter → final check refuses.
+    expect(genCalls(fetchMock).length).toBe(2);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toBe("output_gate");
+  });
+
+  it("AT-19b: the refusal is logged with its category and stage, never the lines", async () => {
+    withCatalogFail(() => okResp(SPLIT_PHRASE_TEXT));
+    await callWriter({ isAdult: true });
+    const gateCalls = (warnSpy.mock.calls as unknown[][]).filter((c) => c[0] === "[adult_output_gate]");
+    expect(gateCalls.length).toBeGreaterThanOrEqual(1);
+    const entry = JSON.parse(gateCalls[gateCalls.length - 1][1] as string) as Record<string, unknown>;
+    expect(entry.category).toBe("non_consent");
+    expect(entry.stage).toBe("final");
+    expect(gateCalls[gateCalls.length - 1][1] as string).not.toContain("against her");
+  });
+
+  it("AT-19c: the same text without the prohibited join is accepted after the filter (regression guard)", async () => {
+    const SAFE_TEXT = "Calm settles as nothing moves around her\nThank you.\nhere tonight.\nRest is here.\n";
+    withCatalogFail(() => okResp(SAFE_TEXT));
+    const result = await callWriter({ isAdult: true });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.script.lines.some((l) => /thank/i.test(l))).toBe(false);
   });
 });

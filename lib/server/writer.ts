@@ -601,6 +601,18 @@ export async function writeVisualizationScript(opts: {
           }
           return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
         }
+        if (opts.isAdult) {
+          // These lines can differ from the ones checked above: on the last model the pronoun
+          // transform and the thank-you filter have run, and removing a line can join words into
+          // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
+          const finalVerdict = classifyScript(lines);
+          if (finalVerdict.verdict === "refuse") {
+            console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+            failure = { reason: "output_gate" };
+            if (m + 1 < models.length) { m++; variant++; continue; }
+            return fail();
+          }
+        }
         return {
           ok: true,
           script: {

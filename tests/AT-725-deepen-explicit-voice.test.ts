@@ -13,14 +13,15 @@
  * AT-13: non-explicit adult script → speech keeps the requested voice.
  * AT-14: explicit adult script while the dedicated provider is disabled → 422, no speech, refund.
  * AT-15: non-allowlisted caller never reaches the classifier or the explicit route.
- * AT-16: classifier unavailable → the generated script keeps its path, as in Create.
+ * AT-16: a vet that did not answer (unavailable, empty) is explicit-unknown: dedicated provider only,
+ *        refused when none is configured; a vet that rejected the script stops it. Never an ordinary voice.
  * AT-17: a stored (over-cap) answer and its replay carry the voice headers; stale fields are dropped.
  * AT-18: an adult Deepen answer carries X-Adult: 1 like Create, inline, stored and replayed; a
  *        standard caller's answer never does.
  *
- * AT-12, AT-14, AT-17 and AT-18 fail on the head before their fix (speech always used the
- * requested voice; the stored answer listed its headers by hand and omitted the new ones; no
- * adult mark was sent).
+ * AT-12, AT-14, AT-16, AT-17 and AT-18 fail on the head before their fix (speech always used the
+ * requested voice; a failed vet fell through to the requested voice; the stored answer listed its
+ * headers by hand and omitted the new ones; no adult mark was sent).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AUDIO_BYTES } from "@/lib/delivery";
@@ -185,18 +186,59 @@ describe("AT-725-15: non-allowlisted caller never reaches the explicit route", (
   });
 });
 
-describe("AT-725-16: an unavailable classifier does not change a generated script's path (as in Create)", () => {
+describe("AT-725-16: a failed vet never sends the script to an ordinary voice (fails on previous head)", () => {
+  const VET_UNAVAILABLE = { ok: false, reason: "unavailable" };
+  const VET_EMPTY = { ok: false, reason: "empty", model: "vet-model", costUsd: 0 };
+  const VET_REJECTED = { ok: false, reason: "rejected", vetCode: "non_consent", lineIndex: 0, model: "vet-model", costUsd: 0 };
+
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = { ok: false, reason: "unavailable" };
   });
 
-  it("AT-16: speech proceeds with the requested voice on the standard route", async () => {
+  async function expectDedicatedProviderOnly() {
     const res = await POST(deepenReq());
     expect(res.status).toBe(200);
     expect(state.synthCalls.length).toBe(1);
-    expect(state.synthCalls[0].model).toBe(REQUESTED_MODEL);
-    expect(res.headers.get("X-Voice-Route")).toBe("standard");
+    expect(state.synthCalls[0].model).toBe(EXPLICIT_MODEL);
+    expect(state.synthCalls[0].model).not.toBe(REQUESTED_MODEL);
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+  }
+
+  async function expectRefusedNoSpeech(code: string) {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(422);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe(code);
+    expect(body.creditReturned).toBe(true);
+    expect(state.synthCalls.length).toBe(0);
+    expect(state.refunds).toBe(1);
+  }
+
+  it("AT-16a: vet unavailable → explicit-unknown → dedicated provider, not the requested voice", async () => {
+    state.vet = VET_UNAVAILABLE;
+    await expectDedicatedProviderOnly();
+  });
+
+  it("AT-16b: vet empty → explicit-unknown → dedicated provider, not the requested voice", async () => {
+    state.vet = VET_EMPTY;
+    await expectDedicatedProviderOnly();
+  });
+
+  it("AT-16c: vet unavailable with the dedicated provider disabled → refused, nothing synthesized", async () => {
+    state.vet = VET_UNAVAILABLE;
+    if (state.limits) state.limits.adultExplicitTtsProvider = null;
+    await expectRefusedNoSpeech("adult_voice_provider_unavailable");
+  });
+
+  it("AT-16d: vet empty with the dedicated provider disabled → refused, nothing synthesized", async () => {
+    state.vet = VET_EMPTY;
+    if (state.limits) state.limits.adultExplicitTtsProvider = null;
+    await expectRefusedNoSpeech("adult_voice_provider_unavailable");
+  });
+
+  it("AT-16e: vet rejected → content_policy, nothing synthesized, even with the dedicated provider configured", async () => {
+    state.vet = VET_REJECTED;
+    await expectRefusedNoSpeech("content_policy");
   });
 });
 
