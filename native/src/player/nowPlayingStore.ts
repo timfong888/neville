@@ -68,14 +68,15 @@ nowPlaying.subscribe(() => {
   }
 });
 
-// Record a listen whenever a new item starts playing, regardless of which screen triggered it.
-let _streakItemId = "";
+// Record a listen at the shared playback boundary so Library and detail plays count (#729).
+// Called whenever status transitions into "playing" (idempotent per local calendar day).
+let _streakPrevStatus = "";
 nowPlaying.subscribe(() => {
   const { status, itemId } = nowPlaying.state();
-  if (status === "playing" && itemId && itemId !== _streakItemId) {
-    _streakItemId = itemId;
+  if (status === "playing" && _streakPrevStatus !== "playing" && itemId) {
     void streakStore.recordListen();
   }
+  _streakPrevStatus = status;
 });
 
 export const useNowPlaying = () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state);

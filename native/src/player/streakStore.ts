@@ -1,6 +1,5 @@
 // Device-local daily listen streak (#729). Idempotent: multiple listens on
-// the same calendar day count as one. Local calendar-day ensures the date
-// matches what the device clock shows, not the UTC equivalent.
+// the same calendar day count as one. Uses device-local calendar day (not UTC).
 import type { KV } from "../seams/kv.types";
 import { kv } from "../seams/kv";
 
@@ -15,6 +14,12 @@ function toLocalDay(now: number): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function localYesterday(now: number): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  return toLocalDay(d.getTime());
 }
 
 function parseStored(raw: string | null): StreakData | null {
@@ -40,7 +45,7 @@ export function makeStreakStore(kvImpl: KV) {
       const stored = parseStored(raw);
       if (!stored) return { days: 0, todayDone: false };
       const today = toLocalDay(now);
-      const yesterday = toLocalDay(now - 86_400_000);
+      const yesterday = localYesterday(now);
       // Streak is live only if the last listen was today or yesterday.
       // Anything older means the streak broke; show 0 so the badge is accurate.
       if (stored.lastDay !== today && stored.lastDay !== yesterday) return { days: 0, todayDone: false };
@@ -50,8 +55,8 @@ export function makeStreakStore(kvImpl: KV) {
       const raw = await kvImpl.get(STREAK_KEY);
       const stored = parseStored(raw);
       const today = toLocalDay(now);
-      if (stored?.lastDay === today) return; // idempotent — same calendar day
-      const yesterday = toLocalDay(now - 86_400_000);
+      if (stored?.lastDay === today) return; // idempotent — same local calendar day
+      const yesterday = localYesterday(now);
       const newDays = stored?.lastDay === yesterday ? stored.days + 1 : 1;
       await kvImpl.set(STREAK_KEY, JSON.stringify({ days: newDays, lastDay: today }));
     },

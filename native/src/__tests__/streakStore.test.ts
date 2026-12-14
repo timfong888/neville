@@ -13,11 +13,10 @@ function makeKv(): KV {
 
 const DAY = 86_400_000;
 
-// UTC midnight in a UTC environment equals the local midnight, so local-day bucketing
-// produces the same results as UTC-based bucketing here.
-const D0 = Date.UTC(2026, 0, 1); // 2026-01-01T00:00:00Z
-const D1 = D0 + DAY;             // 2026-01-02
-const D3 = D0 + DAY * 3;         // 2026-01-04 (gap)
+// Anchor to local midnight so toLocalDay is timezone-independent.
+const D0 = new Date(2026, 0, 1).getTime(); // 2026-01-01 00:00 local time
+const D1 = D0 + DAY;                       // 2026-01-02 local
+const D3 = D0 + DAY * 3;                   // 2026-01-04 local (gap)
 
 describe("streakStore", () => {
   it("first listen shows days=1 and todayDone=true", async () => {

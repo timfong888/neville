@@ -57,10 +57,12 @@ export default function HomeScreen() {
     return selectHeroItem(lib.manifestations);
   }, [heroId, lib.manifestations]);
 
-  // Ordered list for prev/next navigation — matches playAll's persisted library order.
+  // Ordered list for prev/next navigation — same order as playAll (Library's custom or newest-first).
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
+  useEffect(() => { void readOrder(kv).then(setSavedOrder); }, []);
+
   const itemsWithAudio = useMemo(
-    () => applyOrder(lib.manifestations, savedOrder).filter((m) => m.hasAudio),
+    () => applyOrder(lib.manifestations.filter((m) => m.hasAudio), savedOrder),
     [lib.manifestations, savedOrder],
   );
 
@@ -107,11 +109,16 @@ export default function HomeScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
+  // Ref so cycleLoop can call the latest playItemWithMode without a forward reference.
+  const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
+
   const cycleLoop = useCallback(() => {
     const next: LoopMode = loopMode === "off" ? "all" : loopMode === "all" ? "one" : "off";
     setLoopMode(next);
     void loopStore.write(next);
-  }, [loopMode]);
+    // Apply to active session so the new mode takes effect immediately without pause/resume.
+    if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
+  }, [loopMode, isPlaying, hero]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -121,6 +128,13 @@ export default function HomeScreen() {
       void readOrder(kv).then(setSavedOrder);
     }, []),
   );
+  // Refresh streak badge when a new play starts (covers first-listen and daily increment).
+  useEffect(() => {
+    if (np.status === "playing" && np.itemId) {
+      void streakStore.read().then(setStreak);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [np.status, np.itemId]);
 
   // ── play button animation ──────────────────────────────────────────────────
   const pulseScale = useRef(new Animated.Value(1)).current;
@@ -160,7 +174,6 @@ export default function HomeScreen() {
     if (mode === "all") {
       const idx = itemsWithAudio.findIndex((m) => m.id === item.id);
       void nowPlaying.play(idx <= 0 ? playAll.job : playAll.jobFrom(itemsWithAudio[idx - 1].id));
-      void streakStore.recordListen().then(() => streakStore.read().then(setStreak));
       return;
     }
     const uri = await library.audioUri(item.id).catch(() => null);
@@ -181,8 +194,9 @@ export default function HomeScreen() {
         return { clips: [uri], loop: false, music: false, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
       },
     });
-    void streakStore.recordListen().then(() => streakStore.read().then(setStreak));
   }, [loopMode, itemsWithAudio]);
+  // Keep ref current so cycleLoop can call it without a forward reference in its deps.
+  playItemWithModeRef.current = playItemWithMode;
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
