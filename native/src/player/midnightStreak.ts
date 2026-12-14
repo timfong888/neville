@@ -25,28 +25,22 @@ export function wireStreakSub(opts: {
   let lastItemId = "";
   let lastRecordedDay = "";
 
-  // Serialization queue: at most one pending ts at a time (last-write-wins for
-  // overlap within the same day; different days must all be flushed in order).
   let running = false;
   const queue: number[] = [];
 
-  function drainNext(): void {
-    if (queue.length === 0) { running = false; return; }
-    const ts = queue.shift()!;
+  function runWrite(ts: number): void {
     opts.recordListen(ts)
       .catch((e) => console.error("[streak_record_failed]", e))
       .then(drainNext, drainNext);
   }
 
+  function drainNext(): void {
+    if (queue.length === 0) { running = false; return; }
+    runWrite(queue.shift()!);
+  }
+
   function scheduleWrite(ts: number): void {
-    if (!running) {
-      running = true;
-      opts.recordListen(ts)
-        .catch((e) => console.error("[streak_record_failed]", e))
-        .then(drainNext, drainNext);
-    } else {
-      queue.push(ts);
-    }
+    if (!running) { running = true; runWrite(ts); } else { queue.push(ts); }
   }
 
   return opts.subscribe(() => {

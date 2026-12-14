@@ -36,30 +36,32 @@ async function flush() {
   await Promise.resolve();
 }
 
+function makeFixture(initialNow: number) {
+  const recordListen = jest.fn().mockResolvedValue(undefined);
+  const { subscribe, notify } = makeNotifier();
+  const ctx = { now: initialNow, state: { status: "idle", itemId: "" } as { status: string; itemId: string } };
+  wireStreakSub({ subscribe, state: () => ctx.state, recordListen, now: () => ctx.now });
+  return { recordListen, notify, ctx };
+}
+
 describe("wireStreakSub — midnight crossing in Play All", () => {
   it("credits both days when a session crosses midnight (the fix)", async () => {
     // This test FAILS if wireStreakSub uses the old status-transition approach
     // (fires only when status changes to "playing") because Track B's itemId change
     // occurs while status stays "playing" — no transition, no call.
     // With the itemId-tracking fix, both track starts call recordListen.
-    const recordListen = jest.fn().mockResolvedValue(undefined);
-    const { subscribe, notify } = makeNotifier();
-
-    let fakeNow = PRE_MIDNIGHT;
-    let currentState = { status: "idle", itemId: "" };
-
-    wireStreakSub({ subscribe, state: () => currentState, recordListen, now: () => fakeNow });
+    const { recordListen, notify, ctx } = makeFixture(PRE_MIDNIGHT);
 
     // Track A starts playing at 23:59 (day 0) — first call is synchronous
-    currentState = { status: "playing", itemId: "track-a" };
+    ctx.state = { status: "playing", itemId: "track-a" };
     notify();
     expect(recordListen).toHaveBeenCalledTimes(1);
     expect(recordListen).toHaveBeenNthCalledWith(1, PRE_MIDNIGHT);
 
     // Clock advances past midnight; Play All moves to Track B while still playing.
     // Track B's call is queued behind Track A's in-flight write; flush to drain it.
-    fakeNow = POST_MIDNIGHT;
-    currentState = { status: "playing", itemId: "track-b" };
+    ctx.now = POST_MIDNIGHT;
+    ctx.state = { status: "playing", itemId: "track-b" };
     notify();
     await flush();
 
@@ -69,14 +71,10 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
   });
 
   it("fires recordListen once per unique new track advance (same-day idempotency is in streakStore)", async () => {
-    const recordListen = jest.fn().mockResolvedValue(undefined);
-    const { subscribe, notify } = makeNotifier();
-    let currentState = { status: "idle", itemId: "" };
-
-    wireStreakSub({ subscribe, state: () => currentState, recordListen, now: () => D0 });
+    const { recordListen, notify, ctx } = makeFixture(D0);
 
     for (const id of ["track-a", "track-b", "track-c"]) {
-      currentState = { status: "playing", itemId: id };
+      ctx.state = { status: "playing", itemId: id };
       notify();
       await flush();
     }
@@ -90,14 +88,10 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
   });
 
   it("same track looping does not re-fire recordListen on the same day", () => {
-    const recordListen = jest.fn().mockResolvedValue(undefined);
-    const { subscribe, notify } = makeNotifier();
-    let currentState = { status: "idle", itemId: "" };
-
-    wireStreakSub({ subscribe, state: () => currentState, recordListen, now: () => D0 });
+    const { recordListen, notify, ctx } = makeFixture(D0);
 
     // Same item fires many progress updates (looping "one" mode, same day)
-    currentState = { status: "playing", itemId: "track-a" };
+    ctx.state = { status: "playing", itemId: "track-a" };
     for (let i = 0; i < 5; i++) notify();
 
     expect(recordListen).toHaveBeenCalledTimes(1);
@@ -107,21 +101,15 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
     // Regression for the one-recording library case. makePlayAll returns the same
     // itemId every loop — lastItemId never changes — so an itemId-only check
     // would never call recordListen after midnight.
-    const recordListen = jest.fn().mockResolvedValue(undefined);
-    const { subscribe, notify } = makeNotifier();
-
-    let fakeNow = PRE_MIDNIGHT;
-    let currentState = { status: "idle", itemId: "" };
-
-    wireStreakSub({ subscribe, state: () => currentState, recordListen, now: () => fakeNow });
+    const { recordListen, notify, ctx } = makeFixture(PRE_MIDNIGHT);
 
     // Single-recording library plays "track-a" at 23:59
-    currentState = { status: "playing", itemId: "track-a" };
+    ctx.state = { status: "playing", itemId: "track-a" };
     notify();
     expect(recordListen).toHaveBeenCalledTimes(1);
 
     // Clock crosses midnight; Play All loops the same "track-a" (same itemId, new day)
-    fakeNow = POST_MIDNIGHT;
+    ctx.now = POST_MIDNIGHT;
     notify();
     await flush();
 
@@ -132,26 +120,20 @@ describe("wireStreakSub — midnight crossing in Play All", () => {
   });
 
   it("pause clears state so resume after midnight credits the new day", async () => {
-    const recordListen = jest.fn().mockResolvedValue(undefined);
-    const { subscribe, notify } = makeNotifier();
-
-    let fakeNow = PRE_MIDNIGHT;
-    let currentState = { status: "idle", itemId: "" };
-
-    wireStreakSub({ subscribe, state: () => currentState, recordListen, now: () => fakeNow });
+    const { recordListen, notify, ctx } = makeFixture(PRE_MIDNIGHT);
 
     // Start playing at 23:59
-    currentState = { status: "playing", itemId: "track-a" };
+    ctx.state = { status: "playing", itemId: "track-a" };
     notify();
     expect(recordListen).toHaveBeenCalledTimes(1);
 
     // Pause — clears lastItemId
-    currentState = { status: "stopped-mid", itemId: "track-a" };
+    ctx.state = { status: "stopped-mid", itemId: "track-a" };
     notify();
 
     // Resume after midnight with the same track
-    fakeNow = POST_MIDNIGHT;
-    currentState = { status: "playing", itemId: "track-a" };
+    ctx.now = POST_MIDNIGHT;
+    ctx.state = { status: "playing", itemId: "track-a" };
     notify();
     await flush();
 
