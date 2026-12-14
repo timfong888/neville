@@ -11,6 +11,8 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
+import { vetScript } from "@/lib/server/vet";
+import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
 import { createVariationRequest } from "@/lib/server/variation";
@@ -20,7 +22,7 @@ import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
-import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
+import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
@@ -240,14 +242,52 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
+  // Explicit-content voice isolation, as in Create (app/api/manifest/route.ts) and rerecord.
+  // The adult writer has already applied its hard output gate. This vet call only obtains
+  // the explicit marker for voice routing; an unavailable or conservative classification
+  // must not change a generated script's path. An explicit script goes only to the
+  // dedicated adult provider; while none is configured the request fails closed rather
+  // than sending flagged material to an ordinary voice. Standard callers never reach this.
+  let routedVoice = voice;
+  let voiceRoute: "standard" | "adult" = "standard";
+  let voiceProvider: string | null = null;
+  if (isAdult) {
+    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
+    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
+      await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
+    }
+    const explicitRoute = explicitVoiceRoute({
+      allowlistedAdult: true,
+      explicit: scriptVet.ok && scriptVet.explicit,
+      providerId: LIMITS.adultExplicitTtsProvider,
+      candidates: LIMITS.adultTtsCandidates,
+    });
+    if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
+      log.info("[voice_route]", { route: "blocked_no_provider" });
+      const creditReturned = await charged.refund();
+      // Do not release the slot: the vet call already ran and the quota cost is real.
+      return reply(attemptId, 422, {
+        code: "adult_voice_provider_unavailable",
+        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+        creditReturned,
+      });
+    }
+    if (explicitRoute.voice) {
+      routedVoice = { ...voice, ...explicitRoute.voice };
+      voiceRoute = "adult";
+      voiceProvider = explicitRoute.provider;
+    }
+    log.info("[voice_route]", { route: "deepen", voice_route: voiceRoute, provider: voiceProvider });
+  }
+
   if (state.timedOut) {
-    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(timeoutResponse(true), attemptId);
   }
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(280_000, 295_000 - (Date.now() - started))));
   if (voiceMs === null) {
-    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: routedVoice.model, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return withAttemptHeaders(await timeoutAnswer(state), attemptId);
   }
 
@@ -258,14 +298,15 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   const speed = speedFor(pace, tone);
   const pauseMs = pauseFor(pace, tone);
-  const vcFormat = ENABLED_VOICES.find((v) => v.id === voice.id)?.format;
+  // ALL_VOICES, not ENABLED_VOICES: the dedicated adult voice is picker-hidden but still needs its format.
+  const vcFormat = ALL_VOICES.find((v) => v.id === routedVoice.id)?.format;
   const audioStart = Date.now();
   let speech: Awaited<ReturnType<typeof synthesize>>;
   try {
     speech = await synthesize({
       key,
-      model: voice.model,
-      voice: voice.voice,
+      model: routedVoice.model,
+      voice: routedVoice.voice,
       text,
       lines: pausedLines,
       tail: 0,
@@ -275,7 +316,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       format: vcFormat,
       compact: true,
       timeoutMs: voiceMs,
-      atomic: voice.atomic,
+      atomic: routedVoice.atomic,
       // A Deepen recording runs 3 to 10 minutes, far past what one response may carry.
       // Audio over the response cap is stored and fetched instead (below). Create does
       // not set this and stays under the cap.
@@ -283,23 +324,23 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     });
   } catch (e) {
     const eName = e instanceof Error ? e.name : "unknown";
-    log.warn("[audio_stage]", { stage: "audio", model: voice.model, voice: voice.id, outcome: eName, ms: Date.now() - audioStart });
+    log.warn("[audio_stage]", { stage: "audio", model: routedVoice.model, voice: routedVoice.id, requested_voice_id: voice.id, outcome: eName, ms: Date.now() - audioStart });
     speech = { ok: false, status: 504, message: eName };
   }
 
   const audioElapsedMs = Date.now() - audioStart;
   let voiceCostUsd: number | null = null;
   if (speech.ok) {
-    voiceCostUsd = await estimateSpeech(voice.model, speech.sentChars);
-    await record({ route: "deepen", kind: "speech", model: voice.model, voiceId: voice.id, chars: speech.sentChars, estUsd: voiceCostUsd, attempt_id: attemptId });
+    voiceCostUsd = await estimateSpeech(routedVoice.model, speech.sentChars);
+    await record({ route: "deepen", kind: "speech", model: routedVoice.model, voiceId: routedVoice.id, requested_voice_id: voice.id, chars: speech.sentChars, estUsd: voiceCostUsd, attempt_id: attemptId });
   } else {
-    await record({ route: "deepen", kind: "speech", model: voice.model, voiceId: voice.id, chars: spoken, estUsd: null, ok: false, attempt_id: attemptId });
+    await record({ route: "deepen", kind: "speech", model: routedVoice.model, voiceId: routedVoice.id, requested_voice_id: voice.id, chars: spoken, estUsd: null, ok: false, attempt_id: attemptId });
   }
 
   if (!speech.ok) {
     const creditReturned = await charged.refund();
     await slot?.release();
-    alertFailure("voice_failed", { route: "deepen", model: voice.model, voice: voice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
@@ -348,7 +389,10 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
-    "X-Voice-Id": voice.id,
+    "X-Voice-Id": routedVoice.id,
+    "X-Requested-Voice-Id": voice.id,
+    ...(isAdult ? { "X-Voice-Route": voiceRoute } : {}),
+    ...(voiceProvider ? { "X-Voice-Provider": voiceProvider } : {}),
     "X-Variation-Parent": parentId,
     "X-Variation-Focus": varReq.focus,
     "X-Variation-Duration": String(durationMinutes),
@@ -364,7 +408,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       "X-Script-Lines": JSON.stringify(script.lines),
       "X-Script-Source": script.source,
       "X-Script-Refrain": script.refrain,
-      "X-Voice-Id": voice.id,
+      "X-Voice-Id": routedVoice.id,
+      ...(isAdult ? { "X-Voice-Route": voiceRoute } : {}),
       "X-Variation-Focus": varReq.focus,
       "X-Variation-Duration": String(durationMinutes),
       ...(script.title ? { "X-Script-Title": script.title } : {}),
@@ -375,13 +420,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
-  log.info("[deepen_done]", { duration: durationMinutes, voice: voice.id, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
+  log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
   captureEvent("deepen_done", {
     route: "deepen",
     attempt_id: attemptId,
     durationMinutes,
-    voice: voice.id,
-    model: voice.model,
+    voice: routedVoice.id,
+    model: routedVoice.model,
+    ...(voiceProvider ? { provider: voiceProvider } : {}),
     lines: script.lines.length,
     stored: !!stored,
     audioBytes: speech.audio.byteLength,
