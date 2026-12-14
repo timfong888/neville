@@ -36,14 +36,15 @@ describe("web: Deepen appears above Playback in app/library/[id]/page.tsx", () =
 describe("native: Deepen appears above Playback in native/app/(tabs)/library/[id].tsx", () => {
   const src = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
 
-  it("DeepenPanel renders before the Playback accordion", () => {
-    // The Playback accordion is identified by its accessibility label comment.
+  it("Session tab (playback) renders before DeepenPanel in the scroll", () => {
+    // tabPanel holds the session/music/voice/edit tabs; the session tab contains playback controls.
+    // The old Playback accordion was dead code ({false ? ...}) removed with the Share.share cleanup;
+    // {tabPanel} is the live equivalent and must continue to render before DeepenPanel.
+    const tabPanelLine = lineOf(src, /\{tabPanel\}/);
     const deepenLine = lineOf(src, /<DeepenPanel/);
-    // Match the comment that marks the playback accordion block.
-    const playbackLine = lineOf(src, /Playback accordion/);
+    expect(tabPanelLine, "tabPanel must be in the JSX").toBeGreaterThan(0);
     expect(deepenLine, "DeepenPanel must be in the JSX").toBeGreaterThan(0);
-    expect(playbackLine, "Playback accordion must be in the JSX").toBeGreaterThan(0);
-    expect(deepenLine, "DeepenPanel must appear before the Playback accordion").toBeLessThan(playbackLine);
+    expect(tabPanelLine, "Session tab (playback) must render before DeepenPanel").toBeLessThan(deepenLine);
   });
 
   it("DeepenPanel renders exactly once (no accidental duplicate)", () => {

@@ -4,10 +4,13 @@
  * Wish never calls router.back().
  */
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react-native";
 import ReviewScript from "../../app/(tabs)/create/script";
+import { mockCopyCode } from "../testing/copyCodeMock";
 
 const mockPush = jest.fn();
+const mockScriptDiffers = jest.fn(() => false);
+const mockRerecord = jest.fn();
 const mockBack = jest.fn();
 const mockDismissTo = jest.fn();
 const mockLeave = jest.fn();
@@ -76,18 +79,21 @@ jest.mock("../create/GeneratingScreen", () => ({
     return mockReact.createElement(MockText, { testID: "generating-screen" }, making ? "Creating…" : "Failed");
   },
 }));
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 jest.mock("@/lib/scriptEdit", () => ({
   charOverage: () => 0,
-  editEnablesRerecord: () => false,
+  editEnablesRerecord: () => mockScriptDiffers(),
   editScriptFromMade: () => "My script.",
   linesFromText: () => ["My script."],
-  rrErrorMessage: () => "",
+  rrErrorMessage: () => "Recording failed.",
 }));
 jest.mock("@/lib/reviewStatus", () => ({
-  deriveReviewStatus: () => ({ message: "", isError: false, code: null }),
+  deriveReviewStatus: (o: { rrMessage: string; rrCode?: string }) =>
+    o.rrMessage ? { message: o.rrMessage, code: o.rrCode, isError: true } : { message: "", isError: false, code: null },
   showTopNote: () => false,
 }));
-jest.mock("../api", () => ({ api: {} }));
+jest.mock("../api", () => ({ api: { rerecord: (...args: unknown[]) => mockRerecord(...args) } }));
 jest.mock("@/lib/api/client", () => ({ ApiError: class ApiError extends Error {} }));
 jest.mock("../theme", () => ({ space: { md: 12 } }));
 jest.mock("../appearanceContext", () => ({
@@ -119,6 +125,9 @@ beforeEach(() => {
   mockNewVariation.mockReset();
   mockUseCreate.mockReset();
   mockUseCredits.mockReset();
+  mockScriptDiffers.mockReturnValue(false);
+  mockRerecord.mockReset();
+  mockCopyCode.mockClear();
   mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE });
   mockUseCredits.mockReturnValue(null);
 });
@@ -234,4 +243,33 @@ it("paywall error on a variation is shown inline on Script — no router.back()"
   // Script shows the paywall inline — not on Wish
   expect(mockBack).not.toHaveBeenCalled();
   expect(screen.getByText("Recording timed out. Your recording balance was restored.")).toBeTruthy();
+});
+
+// Issue #715: a re-record that gets no answer still copies a reference, and it is this re-record's own
+// attempt id (the one sent with the request), not the earlier generation's.
+it("re-record failure with no server answer: CopyCode names this attempt, not the generation", async () => {
+  mockScriptDiffers.mockReturnValue(true);
+  mockRerecord.mockRejectedValueOnce(new Error("Network request failed"));
+  mockUseCreate.mockReturnValue({
+    ...DEFAULT_CREATE_STATE,
+    making: false,
+    made: {
+      title: "Neville",
+      lines: ["I am free."],
+      note: "",
+      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "voice", voiceName: "Voice", starts: [] },
+      attemptId: "first-generation-id",
+      supportCode: "first123",
+    },
+  });
+  await render(<ReviewScript />);
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
+  await act(async () => {});
+
+  const sent = mockRerecord.mock.calls[0][2] as { attemptId?: string };
+  expect(sent.attemptId).toBe("00000000-0000-4000-8000-000000000000");
+  expect(screen.getByText("Recording failed.")).toBeTruthy();
+  const copy = mockCopyCode.mock.calls.at(-1)?.[0];
+  expect(copy?.text).toContain(sent.attemptId);
+  expect(copy?.text).not.toContain("first");
 });

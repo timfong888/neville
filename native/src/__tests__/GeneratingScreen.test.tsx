@@ -4,6 +4,7 @@ import React from "react";
 import { render, screen, act, fireEvent } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { GeneratingScreen } from "../create/GeneratingScreen";
+import { mockCopyCode } from "../testing/copyCodeMock";
 
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -13,16 +14,8 @@ jest.mock("../create/MagicDust", () => ({
   MagicDust: (props: unknown) => mockMagicDust(props),
 }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
-const mockCopyCode = jest.fn((_: unknown) => null);
-jest.mock("../ui/CopyCode", () => ({
-  CopyCode: (props: unknown) => {
-    mockCopyCode(props);
-    const { code, prefix } = props as { code: string; prefix: string };
-    const mockReact = require("react");
-    const { Text } = require("react-native");
-    return mockReact.createElement(Text, { testID: "copy-code" }, `${prefix}: ${code}`);
-  },
-}));
+jest.mock("../ui/CopyCode", () => require("../testing/copyCodeMock"));
+jest.mock("@/lib/library/model", () => ({ newId: () => "00000000-0000-4000-8000-000000000000" }));
 
 const noopAnim = () => ({ start: jest.fn(), stop: jest.fn(), reset: jest.fn() });
 
@@ -208,8 +201,8 @@ it("passes full attemptId as text to CopyCode when both supportCode and attemptI
   await act(async () => {});
   expect(mockCopyCode).toHaveBeenCalled();
   const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
-  // code is the short display value; text is the full attempt ID for copying
-  expect(lastCall.text).toBe("attempt-full-id-123456789");
+  // code is the short display value; text is the clipboardText format containing the full attempt ID
+  expect(lastCall.text).toContain("attempt-full-id-123456789");
   expect(lastCall.code).toBe("sc123456".slice(0, 8));
 });
 
@@ -228,5 +221,5 @@ it("renders CopyCode using attemptId when supportCode is absent", async () => {
   await act(async () => {});
   expect(screen.getByTestId("copy-code")).toBeTruthy();
   const lastCall = mockCopyCode.mock.calls[mockCopyCode.mock.calls.length - 1][0] as { code: string; text: string };
-  expect(lastCall.text).toBe("attempt-only-id-999");
+  expect(lastCall.text).toContain("attempt-only-id-999");
 });

@@ -21,3 +21,16 @@ export function copyLine(id: string, build = ""): string {
   const t = new Date().toISOString();
   return build ? `Neville ref ${id} ${t} ${build}` : `Neville ref ${id} ${t}`;
 }
+
+/**
+ * Clipboard text using the best available ID: attemptId takes precedence over supportCode.
+ * `build` has no default: every caller must say which build it is naming, so none can drop it.
+ * The native screens reach this only through `referenceText` (native/src/reference.ts).
+ */
+export function clipboardText(
+  attemptId: string | null | undefined,
+  supportCode: string | null | undefined,
+  build: string,
+): string {
+  return copyLine(attemptId ?? supportCode ?? "", build);
+}
