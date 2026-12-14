@@ -10,6 +10,7 @@ import { onLibraryChange } from "./libraryChange";
 import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
+import { streakStore } from "./streakStore";
 
 export const nowPlaying = makeNowPlaying(audio, musicPlayer);
 export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
@@ -65,6 +66,17 @@ nowPlaying.subscribe(() => {
     watchdogKey = "";
     if (!isWatchdogRebuilding) watchdogRebuilt = false;
   }
+});
+
+// Record a listen at the shared playback boundary so Library and detail plays count (#729).
+// Called whenever status transitions into "playing" (idempotent per local calendar day).
+let _streakPrevStatus = "";
+nowPlaying.subscribe(() => {
+  const { status, itemId } = nowPlaying.state();
+  if (status === "playing" && _streakPrevStatus !== "playing" && itemId) {
+    void streakStore.recordListen();
+  }
+  _streakPrevStatus = status;
 });
 
 export const useNowPlaying = () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state);
