@@ -106,6 +106,11 @@ export const audio: AudioSeam = {
         a.pause();
         emit();
       },
+      updateTitle(title: string) {
+        if (!open) return;
+        const ms = media();
+        if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
+      },
       stop() {
         if (!open) return;
         if (current === end) current = null;

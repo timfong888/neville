@@ -96,6 +96,11 @@ export const audio: AudioSeam = {
         if (!open) return;
         list.pause();
       },
+      updateTitle(title: string) {
+        if (!open) return;
+        meta.title = title;
+        try { list.setActiveForLockScreen(true, meta, opts); } catch {}
+      },
       stop() {
         if (!open) return;
         open = false;

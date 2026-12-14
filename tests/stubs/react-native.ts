@@ -21,4 +21,5 @@ export const Animated = {
   loop: () => ({ start: () => {}, stop: () => {} }),
   sequence: () => ({}),
 };
+export const Modal = (p: unknown) => p;
 export const ScrollView = (p: unknown) => p;
