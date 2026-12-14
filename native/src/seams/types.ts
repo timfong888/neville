@@ -21,7 +21,7 @@ export type PlayState = {
 };
 
 /** One playing session. `stop` also frees it and clears the lock screen. */
-export type PlaySession = { play(): void; pause(): void; stop(): void };
+export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updates the platform lock-screen/media-session title without stopping playback. */ updateTitle?(title: string): void };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {
