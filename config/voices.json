@@ -1,5 +1,5 @@
 {
-  "default": "orpheus-tara",
+  "default": "orpheus-leah",
   "voices": [
     {
       "id": "heygen-nadine",
@@ -304,9 +304,9 @@
       "name": "Tara",
       "label": "Orpheus",
       "sample": "/voice-samples/pick/orpheus-tara.mp3",
-      "enabled": true,
+      "enabled": false,
       "tier": "low",
-      "generate": true,
+      "generate": false,
       "desc": "Orpheus — expressive female voice",
       "format": "pcm",
       "paceSupport": "ignores",

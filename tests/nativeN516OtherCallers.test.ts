@@ -182,11 +182,6 @@ vi.mock("@/lib/scriptEdit", () => ({
 
 vi.mock("@/lib/prompt", () => ({ CLOSING: "And so it is." }));
 
-vi.mock("@/lib/attemptId", () => ({
-  codeRef: (id: string) => id.slice(0, 8),
-  copyLine: (id: string) => `Reference: ${id}`,
-}));
-
 vi.mock("@/lib/voice/options", () => ({
   resolveSpeed: () => ({ label: "Normal" }),
   resolveCadence: () => ({ label: "Natural" }),
@@ -195,6 +190,7 @@ vi.mock("@/lib/voice/options", () => ({
 vi.mock("@/native/src/api", () => ({
   api: { rerecord: vi.fn() },
 }));
+vi.mock("@/native/src/config", () => ({ gitSha: "dev" }));
 
 vi.mock("@/lib/api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -212,6 +208,8 @@ vi.mock("@/native/src/ui/CopyCode", () => ({ CopyCode: "CopyCode" }));
 
 import { PlaybackBar } from "@/native/src/ui/PlaybackBar";
 import Recording from "@/native/app/(tabs)/create/recording";
+import { ApiError } from "@/lib/api/client";
+import { api } from "@/native/src/api";
 
 describe("N516: PlaybackBar navigation (RT-5b)", () => {
   beforeEach(() => {
@@ -277,5 +275,56 @@ describe("N516: recording.tsx — save path (RT-5c)", () => {
     // keep() with savedId: calls router.navigate — not router.push.
     expect(mockNavigate).toHaveBeenCalledWith("/library/lib-saved-1", { withAnchor: true });
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Recording.tsx re-record failure (issue #715) ────────────────────────────
+
+describe("#715: recording.tsx — a failed re-record shows one CopyCode with the full reference", () => {
+  it("renders CopyCode under the error with attempt id and the server's build; fails before the fix", async () => {
+    // A voice change makes the sheet offer "Record with this voice"; the Modal is a plain string here, so it renders.
+    recordingMockCreate.voiceId = "v2";
+    const failure = Object.assign(new ApiError("The voice had a problem recording.", "voice_failed"), {
+      data: { attemptId: "f4ed7135-5b44-42b3-8f92-d29db7a12577", supportCode: "f4ed7135", build: "1a2b3c4d" },
+    });
+    vi.mocked(api.rerecord).mockRejectedValueOnce(failure);
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(Recording));
+    });
+    const recordBtn = renderer.root.find((n) => n.type === "Pressable" && n.props.accessibilityLabel === "Record with this voice");
+    await act(async () => {
+      recordBtn.props.onPress();
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+
+    const copies = renderer.root.findAll((n) => n.type === "CopyCode");
+    expect(copies).toHaveLength(1);
+    expect(copies[0].props.code).toBe("f4ed7135");
+    expect(copies[0].props.text).toMatch(/^Neville ref f4ed7135-5b44-42b3-8f92-d29db7a12577 \S+ 1a2b3c4d$/);
+    recordingMockCreate.voiceId = "v1";
+  });
+
+  it("no answer at all (network failure): the row still copies this re-record's own attempt id and the app build", async () => {
+    recordingMockCreate.voiceId = "v2";
+    vi.mocked(api.rerecord).mockRejectedValueOnce(new Error("Network request failed"));
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(React.createElement(Recording));
+    });
+    await act(async () => {
+      renderer.root.find((n) => n.type === "Pressable" && n.props.accessibilityLabel === "Record with this voice").props.onPress();
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+
+    // The id sent with the request is the one on the clipboard, so the failed attempt can be found in the logs.
+    const sent = vi.mocked(api.rerecord).mock.calls.at(-1)?.[2] as { attemptId?: string };
+    expect(sent.attemptId).toMatch(/^[0-9a-f-]{36}$/);
+    const copies = renderer.root.findAll((n) => n.type === "CopyCode");
+    expect(copies).toHaveLength(1);
+    expect(copies[0].props.text).toMatch(new RegExp(`^Neville ref ${sent.attemptId} \\S+ dev$`));
+    recordingMockCreate.voiceId = "v1";
   });
 });

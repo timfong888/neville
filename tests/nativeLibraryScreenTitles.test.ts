@@ -46,9 +46,10 @@ describe("#536: library stack screen titles are unique and descriptive", () => {
 describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
   it("the line style declares minHeight ≥ 72 (3 lines × 24px line-height)", () => {
     // Parse the minHeight value from the source.
-    // Looks for: line: { ..., minHeight: <N>, ... }
-    const match = /line:\s*\{[^}]*minHeight:\s*(\d+)/.exec(currentLinePanel);
-    expect(match, "line style must declare minHeight").not.toBeNull();
+    // Looks for: lineBox: { ..., minHeight: <N>, ... }
+    // (minHeight lives on the lineBox wrapper since #703 centered the text)
+    const match = /lineBox:\s*\{[^}]*minHeight:\s*(\d+)/.exec(currentLinePanel);
+    expect(match, "lineBox style must declare minHeight").not.toBeNull();
     const minHeight = parseInt(match![1], 10);
     expect(minHeight).toBeGreaterThanOrEqual(72);
   });
@@ -61,20 +62,17 @@ describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
 // ── #533 / #589: Next-item title lookup ──────────────────────────────────────
 
 describe("#533 / #589: library detail screen shows next-item title from the playing queue", () => {
-  it("Next: row uses nowPlaying.atIndex() — not idAtClipIndex or a raw UUID", () => {
-    // Our fix: nextAt comes from nowPlaying.atIndex(), which reads the playing session's
+  it("Next: lookup uses nowPlaying.atIndex() — not idAtClipIndex or a raw UUID", () => {
+    // nextAt comes from nowPlaying.atIndex(), which reads the playing session's
     // own Prepared rather than the shared lastQueueItems snapshot (#589).
     expect(libraryDetail).toContain("nowPlaying.atIndex(");
-    // The queue strip must show nextAt.title, never a raw UUID (nextItemId).
-    expect(libraryDetail).toContain("nextAt?.title");
     // The old idAtClipIndex pattern must be gone.
     expect(libraryDetail).not.toContain("idAtClipIndex");
   });
 
-  it("Next: row is hidden when hasNextItem is false (last item, single-item loop, or not in playlist)", () => {
-    // Guard: `hasNextItem && nextAt?.title` — both must be truthy to show the label.
-    // This ensures the queue strip and the Next button always agree.
-    expect(/hasNextItem && nextAt\?\.title/.test(libraryDetail)).toBe(true);
+  it("Next: skip button is disabled when hasNextItem is false (last item, single-item loop, or not in playlist)", () => {
+    // The queue strip was removed; hasNextItem now gates the ⏭ skip button directly.
+    expect(/disabled=\{!hasNextItem\}/.test(libraryDetail)).toBe(true);
   });
 
   it("hasNextItem requires np.total > 1 for loop playlists — prevents one-item loop showing Next (P3 fix)", () => {

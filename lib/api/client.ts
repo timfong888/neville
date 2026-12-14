@@ -50,6 +50,8 @@ export type ApiErrorData = {
   supportCode?: string;
   /** The full attempt UUID, from X-Attempt-Id header or body. */
   attemptId?: string;
+  /** Short build tag from X-Build, when the server sent it on the error response. */
+  build?: string;
   /** Plain-language reason returned by the server for a content_policy gate block. */
   reason?: string;
 };
@@ -221,6 +223,7 @@ export function createApi(opts: ApiOptions) {
     const attemptId = typeof j?.attemptId === "string" && j.attemptId
       ? j.attemptId
       : (res.headers.get("X-Attempt-Id") ?? undefined);
+    const build = res.headers.get("X-Build") ?? undefined;
     const data = j
       ? {
           ...(typeof j.code === "string" ? { code: j.code } : {}),
@@ -229,6 +232,7 @@ export function createApi(opts: ApiOptions) {
           ...(typeof j.hint === "string" && j.hint ? { hint: j.hint } : {}),
           ...(supportCode ? { supportCode } : {}),
           ...(attemptId ? { attemptId } : {}),
+          ...(build ? { build } : {}),
           ...(typeof j.reason === "string" && j.reason ? { reason: j.reason } : {}),
         }
       : undefined;

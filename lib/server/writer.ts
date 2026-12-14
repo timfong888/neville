@@ -77,7 +77,7 @@ export type Script = {
 };
 
 /** Why the last try did not give a script. */
-type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld"; status?: number; error?: string };
+type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
 
 /** A timeout or abort is a timeout; anything else is an exception, named by class only. */
 function classify(e: unknown): Failure {
@@ -312,6 +312,7 @@ Adult tier — additional rules (apply on top of all rules above):
 - No real people, no likeness of a real person, no violence, no coercion.`;
 
 const ADULT_SYSTEM = SYSTEM + ADULT_ADDENDUM;
+const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
@@ -472,6 +473,8 @@ export async function writeVisualizationScript(opts: {
   relaxed?: boolean;
   attemptId?: string;
   voiceId?: string;
+  /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
+  isAdult?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
   const withheld = opts.relaxed
@@ -499,17 +502,18 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+    if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}) };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}) };
   };
 
   try {
-    const models = await scriptModels();
+    const models = await (opts.isAdult ? adultScriptModels() : scriptModels());
     if (!models.length) return fail();
     const deadline = Date.now() + limits.scriptTimeoutMs;
     let m = 0;
-    for (let i = 0; i < 2 && m < models.length; i++) {
+    for (let i = 0; m < models.length; i++) {
       const left = deadline - Date.now();
-      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
+      if (m > 0 && left < limits.scriptTimeoutMs / 5) break;
       model = models[m];
       let res: Response;
       try {
@@ -523,7 +527,7 @@ export async function writeVisualizationScript(opts: {
             reasoning: { effort: limits.scriptReasoningEffort },
             usage: { include: true },
             messages: [
-              { role: "system", content: VISUALIZATION_SYSTEM },
+              { role: "system", content: opts.isAdult ? ADULT_VISUALIZATION_SYSTEM : VISUALIZATION_SYSTEM },
               {
                 role: "user",
                 content: visualizationMessage({ want: opts.want, focus: opts.focus, name: opts.name, wordBudget, variant, toneNote: opts.toneNote }),
@@ -550,26 +554,64 @@ export async function writeVisualizationScript(opts: {
         continue;
       }
       const text = json.choices?.[0]?.message?.content;
+      const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       const rawLines = titleParts
-        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords })
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines && opts.isAdult) {
+        const verdict = classifyScript(lines);
+        if (verdict.verdict === "refuse") {
+          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          failure = { reason: "output_gate" };
+          if (m + 1 < models.length) { m++; variant++; continue; }
+          return fail();
+        }
+      }
       if (lines) {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
         if (fpIssue || tyIssue) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          const unusableReason = fpIssue ? "first_person" : "thank_you";
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
+          failure = { reason: "unusable_reply" };
+          variant++;
+          if (m + 1 < models.length) {
+            // More models available: move to the next one.
+            m++;
+            continue;
+          }
+          // Last model: apply transform as final attempt.
           const transformed = pronounTransform(lines);
-          lines = transformed.filter((l) => !thankYouIn([l]));
-          if (!lines.length) { failure = { reason: "unusable_reply" }; break; }
+          const fixed = transformed.filter((l) => !thankYouIn([l]));
+          if (!fixed.length) break;
+          lines = fixed;
         }
         const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
         if (wordCount < minWords || wordCount > maxWords) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: "word_budget", length: replyLen }));
+          failure = { reason: "unusable_reply" };
+          if (m + 1 < models.length) {
+            m++;
+            variant++;
+            continue;
+          }
           return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
+        }
+        if (opts.isAdult) {
+          // These lines can differ from the ones checked above: on the last model the pronoun
+          // transform and the thank-you filter have run, and removing a line can join words into
+          // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
+          const finalVerdict = classifyScript(lines);
+          if (finalVerdict.verdict === "refuse") {
+            console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+            failure = { reason: "output_gate" };
+            if (m + 1 < models.length) { m++; variant++; continue; }
+            return fail();
+          }
         }
         return {
           ok: true,
@@ -583,7 +625,11 @@ export async function writeVisualizationScript(opts: {
           },
         };
       }
+      const rawWordCount = typeof text === "string" ? text.trim().split(/\s+/).filter(Boolean).length : 0;
+      const unusableReason = replyLen === 0 ? "empty" : rawWordCount < scaledMinWords ? "word_budget" : "refusal_detected";
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
       failure = { reason: "unusable_reply" };
+      m++;
       variant++;
     }
     return fail();

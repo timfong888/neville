@@ -6,6 +6,7 @@ import { musicPlayer } from "../seams/music";
 import { bellNow, onBellChange } from "./bellStore";
 import { libraryRecordings } from "./copies";
 import { MUSIC_ENABLED } from "./musicStore";
+import { onLibraryChange } from "./libraryChange";
 import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
@@ -15,17 +16,8 @@ export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), loa
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());
 // A recording may be deleted or replaced under what plays. Rebuild and continue instead of stopping (#237).
-library.subscribe(() => {
-  const { id, status, itemId } = nowPlaying.state();
-  playAll.reset();
-  if (id === "all" && status === "playing") {
-    void nowPlaying.play(playAll.jobFrom(itemId || null));
-  } else if (id === "all" && status === "stopped-mid") {
-    nowPlaying.stop();
-  } else if (id !== "all") {
-    nowPlaying.stop();
-  }
-});
+// A rename keeps the recording, so playback goes on and only the title follows (#728).
+library.subscribe((change) => onLibraryChange(change, nowPlaying, playAll));
 
 // Watchdog: if position does not advance for 10 s while playing, rebuild the queue once (#237).
 // A second stall after the rebuild stops everything and shows a note.

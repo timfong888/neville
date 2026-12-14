@@ -55,6 +55,7 @@ vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: fakeStore }));
 
 vi.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Voice 1" }),
+  describeVoice: () => ({ id: "v1", name: "Voice 1" }),
 }));
 
 vi.mock("@/lib/api/client", () => ({

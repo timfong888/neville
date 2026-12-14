@@ -20,6 +20,7 @@ import type { LibraryStore } from "@/lib/library/store";
 
 vi.mock("@/lib/voices", () => ({
   resolveVoice: (id?: string | null) => ({ id: id || "v1", name: "Voice 1", model: "m1", voice: "v1", atomic: false }),
+  describeVoice: (id?: string | null) => ({ id: id || "v1", name: "Voice 1", model: "m1", voice: "v1", atomic: false }),
 }));
 vi.mock("@/lib/voice/options", () => ({ CURATED_VOICE_IDS: ["v1"] }));
 vi.mock("@/lib/deliveryStore", () => ({ readToneChoice: () => "sleep" as const }));

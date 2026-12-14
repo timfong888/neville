@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice, resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, TONES, type ToneId } from "@/lib/delivery";
 import { readToneChoice } from "@/lib/deliveryStore";
@@ -123,7 +123,9 @@ export function DeepenPanel({
       }
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
-      const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
+      // The voice that actually spoke, as the server names it. describeVoice also knows the
+      // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.
+      const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
       // What was recorded, as the server says: a retry answered with the first try's recording (#616) keeps its
       // own focus and duration even if the form was edited in between.
       const usedFocus = res.headers.get("X-Variation-Focus") || normFocus;

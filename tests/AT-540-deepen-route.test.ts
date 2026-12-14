@@ -86,9 +86,11 @@ vi.mock("@/lib/server/paywall", () => ({
   timeoutResponse: (creditReturned?: boolean) =>
     new Response(JSON.stringify({ code: "timeout", ...(creditReturned === undefined ? {} : { creditReturned }) }), { status: 504 }),
   timeoutAnswer: () => new Response("timeout", { status: 503 }),
-  voiceBudget: (_: unknown, ms: number) => ms,
+  voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));
+/** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
+let budgetNull = false;
 
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
@@ -150,6 +152,7 @@ beforeAll(async () => {
   const addr = server.address() as AddressInfo;
   process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
   process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
 
   vi.resetModules();
   ({ POST } = await import("@/app/api/deepen/route"));
@@ -159,6 +162,7 @@ afterAll(() => {
   server.close();
   delete process.env.OPENROUTER_BASE_URL;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
 });
 
 afterEach(() => {
@@ -166,6 +170,7 @@ afterEach(() => {
   fulfilCalls = 0;
   refundResult = true;
   timeOutAfterCharge = false;
+  budgetNull = false;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
   speechResult = speechOf(100_000);
@@ -218,12 +223,13 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
     expect(body.error).toMatch(/please try again/i);
   });
 
-  it("response body carries attemptId and supportCode", async () => {
+  it("response body carries attemptId and supportCode; headers carry X-Build (#715)", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-c"));
     const body = await res.json() as Record<string, unknown>;
     expect(body.attemptId).toBeTruthy();
     expect(body.supportCode).toBeTruthy();
+    expect(res.headers.get("X-Build")).toBe("0123abcd");
   });
 
   it("refund is called once when writer returns word_budget", async () => {
@@ -488,4 +494,37 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
     expect(b.creditReturned).toBe(false);
     expect(refundCalls).toBe(1);
   });
+});
+
+// ─── #715: every reply names its attempt and the build that answered ─────────
+
+describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => {
+  const badRequest = (attemptId: string) =>
+    new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": attemptId },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "", focus: "I am a natural early riser", name: "Tim", voiceId: "bram", durationMinutes: 3 }),
+    });
+  const exits: [string, number, () => unknown, boolean?][] = [
+    ["guard: empty want", 400, () => undefined, true],
+    ["refusal: writer has no model", 422, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
+    ["timeout: deadline passed after the charge", 504, () => { writeVizResult = SCRIPT; timeOutAfterCharge = true; }],
+    // The paywall stand-in answers this timeout with 503; the real one answers 504. The headers are what is under test.
+    ["timeout: no voice budget left", 503, () => { writeVizResult = SCRIPT; budgetNull = true; }],
+    ["error: voice failed", 502, () => { writeVizResult = SCRIPT; speechResult = { ok: false, status: 500, message: "down" }; }],
+    ["refusal: account storage full", 413, () => { writeVizResult = SCRIPT; currentUserResult = { id: "u1", email: "tim@test.com" }; speechResult = speechOf(5_000_000); refusal = "Storage is full."; }],
+    ["error: stored audio failed", 502, () => { writeVizResult = SCRIPT; speechResult = speechOf(5_000_000); storeFails = true; }],
+    ["recording made", 200, () => { writeVizResult = SCRIPT; speechResult = speechOf(100_000); }],
+  ];
+  for (const [name, status, arrange, bad] of exits) {
+    it(`${name} → ${status}`, async () => {
+      arrange();
+      const id = `dp-${status}-${name.replace(/\W+/g, "-")}`;
+      const res = await POST(bad ? badRequest(id) : deepenRequest(id));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("X-Attempt-Id")).toBe(id);
+      expect(res.headers.get("X-Support-Code")).toBe(id.replace(/-/g, "").slice(0, 8));
+      expect(res.headers.get("X-Build")).toBe("0123abcd");
+    });
+  }
 });

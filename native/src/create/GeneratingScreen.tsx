@@ -7,6 +7,7 @@ import { useTheme, type ThemeColors } from "../appearanceContext";
 import { WaitingPhrases } from "./WaitingPhrases";
 import { MagicDust } from "./MagicDust";
 import { CopyCode } from "../ui/CopyCode";
+import { referenceText } from "../reference";
 
 export type GeneratingScreenProps = {
   wish: string;
@@ -18,6 +19,8 @@ export type GeneratingScreenProps = {
   supportCode?: string;
   /** Full attempt ID written to the clipboard when the user taps Copy. */
   attemptId?: string;
+  /** Short build tag from the server, included in the clipboard reference line. */
+  build?: string;
   /** True only when the failure path confirmed no credit was consumed. Never set for client timeout. */
   creditReturned?: boolean;
   onRetry: () => void;
@@ -74,6 +77,7 @@ export function GeneratingScreen({
   failedNote,
   supportCode,
   attemptId,
+  build,
   creditReturned,
   onRetry,
   onEditScript,
@@ -230,7 +234,7 @@ export function GeneratingScreen({
               <CopyCode
                 prefix="Code"
                 code={shortCode ?? attemptId!.slice(0, 8)}
-                text={attemptId ?? supportCode ?? ''}
+                text={referenceText({ attemptId, supportCode, build })}
               />
             ) : null}
           </View>

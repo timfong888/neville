@@ -153,6 +153,21 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     },
     /** Ends the session and returns to idle. UI "Start over" and hard-stop. */
     stop: (onlyId?: string) => void ((!onlyId || state.id === onlyId) && (mc?.stop(1), end())),
+    /** A Library item was renamed (#728). Playback goes on; the bar and the lock screen show the new
+     *  title when that item is audible, and the session's own lookup gives it from now on, so a status
+     *  report does not bring the old one back. Other items in a playlist keep theirs. */
+    setItemTitle(itemId: string, title: string) {
+      if (currentPrepared) {
+        const prevAt = currentPrepared.at;
+        currentPrepared.at = (i) => {
+          const entry = prevAt(i);
+          return entry.itemId === itemId ? { ...entry, title } : entry;
+        };
+      }
+      if (state.itemId !== itemId || !isActive(state)) return;
+      set({ title });
+      session?.updateTitle?.(title);
+    },
     /** Look up an item in the currently-playing Prepared by clip index. Never reads the prefetch
      *  queue — always reflects what is audible right now. Returns null when nothing is playing or
      *  when the index is past the end of a non-looping session. For looping sessions, wraps. */

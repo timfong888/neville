@@ -117,6 +117,13 @@ export function cleanTitle(s: string): string {
   return s.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
 }
 
+/** Returns a new manifestation with only title and updatedAt changed, or null if the cleaned title is empty. */
+export function applyRename(m: Manifestation, rawTitle: string, now = Date.now()): Manifestation | null {
+  const cleaned = cleanTitle(rawTitle);
+  if (!cleaned) return null;
+  return { ...m, title: cleaned, updatedAt: now };
+}
+
 /** Script text from an editor: one line per non-empty row, capped. */
 export function linesFromText(text: string): string[] {
   return text
