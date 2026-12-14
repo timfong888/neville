@@ -16,6 +16,8 @@ function toLocalDay(now: number): string {
   return `${y}-${m}-${day}`;
 }
 
+// Decrement the calendar date rather than subtracting 86 400 s — DST transitions can otherwise
+// land on the wrong local day (e.g. spring-forward: now−24 h can land two days back).
 function localYesterday(now: number): string {
   const d = new Date(now);
   d.setDate(d.getDate() - 1);
