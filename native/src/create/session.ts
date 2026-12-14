@@ -145,7 +145,7 @@ export const getCreateState = () => state;
 let run = 0;
 let currentAttemptId = "";
 /** The wish the current `made` was asked for. The form can change afterwards. */
-let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string } = { want: "", name: "" };
+let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string; tone?: string } = { want: "", name: "" };
 async function generate(variant: number): Promise<void> {
   const mine = ++run;
   const attemptId = newAttemptId();
@@ -180,7 +180,7 @@ async function generate(variant: number): Promise<void> {
       const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
       clearTimeout(timeoutId);
       if (run !== mine) return;
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       const voice = resolveVoice(r.voiceId);
       const made: Made = {
         title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
@@ -225,7 +225,7 @@ async function generate(variant: number): Promise<void> {
         ...(gateBlock ? { gateBlock: true as const } : {}),
         ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
       };
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
     }
     return;
@@ -239,7 +239,7 @@ async function generate(variant: number): Promise<void> {
   const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }, canSpeak(), attemptId);
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
-  asked = { ...wish, speedStep, cadenceStep };
+  asked = { ...wish, speedStep, cadenceStep, tone };
   set({ making: false, made });
 }
 

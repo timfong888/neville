@@ -51,6 +51,15 @@ jest.mock("../../src/config", () => ({ PAYWALL_ENABLED: false }));
 jest.mock("../../src/api", () => ({ api: { manifest: jest.fn(), rerecord: jest.fn() } }));
 
 import { pickTone } from "../../src/create/session";
+import { toManifestation } from "@/lib/create";
+
+const MADE_STUB = {
+  title: "Test",
+  lines: ["line"],
+  note: "",
+  recording: null,
+  attemptId: "a1",
+};
 
 beforeEach(() => {
   mockSettingsWrite.mockClear();
@@ -64,4 +73,16 @@ it("pickTone does not write to settings (AT-707-P1-1)", () => {
 it("pickTone does not return a Promise (it is sync)", () => {
   const result = pickTone("soft");
   expect(result).toBeUndefined();
+});
+
+it("AT-707-P1-1b: toManifestation includes tone when wish carries it", () => {
+  const wish = { want: "I am calm", name: "Alex", speedStep: "slower", cadenceStep: "natural", tone: "energetic" };
+  const m = toManifestation(MADE_STUB, wish, "id1");
+  expect(m.tone).toBe("energetic");
+});
+
+it("AT-707-P1-1b: toManifestation omits tone when wish does not carry it", () => {
+  const wish = { want: "I am calm", name: "Alex" };
+  const m = toManifestation(MADE_STUB, wish, "id1");
+  expect("tone" in m).toBe(false);
 });
