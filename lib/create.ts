@@ -8,8 +8,8 @@ import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
 import { VARIANT_COUNT, displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { resolveVoice } from "@/lib/voices";
-import { type ToneId } from "@/lib/delivery";
-import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
+import type { ToneId } from "@/lib/delivery";
+import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
 
 export { MAX_NAME, MAX_WANT };
 

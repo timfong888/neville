@@ -148,7 +148,8 @@ export default function ReviewScript() {
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
     c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
-    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP);
+    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
+    c.voiceId !== (c.made.recording?.voiceId ?? c.voiceId);
   const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 

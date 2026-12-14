@@ -190,7 +190,9 @@ async function generate(variant: number): Promise<void> {
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         attemptId: r.attemptId ?? attemptId,
         ...(r.build ? { build: r.build } : {}),
-        tone, speedStep, cadenceStep,
+        tone,
+        speedStep,
+        cadenceStep,
       };
       set({ making: false, made });
     } catch (e) {

@@ -6,7 +6,8 @@
  */
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
-import { type ToneId } from "@/lib/delivery";
+import type { ToneId } from "@/lib/delivery";
+import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -14,14 +15,14 @@ const BASE_MADE = {
   title: "Neville", lines: ["I am calm."], note: "",
   recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Sample Voice", starts: [] },
   attemptId: "a1",
-  tone: "calm", speedStep: "slower", cadenceStep: "natural",
+  tone: "calm" as ToneId, speedStep: "slower" as SpeedStep, cadenceStep: "natural" as CadenceStep,
 };
 let mockCreateState = {
   want: "I am calm", used: 0, making: false, gate: false,
-  made: BASE_MADE, paywallError: null,
+  made: BASE_MADE as typeof BASE_MADE & { recording: typeof BASE_MADE.recording | null }, paywallError: null,
   voiceId: "v1", voiceName: "Sample Voice",
-  speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as ToneId,
-  variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
+  speedStep: "slower" as SpeedStep, cadenceStep: "natural" as CadenceStep, tone: "calm" as ToneId,
+  variant: 0, picked: null as string | null, savedId: "", scriptMode: "enhance" as "enhance" | "exact",
 };
 
 jest.mock("expo-router", () => ({
@@ -121,10 +122,10 @@ beforeEach(() => {
   (api.rerecord as jest.Mock).mockClear();
   mockCreateState = {
     want: "I am calm", used: 0, making: false, gate: false,
-    made: BASE_MADE, paywallError: null,
+    made: BASE_MADE as typeof BASE_MADE & { recording: typeof BASE_MADE.recording | null }, paywallError: null,
     voiceId: "v1", voiceName: "Sample Voice",
-    speedStep: "slower" as const, cadenceStep: "natural" as const, tone: "calm" as ToneId,
-    variant: 0, picked: null, savedId: "", scriptMode: "enhance" as const,
+    speedStep: "slower" as SpeedStep, cadenceStep: "natural" as CadenceStep, tone: "calm" as ToneId,
+    variant: 0, picked: null as string | null, savedId: "", scriptMode: "enhance" as "enhance" | "exact",
   };
 });
 
@@ -141,6 +142,34 @@ it("AT-707-2: DeliverySection on script screen receives voiceId and speedStep fr
     speedStep: "slower",
     cadenceStep: "natural",
   });
+});
+
+it("AT-707-P1: non-default delivery matching recording does not trigger spurious re-record", async () => {
+  // All delivery values match the recording snapshot → needsRerecord must be false
+  const nonDefaultMade = {
+    ...BASE_MADE,
+    tone: "energetic" as const,
+    speedStep: "faster" as const,
+    cadenceStep: "long" as const,
+    recording: { ...BASE_MADE.recording, voiceId: "v1" },
+  };
+  mockCreateState = {
+    ...mockCreateState,
+    made: nonDefaultMade,
+    tone: "energetic" as const,
+    speedStep: "faster" as const,
+    cadenceStep: "long" as const,
+    voiceId: "v1",
+  };
+  const screen = await render(<ReviewScript />);
+  expect(screen.getByText("Record this")).toBeTruthy();
+});
+
+it("AT-707-P1: voice-only change triggers re-record", async () => {
+  // create state picks a different voice than what the recording used
+  mockCreateState = { ...mockCreateState, voiceId: "v2" };
+  const screen = await render(<ReviewScript />);
+  expect(screen.getByText("Re-record with my edits")).toBeTruthy();
 });
 
 it("AT-707-P1: pressing Record this when tone changed triggers re-record with the chosen tone", async () => {
