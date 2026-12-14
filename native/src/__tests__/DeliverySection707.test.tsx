@@ -12,6 +12,8 @@ import { DeliverySection } from "../ui/DeliverySection";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
+jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
+
 jest.mock("@/lib/voice/options", () => ({
   SPEED_OPTIONS: [
     { id: "slower", label: "Slower", speed: 0.78 },

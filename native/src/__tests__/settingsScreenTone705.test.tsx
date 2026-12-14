@@ -69,10 +69,10 @@ jest.mock("@/lib/voice/options", () => ({
   CADENCE_OPTIONS: [], DEFAULT_CADENCE_STEP: "normal", DEFAULT_SPEED_STEP: "normal", SPEED_OPTIONS: [],
 }));
 
-jest.mock("../../src/ui/ToneSection", () => {
-  const tracker = { callCount: 0, lastProps: null as { toneId?: string } | null };
+jest.mock("../../src/ui/DeliverySection", () => {
+  const tracker = { callCount: 0, lastProps: null as Record<string, unknown> | null };
   return {
-    ToneSection: (props: { toneId: string; onSelect: (id: string) => void; disabled?: boolean }) => {
+    DeliverySection: (props: Record<string, unknown>) => {
       tracker.callCount++;
       tracker.lastProps = props;
       return null;
@@ -81,15 +81,19 @@ jest.mock("../../src/ui/ToneSection", () => {
   };
 });
 
+jest.mock("@/lib/voices", () => ({
+  resolveVoice: () => ({ id: "v1", name: "Test Voice" }),
+}));
+
 import SettingsScreen from "../../app/(tabs)/settings";
 
-it("Settings screen renders the shared ToneSection with the saved tone (AT-705)", async () => {
-  const { __tracker } = jest.requireMock("../../src/ui/ToneSection") as {
-    __tracker: { callCount: number; lastProps: { toneId?: string } | null };
+it("Settings screen renders the shared DeliverySection with the saved tone (AT-705)", async () => {
+  const { __tracker } = jest.requireMock("../../src/ui/DeliverySection") as {
+    __tracker: { callCount: number; lastProps: Record<string, unknown> | null };
   };
   __tracker.callCount = 0;
   __tracker.lastProps = null;
   await render(<SettingsScreen />);
   expect(__tracker.callCount).toBeGreaterThan(0);
-  expect(__tracker.lastProps).toMatchObject({ toneId: "calm" });
+  expect(__tracker.lastProps).toMatchObject({ toneId: "calm", alwaysOpen: true, showSampleVoices: true });
 });
