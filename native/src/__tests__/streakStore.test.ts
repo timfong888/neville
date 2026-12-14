@@ -13,7 +13,8 @@ function makeKv(): KV {
 
 const DAY = 86_400_000;
 
-// Anchor to a fixed UTC midnight so toISOString().slice(0,10) is predictable.
+// UTC midnight in a UTC environment equals the local midnight, so local-day bucketing
+// produces the same results as UTC-based bucketing here.
 const D0 = Date.UTC(2026, 0, 1); // 2026-01-01T00:00:00Z
 const D1 = D0 + DAY;             // 2026-01-02
 const D3 = D0 + DAY * 3;         // 2026-01-04 (gap)

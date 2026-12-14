@@ -1,5 +1,6 @@
 // Device-local daily listen streak (#729). Idempotent: multiple listens on
-// the same calendar day count as one. UTC dates prevent timezone edge cases.
+// the same calendar day count as one. Local calendar-day ensures the date
+// matches what the device clock shows, not the UTC equivalent.
 import type { KV } from "../seams/kv.types";
 import { kv } from "../seams/kv";
 
@@ -8,8 +9,12 @@ export const STREAK_KEY = "nvn_streak";
 export type StreakData = { days: number; lastDay: string };
 export type StreakState = { days: number; todayDone: boolean };
 
-function toUTCDay(now: number): string {
-  return new Date(now).toISOString().slice(0, 10);
+function toLocalDay(now: number): string {
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function parseStored(raw: string | null): StreakData | null {
@@ -34,8 +39,8 @@ export function makeStreakStore(kvImpl: KV) {
       const raw = await kvImpl.get(STREAK_KEY);
       const stored = parseStored(raw);
       if (!stored) return { days: 0, todayDone: false };
-      const today = toUTCDay(now);
-      const yesterday = toUTCDay(now - 86_400_000);
+      const today = toLocalDay(now);
+      const yesterday = toLocalDay(now - 86_400_000);
       // Streak is live only if the last listen was today or yesterday.
       // Anything older means the streak broke; show 0 so the badge is accurate.
       if (stored.lastDay !== today && stored.lastDay !== yesterday) return { days: 0, todayDone: false };
@@ -44,9 +49,9 @@ export function makeStreakStore(kvImpl: KV) {
     async recordListen(now = Date.now()): Promise<void> {
       const raw = await kvImpl.get(STREAK_KEY);
       const stored = parseStored(raw);
-      const today = toUTCDay(now);
+      const today = toLocalDay(now);
       if (stored?.lastDay === today) return; // idempotent — same calendar day
-      const yesterday = toUTCDay(now - 86_400_000);
+      const yesterday = toLocalDay(now - 86_400_000);
       const newDays = stored?.lastDay === yesterday ? stored.days + 1 : 1;
       await kvImpl.set(STREAK_KEY, JSON.stringify({ days: newDays, lastDay: today }));
     },

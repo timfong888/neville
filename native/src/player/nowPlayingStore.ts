@@ -10,6 +10,7 @@ import { onLibraryChange } from "./libraryChange";
 import { makeNowPlaying } from "./nowPlaying";
 import type { PlayJob } from "./nowPlaying";
 import { makePlayAll } from "./playAll";
+import { streakStore } from "./streakStore";
 
 export const nowPlaying = makeNowPlaying(audio, musicPlayer);
 export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
@@ -64,6 +65,16 @@ nowPlaying.subscribe(() => {
     clearWatchdog();
     watchdogKey = "";
     if (!isWatchdogRebuilding) watchdogRebuilt = false;
+  }
+});
+
+// Record a listen whenever a new item starts playing, regardless of which screen triggered it.
+let _streakItemId = "";
+nowPlaying.subscribe(() => {
+  const { status, itemId } = nowPlaying.state();
+  if (status === "playing" && itemId && itemId !== _streakItemId) {
+    _streakItemId = itemId;
+    void streakStore.recordListen();
   }
 });
 

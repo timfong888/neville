@@ -19,6 +19,7 @@ import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { applyOrder, readOrder } from "../../src/player/playlistOrder";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, parseLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
@@ -56,10 +57,11 @@ export default function HomeScreen() {
     return selectHeroItem(lib.manifestations);
   }, [heroId, lib.manifestations]);
 
-  // Ordered list for prev/next navigation — newest-first by createdAt (matches playAll default order).
+  // Ordered list for prev/next navigation — matches playAll's persisted library order.
+  const [savedOrder, setSavedOrder] = useState<string[]>([]);
   const itemsWithAudio = useMemo(
-    () => lib.manifestations.filter((m) => m.hasAudio).sort((a, b) => b.createdAt - a.createdAt),
-    [lib.manifestations],
+    () => applyOrder(lib.manifestations, savedOrder).filter((m) => m.hasAudio),
+    [lib.manifestations, savedOrder],
   );
 
   const heroIdx = useMemo(() => itemsWithAudio.findIndex((m) => m.id === hero?.id), [hero?.id, itemsWithAudio]);
@@ -116,6 +118,7 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void streakStore.read().then(setStreak);
+      void readOrder(kv).then(setSavedOrder);
     }, []),
   );
 
@@ -157,7 +160,7 @@ export default function HomeScreen() {
     if (mode === "all") {
       const idx = itemsWithAudio.findIndex((m) => m.id === item.id);
       void nowPlaying.play(idx <= 0 ? playAll.job : playAll.jobFrom(itemsWithAudio[idx - 1].id));
-      void streakStore.recordListen();
+      void streakStore.recordListen().then(() => streakStore.read().then(setStreak));
       return;
     }
     const uri = await library.audioUri(item.id).catch(() => null);
@@ -178,7 +181,7 @@ export default function HomeScreen() {
         return { clips: [uri], loop: false, music: false, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
       },
     });
-    void streakStore.recordListen();
+    void streakStore.recordListen().then(() => streakStore.read().then(setStreak));
   }, [loopMode, itemsWithAudio]);
 
   const handlePlayPause = useCallback(() => {
