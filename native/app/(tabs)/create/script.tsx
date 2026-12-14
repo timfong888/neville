@@ -254,6 +254,7 @@ export default function ReviewScript() {
         toneId={c.tone}
         speedStep={c.speedStep}
         cadenceStep={c.cadenceStep}
+        initiallyOpen
         onPickVoice={(id) => void pickVoice(id)}
         onPickTone={(id) => void pickTone(id)}
         onPickSpeed={(id) => void pickSpeed(id)}
