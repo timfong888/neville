@@ -2,7 +2,7 @@
 // Framework-free. Records are one JSON document. Each recording is one file that is never rewritten:
 // a new recording gets a new name, and the records say which file is current.
 import { type Library, type Manifestation, isUuid, newId, parseLibrary, withoutManifestation } from "@/lib/library/model";
-import type { AudioBytes, DeviceLibrary } from "./library.types";
+import type { AudioBytes, DeviceLibrary, LibraryChange } from "./library.types";
 
 /** What the store needs from the device: plain files in one folder. Any call may fail part-way. */
 export type LibraryFiles = {
@@ -41,7 +41,7 @@ const randomTag = () => newId().slice(0, 8);
 
 /** `tag` makes the part of a file name that differs between recordings of one item. Tests pass their own. */
 export function makeFileLibrary(files: LibraryFiles, tag: () => string = randomTag): DeviceLibrary {
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(change?: LibraryChange) => void>();
   // library.json is removed only once library.json.new is complete, so with no library.json a
   // complete .new file is the library. A half-written .new is a first save that never finished.
   const readRaw = async () => {
@@ -70,12 +70,13 @@ export function makeFileLibrary(files: LibraryFiles, tag: () => string = randomT
   // For showing the list only: an unreadable library shows as empty and is left untouched.
   const read = (): Promise<Doc> => readStrict().catch(() => ({ lib: parseLibrary(null), audio: {} }));
   // Replaces the records in one step. At every moment one complete copy is on the device.
-  const write = async ({ lib, audio }: Doc) => {
+  // `change` tells the listeners which item a save touched and whether its recording is the same one.
+  const write = async ({ lib, audio }: Doc, change?: LibraryChange) => {
     if ((await files.read(REC)) === null && isLibraryJson(await files.read(NEXT))) await files.move(NEXT, REC);
     await files.write(NEXT, JSON.stringify({ ...lib, audioFiles: audio }));
     await files.remove(REC);
     await files.move(NEXT, REC);
-    listeners.forEach((fn) => fn());
+    listeners.forEach((fn) => fn(change));
   };
   const drop = (name: string | undefined) => (name ? files.remove(name).catch(() => undefined) : undefined);
   // One change at a time: each reads the records, then writes them, so two at once would lose one.
@@ -141,7 +142,8 @@ export function makeFileLibrary(files: LibraryFiles, tag: () => string = randomT
       const lib = { ...doc.lib, manifestations: known ? doc.lib.manifestations.map((x) => (x.id === m.id ? next : x)) : [next, ...doc.lib.manifestations] };
       try {
         if (fresh && audio) await files.write(fresh, audio.bytes);
-        await write({ lib, audio: names });
+        // The recording is the same one when the records still name the file they named before (#728).
+        await write({ lib, audio: names }, { id: m.id, title: next.title, sameAudio: names[m.id] === old });
       } catch (e) {
         // The records write can fail after the new records are already the ones on the device.
         // The new file goes only when the records are readable and do not name it.
