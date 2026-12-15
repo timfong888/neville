@@ -6,7 +6,7 @@
 // It never triggers a GitHub write. Triage opens from the server-side threshold
 // check (accountFailureThreshold / alertFailure) that reads those counts.
 import { NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { ipAddress, waitUntil } from "@vercel/functions";
 import { captureEvent } from "@/lib/server/telemetry";
 import { recordFailureDurable } from "@/lib/server/failureStore";
 import { redisEnv } from "@/lib/server/redis";
@@ -18,20 +18,14 @@ const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "sett
 const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IP_RATE_LIMIT = 20; // max attempt_failed events per IP per 60-second window
 
-function clientIp(req: Request): string {
-  return (
-    req.headers.get("x-real-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
-}
-
 // Returns false when the IP has exceeded the rate limit; true when within limits
 // or when Redis is unavailable (fail open — never block on Redis downtime).
+// Uses the platform's trusted x-real-ip (via ipAddress()) — not client-supplied
+// x-forwarded-for, which can be rotated to bypass per-IP limits.
 async function ipRateOk(req: Request): Promise<boolean> {
   const env = redisEnv();
   if (!env) return true;
-  const ip = clientIp(req);
+  const ip = ipAddress(req) ?? "unknown";
   try {
     const res = await fetch(`${env.url}/pipeline`, {
       method: "POST",

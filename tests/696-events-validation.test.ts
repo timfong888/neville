@@ -5,7 +5,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn((p: Promise<unknown>) => p) }));
+vi.mock("@vercel/functions", () => ({
+  waitUntil: vi.fn((p: Promise<unknown>) => p),
+  ipAddress: vi.fn().mockReturnValue("1.2.3.4"),
+}));
 
 // Track Redis-only writes (the allowed path).
 const mockRecordFailureDurable = vi.fn().mockResolvedValue(1);
