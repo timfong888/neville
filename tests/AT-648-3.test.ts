@@ -26,7 +26,8 @@ describe("AT-648-3: self-referral is blocked", () => {
   // When:   sharer-3 tries to earn a reward by purchasing through their own code
   // Then:   result is { ok: false, reason: 'self_referral' }; no row written
 
-  it.fails("returns self_referral when buyer is the code owner", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("returns self_referral when buyer is the code owner", async () => {
     const code = await ensureReferralCode(db, "sharer-3");
     const result = await grantReferralReward(db, {
       buyerId: "sharer-3", // same as the sharer

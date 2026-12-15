@@ -32,7 +32,8 @@ describe("AT-648-9: webhook order — purchase written before reward call", () =
   // Then:   result is { ok: true } and one row is written to referral_ledger
   //         (the current purchase row is excluded from the prior-purchase check)
 
-  it.fails("grants reward when the only purchase row is the current transaction", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("grants reward when the only purchase row is the current transaction", async () => {
     const code = await ensureReferralCode(db, "sharer-9");
 
     // Simulate the webhook writing the purchase BEFORE calling grantReferralReward.

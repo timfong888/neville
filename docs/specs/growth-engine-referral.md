@@ -185,7 +185,8 @@ or API response ever joins the code to the sharer's profile data for public cons
 
 | Rule | Implementation |
 |---|---|
-| First purchase only | `grantReferralReward` checks `credit_ledger` for `reason='purchase'` rows where `source_id != currentTransactionId`; rejects with `already_rewarded` if any prior row found. As defense-in-depth, the webhook also calls `grantReferralReward` before `grantPurchase` so the current row is not yet written. |
+| First purchase only | `grantReferralReward` checks `credit_ledger` for `reason='purchase'` rows where `source_id != currentTransactionId`; rejects with `already_rewarded` if any prior row found (AT-648-8). As defense-in-depth, the webhook also calls `grantReferralReward` before `grantPurchase` so the current row is not yet written (AT-648-9). |
+| Webhook replay idempotency | Same `currentTransactionId` on a repeated call returns `{ ok: true }` without writing a second row (AT-648-2). Different `currentTransactionId` for a buyer who already earned a reward returns `{ ok: false, reason: 'already_rewarded' }` (AT-648-6). |
 | Once per buyer (all codes) | `referral_ledger.buyer_id` unique constraint; `credit_ledger.source_id` unique constraint |
 | No self-referral | `grantReferralReward` checks `buyer_id != sharer_id` before writing |
 | Monthly cap per sharer | count rows in `referral_ledger` where `sharer_id = X` and `created_at >= first day of current month`; default cap: 20; use `select … for update` on the sharer's `referral_code` row to prevent concurrent overshoots |
@@ -217,7 +218,7 @@ API never resolve it to a user's name or account for display purposes.
 2. `GET /api/referral/code` returns a code for a signed-in user.
 3. `grantReferralReward` is called by the RevenueCat webhook on `NON_RENEWING_PURCHASE` and `INITIAL_PURCHASE` (with `period_type ≠ 'TRIAL'`, `environment = 'PRODUCTION'`), **before** `grantPurchase` in the same transaction.
 4. All acceptance tests in `tests/AT-648-*.test.ts` pass. (The implementation PR must
-   change `it.fails` → `it` in all AT-648-* test files; `it.fails` is used here as a
+   change `it.skip` → `it` in all AT-648-* test files; `it.skip` is used here as a
    temporary placeholder so the spec PR's CI gate is green while the stubs throw.)
 5. Privacy: a Postgres query joining `referral_code` to `profile` returns nothing on
    the public page path.

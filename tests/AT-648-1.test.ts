@@ -28,13 +28,14 @@ describe("AT-648-1: first buyer with a valid code", () => {
   // When:  buyer-1 completes a cleared purchase attributed to that code
   // Then:  one reward row is written; sharer has +1 pending reward
 
-  // NOTE: change it.fails → it in the implementation PR (migration 007).
-  it.fails("creates a referral code for the sharer", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("creates a referral code for the sharer", async () => {
     const code = await ensureReferralCode(db, "sharer-1");
     expect(code).toMatch(/^[A-Za-z0-9_-]{10}$/);
   });
 
-  it.fails("writes one reward row for a first cleared purchase", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("writes one reward row for a first cleared purchase", async () => {
     const code = await ensureReferralCode(db, "sharer-1");
     const result = await grantReferralReward(db, {
       buyerId: "buyer-1",

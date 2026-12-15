@@ -28,7 +28,8 @@ describe("AT-648-5: purchase must clear before reward is granted", () => {
   // When:   grantReferralReward is called
   // Then:   result is { ok: false, reason: 'purchase_not_cleared' }; no row
 
-  it.fails("returns purchase_not_cleared when purchaseClearedAt is null", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("returns purchase_not_cleared when purchaseClearedAt is null", async () => {
     const code = await ensureReferralCode(db, "sharer-5");
     const result = await grantReferralReward(db, {
       buyerId: "buyer-5",

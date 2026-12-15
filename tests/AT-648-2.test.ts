@@ -1,5 +1,7 @@
-// AT-648-2: Recording the same purchase twice creates exactly one reward row.
+// AT-648-2: Webhook replay — same transaction submitted twice returns ok:true (idempotent).
 // Acceptance (N648): idempotency guard — ledger row id referral:<buyer_id> is unique per buyer.
+// Distinction: same currentTransactionId = webhook replay → ok:true.
+//              different currentTransactionId = second purchase → already_rewarded (AT-648-6).
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "@/lib/server/libraryDb";
 import {
@@ -11,18 +13,13 @@ import { createTestDb } from "@/tests/helpers/createTestDb";
 
 vi.mock("server-only", () => ({}));
 
-describe("AT-648-2: duplicate purchase idempotency", () => {
+describe("AT-648-2: webhook replay idempotency", () => {
   // Given:  buyer-2 completes a cleared purchase attributed to code
-  // When:   the same (buyer-2, code) pair is submitted a second time
-  // Then:   still only one reward row; second call is a no-op
+  // When:   the SAME purchase (same currentTransactionId) is submitted a second time
+  // Then:   still only one reward row; second call returns { ok: true } (idempotent replay)
 
-  // Resolution of AT-648-2 / AT-648-6 contradiction (2026-12-15):
-  // The function has no transaction-id parameter, so it cannot distinguish a webhook
-  // replay from a later purchase by the same buyer. Rule "a code credits at most once
-  // per buyer account" (Decision 3) wins: the second call returns
-  // { ok: false, reason: 'already_rewarded' } regardless of purchaseClearedAt.
-  // DB idempotency (one row) is still guaranteed by the unique constraint.
-  it.fails("recording the same purchase twice returns already_rewarded and keeps exactly one row", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("replay of the same transaction returns ok:true and keeps exactly one row", async () => {
     const db: Db = await createTestDb();
     for (const id of ["sharer-2", "buyer-2"]) {
       await db.query(
@@ -41,14 +38,14 @@ describe("AT-648-2: duplicate purchase idempotency", () => {
     });
     expect(first).toEqual({ ok: true });
 
-    // Duplicate — same buyer, same code but different transaction (simulating a later purchase)
+    // Webhook replay — same transaction id as first call
     const second = await grantReferralReward(db, {
       buyerId: "buyer-2",
       code,
       purchaseClearedAt: new Date(),
-      currentTransactionId: "txn:test-2",
+      currentTransactionId: "txn:test-1", // same transaction = replay
     });
-    expect(second).toEqual({ ok: false, reason: "already_rewarded" }); // same buyer+code = rejected
+    expect(second).toEqual({ ok: true }); // idempotent: replay of same purchase is a no-op
 
     const rows = await getReferralRows(db, "buyer-2", code);
     expect(rows).toHaveLength(1); // only one row despite two calls

@@ -32,8 +32,10 @@ export async function resolveCode(_db: Db, _code: string): Promise<string | null
 
 /**
  * Grants +1 reward to the sharer when all abuse checks pass.
- * A duplicate (buyerId, code) pair returns { ok: false, reason: 'already_rewarded' };
- * the unique constraint ensures at most one ledger row regardless of retries.
+ * Idempotency: same currentTransactionId on a repeated call returns { ok: true } (webhook replay).
+ * Second purchase: different currentTransactionId for a buyer who already earned a reward
+ * returns { ok: false, reason: 'already_rewarded' } (Decision 3: once per buyer account).
+ * The unique constraint on referral_ledger.buyer_id enforces this at the DB level.
  */
 export async function grantReferralReward(_db: Db, _input: GrantReferralRewardInput): Promise<RewardResult> {
   throw new Error("not implemented: grantReferralReward requires migration 007");

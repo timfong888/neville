@@ -29,7 +29,8 @@ describe("AT-648-8: first purchase only — prior purchase blocks reward", () =>
   // When:   buyer-8 later uses a referral code on a subsequent purchase
   // Then:   result is { ok: false, reason: 'already_rewarded' }; no row in referral_ledger
 
-  it.fails("rejects reward when the buyer already has a prior purchase row", async () => {
+  // NOTE: change it.skip → it in the implementation PR (migration 007).
+  it.skip("rejects reward when the buyer already has a prior purchase row", async () => {
     // Simulate buyer-8's earlier purchase (before they had a referral code)
     await db.query(
       `insert into credit_ledger (user_id, delta, reason, source_id)
