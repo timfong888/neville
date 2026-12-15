@@ -86,8 +86,8 @@ test.describe("2 · library", () => {
     await seedLibrary(page);
     // Navigate to Library tab.
     await page.getByText("Library").click();
-    // The seeded item must be visible — proves the library hook read from localStorage.
-    await expect(page.getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
+    // Scoped to library-item-row to avoid matching the home-tab playlist row with the same title.
+    await expect(page.getByTestId("library-item-row").getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: `${SCREENSHOTS}/03-library-tab.png`, fullPage: false });
   });
 });

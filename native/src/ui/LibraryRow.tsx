@@ -103,6 +103,7 @@ export function LibraryRow({
     <View style={s.rowWrap}>
       <Pressable
         ref={rowRef}
+        testID="library-item-row"
         style={[s.row, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
         accessibilityRole="link"
