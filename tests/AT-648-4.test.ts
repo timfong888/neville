@@ -52,6 +52,7 @@ describe("AT-648-4: monthly cap per sharer", () => {
         buyerId: `buyer-4-${i}`,
         code,
         purchaseClearedAt: new Date(),
+        currentTransactionId: `txn:test-${i}`,
       });
       expect(r).toEqual({ ok: true });
     }
@@ -63,6 +64,7 @@ describe("AT-648-4: monthly cap per sharer", () => {
       buyerId: `buyer-4-${REFERRAL_MONTHLY_CAP + 1}`,
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId: `txn:test-${REFERRAL_MONTHLY_CAP + 1}`,
     });
     expect(over).toEqual({ ok: false, reason: "cap_reached" });
   });

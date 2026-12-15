@@ -49,14 +49,16 @@ describe("AT-648-2: duplicate purchase idempotency", () => {
       buyerId: "buyer-2",
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId: "txn:test-1",
     });
     expect(first).toEqual({ ok: true });
 
-    // Duplicate — same buyer, same code (simulating a webhook replay or retry)
+    // Duplicate — same buyer, same code but different transaction (simulating a later purchase)
     const second = await grantReferralReward(db, {
       buyerId: "buyer-2",
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId: "txn:test-2",
     });
     expect(second).toEqual({ ok: false, reason: "already_rewarded" }); // same buyer+code = rejected
 

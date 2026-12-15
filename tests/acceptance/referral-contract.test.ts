@@ -43,11 +43,13 @@ describe("N648 referral contract: duplicate-call returns already_rewarded", () =
     expect(src).toMatch(/grantReferralReward.*before.*grantPurchase|before.*grantPurchase.*grantReferralReward/is);
   });
 
-  it("GrantReferralRewardInput has currentTransactionId field (P1 webhook-order fix)", () => {
-    // Without currentTransactionId, the first-purchase check finds the current row and
-    // rejects the reward with already_rewarded. The field must remain in the interface.
+  it("GrantReferralRewardInput has currentTransactionId as required (not optional) field", () => {
+    // Without currentTransactionId, SQL `source_id != NULL` is UNKNOWN for every row,
+    // silently skipping the first-purchase check. Must be required (no `?`).
     const src = readFileSync("lib/server/referralDb.ts", "utf8");
     expect(src).toContain("currentTransactionId");
+    // If optional (currentTransactionId?: string), this assertion fails.
+    expect(src).not.toMatch(/currentTransactionId\?:/);
   });
 
   it("AT-648-9 exists and tests the webhook-order scenario", () => {

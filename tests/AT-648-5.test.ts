@@ -46,6 +46,7 @@ describe("AT-648-5: purchase must clear before reward is granted", () => {
       buyerId: "buyer-5",
       code,
       purchaseClearedAt: null, // purchase has not cleared
+      currentTransactionId: "txn:test-1",
     });
     expect(result).toEqual({ ok: false, reason: "purchase_not_cleared" });
     const rows = await getReferralRows(db, "buyer-5", code);

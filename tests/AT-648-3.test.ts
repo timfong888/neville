@@ -44,6 +44,7 @@ describe("AT-648-3: self-referral is blocked", () => {
       buyerId: "sharer-3", // same as the sharer
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId: "txn:test-1",
     });
     expect(result).toEqual({ ok: false, reason: "self_referral" });
     const rows = await getReferralRows(db, "sharer-3", code);

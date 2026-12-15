@@ -47,6 +47,7 @@ describe("AT-648-6: once per buyer account", () => {
       buyerId: "buyer-6",
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId: "txn:test-1",
     });
     expect(first).toEqual({ ok: true });
 
@@ -55,6 +56,7 @@ describe("AT-648-6: once per buyer account", () => {
       buyerId: "buyer-6",
       code,
       purchaseClearedAt: new Date(Date.now() + 86_400_000), // next day
+      currentTransactionId: "txn:test-2",
     });
     expect(second).toEqual({ ok: false, reason: "already_rewarded" });
 
