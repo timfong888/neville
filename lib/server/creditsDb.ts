@@ -239,6 +239,19 @@ export async function grantPurchase(
   return capped ? "sandbox_capped" : owned ? "already_owned" : "granted";
 }
 
+export type PurchaseRow = { id: string; product: string; date: string };
+
+/** Paid purchase rows for an account: reason = 'purchase', delta > 0, newest first. */
+export async function purchaseHistory(db: Db, userId: string): Promise<PurchaseRow[]> {
+  const { rows } = await db.query(
+    `select id::text as id, product_id, created_at from credit_ledger
+      where user_id = $1 and reason = 'purchase' and delta > 0
+      order by created_at desc`,
+    [userId],
+  );
+  return rows.map((r) => ({ id: String(r.id), product: String(r.product_id), date: (r.created_at as Date).toISOString() }));
+}
+
 /** The first of these ids that is an account, in order, or null. Maps a RevenueCat app user id (and its aliases) to our account id. */
 export async function firstExistingUser(db: Db, ids: string[]): Promise<string | null> {
   const clean = ids.filter((i) => typeof i === "string" && i.length > 0 && i.length <= 200);

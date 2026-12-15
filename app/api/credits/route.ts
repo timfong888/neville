@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { CREDITS, availablePacks, isUnlimited, paywallEnabled } from "@/lib/credits";
+import { CREDITS, availablePacks, isUnlimited, paywallEnabled, productPrice } from "@/lib/credits";
 import { accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { countMade, creditBalance, ensureFreeCredit, hasPurchased, hasFirstRecording, reconcileUnfulfilledSpends } from "@/lib/server/creditsDb";
+import { countMade, creditBalance, ensureFreeCredit, hasPurchased, hasFirstRecording, purchaseHistory, reconcileUnfulfilledSpends } from "@/lib/server/creditsDb";
 import { dbConfigured, withTx } from "@/lib/server/db";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const user = await currentUser(req);
   if (!user) return NextResponse.json({ code: "sign_in_required", error: "Sign in first." }, { status: 401 });
   try {
-    const { balance, firstRecording, madeCount, purchased } = await withTx(async (db) => {
+    const { balance, firstRecording, madeCount, purchased, history } = await withTx(async (db) => {
       // A spend of this account's that a killed function left behind comes back here, so the balance shown is right.
       // 350 s threshold: longer than the longest route maxDuration (Deepen, 300 s) so an active run is never refunded.
       await reconcileUnfulfilledSpends(db, { userId: user.id, olderThanSeconds: 350 });
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
         firstRecording: await hasFirstRecording(db, user.id),
         madeCount: await countMade(db, user.id),
         purchased: await hasPurchased(db, user.id),
+        history: await purchaseHistory(db, user.id),
       };
     });
     return NextResponse.json(
@@ -37,6 +38,7 @@ export async function GET(req: Request) {
         packs: availablePacks(firstRecording),
         madeCount,
         hasPurchased: purchased,
+        purchases: history.map((r) => ({ ...r, price: productPrice(r.product) ?? "" })),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

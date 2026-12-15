@@ -27,6 +27,7 @@ export type ServerVoice = {
 };
 
 export type VoicesResponse = { voices: ServerVoice[]; default: string };
+export type PurchaseItem = { id: string; product: string; date: string; price: string };
 export type CreditsResponse = {
   balance: number;
   unlimited: boolean;
@@ -37,6 +38,8 @@ export type CreditsResponse = {
   madeCount?: number;
   /** True when the account has at least one real purchase row in the ledger (delta > 0). */
   hasPurchased?: boolean;
+  /** Paid purchase rows, newest first. */
+  purchases?: PurchaseItem[];
 };
 
 /** Safe fields retained from an unsuccessful API response. */

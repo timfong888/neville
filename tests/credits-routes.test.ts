@@ -263,6 +263,7 @@ describe("GET /api/credits", () => {
       signInRequired: true,
       madeCount: 0,
       hasPurchased: false,
+      purchases: [],
       packs: [
         { id: "first_recording", credits: 1, price: "$2.99" },
         { id: "pack5", credits: 5, price: "$9.99" },
