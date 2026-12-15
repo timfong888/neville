@@ -19,7 +19,7 @@ describe("AT-648-2: webhook replay idempotency", () => {
   // Then:   still only one reward row; second call returns { ok: true } (idempotent replay)
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("replay of the same transaction returns ok:true and keeps exactly one row", async () => {
+  it("replay of the same transaction returns ok:true and keeps exactly one row", async () => {
     const db: Db = await createTestDb();
     for (const id of ["sharer-2", "buyer-2"]) {
       await db.query(

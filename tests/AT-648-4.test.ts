@@ -32,7 +32,7 @@ describe("AT-648-4: monthly cap per sharer", () => {
   // Then:   result is { ok: false, reason: 'cap_reached' }; no new row written
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("refuses once the monthly cap is reached", async () => {
+  it("refuses once the monthly cap is reached", async () => {
     const code = await ensureReferralCode(db, "sharer-4");
 
     // Fill up to the cap

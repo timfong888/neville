@@ -1,11 +1,13 @@
-// Public-facing referral helpers (N648). Stub — implementation gated on spec review.
-// Used by /t/[slug]?ref=CODE. Returns no user-identity fields.
+// Public referral helpers (N648). Used by /t/[slug]?ref=CODE.
+// These functions are safe for public page handlers — they never expose user identity.
+import { REFERRAL_CODE_RE } from "@/lib/server/referralDb";
 
-export interface CodeResolution {
-  valid: boolean;
-}
-
-/** Validates a referral code and returns whether it exists. Never returns user data. */
-export async function resolveCodeForDisplay(_code: string): Promise<CodeResolution> {
-  throw new Error("not implemented: resolveCodeForDisplay requires migration 007");
+/**
+ * Validates a referral code for display on the public teaching page.
+ * Returns only { valid: boolean } — never name, email, userId, or any profile field.
+ * Privacy invariant: a referral code is an opaque 10-char token.
+ */
+export async function resolveCodeForDisplay(code: string): Promise<{ valid: boolean }> {
+  if (!REFERRAL_CODE_RE.test(code)) return { valid: false };
+  return { valid: true };
 }

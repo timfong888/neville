@@ -27,7 +27,7 @@ describe("AT-648-7: referral code format and privacy contract", () => {
   });
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("resolveCodeForDisplay returns a shape with no user identity fields", async () => {
+  it("resolveCodeForDisplay returns a shape with no user identity fields", async () => {
     // The function signature guarantees no PII leaks at the type level.
     // A bad code returns { valid: false } — never a user record.
     const result = await resolveCodeForDisplay("aB3dE6fG9h");

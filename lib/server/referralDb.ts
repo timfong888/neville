@@ -1,5 +1,5 @@
-// Referral reward logic (N648). Stub only — implementation is gated on spec review.
-// Every function throws until migration 007 and the credits integration are built.
+// Referral reward logic (N648). Requires migration 007.
+import { randomBytes } from "node:crypto";
 import type { Db } from "@/lib/server/libraryDb";
 
 export const REFERRAL_CODE_RE = /^[A-Za-z0-9_-]{10}$/;
@@ -20,14 +20,24 @@ export interface GrantReferralRewardInput {
   currentTransactionId: string;
 }
 
+function generateCode(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+  return Array.from(randomBytes(10), (b) => chars[b & 63]).join("");
+}
+
 /** Returns the sharer's existing code, or creates one. */
-export async function ensureReferralCode(_db: Db, _userId: string): Promise<string> {
-  throw new Error("not implemented: ensureReferralCode requires migration 007");
+export async function ensureReferralCode(db: Db, userId: string): Promise<string> {
+  const existing = await db.query(`SELECT code FROM referral_code WHERE user_id = $1`, [userId]);
+  if (existing.rows.length > 0) return existing.rows[0].code as string;
+  const code = generateCode();
+  await db.query(`INSERT INTO referral_code (code, user_id) VALUES ($1, $2)`, [code, userId]);
+  return code;
 }
 
 /** Returns the sharer's userId from a code, or null if the code doesn't exist. */
-export async function resolveCode(_db: Db, _code: string): Promise<string | null> {
-  throw new Error("not implemented: resolveCode requires migration 007");
+export async function resolveCode(db: Db, code: string): Promise<string | null> {
+  const result = await db.query(`SELECT user_id FROM referral_code WHERE code = $1`, [code]);
+  return result.rows.length > 0 ? (result.rows[0].user_id as string) : null;
 }
 
 /**
@@ -37,20 +47,103 @@ export async function resolveCode(_db: Db, _code: string): Promise<string | null
  * returns { ok: false, reason: 'already_rewarded' } (Decision 3: once per buyer account).
  * The unique constraint on referral_ledger.buyer_id enforces this at the DB level.
  */
-export async function grantReferralReward(_db: Db, _input: GrantReferralRewardInput): Promise<RewardResult> {
-  throw new Error("not implemented: grantReferralReward requires migration 007");
+export async function grantReferralReward(db: Db, input: GrantReferralRewardInput): Promise<RewardResult> {
+  const { buyerId, code, purchaseClearedAt, currentTransactionId } = input;
+
+  // 1. Purchase must be cleared
+  if (purchaseClearedAt === null) {
+    return { ok: false, reason: "purchase_not_cleared" };
+  }
+
+  // 2. Resolve code to sharer
+  const codeRows = await db.query(`SELECT user_id FROM referral_code WHERE code = $1`, [code]);
+  if (codeRows.rows.length === 0) {
+    return { ok: false, reason: "invalid_code" };
+  }
+  const sharerId = codeRows.rows[0].user_id as string;
+
+  // 3. No self-referral
+  if (buyerId === sharerId) {
+    return { ok: false, reason: "self_referral" };
+  }
+
+  // 4. Check referral_ledger for existing reward for this buyer (idempotency / already_rewarded)
+  const existingReward = await db.query(
+    `SELECT source_transaction_id FROM referral_ledger WHERE buyer_id = $1`,
+    [buyerId],
+  );
+  if (existingReward.rows.length > 0) {
+    const existingTxn = existingReward.rows[0].source_transaction_id as string;
+    if (existingTxn === currentTransactionId) {
+      return { ok: true }; // webhook replay — same transaction
+    }
+    return { ok: false, reason: "already_rewarded" }; // second purchase by same buyer
+  }
+
+  // 5. First-purchase-only check: no prior purchase rows in credit_ledger (excluding current txn)
+  const priorPurchases = await db.query(
+    `SELECT 1 FROM credit_ledger
+     WHERE user_id = $1 AND reason = 'purchase' AND source_id != $2
+     LIMIT 1`,
+    [buyerId, currentTransactionId],
+  );
+  if (priorPurchases.rows.length > 0) {
+    return { ok: false, reason: "already_rewarded" };
+  }
+
+  // 6. Monthly cap check
+  const capResult = await db.query(
+    `SELECT count(*) AS cnt FROM referral_ledger
+     WHERE sharer_id = $1 AND created_at >= date_trunc('month', now())`,
+    [sharerId],
+  );
+  const monthlyCount = Number(capResult.rows[0].cnt);
+  if (monthlyCount >= REFERRAL_MONTHLY_CAP) {
+    return { ok: false, reason: "cap_reached" };
+  }
+
+  // 7. Write referral_ledger row (id = 'referral:<buyer_id>' enforces one-per-buyer at DB level)
+  const ledgerId = `referral:${buyerId}`;
+  await db.query(
+    `INSERT INTO referral_ledger (id, sharer_id, buyer_id, code, source_transaction_id)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [ledgerId, sharerId, buyerId, code, currentTransactionId],
+  );
+
+  // 8. Write +1 credit to sharer in credit_ledger
+  await db.query(
+    `INSERT INTO credit_ledger (user_id, delta, reason, source_id)
+     VALUES ($1, 1, 'referral', $2)
+     ON CONFLICT (source_id) DO NOTHING`,
+    [sharerId, ledgerId],
+  );
+
+  return { ok: true };
 }
 
 /** Returns all reward rows for a buyer (optionally filtered by code) — used in acceptance tests. */
 export async function getReferralRows(
-  _db: Db,
-  _buyerId: string,
+  db: Db,
+  buyerId: string,
   _code?: string,
 ): Promise<{ id: string; sharerId: string; buyerId: string }[]> {
-  throw new Error("not implemented: getReferralRows requires migration 007");
+  const result = await db.query(
+    `SELECT id, sharer_id, buyer_id FROM referral_ledger WHERE buyer_id = $1`,
+    [buyerId],
+  );
+  return result.rows.map((r) => ({
+    id: r.id as string,
+    sharerId: r.sharer_id as string,
+    buyerId: r.buyer_id as string,
+  }));
 }
 
 /** Returns how many rewards the sharer earned in the current calendar month. */
-export async function getMonthlyRewardCount(_db: Db, _sharerId: string): Promise<number> {
-  throw new Error("not implemented: getMonthlyRewardCount requires migration 007");
+export async function getMonthlyRewardCount(db: Db, sharerId: string): Promise<number> {
+  const result = await db.query(
+    `SELECT count(*) AS cnt FROM referral_ledger
+     WHERE sharer_id = $1 AND created_at >= date_trunc('month', now())`,
+    [sharerId],
+  );
+  return Number(result.rows[0].cnt);
 }

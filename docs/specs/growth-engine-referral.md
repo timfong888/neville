@@ -217,9 +217,8 @@ API never resolve it to a user's name or account for display purposes.
 1. Migration 007 applies cleanly alongside 001–006.
 2. `GET /api/referral/code` returns a code for a signed-in user.
 3. `grantReferralReward` is called by the RevenueCat webhook on `NON_RENEWING_PURCHASE` and `INITIAL_PURCHASE` (with `period_type ≠ 'TRIAL'`, `environment = 'PRODUCTION'`), **before** `grantPurchase` in the same transaction.
-4. All acceptance tests in `tests/AT-648-*.test.ts` pass. (The implementation PR must
-   change `it.skip` → `it` in all AT-648-* test files; `it.skip` is used here as a
-   temporary placeholder so the spec PR's CI gate is green while the stubs throw.)
+4. All acceptance tests in `tests/AT-648-*.test.ts` pass against the implementation in
+   `lib/server/referralDb.ts` (migration 007 required).
 5. Privacy: a Postgres query joining `referral_code` to `profile` returns nothing on
    the public page path.
 

@@ -33,7 +33,7 @@ describe("AT-648-9: webhook calls grantReferralReward before grantPurchase", () 
   //         (grantPurchase runs afterwards in the same DB transaction)
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("grants reward when no purchase row exists yet (reward-before-purchase order)", async () => {
+  it("grants reward when no purchase row exists yet (reward-before-purchase order)", async () => {
     const code = await ensureReferralCode(db, "sharer-9");
     const currentTransactionId = "txn:first-referral-purchase";
 

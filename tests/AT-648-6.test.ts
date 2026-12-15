@@ -29,7 +29,7 @@ describe("AT-648-6: once per buyer account", () => {
   // Then:   result is { ok: false, reason: 'already_rewarded' }; still only one row
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("does not reward twice for the same buyer even on a different purchase", async () => {
+  it("does not reward twice for the same buyer even on a different purchase", async () => {
     const code = await ensureReferralCode(db, "sharer-6");
 
     const first = await grantReferralReward(db, {
