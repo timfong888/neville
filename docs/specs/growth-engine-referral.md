@@ -74,12 +74,14 @@ alter table credit_ledger add constraint credit_ledger_delta_matches_reason chec
 **Row id format:** `referral:<buyer_id>` — one row per buyer, enforcing Decision 1 (first
 purchase only) at the database level. The `unique(buyer_id)` constraint is a second guard.
 
-**First-purchase-only check:** before inserting, `grantReferralReward` queries
-`credit_ledger` for any row with `user_id = buyerId`, `reason = 'purchase'`, and
-`source_id != currentTransactionId` (the caller passes the current purchase's source_id).
-Excluding the current transaction is essential: the RevenueCat webhook writes the purchase
-row to `credit_ledger` *before* calling `grantReferralReward`, so without the exclusion
-every eligible first-referral purchase would be rejected as `already_rewarded`.
+**First-purchase-only check:** `grantReferralReward` accepts a **required**
+`currentTransactionId: string` (the `credit_ledger.source_id` of the current purchase,
+e.g. `'txn:ABC123'`). It queries `credit_ledger` for rows with `user_id = buyerId`,
+`reason = 'purchase'`, and `source_id != currentTransactionId`. The field is required
+(not optional) because SQL `source_id != NULL` evaluates to UNKNOWN — not FALSE — so an
+absent value would silently bypass the check and allow repeat rewards. Excluding the
+current transaction makes the check order-independent: it works whether the webhook calls
+`grantReferralReward` before or after `grantPurchase`.
 If any prior row is found, the reward is rejected with `already_rewarded`.
 
 **Transaction order (required):** within the same database transaction as the webhook,
@@ -214,7 +216,9 @@ API never resolve it to a user's name or account for display purposes.
 1. Migration 007 applies cleanly alongside 001–006.
 2. `GET /api/referral/code` returns a code for a signed-in user.
 3. `grantReferralReward` is called by the RevenueCat webhook on `NON_RENEWING_PURCHASE` and `INITIAL_PURCHASE` (with `period_type ≠ 'TRIAL'`, `environment = 'PRODUCTION'`), **before** `grantPurchase` in the same transaction.
-4. All acceptance tests in `tests/AT-648-*.test.ts` pass.
+4. All acceptance tests in `tests/AT-648-*.test.ts` pass. (The implementation PR must
+   change `it.fails` → `it` in all AT-648-* test files; `it.fails` is used here as a
+   temporary placeholder so the spec PR's CI gate is green while the stubs throw.)
 5. Privacy: a Postgres query joining `referral_code` to `profile` returns nothing on
    the public page path.
 
