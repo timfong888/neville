@@ -11,7 +11,18 @@ export function selectHomeJob(
   jobFrom: (prevId: string | null) => PlayJob,
 ): PlayJob | null {
   if (mode === "off" || mode === "all") {
-    return heroIdx <= 0 ? allJob : jobFrom(items[heroIdx - 1].id);
+    const baseJob = heroIdx <= 0 ? allJob : jobFrom(items[heroIdx - 1].id);
+    if (mode === "off") {
+      // Play the full queue once — same clips and start position as "all", but loop: false.
+      return {
+        ...baseJob,
+        prepare: async () => {
+          const p = await baseJob.prepare();
+          return p ? { ...p, loop: false } : null;
+        },
+      };
+    }
+    return baseJob;
   }
   return null;
 }

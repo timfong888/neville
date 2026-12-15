@@ -72,4 +72,20 @@ describe("fix/757: selectHomeJob — mode 'off' routes through the full queue", 
     // at(0) should be r2 (the hero), not r1.
     expect(p!.at(0).itemId).toBe("r2");
   });
+
+  it("mode 'off' prepared result has loop: false (plays queue once, not forever)", async () => {
+    const pa = makePA(items3);
+    const job = selectHomeJob("off", 0, items3, pa.job, (prevId) => pa.jobFrom(prevId));
+    const p = await job!.prepare();
+    expect(p).not.toBeNull();
+    expect(p!.loop).toBe(false);
+  });
+
+  it("mode 'all' prepared result has loop: true (loops the queue)", async () => {
+    const pa = makePA(items3);
+    const job = selectHomeJob("all", 0, items3, pa.job, (prevId) => pa.jobFrom(prevId));
+    const p = await job!.prepare();
+    expect(p).not.toBeNull();
+    expect(p!.loop).toBe(true);
+  });
 });
