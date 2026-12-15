@@ -65,11 +65,12 @@ export async function POST(req: Request) {
   if (typeof b.reason === "string" && b.reason) props.reason = b.reason;
   if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
   if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
-  captureEvent(event, props);
   if (event === "attempt_failed") {
+    // Rate-limit before telemetry: a blocked request must not produce a PostHog row.
     if (!(await ipRateOk(req))) {
       return NextResponse.json({ error: "rate limit exceeded" }, { status: 429 });
     }
+    captureEvent(event, props);
     const rawReason = typeof b.reason_code === "string" && b.reason_code ? b.reason_code : "network";
     const reason = KNOWN_REASON_CODES.has(rawReason) ? rawReason : "network";
     const rawId = typeof b.attempt_id === "string" ? b.attempt_id : "";
@@ -79,6 +80,8 @@ export async function POST(req: Request) {
     try {
       waitUntil(work);
     } catch {}
+  } else {
+    captureEvent(event, props);
   }
   return NextResponse.json({ ok: true });
 }

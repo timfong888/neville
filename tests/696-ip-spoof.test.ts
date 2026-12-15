@@ -1,13 +1,11 @@
-// Regression for the P1 rate-limit bypass: rotating x-forwarded-for headers must
-// NOT let an attacker issue unlimited attempt_failed events.
+// Regression for two P1 rate-limit bypass issues:
 //
-// Attack: omit x-real-ip, rotate x-forwarded-for — old clientIp() fell back to
-// x-forwarded-for, so each request got its own Redis bucket (count always 1,
-// limit never reached).
+// 1. x-forwarded-for rotation bypass: old clientIp() fell back to x-forwarded-for
+//    so each rotated IP got its own Redis bucket (count always 1, limit never hit).
+//    Fix: ipAddress() reads only x-real-ip; absent → "unknown" bucket for all.
 //
-// Fix: ipAddress() reads only x-real-ip (Vercel's platform-injected header).
-// When absent it returns undefined → bucket key "unknown" → all spoofed requests
-// share one counter → limit enforced after IP_RATE_LIMIT requests.
+// 2. captureEvent before rate-limit: even blocked requests recorded a PostHog row.
+//    Fix: rate-limit is checked first; captureEvent only fires when the request passes.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -23,7 +21,8 @@ vi.mock("@/lib/server/failureStore", () => ({
 vi.mock("@/lib/server/alertFailure", () => ({
   accountFailureThreshold: vi.fn(),
 }));
-vi.mock("@/lib/server/telemetry", () => ({ captureEvent: vi.fn() }));
+const mockCaptureEvent = vi.fn();
+vi.mock("@/lib/server/telemetry", () => ({ captureEvent: (...a: unknown[]) => mockCaptureEvent(...a) }));
 
 // Enable the Redis code path so rate-limit logic actually runs.
 vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
@@ -50,6 +49,7 @@ describe("696 — IP spoof: x-forwarded-for rotation cannot bypass rate limit", 
 
   beforeEach(() => {
     redisCounts = {};
+    mockCaptureEvent.mockClear();
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (_url: string, opts: RequestInit) => {
@@ -87,5 +87,16 @@ describe("696 — IP spoof: x-forwarded-for rotation cannot bypass rate limit", 
     );
     expect(rateLimitKeys).toHaveLength(1);
     expect(rateLimitKeys[0]).toBe("neville:events:ip:unknown");
+  });
+
+  it("rate-limited requests do not produce a PostHog telemetry row", async () => {
+    // Send exactly IP_RATE_LIMIT+1 requests with the same (absent) x-real-ip.
+    // The first 20 pass; the 21st must not call captureEvent.
+    for (let i = 0; i < 21; i++) {
+      await POST(makeReqWithForwardedFor("10.0.0.1")); // same xff — same "unknown" bucket
+    }
+
+    // 21 requests sent; first 20 each fire captureEvent, 21st is blocked before it
+    expect(mockCaptureEvent).toHaveBeenCalledTimes(20);
   });
 });
