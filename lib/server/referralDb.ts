@@ -27,7 +27,8 @@ export async function resolveCode(_db: Db, _code: string): Promise<string | null
 
 /**
  * Grants +1 reward to the sharer when all abuse checks pass.
- * Idempotent: a duplicate (buyerId, code) pair is a no-op and returns { ok: true }.
+ * A duplicate (buyerId, code) pair returns { ok: false, reason: 'already_rewarded' };
+ * the unique constraint ensures at most one ledger row regardless of retries.
  */
 export async function grantReferralReward(_db: Db, _input: GrantReferralRewardInput): Promise<RewardResult> {
   throw new Error("not implemented: grantReferralReward requires migration 007");

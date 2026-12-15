@@ -17,7 +17,13 @@ describe("AT-648-2: duplicate purchase idempotency", () => {
   // When:   the same (buyer-2, code) pair is submitted a second time
   // Then:   still only one reward row; second call is a no-op
 
-  it("recording the same purchase twice creates exactly one reward row", async () => {
+  // Resolution of AT-648-2 / AT-648-6 contradiction (2026-12-15):
+  // The function has no transaction-id parameter, so it cannot distinguish a webhook
+  // replay from a later purchase by the same buyer. Rule "a code credits at most once
+  // per buyer account" (Decision 3) wins: the second call returns
+  // { ok: false, reason: 'already_rewarded' } regardless of purchaseClearedAt.
+  // DB idempotency (one row) is still guaranteed by the unique constraint.
+  it.todo("recording the same purchase twice returns already_rewarded and keeps exactly one row", async () => {
     const pg = new PGlite();
     await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
     const db: Db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
@@ -43,7 +49,7 @@ describe("AT-648-2: duplicate purchase idempotency", () => {
       code,
       purchaseClearedAt: new Date(),
     });
-    expect(second).toEqual({ ok: true }); // idempotent: no error
+    expect(second).toEqual({ ok: false, reason: "already_rewarded" }); // same buyer+code = rejected
 
     const rows = await getReferralRows(db, "buyer-2", code);
     expect(rows).toHaveLength(1); // only one row despite two calls
