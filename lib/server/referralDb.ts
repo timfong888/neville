@@ -91,24 +91,25 @@ export async function grantReferralReward(db: Db, input: GrantReferralRewardInpu
     return { ok: false, reason: "already_rewarded" };
   }
 
-  // 6. Monthly cap check
-  const capResult = await db.query(
-    `SELECT count(*) AS cnt FROM referral_ledger
-     WHERE sharer_id = $1 AND created_at >= date_trunc('month', now())`,
-    [sharerId],
+  // 6+7. Atomic cap check + insert in one SQL statement to prevent concurrent overshoots.
+  // The CTE counts this sharer's rewards this month; the INSERT only runs if count < cap.
+  const ledgerId = `referral:${buyerId}`;
+  const insertResult = await db.query(
+    `WITH cap_check AS (
+       SELECT count(*) AS cnt
+       FROM referral_ledger
+       WHERE sharer_id = $2 AND created_at >= date_trunc('month', now())
+     )
+     INSERT INTO referral_ledger (id, sharer_id, buyer_id, code, source_transaction_id)
+     SELECT $1, $2, $3, $4, $5
+     FROM cap_check
+     WHERE cap_check.cnt < $6
+     RETURNING id`,
+    [ledgerId, sharerId, buyerId, code, currentTransactionId, REFERRAL_MONTHLY_CAP],
   );
-  const monthlyCount = Number(capResult.rows[0].cnt);
-  if (monthlyCount >= REFERRAL_MONTHLY_CAP) {
+  if (insertResult.rows.length === 0) {
     return { ok: false, reason: "cap_reached" };
   }
-
-  // 7. Write referral_ledger row (id = 'referral:<buyer_id>' enforces one-per-buyer at DB level)
-  const ledgerId = `referral:${buyerId}`;
-  await db.query(
-    `INSERT INTO referral_ledger (id, sharer_id, buyer_id, code, source_transaction_id)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [ledgerId, sharerId, buyerId, code, currentTransactionId],
-  );
 
   // 8. Write +1 credit to sharer in credit_ledger
   await db.query(

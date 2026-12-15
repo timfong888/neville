@@ -587,6 +587,59 @@ describe("tester daily-slot bypass", () => {
   });
 });
 
+describe("referral reward via webhook (N648)", () => {
+  it("grants a referral reward to the sharer end-to-end on a PRODUCTION purchase", async () => {
+    await pg.query(
+      `insert into "user" (id, name, email, "emailVerified") values ('sharer-wh', 'sharer-wh', 'sharer-wh@x.test', true)`,
+    );
+    await pg.query(`insert into referral_code (code, user_id) values ('WHtest0001', 'sharer-wh')`);
+    await pg.query(`insert into referral_attribution (user_id, code) values ('alice', 'WHtest0001')`);
+
+    const res = await callHook(
+      hook(purchase({ id: "ref-prod-1", environment: "PRODUCTION", transaction_id: "tx-ref-1" })),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true });
+
+    const referralRows = await pg.query(
+      `select delta, reason from credit_ledger where user_id = 'sharer-wh' and reason = 'referral'`,
+    );
+    expect(referralRows.rows).toHaveLength(1);
+    expect(referralRows.rows[0]).toMatchObject({ delta: 1, reason: "referral" });
+  });
+
+  it("two concurrent PRODUCTION purchases at cap-1 give exactly one referral reward", async () => {
+    vi.stubEnv("REFERRAL_MONTHLY_CAP", "1");
+
+    await pg.query(
+      `insert into "user" (id, name, email, "emailVerified") values ('sharer-cap', 'sharer-cap', 'sharer-cap@x.test', true)`,
+    );
+    await pg.query(`insert into referral_code (code, user_id) values ('CPtest0001', 'sharer-cap')`);
+    // alice and bob are created in beforeEach; attribute both to the same sharer
+    await pg.query(`insert into referral_attribution (user_id, code) values ('alice', 'CPtest0001')`);
+    await pg.query(`insert into referral_attribution (user_id, code) values ('bob', 'CPtest0001')`);
+
+    const [resAlice, resBob] = await Promise.all([
+      callHook(
+        hook(purchase({ id: "cap-alice", environment: "PRODUCTION", transaction_id: "tx-cap-a", app_user_id: "alice" })),
+      ),
+      callHook(
+        hook(purchase({ id: "cap-bob", environment: "PRODUCTION", transaction_id: "tx-cap-b", app_user_id: "bob" })),
+      ),
+    ]);
+
+    // Both purchases succeed — the cap only blocks the referral reward, not the purchase itself
+    expect(resAlice.status).toBe(200);
+    expect(resBob.status).toBe(200);
+
+    // Exactly one referral reward written (atomic CTE INSERT prevents the second from landing)
+    const referralRows = await pg.query(
+      `select * from credit_ledger where user_id = 'sharer-cap' and reason = 'referral'`,
+    );
+    expect(referralRows.rows).toHaveLength(1);
+  });
+});
+
 describe("isFilterRelaxed (issue 215)", () => {
   const verified = { id: "alice", email: "alice@x.test", emailVerified: true as const, name: "Alice", image: null };
   const unverified = { ...verified, emailVerified: false as const };
