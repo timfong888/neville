@@ -37,4 +37,12 @@ describe("N648 referral contract: duplicate-call returns already_rewarded", () =
     expect(src).not.toMatch(/referral:buyer-1:\$\{code\}/);
     expect(src).toContain('"referral:buyer-1"');
   });
+
+  it("spec documents that grantReferralReward must be called before grantPurchase", () => {
+    // Regression guard: the transaction-order constraint must stay in the spec.
+    // If it's removed, the first-purchase check would always find the current
+    // purchase row and reject every first-time referral as already_rewarded.
+    const src = readFileSync("docs/specs/growth-engine-referral.md", "utf8");
+    expect(src).toMatch(/grantReferralReward.*before.*grantPurchase|before.*grantPurchase.*grantReferralReward/is);
+  });
 });
