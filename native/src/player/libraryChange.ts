@@ -16,7 +16,10 @@ type PlayAll = Pick<ReturnType<typeof makePlayAll>, "reset" | "jobFrom">;
 export function onLibraryChange(change: LibraryChange | undefined, np: NowPlaying, pa: PlayAll): void {
   pa.reset();
   if (change?.sameAudio) return np.setItemTitle(change.id, change.title);
-  const { id, status, itemId } = np.state();
-  if (id === "all" && status === "playing") void np.play(pa.jobFrom(itemId || null));
-  else if (id !== "all" || status === "stopped-mid") np.stop();
+  const { id, status, itemId, loop } = np.state();
+  if (id === "all" && status === "playing") {
+    // mode "off" (loop: false) plays once: stop rather than rebuild with loop: true (#757).
+    if (loop) void np.play(pa.jobFrom(itemId || null));
+    else np.stop();
+  } else if (id !== "all" || status === "stopped-mid") np.stop();
 }
