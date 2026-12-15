@@ -37,8 +37,9 @@ const armWatchdog = () => {
   clearWatchdog();
   watchdogTimer = setTimeout(async () => {
     watchdogTimer = null;
-    const { id, status, itemId } = nowPlaying.state();
+    const { id, status, itemId, loop } = nowPlaying.state();
     if (id !== "all" || status !== "playing") return;
+    if (!loop) { nowPlaying.stop(); return; } // off mode plays once: stop on stall rather than rebuild with loop: true (#757)
     if (watchdogRebuilt) {
       console.warn("[playlist_stall]", { reason: "rebuild_failed" });
       const stopJob: PlayJob = { id: "all", title: "Neville", route: "/library", empty: "Playback stopped. The playlist did not advance.", prepare: async () => null };

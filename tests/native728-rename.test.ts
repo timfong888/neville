@@ -54,7 +54,7 @@ type Item = { id: string; title: string };
 /** A job whose clips are the items in order; `at(i)` is item i. */
 const jobOf = (id: string, items: Item[]): PlayJob => ({
   id, title: id === "all" ? "Neville" : items[0].title, route: "/library", empty: "",
-  prepare: async () => ({ clips: items.map((it) => `clip-${it.id}`), loop: false, at: (i) => ({ title: items[i].title, position: i + 1, total: items.length, itemId: items[i].id }) }),
+  prepare: async () => ({ clips: items.map((it) => `clip-${it.id}`), loop: id === "all", at: (i) => ({ title: items[i].title, position: i + 1, total: items.length, itemId: items[i].id }) }),
 });
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 /** A controller already playing `items` under job `id`, with the session reporting clip 0. */
