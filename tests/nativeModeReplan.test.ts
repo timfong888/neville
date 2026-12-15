@@ -434,11 +434,76 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     watcher.dispose();
   });
 
+  it("reducing loop count falls back to last recording occurrence, not gap — no silent start", async () => {
+    // P1 regression: when reducing loop count below the current pass, the new queue has
+    // fewer passes than capturedOccurrence. The old code searched all clips (including gaps
+    // which share the preceding recording's itemId) so lastFound landed on the trailing gap
+    // of the last available pass — starting the new session in silence.
+    // Fix: only search even-indexed clips (recordings) so lastFound is always a recording.
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    const recs = ["a.wav", "b.wav", "c.wav"];
+    // Build a multi-pass prepared where gap clips share the preceding recording's itemId.
+    // at(i): recordings at even indices, gaps at odd indices — both with the same itemId
+    // so that the gap-fallback bug can manifest.
+    const makePassWithGapItemId = (passCount: number) => {
+      const M = recs.length;
+      const clips: string[] = [];
+      for (let pass = 0; pass < passCount; pass++) {
+        for (let r = 0; r < M; r++) {
+          clips.push(recs[r]);
+          if (!(pass === passCount - 1 && r === M - 1)) clips.push(`gap-${pass}-${r}`);
+        }
+      }
+      return {
+        clips, loop: false,
+        at: (i: number) => {
+          const k = Math.floor(i / 2);
+          return { title: recs[k % M], position: k + 1, total: passCount * M, itemId: recs[k % M] };
+        },
+      };
+    };
+
+    // Session starts with 3 passes; boundary fires at pass 3 start (a.wav, index 12).
+    const three = makePassWithGapItemId(3);
+    await np.play({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => three });
+    onStates[0]({ playing: true, index: 0, ended: false }); // first position
+
+    // User reduces to 2 loops — new queue only has 2 passes.
+    const two = makePassWithGapItemId(2);
+    watcher.setPending({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => two });
+
+    // Boundary fires at index 12 (a.wav pass 3). The 3rd occurrence of "a.wav" in
+    // the 2-pass queue doesn't exist; fallback should land on index 6 (the recording
+    // "a.wav" at pass 2), NOT index 7 (its trailing gap, which would start in silence).
+    onStates[0]({ playing: true, index: 12, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(openedWith).toHaveLength(2);
+    // Fix: lastFound=6 (even, recording "a.wav" at pass 2) → slice(6)
+    // Bug: lastFound=7 (odd, gap after a.wav at pass 2) → starts in silence
+    expect(openedWith[1]).toEqual(two.clips.slice(6));
+    expect(openedWith[1][0]).toBe("a.wav"); // first clip must be a recording, not a gap
+    watcher.dispose();
+  });
+
   it("cross-mode replan uses itemId to find current recording in new queue, not raw old-queue index", async () => {
     // P1 regression: capturedIndex=2 in old queue maps to "b.wav" (itemId).
-    // New queue reorders clips so "b.wav" is at index 3. Without the fix the
-    // replan slices from raw capturedIndex=2 and starts on "gap4.wav" (a gap).
-    // With the fix the itemId lookup finds index 3 and starts on "b.wav".
+    // New queue inserts a recording before "b.wav", so "b.wav" is now at index 4.
+    // Raw capturedIndex=2 would start on "z.wav" (the wrong recording).
+    // The fix uses itemId lookup and finds "b.wav" at index 4.
+    //
+    // Both queues follow the real [recording, gap, recording, gap, ...] layout so
+    // that recordings stay at even indices (required for even-only itemId search).
     const { audio, onStates } = fakeAudio();
     const openedWith: string[][] = [];
     const origOpen = audio.open;
@@ -455,9 +520,9 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     // First position — watcher stores prevPosition and waits.
     onStates[0]({ playing: true, index: 0, ended: false });
 
-    // User changes mode: register pending replan. New queue has "b.wav" at index 3
-    // (different position than index 2 in the old queue).
-    const newClips = ["gap3.wav", "x.wav", "gap4.wav", "b.wav", "gap5.wav", "a.wav"];
+    // User changes mode: new queue inserts "z.wav" before "b.wav" so "b.wav" is now
+    // at index 4 instead of 2. Raw capturedIndex=2 would start on "z.wav".
+    const newClips = ["a.wav", "gapA.wav", "z.wav", "gapZ.wav", "b.wav", "gapB.wav", "c.wav"];
     watcher.setPending({
       id: "all", title: "Neville", route: "/library", empty: "",
       prepare: async () => prepared(newClips),
@@ -469,9 +534,9 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
 
     expect(onStates.length).toBeGreaterThan(1);
     expect(openedWith).toHaveLength(2);
-    // Fix: itemId "b.wav" found at index 3 in new queue → slice(3) = ["b.wav","gap5.wav","a.wav"]
-    // Bug (raw index): slice(2) = ["gap4.wav","b.wav","gap5.wav","a.wav"] — starts on a gap
-    expect(openedWith[1]).toEqual(["b.wav", "gap5.wav", "a.wav"]);
+    // Fix: itemId "b.wav" found at index 4 → slice(4) = ["b.wav","gapB.wav","c.wav"]
+    // Bug (raw index): slice(2) = ["z.wav","gapZ.wav","b.wav","gapB.wav","c.wav"] — wrong recording
+    expect(openedWith[1]).toEqual(["b.wav", "gapB.wav", "c.wav"]);
     watcher.dispose();
   });
 });

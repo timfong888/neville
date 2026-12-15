@@ -42,9 +42,13 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
     // Add occurrenceBase so that a second replan in the same session (where the current
     // queue is already a sliced portion) counts occurrences from the original queue start,
     // not just from the slice point.
+    //
+    // Count only even-indexed clips (recordings). Gap clips share the preceding recording's
+    // itemId; counting them inflates the occurrence and can cause the lastFound fallback
+    // to land on a gap clip (starting the new session in silence).
     let capturedOccurrence = 0;
     if (capturedItemId) {
-      for (let i = 0; i <= capturedIndex; i++) {
+      for (let i = 0; i <= capturedIndex; i += 2) {
         if (np.atIndex(i)?.itemId === capturedItemId) capturedOccurrence++;
       }
       capturedOccurrence += occurrenceBase.get(capturedItemId) ?? 0;
@@ -68,7 +72,9 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
           let occ = 0;
           let found = -1;
           let lastFound = -1;
-          for (let i = 0; i < p.clips.length; i++) {
+          // Search only even-indexed clips (recordings). Gaps share the preceding recording's
+          // itemId; including them would let lastFound land on a gap and start in silence.
+          for (let i = 0; i < p.clips.length; i += 2) {
             if (p.at(i).itemId === capturedItemId) {
               occ++;
               lastFound = i;
@@ -77,7 +83,7 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
           }
           // found: exact same occurrence (pass) in the new queue — use it.
           // lastFound ≥ 0: new queue has fewer passes (limit shortened) — resume from the
-          //   last available occurrence rather than restarting from recording 1.
+          //   last available recording occurrence rather than restarting from recording 1.
           // neither: itemId absent entirely (e.g. fixed-time limit too short) — start over.
           safeIndex = found >= 0 ? found : (lastFound >= 0 ? lastFound : 0);
         }
@@ -88,7 +94,9 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
         // (rotation) mode the queue is not shortened, so the base stays empty.
         if (!p.loop && safeIndex > 0) {
           const newBase = new Map<string, number>();
-          for (let i = 0; i < safeIndex; i++) {
+          // Count only even-indexed clips (recordings) to stay consistent with the
+          // even-only occurrence counting used when capturedOccurrence is computed.
+          for (let i = 0; i < safeIndex; i += 2) {
             const id = p.at(i).itemId;
             if (id) newBase.set(id, (newBase.get(id) ?? 0) + 1);
           }
