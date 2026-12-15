@@ -57,7 +57,7 @@ vi.mock("@/native/src/player/musicStore", () => ({
 }));
 
 vi.mock("@/native/src/player/nowPlayingStore", () => ({
-  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), atIndex: () => null },
+  nowPlaying: { play: vi.fn(), pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), atIndex: () => null, subscribe: () => () => {} },
   playAll: {
     job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0, itemId: "" }) },
     jobFixed: () => ({ prepare: async () => null }),
