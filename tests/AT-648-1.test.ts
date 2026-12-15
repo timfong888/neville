@@ -55,7 +55,7 @@ describe("AT-648-1: first buyer with a valid code", () => {
     expect(result).toEqual({ ok: true });
     const rows = await getReferralRows(db, "buyer-1", code);
     expect(rows).toHaveLength(1);
-    expect(rows[0].id).toBe(`referral:buyer-1:${code}`);
+    expect(rows[0].id).toBe("referral:buyer-1"); // format is referral:<buyer_id> per migration 007
     expect(rows[0].sharerId).toBe("sharer-1");
   });
 });

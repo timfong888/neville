@@ -28,4 +28,13 @@ describe("N648 referral contract: duplicate-call returns already_rewarded", () =
     expect(src).toContain("already_rewarded");
     expect(src).not.toMatch(/duplicate.*ok.*true/);
   });
+
+  it("AT-648-1 row ID assertion uses format referral:<buyer_id>, not referral:<buyer>:<code>", () => {
+    // Regression guard for the row-id format fix.
+    // Spec migration 007 uses id = 'referral:<buyer_id>' (one row per buyer).
+    // AT-648-1 must assert that format, not the old 'referral:<buyer>:<code>' format.
+    const src = readFileSync("tests/AT-648-1.test.ts", "utf8");
+    expect(src).not.toMatch(/referral:buyer-1:\$\{code\}/);
+    expect(src).toContain('"referral:buyer-1"');
+  });
 });

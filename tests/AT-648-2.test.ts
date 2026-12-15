@@ -1,5 +1,5 @@
 // AT-648-2: Recording the same purchase twice creates exactly one reward row.
-// Acceptance (N648): idempotency guard — ledger row id referral:<buyer>:<code> is unique.
+// Acceptance (N648): idempotency guard — ledger row id referral:<buyer_id> is unique per buyer.
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
