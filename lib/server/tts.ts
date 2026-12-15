@@ -200,6 +200,12 @@ export async function synthesize(opts: {
   /** Record `lines` in one request with inline pauses (#76). For voices flagged `atomic`. */
   atomic?: boolean;
   /**
+   * Override the response size limit (defaults to MAX_AUDIO_BYTES). Set to a
+   * large value for callers that handle oversized audio out-of-band (e.g. Deepen
+   * uploads to blob storage). Never set this for Create — it must stay under 4 MB.
+   */
+  maxBytes?: number;
+  /**
    * Bytes to leave free under the response limit when fitting an atomic
    * take's pauses: room for audio joined after it (the closing and refrain).
    */
@@ -342,7 +348,7 @@ export async function synthesize(opts: {
   const body = chunks.slice(0, chunks.length - tail);
   const bodyGaps = body.length - 1;
   const speechBytes = sizes.reduce((n, b) => n + b, 0);
-  const maxBytes = MAX_AUDIO_BYTES - Math.max(0, opts.reserveBytes ?? 0);
+  const maxBytes = (opts.maxBytes ?? MAX_AUDIO_BYTES) - Math.max(0, opts.reserveBytes ?? 0);
 
   // Per-gap pauses when the caller provided one value per body gap; uniform otherwise.
   let gapBytes: number | number[];
@@ -365,7 +371,8 @@ export async function synthesize(opts: {
     : stitchPcm(chunks, gapBytes);
   const audio = wav(normalizePcm16(joined, rate), rate);
   // Too big for a response even with no pauses: say so, rather than send a file Vercel will refuse.
-  if (audio.byteLength > MAX_AUDIO_BYTES) {
+  // When opts.maxBytes is set (Deepen), oversized audio passes through so the caller can upload it.
+  if (audio.byteLength > (opts.maxBytes ?? MAX_AUDIO_BYTES)) {
     return { ok: false, status: 502, message: "The recording came out too long to send.", sentChars };
   }
   return {
@@ -461,18 +468,19 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
   const c = end.audio.slice(44);
   // The pause before the closing, as between the body's lines; shortened only
   // if the joined script would not otherwise fit in one response.
-  const room = MAX_AUDIO_BYTES - 44 - a0(first) - (end.audio.byteLength - 44);
+  const tailMaxBytes = opts.maxBytes ?? MAX_AUDIO_BYTES;
+  const room = tailMaxBytes - 44 - a0(first) - (end.audio.byteLength - 44);
   const pauseMs = Math.min(first.pauseMs ?? opts.pauseMs ?? 0, Math.max(0, Math.floor((room / 2 / rate) * 1000)));
   const gap = new ArrayBuffer(silenceBytes(pauseMs, rate));
   const useRefrain = refrain.ok && sameRate(refrain);
   const r = useRefrain ? refrain.audio.slice(44) : new ArrayBuffer(0);
   let audio = wav(join(useRefrain ? [a, gap, c, r] : [a, gap, c]), rate);
   let dropped = !useRefrain;
-  if (audio.byteLength > MAX_AUDIO_BYTES && useRefrain) {
+  if (audio.byteLength > tailMaxBytes && useRefrain) {
     audio = wav(join([a, gap, c]), rate);
     dropped = true;
   }
-  if (audio.byteLength > MAX_AUDIO_BYTES) {
+  if (audio.byteLength > tailMaxBytes) {
     return { ok: false, status: 502, message: "The recording came out too long to send.", sentChars: sent };
   }
   const total = a.byteLength + gap.byteLength + c.byteLength + (dropped ? 0 : r.byteLength);
@@ -544,7 +552,7 @@ async function synthesizeAtomic(opts: Parameters<typeof synthesize>[0]): Promise
   if (!pieces) {
     // Kept with its own pauses, it must also leave the room reserved for what
     // is joined after it; if not, line by line can shorten the pauses.
-    if (out.audio.byteLength > MAX_AUDIO_BYTES - Math.max(0, opts.reserveBytes ?? 0)) {
+    if (out.audio.byteLength > (opts.maxBytes ?? MAX_AUDIO_BYTES) - Math.max(0, opts.reserveBytes ?? 0)) {
       return { ok: false, status: 413, message: "The recording came out too long to send in one piece.", sentChars: out.sentChars };
     }
     opts.onMetric?.("starts_estimated");
@@ -556,11 +564,11 @@ async function synthesizeAtomic(opts: Parameters<typeof synthesize>[0]): Promise
     gaps: pieces.length - 1,
     speechBytes: sizes.reduce((n, b) => n + b, 0),
     rate,
-    maxBytes: MAX_AUDIO_BYTES - Math.max(0, opts.reserveBytes ?? 0),
+    maxBytes: (opts.maxBytes ?? MAX_AUDIO_BYTES) - Math.max(0, opts.reserveBytes ?? 0),
   });
   const gap = silenceBytes(pauseMs, rate);
   const audio = wav(stitchPcm(pieces, gap), rate);
-  if (audio.byteLength > MAX_AUDIO_BYTES) {
+  if (audio.byteLength > (opts.maxBytes ?? MAX_AUDIO_BYTES)) {
     return { ok: false, status: 502, message: "The recording came out too long to send.", sentChars: out.sentChars };
   }
   return { ...out, audio, starts: startShares(sizes, gap), lineEnds: endShares(sizes, gap), pauseMs };

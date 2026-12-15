@@ -1,17 +1,36 @@
 {
   "cli": { "version": ">= 13.2.0", "appVersionSource": "remote" },
   "build": {
+    "simulator": {
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_MUSIC": "1",
+        "EXPO_PUBLIC_PAYWALL": "0"
+      }
+    },
     "production": {
       "distribution": "store",
       "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_MUSIC": "1" }
+      "env": { "EXPO_PUBLIC_MUSIC": "1", "EXPO_PUBLIC_PAYWALL": "1" }
     },
     "testing": {
       "distribution": "internal",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_MUSIC": "1",
-        "EXPO_PUBLIC_SHOW_VOICE_MODEL": "1"
+        "EXPO_PUBLIC_SHOW_VOICE_MODEL": "1",
+        "EXPO_PUBLIC_PAYWALL": "1"
+      }
+    },
+    "development": {
+      "distribution": "internal",
+      "developmentClient": true,
+      "env": {
+        "EXPO_PUBLIC_MUSIC": "1",
+        "EXPO_PUBLIC_PAYWALL": "1"
       }
     }
   },

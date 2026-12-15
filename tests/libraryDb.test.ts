@@ -9,6 +9,7 @@ import {
   MAX_PENDING_UPLOADS,
   uploadRefusal,
   clearTombstones,
+  isPendingUpload,
   oldestTombstones,
   cleanManifestation,
   type Db,
@@ -47,6 +48,9 @@ beforeAll(async () => {
   const pg = new PGlite();
   await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/005_variation_parent.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/007_edit_count.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/008_edit_events.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/009_manifestation_tone.sql", "utf8"));
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   for (const u of ["u-alice", "u-bob"]) {
     await db.query(`insert into "user" (id, name, email, "emailVerified") values ($1, $1, $1 || '@x.test', true)`, [u]);
@@ -122,6 +126,20 @@ describe("recordings waiting for deletion", () => {
     await clearTombstones(db, ["fresh", "stale"]);
   });
 
+  it("a key is a pending upload only while reserved and not yet adopted or marked for deletion", async () => {
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(false);
+    await addTombstones(db, ["audio/u-alice/pending.wav"], "upload");
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(true);
+    // Adopted by a row: the save clears the record.
+    await clearTombstones(db, ["audio/u-alice/pending.wav"]);
+    expect(await isPendingUpload(db, "audio/u-alice/pending.wav")).toBe(false);
+    // Reserved, then its row was deleted: a deletion, not an upload.
+    await addTombstones(db, ["audio/u-alice/gone.wav"], "upload");
+    await addTombstones(db, ["audio/u-alice/gone.wav"]);
+    expect(await isPendingUpload(db, "audio/u-alice/gone.wav")).toBe(false);
+    await clearTombstones(db, ["audio/u-alice/gone.wav"]);
+  });
+
   it("an account deletion that rolls back leaves its rows and records nothing", async () => {
     await db.query("begin");
     const keys = await deleteAccount(db, "u-bob");
@@ -141,6 +159,46 @@ describe("input from the browser", () => {
     expect(c.lines).toEqual(["a"]);
     expect(c.want).toHaveLength(280);
     expect(c.createdAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("passes known tone values through and drops unknown ones", () => {
+    const known = cleanManifestation({ title: "t", lines: ["a"], tone: "sleep" }, A)!;
+    expect(known.tone).toBe("sleep");
+    const unknown = cleanManifestation({ title: "t", lines: ["a"], tone: "whisper" }, A)!;
+    expect(unknown.tone).toBeUndefined();
+    const absent = cleanManifestation({ title: "t", lines: ["a"] }, A)!;
+    expect(absent.tone).toBeUndefined();
+  });
+});
+
+describe("tone persistence", () => {
+  const E = "55555555-5555-4555-8555-555555555555";
+  let carol: string;
+
+  beforeAll(async () => {
+    await db.query(`insert into "user" (id, name, email, "emailVerified") values ('u-carol', 'Carol', 'carol@x.test', true)`);
+    carol = await ensureProfile(db, "u-carol");
+  });
+
+  it("saves and loads tone from the manifestation table", async () => {
+    await putManifestation(db, carol, { ...m(E, "Tone test"), tone: "sleep" }, null);
+    const lib = await loadLibrary(db, carol);
+    const saved = lib.manifestations.find((x) => x.id === E);
+    expect(saved?.tone).toBe("sleep");
+  });
+
+  it("updates tone on subsequent save", async () => {
+    await putManifestation(db, carol, { ...m(E, "Tone test"), tone: "energetic" }, undefined);
+    const lib = await loadLibrary(db, carol);
+    const saved = lib.manifestations.find((x) => x.id === E);
+    expect(saved?.tone).toBe("energetic");
+  });
+
+  it("stores null when tone is absent", async () => {
+    await putManifestation(db, carol, { ...m(E, "Tone test") }, undefined);
+    const lib = await loadLibrary(db, carol);
+    const saved = lib.manifestations.find((x) => x.id === E);
+    expect(saved?.tone).toBeUndefined();
   });
 });
 

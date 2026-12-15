@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Text, View } from "react-native";
 import { emptyQuoteState, nextQuote, waitLine, type Quote, type QuoteState } from "@/lib/waitingQuotes";
-import { colors as C, space, type } from "../theme";
+import { space } from "../theme";
+import { useTheme } from "../appearanceContext";
 
 const REDUCED_MOTION_MS = 4000;
 
@@ -103,6 +104,8 @@ export function WaitingPhrases() {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [advance]);
+
+  const { colors: C, type } = useTheme();
 
   if (!currentQuote) return null;
 

@@ -2,7 +2,7 @@
 // Everything here is off unless every variable below is set, so a preview or
 // production build without them behaves exactly as before (device storage).
 import "server-only";
-import { del, get, put } from "@vercel/blob";
+import { BlobNotFoundError, del, get, head, put } from "@vercel/blob";
 import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -209,10 +209,38 @@ export async function reserveAudioKey(userId: string, mime: "audio/wav" | "audio
   return key;
 }
 
+/**
+ * A storage key for a recording made for a caller with no account (the paywall
+ * is off), recorded in blob_tombstone like any upload. Nothing but the key
+ * itself leads to the file, and the sweep removes it once it is ten minutes old.
+ */
+export async function reserveGuestAudioKey(mime: "audio/wav" | "audio/mpeg"): Promise<string> {
+  const key = `deepen/${randomUUID()}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
+  await addTombstones(getPool() as unknown as Db, [key], "upload");
+  return key;
+}
+
+/**
+ * The most a recording the server made and stored itself may be. Such a file
+ * never passes through a request or response body, so the body caps do not
+ * apply; this only bounds what one Deepen may put in the store.
+ */
+export const MAX_STORED_AUDIO_BYTES = 50_000_000;
+
 /** Uploads to a key from reserveAudioKey(); the type was already checked with audioType(). */
 export async function storeAudio(key: string, file: Blob, mime: "audio/wav" | "audio/mpeg"): Promise<{ key: string; mime: string }> {
   await put(key, file, { access: "private", addRandomSuffix: false, contentType: mime });
   return { key, mime };
+}
+
+/** The size of a stored recording, or null when there is no file under `key`. */
+export async function storedAudioBytes(key: string): Promise<number | null> {
+  try {
+    return (await head(key)).size;
+  } catch (e) {
+    if (e instanceof BlobNotFoundError) return null;
+    throw e;
+  }
 }
 
 export async function readAudio(key: string): Promise<ReadableStream<Uint8Array> | null> {
@@ -246,5 +274,10 @@ export async function purgeAudio(keys: string[]): Promise<number> {
     /* the sweep is opportunistic */
   }
   return pending;
+}
+
+/** Removes files reserved ten minutes ago or more that no row ever adopted. Opportunistic; returns how many are still pending. */
+export function sweepStaleAudio(): Promise<number> {
+  return purgeAudio([]);
 }
 

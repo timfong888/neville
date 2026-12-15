@@ -121,10 +121,20 @@ describe.each([
     expect(synth).not.toHaveBeenCalled();
     expect(await balance()).toBe(1); // the free credit was spent, then returned
   }, 20_000);
-  it("with the paywall off, leaves the voice budget exactly as it was", async () => {
+  it("with the paywall off, gives manifest its fixed voice reservation", async () => {
     vi.stubEnv("PAYWALL_ENABLED", "");
     expect((await call()).status).toBe(200);
-    expect(budgetGiven()).toBeGreaterThan(40_000);
-    expect(budgetGiven()).toBeLessThanOrEqual(42_000);
+    // Manifest reserves 30 s for its primary voice plus retry. Rerecord keeps
+    // its pre-existing route-specific allowance.
+    if (name === "/api/manifest") {
+      // The deadline is sampled twice, so ordinary scheduling may consume a
+      // millisecond before the first primary attempt receives its reservation.
+      expect(budgetGiven()).toBeGreaterThanOrEqual(29_990);
+      expect(budgetGiven()).toBeLessThanOrEqual(30_000);
+    }
+    else {
+      expect(budgetGiven()).toBeGreaterThan(40_000);
+      expect(budgetGiven()).toBeLessThanOrEqual(42_000);
+    }
   });
 });

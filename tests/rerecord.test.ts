@@ -4,7 +4,13 @@ import { parseRerecord, verdict } from "@/lib/rerecord";
 describe("re-record request", () => {
   it("accepts a tidy script and keeps the voice id", () => {
     const r = parseRerecord({ lines: ["  You are calm.  ", "", "You are  here."], voiceId: "x" }, 700);
-    expect(r).toEqual({ ok: true, value: { lines: ["You are calm.", "You are here."], voiceId: "x", speedStep: null, cadenceStep: null, listenerName: null } });
+    expect(r).toEqual({ ok: true, value: { lines: ["You are calm.", "You are here."], voiceId: "x", speedStep: null, cadenceStep: null, tone: null, listenerName: null } });
+  });
+
+  it("passes tone through to the parsed value", () => {
+    const r = parseRerecord({ lines: ["You are calm."], tone: "energetic" }, 700);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.tone).toBe("energetic");
   });
 
   it("refuses empty, malformed and over-long scripts", () => {

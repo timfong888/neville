@@ -1,4 +1,6 @@
-// Regression tests for Orpheus as the default voice for all accounts.
+// Regression tests for Orpheus voices. orpheus-tara is the adult-explicit route provider
+// (adultExplicitTtsProvider = "orpheus-tara") and must not appear in the client picker.
+// orpheus-leah is the new default for all accounts.
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_VOICE_ID,
@@ -7,25 +9,24 @@ import {
 } from "@/lib/voices";
 
 describe("config", () => {
-  it("default is orpheus-tara for all accounts", () => {
-    expect(DEFAULT_VOICE_ID).toBe("orpheus-tara");
+  it("default is orpheus-leah (tara moved to adult-explicit route)", () => {
+    expect(DEFAULT_VOICE_ID).toBe("orpheus-leah");
   });
 
-  it("orpheus-tara is enabled and generate=true", () => {
+  it("orpheus-tara is not in the client picker (adult-explicit only)", () => {
     const v = ENABLED_VOICES.find((vv) => vv.id === "orpheus-tara");
-    expect(v).toBeDefined();
-    expect(v!.generate).toBe(true);
-    expect(v!.enabled).toBe(true);
+    expect(v).toBeUndefined();
   });
 
-  it("7 of 8 orpheus voices have generate=true; orpheus-zoe is generate=false (Zoe 502 fix)", () => {
+  it("6 enabled Orpheus voices, all generate=true; tara excluded (adult-explicit only), zoe disabled (provider 400)", () => {
+    // tara: moved to adult-explicit route — not in the picker.
+    // zoe: provider returns HTTP 400 — "Unknown voice 'zoe'".
     const orpheus = ENABLED_VOICES.filter((v) => v.model === "canopylabs/orpheus-3b-0.1-ft");
-    expect(orpheus).toHaveLength(8);
+    expect(orpheus).toHaveLength(6);
     const generatable = orpheus.filter((v) => v.generate);
-    expect(generatable).toHaveLength(7);
-    const zoe = orpheus.find((v) => v.id === "orpheus-zoe");
-    expect(zoe).toBeDefined();
-    expect(zoe!.generate).toBe(false);
+    expect(generatable).toHaveLength(6);
+    const tara = orpheus.find((v) => v.id === "orpheus-tara");
+    expect(tara).toBeUndefined();
   });
 
   it("no voices are adultOnly (Orpheus is visible to all)", () => {
@@ -36,16 +37,16 @@ describe("config", () => {
 });
 
 describe("resolveVoice with Orpheus default", () => {
-  it("null id gives orpheus-tara", () => {
-    expect(resolveVoice(null).id).toBe("orpheus-tara");
+  it("null id gives orpheus-leah", () => {
+    expect(resolveVoice(null).id).toBe("orpheus-leah");
   });
 
-  it("unknown id gives orpheus-tara", () => {
-    expect(resolveVoice("unknown-id").id).toBe("orpheus-tara");
+  it("unknown id gives orpheus-leah", () => {
+    expect(resolveVoice("unknown-id").id).toBe("orpheus-leah");
   });
 
-  it("explicit orpheus-tara id returns orpheus-tara", () => {
-    expect(resolveVoice("orpheus-tara").id).toBe("orpheus-tara");
+  it("stale orpheus-tara id falls back to orpheus-leah (tara no longer in picker)", () => {
+    expect(resolveVoice("orpheus-tara").id).toBe("orpheus-leah");
   });
 
   it("explicit orpheus-leah id returns orpheus-leah", () => {

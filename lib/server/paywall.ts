@@ -4,7 +4,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { type Action, CREDITS, costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { type SignedIn, accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
+import { type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import type { Db } from "@/lib/server/libraryDb";
 
@@ -24,33 +24,82 @@ export async function whoIsAsking(req: Request, session?: SignedIn | null): Prom
   return { enabled: true, user };
 }
 
+/** A success response kept with its spend, so a retry of the same attempt can be answered with it (#616, #617). */
+export type StoredReply = { body: Record<string, unknown>; headers: Record<string, string> };
+
 export type Charged = {
   /** Value for the X-Credits-Left header: a number, or "unlimited" for a tester. Null when nothing was charged. */
   left: string | null;
   /** Gives the credit back; safe to call more than once. True once the credit is back (or there was nothing to give back), false if every try failed. */
   refund: () => Promise<boolean>;
-  /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response. */
-  fulfil: () => Promise<void>;
+  /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
+   * A route whose answer can be sent again (Deepen's stored audio) passes it as `reply`; priorAttempt() replays it. */
+  fulfil: (reply?: StoredReply) => Promise<void>;
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
 
+/** The refusal for an attempt id this account already used, by how the first try ended. Nothing is charged for a retry. */
+const DUPLICATE: Record<DuplicateStatus, { code: string; error: string }> = {
+  fulfilled: { code: "attempt_fulfilled_no_replay", error: "This recording was already delivered. Start a new recording to try again." },
+  refunded: { code: "attempt_refunded", error: "The previous recording for this request failed. Start a new recording to try again." },
+  inflight: { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again." },
+};
+function duplicateAnswer(status: DuplicateStatus | undefined, balance: number): Response {
+  return NextResponse.json({ ...DUPLICATE[status ?? "inflight"], balance }, { status: 409 });
+}
+
+/**
+ * Step 1b, before any guard counts the request: a retry of an attempt id this account already used is answered from the
+ * ledger, since nothing is generated. A finished recording whose reply was stored is sent again through `replay` (it
+ * returns null once the file is gone); every other prior try gets the 409 charge() would give. Null when the id is new.
+ */
+export async function priorAttempt(
+  session: SignedIn | null | undefined,
+  attemptId: string,
+  replay: (reply: StoredReply) => Promise<Response | null>,
+): Promise<Response | null> {
+  if (!paywallEnabled() || !session || !dbConfigured()) return null;
+  const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
+  if (!prior) return null;
+  if (prior.status === "fulfilled" && prior.responseMeta) {
+    const sent = await replay(prior.responseMeta as StoredReply);
+    if (sent) return sent;
+    // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
+    await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);
+  }
+  return duplicateAnswer(prior.status, prior.balance);
+}
+
 /** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
-export async function charge(who: Who, action: Action): Promise<Charged | { response: Response }> {
+export async function charge(who: Who, action: Action, opts?: { attemptId?: string }): Promise<Charged | { response: Response }> {
   if (!who.enabled || !who.user) return nothing; // paywall off, or signed out where sign-in is not required
   const user = who.user;
-  const c = { cost: costOf(action), route: `/api/${action}`, action };
+  const c = { cost: costOf(action), route: `/api/${action}`, action, attemptId: opts?.attemptId };
   if (c.cost <= 0) return nothing; // a free action
   try {
     if (isUnlimited(user)) {
-      await logTesterSpend(getPool() as unknown as Db, user.id, c);
-      return { left: "unlimited", refund: async () => true, fulfil: async () => undefined };
+      const testerRowId = await logTesterSpend(getPool() as unknown as Db, user.id, c);
+      return {
+        left: "unlimited",
+        refund: async () => true,
+        fulfil: async (reply?: StoredReply) => {
+          if (!testerRowId) return;
+          try {
+            await markFulfilled(getPool() as unknown as Db, testerRowId, reply);
+          } catch (e) {
+            console.error("[credits] could not mark tester spend fulfilled", JSON.stringify({ testerRowId }), e instanceof Error ? e.message : e);
+          }
+        },
+      };
     }
     const out = await withTx(async (db) => {
       // Heal first: a spend of this account's that a killed function left behind is refunded before the balance is read.
-      await reconcileUnfulfilledSpends(db, { userId: user.id });
+      // Threshold 350 s: longer than Deepen's maxDuration (300 s) so an in-flight Deepen spend is never refunded here.
+      await reconcileUnfulfilledSpends(db, { userId: user.id, olderThanSeconds: 350 });
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return spendCredit(db, user.id, c);
     });
+    if (out.duplicate) return { response: duplicateAnswer(out.duplicateStatus, out.balance) };
     if (!out.ok) {
       return {
         response: NextResponse.json(
@@ -63,10 +112,10 @@ export async function charge(who: Who, action: Action): Promise<Charged | { resp
     const spendId = out.spendId!;
     return {
       left: String(out.balance),
-      fulfil: async () => {
+      fulfil: async (reply?: StoredReply) => {
         if (refunded) return; // already given back: this recording was not delivered
         try {
-          await markFulfilled(getPool() as unknown as Db, spendId);
+          await markFulfilled(getPool() as unknown as Db, spendId, reply);
         } catch (e) {
           // The recording is delivered either way; an unmarked spend could at worst be refunded by reconciliation.
           console.error("[credits] could not mark spend fulfilled", JSON.stringify({ spendId }), e instanceof Error ? e.message : e);
@@ -104,7 +153,7 @@ export type PaidState = { charged?: Charged; charging?: boolean; timedOut?: bool
  */
 export function timeoutResponse(creditReturned?: boolean): Response {
   const error =
-    creditReturned === true ? "The recording took too long. Your credit was returned." : "The recording took too long. Try again.";
+    creditReturned === true ? "The recording took too long. Your recording balance was restored." : "The recording took too long. Try again.";
   return NextResponse.json({ code: "timeout", error, ...(creditReturned === undefined ? {} : { creditReturned }) }, { status: 504 });
 }
 
@@ -140,13 +189,14 @@ export async function timeoutAnswer(state: PaidState): Promise<Response> {
  * error refunds too. Only with the paywall on: otherwise the route is exactly as it was. A function killed outright
  * (past maxDuration, or the host dies) is caught later by reconcileUnfulfilledSpends().
  */
-export async function runPaid(work: (state: PaidState) => Promise<Response>): Promise<Response> {
+export async function runPaid(work: (state: PaidState) => Promise<Response>, opts?: { deadlineMs?: number }): Promise<Response> {
   const state: PaidState = {};
   if (!paywallEnabled()) return work(state);
-  state.deadlineAt = Date.now() + CREDITS.deadlineMs;
+  const dl = opts?.deadlineMs ?? CREDITS.deadlineMs;
+  state.deadlineAt = Date.now() + dl;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), CREDITS.deadlineMs);
+    timer = setTimeout(() => resolve("timeout"), dl);
   });
   try {
     const out = await Promise.race([work(state), deadline]);

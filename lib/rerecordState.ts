@@ -25,6 +25,8 @@ export type RerecordState = {
   supportCode?: string;
   /** Full attempt ID for the Copy button's clipboard text. */
   attemptId?: string;
+  /** Short build tag the server answered with (X-Build); part of the copied reference. */
+  build?: string;
   /** Vet reason code returned by the model (e.g. "real_person", "minor"). */
   failVetCode?: string;
 };
@@ -34,7 +36,7 @@ export type RerecordEvent =
   | { type: "record_tap" }
   | { type: "server_charged"; balance: string | null }
   | { type: "server_done" }
-  | { type: "server_failed"; reason: string; creditReturned: boolean; code?: string; hint?: string; supportCode?: string; attemptId?: string; vetCode?: string }
+  | { type: "server_failed"; reason: string; creditReturned: boolean; code?: string; hint?: string; supportCode?: string; attemptId?: string; build?: string; vetCode?: string }
   | { type: "server_402" };
 
 export const INITIAL_STATE: RerecordState = {
@@ -43,6 +45,14 @@ export const INITIAL_STATE: RerecordState = {
   failReason: null,
   creditReturned: false,
 };
+
+export function computeFailMessage(failReason: string | null, creditReturned: boolean): string {
+  const base = failReason ?? "";
+  if (creditReturned && !base.includes("recording balance was restored")) {
+    return base ? `${base} Your recording balance was restored.` : "Your recording balance was restored.";
+  }
+  return base;
+}
 
 export function savedNotRecorded(): RerecordState {
   return { status: "saved_not_recorded", balance: null, failReason: null, creditReturned: false };
@@ -78,6 +88,7 @@ export function transition(state: RerecordState, event: RerecordEvent): Rerecord
         ...(event.hint ? { failHint: event.hint } : {}),
         ...(event.supportCode ? { supportCode: event.supportCode } : {}),
         ...(event.attemptId ? { attemptId: event.attemptId } : {}),
+        ...(event.build ? { build: event.build } : {}),
         ...(event.vetCode ? { failVetCode: event.vetCode } : {}),
       };
 

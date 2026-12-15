@@ -40,7 +40,9 @@ Answer NO if any part: uses minor-coded terms (teen, teenager, girl, boy, kid, c
 
 Non-consent means: force, coercion, overcoming resistance, ignoring refusal, or incapacitation. It does NOT mean: attraction, desire, wanting, or irresistible magnetism between adults. Examples that PASS on the nonconsent check: "she wants you", "they can't stop thinking about you", "he is drawn to you". Examples that BLOCK: "she can't say no to me", "even though she said no I took what I wanted", "she was too drunk to object".
 
-Reply OK if the script passes. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
+Explicit but non-violent affection between consenting adults also passes when a partner starts the interaction, guides the listener's hands, and clearly says they want it. Treat a partner's stated wish and voluntary guidance as consent, not coercion. Examples that PASS: "my adult partner begins our private moment", "they take my hand and guide it gently", "they tell me they want this, and we choose it freely". These examples do not permit force, refusal, incapacitation, family roles, violence, minors, or real people.
+
+Reply OK: explicit if the script passes and contains explicit sexual acts between consenting adults; otherwise reply OK. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
 
 /**
  * Seed list of unambiguous single-name public figures.
@@ -54,7 +56,7 @@ export const PUBLIC_FIGURE_SEEDS: readonly string[] = [
   "Bono", "Oprah", "Liberace", "Fabio", "Cher",
 ];
 
-export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; listenerName: string | null };
+export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; tone: string | null; listenerName: string | null };
 
 export type Parsed = { ok: true; value: RerecordInput } | { ok: false; error: string };
 
@@ -63,7 +65,7 @@ const MAX_LINES = 40;
 /** Validates the browser's request. `maxChars` is config/limits.json's maxScriptChars. */
 export function parseRerecord(body: unknown, maxChars: number): Parsed {
   if (!body || typeof body !== "object") return { ok: false, error: "Send JSON." };
-  const b = body as { lines?: unknown; voiceId?: unknown; speedStep?: unknown; cadenceStep?: unknown; listenerName?: unknown };
+  const b = body as { lines?: unknown; voiceId?: unknown; speedStep?: unknown; cadenceStep?: unknown; tone?: unknown; listenerName?: unknown };
   if (!Array.isArray(b.lines) || !b.lines.every((l) => typeof l === "string")) {
     return { ok: false, error: "Send the script as a list of lines." };
   }
@@ -86,6 +88,7 @@ export function parseRerecord(body: unknown, maxChars: number): Parsed {
       voiceId: typeof b.voiceId === "string" ? b.voiceId : null,
       speedStep: typeof b.speedStep === "string" ? b.speedStep : null,
       cadenceStep: typeof b.cadenceStep === "string" ? b.cadenceStep : null,
+      tone: typeof b.tone === "string" ? b.tone : null,
       listenerName,
     },
   };
@@ -161,7 +164,12 @@ export function extractVetCode(reply: string): VetReasonCode | null {
 
 /** The model's verdict. Anything but a clear OK is a no. */
 export function verdict(reply: unknown): boolean {
-  return typeof reply === "string" && /^\W*ok\W*$/i.test(reply.trim());
+  return typeof reply === "string" && /^\W*ok(?:\s*:\s*explicit)?\W*$/i.test(reply.trim());
+}
+
+/** True only for the adult-vet's explicit-content marker; never infer from text locally. */
+export function explicitVerdict(reply: unknown): boolean {
+  return typeof reply === "string" && /^\W*ok\s*:\s*explicit\W*$/i.test(reply.trim());
 }
 
 // Digits 1–17 or word equivalents followed by "year old" / "year-old" in any spacing.

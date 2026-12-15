@@ -27,19 +27,78 @@ export async function ensureFreeCredit(db: Db, userId: string, amount: number): 
 }
 
 /** What a spend, refund or tester row paid for. */
-export type Charge = { cost: number; route: string; action: string };
+export type Charge = { cost: number; route: string; action: string; attemptId?: string };
 
-/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction. */
-export async function spendCredit(db: Db, userId: string, c: Charge): Promise<{ ok: boolean; balance: number; spendId?: string }> {
-  await lock(db, userId);
+/** How a spend ended: delivered, given back, or still running. */
+export type DuplicateStatus = "inflight" | "fulfilled" | "refunded";
+
+/** What a retried attempt id finds in the ledger: how the first try ended, the reply it stored, and the balance now. */
+export type AttemptOutcome = { status: DuplicateStatus; responseMeta: Record<string, unknown> | null; balance: number; spendId: string };
+
+// Cached once per process (or per module load in tests) to choose the right query below.
+let _responseMetaReady: boolean | null = null;
+
+async function responseMetaReady(db: Db): Promise<boolean> {
+  if (_responseMetaReady !== null) return _responseMetaReady;
   const { rows } = await db.query(
-    `insert into credit_ledger (user_id, delta, reason, route, action)
-     select $1::text, -($2::int), 'spend', $3::text, $4::text
-      where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
-     returning id`,
-    [userId, c.cost, c.route, c.action],
+    `select 1 from pg_attribute
+      where attrelid = 'credit_ledger'::regclass and attname = 'response_meta'
+        and attnum > 0 and not attisdropped limit 1`,
   );
-  return { ok: rows.length > 0, balance: await creditBalance(db, userId), ...(rows.length ? { spendId: String(rows[0].id) } : {}) };
+  _responseMetaReady = rows.length > 0;
+  return _responseMetaReady;
+}
+
+/**
+ * The prior spend for (userId, attemptId), or null when the id is new. One read, no lock.
+ * A refund outranks a fulfil when both markers exist: a fulfil that raced the deadline's refund delivered nothing the
+ * account still paid for, and reconciliation never refunds twice, so the ledger is consistent read this way.
+ * Tolerates a database without migration 006 (response_meta column): checks for the column once and uses the
+ * appropriate query throughout. All callers — priorAttempt and spendCredit — share this fallback automatically.
+ */
+export async function attemptOutcome(db: Db, userId: string, attemptId: string): Promise<AttemptOutcome | null> {
+  const metaReady = await responseMetaReady(db);
+  const params = [userId, `attempt:${attemptId}`];
+  const tail = `from credit_ledger s where s.user_id = $1 and s.once_key = $2`;
+  const cols = `s.id::text as spend_id, s.fulfilled_at,
+                exists(select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text) as refunded,
+                (select coalesce(sum(delta), 0)::int from credit_ledger where user_id = $1) as balance`;
+  const { rows } = await db.query(
+    metaReady
+      ? `select ${cols}, s.response_meta ${tail}`
+      : `select ${cols}, null::jsonb as response_meta ${tail}`,
+    params,
+  );
+  const p = rows[0];
+  if (!p) return null;
+  const status: DuplicateStatus = p.refunded ? "refunded" : p.fulfilled_at ? "fulfilled" : "inflight";
+  return { status, responseMeta: (p.response_meta ?? null) as Record<string, unknown> | null, balance: Number(p.balance), spendId: String(p.spend_id) };
+}
+
+/** Takes `cost` credits if the balance allows it, labelled with the route and action. Run inside a transaction.
+ * When `c.attemptId` is set, a second call with the same (userId, attemptId) is a no-op: `duplicate` is true and
+ * `duplicateStatus` / `responseMeta` say how the first try ended (see attemptOutcome). */
+export async function spendCredit(
+  db: Db,
+  userId: string,
+  c: Charge,
+): Promise<{ ok: boolean; balance: number; spendId?: string; duplicate?: true; duplicateStatus?: DuplicateStatus; responseMeta?: Record<string, unknown> | null }> {
+  await lock(db, userId);
+  const onceKey = c.attemptId ? `attempt:${c.attemptId}` : null;
+  const { rows } = await db.query(
+    `insert into credit_ledger (user_id, delta, reason, route, action, once_key)
+     select $1::text, -($2::int), 'spend', $3::text, $4::text, $5::text
+      where (select coalesce(sum(delta), 0) from credit_ledger where user_id = $1::text) >= $2::int
+     on conflict (user_id, once_key) do nothing
+     returning id`,
+    [userId, c.cost, c.route, c.action, onceKey],
+  );
+  if (rows.length > 0) {
+    return { ok: true, balance: await creditBalance(db, userId), spendId: String(rows[0].id) };
+  }
+  const prior = c.attemptId ? await attemptOutcome(db, userId, c.attemptId) : null;
+  if (prior) return { ok: false, balance: prior.balance, duplicate: true, duplicateStatus: prior.status, responseMeta: prior.responseMeta };
+  return { ok: false, balance: await creditBalance(db, userId) };
 }
 
 /**
@@ -54,20 +113,34 @@ export async function refundCredit(db: Db, userId: string, c: Charge, spendId: s
   );
 }
 
-/** A recording by an unlimited tester: no change to the balance, but a row, so the cost stays countable. */
-export async function logTesterSpend(db: Db, userId: string, c: Charge): Promise<void> {
-  await db.query(`insert into credit_ledger (user_id, delta, reason, route, action) values ($1, 0, 'tester', $2, $3)`, [userId, c.route, c.action]);
+/** A recording by an unlimited tester: no change to the balance, but a row, so the cost stays countable.
+ * Returns the new row's id so charge() can later call markFulfilled for replay tracking; null on a duplicate attempt. */
+export async function logTesterSpend(db: Db, userId: string, c: Charge): Promise<string | null> {
+  const onceKey = c.attemptId ? `attempt:${c.attemptId}` : null;
+  const { rows } = await db.query(
+    `insert into credit_ledger (user_id, delta, reason, route, action, once_key) values ($1, 0, 'tester', $2, $3, $4)
+     on conflict (user_id, once_key) do nothing returning id`,
+    [userId, c.route, c.action, onceKey],
+  );
+  return rows.length > 0 ? String(rows[0].id) : null;
 }
 
-/** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it. */
-export async function markFulfilled(db: Db, spendId: string): Promise<void> {
-  // Never on a spend that was already refunded: that recording was not delivered, and stamping it would hide it from reconciliation.
-  await db.query(
-    `update credit_ledger set fulfilled_at = now()
-      where id = $1::bigint and reason = 'spend'
-        and not exists (select 1 from credit_ledger r where r.source_id = 'refund:' || $1::text)`,
-    [spendId],
-  );
+/** Clears stored response metadata from a ledger row after the replay window has closed. */
+export async function clearResponseMeta(db: Db, spendId: string): Promise<void> {
+  await db.query(`update credit_ledger set response_meta = null where id = $1::bigint`, [spendId]);
+}
+
+/** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it.
+ * `responseMeta`, when given, is kept on the row so a retry of the same attempt can be answered with it (attemptOutcome).
+ * Split into two queries so non-Deepen routes (manifest, rerecord) never reference the response_meta column,
+ * making them safe to deploy before migration 006 is applied. */
+export async function markFulfilled(db: Db, spendId: string, responseMeta?: Record<string, unknown>): Promise<void> {
+  // Never on a row that was already refunded: that recording was not delivered.
+  const guard = `where id = $1::bigint and not exists (select 1 from credit_ledger r where r.source_id = 'refund:' || $1::text)`;
+  await db.query(`update credit_ledger set fulfilled_at = now() ${guard}`, [spendId]);
+  if (responseMeta) {
+    await db.query(`update credit_ledger set response_meta = $2::jsonb ${guard}`, [spendId, JSON.stringify(responseMeta)]);
+  }
 }
 
 /**
@@ -97,9 +170,36 @@ export async function reconcileUnfulfilledSpends(
   return rows.length;
 }
 
-/** True once a real (production) Starter was bought. A sandbox Starter, from a TestFlight test, does not count. */
-export async function hasStarter(db: Db, userId: string): Promise<boolean> {
-  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'starter' limit 1`, [userId]);
+/** How many recordings this account has made: spend rows that were never refunded. */
+export async function countMade(db: Db, userId: string): Promise<number> {
+  const { rows } = await db.query(
+    `select count(*)::int as n
+     from credit_ledger l
+     where l.user_id = $1
+       and l.reason = 'spend'
+       and not exists (
+         select 1 from credit_ledger r
+         where r.source_id = 'refund:' || l.id::text
+       )`,
+    [userId],
+  );
+  return Number(rows[0].n);
+}
+
+/** True when the account has at least one real purchase row with delta > 0.
+ *  Covers all paid packs (first_recording, pack5, any future products).
+ *  Excludes sandbox-capped and already-owned zero-delta rows. Read-only. */
+export async function hasPurchased(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `select 1 from credit_ledger where user_id = $1 and reason = 'purchase' and delta > 0 limit 1`,
+    [userId],
+  );
+  return rows.length > 0;
+}
+
+/** True once a real (production) first_recording was bought. A sandbox purchase, from a TestFlight test, does not count. */
+export async function hasFirstRecording(db: Db, userId: string): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from credit_ledger where user_id = $1 and once_key = 'first_recording' limit 1`, [userId]);
   return rows.length > 0;
 }
 

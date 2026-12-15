@@ -2,11 +2,10 @@ import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
-import { newAttemptId } from "@/lib/attemptId";
 import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { parseRerecord } from "@/lib/rerecord";
-import { DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
+import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
@@ -16,6 +15,8 @@ import { adultTierEnabled, isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
+import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
+import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -42,15 +43,6 @@ function visitor(req: Request): string {
   );
 }
 
-/** Builds a JSON error response with X-Attempt-Id, X-Support-Code and both fields in the body. */
-function reply(attemptId: string, status: number, body: Record<string, unknown>): Response {
-  const supportCode = attemptId.replace(/-/g, "").slice(0, 8);
-  const r = NextResponse.json({ ...body, attemptId, supportCode }, { status });
-  r.headers.set("X-Attempt-Id", attemptId);
-  r.headers.set("X-Support-Code", supportCode);
-  return r;
-}
-
 /** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
 function allowlistReason(session: { email?: string | null } | null | undefined): "flag_off" | "no_email" | "not_listed" | "listed" {
   if (!adultTierEnabled()) return "flag_off";
@@ -58,19 +50,17 @@ function allowlistReason(session: { email?: string | null } | null | undefined):
   return isAdultTierUser(session.email) ? "listed" : "not_listed";
 }
 
-
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The text model vets the
 // script but does not rewrite it. Nothing is stored.
 // With PAYWALL_ENABLED=true it also needs sign-in and spends credits (config/credits.json, costs.rerecord);
 // the credits are given back if no recording is made (#168).
 export async function POST(req: Request) {
-  return runPaid((state) => handle(req, state));
+  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
 }
 
-async function handle(req: Request, state: PaidState): Promise<Response> {
-  const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
+  const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
     return reply(attemptId, 503, { code: "off", error: "Recording is switched off." });
@@ -98,6 +88,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
   const cadenceOpt = parsed.value.cadenceStep !== null ? resolveCadence(parsed.value.cadenceStep) : null;
+  const toneOpt = resolveTone(parsed.value.tone ?? undefined);
 
   // A configured tester must be signed in before their network slot is skipped.
   // This lookup happens even while the paywall is off, so tester access stays useful during testing.
@@ -118,12 +109,16 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const relaxed = isFilterRelaxed(session);
   if (relaxed && session) console.info("[relaxed]", session.id);
   const slot = tester ? null : await takeSlot(visitor(req));
-  if (slot?.refusal) return NextResponse.json(slot.refusal, { status: slot.refusal.status });
+  if (slot?.refusal) {
+    const { status, ...body } = slot.refusal;
+    return reply(attemptId, status, body);
+  }
 
   const budget = await underCeiling(key);
   if (!budget.ok) {
     await slot?.release();
-    return NextResponse.json(budget.refusal, { status: budget.refusal.status });
+    const { status, ...body } = budget.refusal;
+    return reply(attemptId, status, body);
   }
 
   // Sign-in comes after the IP, daily and spend-ceiling guards, which stay the backstop for every request. A
@@ -143,7 +138,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
 
   // Taken before the first paid call (the vet); given back below unless a recording is made.
   state.charging = true;
-  const charged = await charge(who, "rerecord").finally(() => {
+  const charged = await charge(who, "rerecord", { attemptId }).finally(() => {
     state.charging = false;
   });
   if ("response" in charged) {
@@ -213,8 +208,35 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
         ...(vetLine !== null ? { vetLine } : {}),
       });
     }
+    alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
+  // A dedicated explicit route is available only to the adult-tier allowlist;
+  // relaxed-filter access alone can never select it.
+  const explicitRoute = explicitVoiceRoute({
+    allowlistedAdult: isAdult,
+    explicit: vet.explicit,
+    providerId: LIMITS.adultExplicitTtsProvider,
+    candidates: LIMITS.adultTtsCandidates,
+  });
+  if (isAdult && vet.explicit && !explicitRoute.voice) {
+    // An allowlisted adult script that needs the dedicated route must never
+    // fall through to a provider whose policy does not cover it.
+    log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
+    await charged.refund();
+    // Do not release the slot: the vet call already ran and the quota cost is real.
+    return reply(attemptId, 422, {
+      code: "adult_voice_provider_unavailable",
+      error: "Explicit scripts need an adult voice provider that is not set up yet.",
+    });
+  }
+  if (explicitRoute.voice) {
+    voice = { ...voice, ...explicitRoute.voice };
+  }
+  // For the dedicated adult route, look up the synthesis format from ALL_VOICES so the
+  // candidate's PCM metadata is available even when it is picker-hidden (enabled: false).
+  const synthFormat =
+    explicitRoute.voiceRoute === "adult" ? ALL_VOICES.find((v) => v.id === voice.id)?.format : undefined;
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
@@ -231,7 +253,7 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   const voiceMs = voiceBudget(state, 42_000);
   if (voiceMs === null) return timeoutAnswer(state);
 
-  const tryVoice = (v: typeof voice, ms: number) =>
+  const tryVoice = (v: typeof voice, ms: number, format?: "pcm" | "mp3") =>
     synthesize({
       key,
       model: v.model,
@@ -239,26 +261,27 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       text,
       compact: true,
       timeoutMs: ms,
+      format,
       ...(v.atomic === true
         ? {
             lines,
-            ...DEFAULT_DELIVERY,
-            ...(speedOpt ? { speed: speedOpt.speed } : {}),
-            ...(cadenceOpt ? { pauseMs: cadenceOpt.pauseMs } : {}),
+            speed: speedOpt ? speedOpt.speed : speedFor(DEFAULT_PACE, toneOpt),
+            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : pauseFor(DEFAULT_PACE, toneOpt),
+            instructions: styleInstruction(DEFAULT_PACE, toneOpt),
             atomic: true,
           }
         : {
             lines,
-            instructions: TAKES_STYLE.test(v.model) ? STYLE : undefined,
-            speed: speedOpt ? speedOpt.speed : DEFAULT_DELIVERY.speed,
-            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : DEFAULT_DELIVERY.pauseMs,
+            instructions: TAKES_STYLE.test(v.model) ? styleInstruction(DEFAULT_PACE, toneOpt) : undefined,
+            speed: speedOpt ? speedOpt.speed : speedFor(DEFAULT_PACE, toneOpt),
+            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : pauseFor(DEFAULT_PACE, toneOpt),
           }),
     });
 
-  let speech = await tryVoice(voice, voiceMs);
+  let speech = await tryVoice(voice, voiceMs, synthFormat);
 
   // If the voice fails, try the default voice once before giving up.
-  if (!speech.ok && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
+  if (!speech.ok && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
@@ -268,7 +291,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       if (speech.ok) voice = fallback;
     }
   }
-
 
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
@@ -291,8 +313,6 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
     }, { status: 502 });
-    rrFailRes.headers.set("X-Attempt-Id", attemptId);
-    rrFailRes.headers.set("X-Support-Code", attemptId.replace(/-/g, "").slice(0, 8));
     return rrFailRes;
   }
   await record({
@@ -311,7 +331,14 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId });
+  // Derive route attribution from the voice that actually produced the audio.
+  // If the configured adult voice failed and the default fallback succeeded,
+  // report "standard" so telemetry and the client agree with the actual provider.
+  const effectiveVoiceRoute: "standard" | "adult" =
+    explicitRoute.voiceRoute === "adult" && voice.id === explicitRoute.voice.id ? "adult" : "standard";
+  const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+  log.info("[voice_route]", { route: "rerecord", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -322,6 +349,8 @@ async function handle(req: Request, state: PaidState): Promise<Response> {
       ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
       "X-Voice-Id": voice.id,
       "X-Requested-Voice-Id": requestedVoice.id,
+      "X-Voice-Route": effectiveVoiceRoute,
+      ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
       "X-Chars": String(text.length),
       ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
       ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),

@@ -83,12 +83,12 @@ describe("creditsTotals", () => {
   });
 
   it("totals equal the ledger sum for a seeded database", async () => {
-    // Alice: 1 free + 10 purchased, two spends (one refunded), one tester row
+    // Alice: 1 free + 5 purchased, two spends (one refunded), one tester row
     await tx((d) => ensureFreeCredit(d, "alice", 1));
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e1",
         environment: "PRODUCTION",
       }),
@@ -98,11 +98,11 @@ describe("creditsTotals", () => {
     await tx((d) => spendCredit(d, "alice", R));             // -1
     await logTesterSpend(db, "alice", M);                     // delta 0
 
-    // Bob: 3 purchased (starter), 0 spent
+    // Bob: 1 purchased (first_recording), 0 spent
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
-        productId: "starter",
+        productId: "first_recording",
         eventId: "e2",
         environment: "PRODUCTION",
       }),
@@ -110,12 +110,12 @@ describe("creditsTotals", () => {
 
     const t = await creditsTotals(db);
 
-    expect(t.granted).toBe(1 + 10 + 3); // free + pack10 + starter = 14
-    expect(t.bought).toBe(10 + 3);       // pack10 + starter = 13
+    expect(t.granted).toBe(1 + 5 + 1); // free + pack5 + first_recording = 7
+    expect(t.bought).toBe(5 + 1);       // pack5 + first_recording = 6
     expect(t.spent).toBe(1 + 1);         // two spend rows (absolute) = 2
     expect(t.spendCount).toBe(2);
     expect(t.refunded).toBe(1);
-    expect(t.outstanding).toBe(14 - 2 + 1); // 13
+    expect(t.outstanding).toBe(7 - 2 + 1); // 6
 
     // Cross-check: outstanding must equal the raw ledger sum
     const { rows } = await db.query(
@@ -131,7 +131,7 @@ describe("creditsPerAccount", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e3",
         environment: "PRODUCTION",
       }),
@@ -158,7 +158,7 @@ describe("creditsPerAccount", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "bob",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "e4",
         environment: "PRODUCTION",
       }),
@@ -191,7 +191,7 @@ describe("creditsSpecialCounts", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "starter",
+        productId: "first_recording",
         eventId: "ev1",
         environment: "PRODUCTION",
       }),
@@ -200,7 +200,7 @@ describe("creditsSpecialCounts", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "starter",
+        productId: "first_recording",
         eventId: "ev2",
         environment: "PRODUCTION",
       }),
@@ -208,21 +208,21 @@ describe("creditsSpecialCounts", () => {
     expect((await creditsSpecialCounts(db)).alreadyOwned).toBe(1);
   });
 
-  it("second sandbox starter counts as already_owned, not sandbox_capped", async () => {
-    // First sandbox starter: granted
+  it("second sandbox first_recording counts as already_owned, not sandbox_capped", async () => {
+    // First sandbox first_recording: granted
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "starter",
+        productId: "first_recording",
         eventId: "sb_s1",
         environment: "SANDBOX",
       }),
     );
-    // Second sandbox starter: already_owned (same once_key path in grantPurchase)
+    // Second sandbox first_recording: already_owned (same once_key path in grantPurchase)
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "starter",
+        productId: "first_recording",
         eventId: "sb_s2",
         environment: "SANDBOX",
       }),
@@ -236,12 +236,12 @@ describe("creditsSpecialCounts", () => {
     // A capped row is written first (balance near cap; once_key stays null)
     await pg.query(
       `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key, environment)
-       values ('alice', 0, 'purchase', 'starter', 'evt_capped', null, 'SANDBOX')`,
+       values ('alice', 0, 'purchase', 'first_recording', 'evt_capped', null, 'SANDBOX')`,
     );
-    // A later successful sandbox starter grant writes the once_key
+    // A later successful sandbox first_recording grant writes the once_key
     await pg.query(
       `insert into credit_ledger (user_id, delta, reason, product_id, source_id, once_key, environment)
-       values ('alice', 20, 'purchase', 'starter', 'evt_granted', 'starter:sandbox', 'SANDBOX')`,
+       values ('alice', 1, 'purchase', 'first_recording', 'evt_granted', 'first_recording:sandbox', 'SANDBOX')`,
     );
     const counts = await creditsSpecialCounts(db);
     // The earlier capped row must not be reclassified as alreadyOwned by the later grant
@@ -251,11 +251,11 @@ describe("creditsSpecialCounts", () => {
 
   it("counts sandbox_capped rows", async () => {
     // Exhaust the sandbox cap (100 credits) then try one more
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 20; i++) {
       await tx((d) =>
         grantPurchase(d, {
           userId: "alice",
-          productId: "pack10",
+          productId: "pack5",
           eventId: `sb${i}`,
           environment: "SANDBOX",
         }),
@@ -265,7 +265,7 @@ describe("creditsSpecialCounts", () => {
     await tx((d) =>
       grantPurchase(d, {
         userId: "alice",
-        productId: "pack10",
+        productId: "pack5",
         eventId: "sb_over",
         environment: "SANDBOX",
       }),

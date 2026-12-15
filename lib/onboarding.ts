@@ -8,7 +8,7 @@ export type OnboardingStep = { title: string; body: string };
 export const STEPS: readonly OnboardingStep[] = [
   {
     title: "Say what you want",
-    body: "Type one wish in your own words. Neville writes a short affirmation about it, in “you” statements, as if it is already yours.",
+    body: "Type one wish in your own words. Neville writes a short affirmation about it, in \"you\" statements, as if it is already yours.",
   },
   {
     title: "Listen",

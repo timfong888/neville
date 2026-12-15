@@ -38,10 +38,11 @@
   "exclude": [
     "node_modules",
     "native",
-    "ios-shell",
     "tests/native*.test.ts",
     "tests/paywall.test.ts",
     "tests/webAudioSeam.test.ts",
+    "tests/AT-384.test.ts",
+    "tests/sessionModePersist.test.ts",
     "tests/stubs"
   ]
 }

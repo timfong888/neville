@@ -4,8 +4,10 @@
 import { useSyncExternalStore } from "react";
 import { type RerecordEvent, type RerecordState, INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
-import { resolveVoice } from "@/lib/voices";
+import { newAttemptId } from "@/lib/attemptId";
+import { resolveVoice, describeVoice } from "@/lib/voices";
 import type { Manifestation } from "@/lib/library/model";
 import { PAYWALL_ENABLED } from "./config";
 import { api } from "./api";
@@ -58,8 +60,9 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
 
   const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
 
+  const attemptId = newAttemptId();
   try {
-    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, listenerName: m.firstName || undefined });
+    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }
@@ -76,7 +79,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     }
 
     // Persist the new recording to the library.
-    const usedVoice = resolveVoice(r.voiceId);
+    // describeVoice (not resolveVoice) so a picker-hidden dedicated voice keeps its own id/name.
+    const usedVoice = describeVoice(r.voiceId);
     const updated: Manifestation = {
       ...m,
       voiceId: usedVoice.id,
@@ -85,6 +89,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       updatedAt: Date.now(),
       ...(m.speedStep !== undefined ? { speedStep: m.speedStep } : {}),
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
+      ...(m.tone !== undefined ? { tone: m.tone } : {}),
     };
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
@@ -95,7 +100,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     void nowPlaying.play({
       id,
       title: m.title || "Neville",
-      route: `/player/${id}`,
+      route: `/library/${id}`,
       empty: "",
       prepare: async () => {
         const src = await library.audioUri(id);
@@ -103,7 +108,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
         return {
           clips: [src],
           loop: false,
-          at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1 }),
+          at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1, itemId: id }),
         };
       },
     });
@@ -123,9 +128,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
     const code = e instanceof ApiError ? e.code : undefined;
     const hint = e instanceof ApiError ? e.data?.hint : undefined;
-    const supportCode = e instanceof ApiError ? (e.data?.supportCode ?? undefined) : undefined;
-    const attemptId2 = e instanceof ApiError ? (e.data?.attemptId ?? undefined) : undefined;
-    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, supportCode, attemptId: attemptId2 });
+    // attemptId, supportCode and build together: the Library failure row copies all three.
+    dispatch(id, { type: "server_failed", reason, creditReturned, code, hint, ...failureRef(e, { attemptId }) });
   }
 }
 

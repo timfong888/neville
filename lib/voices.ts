@@ -95,6 +95,9 @@ const { all, defaultId } = load();
 
 export const DEFAULT_VOICE_ID = defaultId;
 
+/** All voices, including disabled ones. Use for synthesis metadata lookups that must work for picker-hidden voices. */
+export const ALL_VOICES: Voice[] = all;
+
 /** The voices on offer, in the order of the config file. */
 export const ENABLED_VOICES: Voice[] = all.filter((v) => v.enabled);
 
@@ -108,6 +111,16 @@ export function resolveVoice(id: string | null | undefined): Voice {
   return (
     ENABLED_VOICES.find((v) => v.id === id && v.generate) ?? ENABLED_VOICES.find((v) => v.id === defaultId)!
   );
+}
+
+/**
+ * Metadata for the voice the server says it used, for saving and display. Unlike resolveVoice it
+ * also knows picker-hidden voices (the dedicated adult voice is `enabled: false`), so a library
+ * entry keeps the voice that actually spoke it. Never use it to choose a voice for synthesis:
+ * that permission check stays with resolveVoice.
+ */
+export function describeVoice(id: string | null | undefined): Voice {
+  return ALL_VOICES.find((v) => v.id === id) ?? resolveVoice(id);
 }
 
 

@@ -1,12 +1,15 @@
 // The Create flow's rules: a wish in, a script and its recording out. Framework-free,
 // so the native app, the web build and tests share them. Wording matches app/page.tsx.
 import { ApiError, type Api, type WishRequest } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { lineStarts } from "@/lib/audio";
 import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
 import { VARIANT_COUNT, displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { resolveVoice } from "@/lib/voices";
+import type { ToneId } from "@/lib/delivery";
+import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
 
 export { MAX_NAME, MAX_WANT };
 
@@ -125,6 +128,12 @@ export type Made = {
   gateBlock?: boolean;
   /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
   adultWriterFailed?: true;
+  /** True when the failure path confirmed the credit was not consumed (e.g. network error, quota block). */
+  creditReturned?: true;
+  /** Delivery settings used to produce this recording; absent for pre-707 recordings. */
+  tone?: ToneId;
+  speedStep?: SpeedStep;
+  cadenceStep?: CadenceStep;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -163,7 +172,8 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
     const written = e instanceof ApiError ? scriptLines(e.lines) : null;
     const how = deviceVoice ? "in your device's own voice" : "to read";
-    const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+    const ref = failureRef(e);
+    const support = ref.supportCode ?? ref.attemptId;
     const gateBlock = e instanceof ApiError && e.code === "content_policy";
     const adultWriterFailed = e instanceof ApiError && e.code === "adult_writer_unavailable";
     return {
@@ -174,8 +184,10 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
       recording: null,
       attemptId,
       ...(support ? { supportCode: support } : {}),
+      ...(ref.build ? { build: ref.build } : {}),
       ...(gateBlock ? { gateBlock: true as const } : {}),
       ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
+      ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
     };
   }
 }
@@ -195,6 +207,32 @@ export function lineAt(starts: number[], at: number): number {
 export function lineForProgress(index: number, at: number, starts: number[]): number | null {
   if (index % 2 === 1) return null; // gap clip between recordings
   return lineAt(starts, at);
+}
+
+/**
+ * True when `arr` is safe to pass to `lineAt` / `lineForProgress`:
+ * - correct length for the script
+ * - every value is finite
+ * - every value is in [0, 1]
+ * - values are non-decreasing (monotonic order)
+ */
+function lineStartsValid(arr: number[], lineCount: number): boolean {
+  return (
+    arr.length === lineCount &&
+    arr.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+    arr.every((v, i) => i === 0 || v >= arr[i - 1])
+  );
+}
+
+/**
+ * The line-start offsets the player should use. Prefers stored real offsets from
+ * Manifestation.lineStarts when they are structurally valid (correct length,
+ * finite, in [0, 1], monotonically non-decreasing); falls back to the
+ * character-proportion estimate otherwise.
+ */
+export function resolveLineStarts(stored: number[] | undefined, lines: string[]): number[] {
+  if (stored !== undefined && lineStartsValid(stored, lines.length)) return stored;
+  return lineStarts(lines);
 }
 
 /** Label for the "go to playlist" button on the recording screen. */
@@ -222,8 +260,9 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     hasAudio: !!made.recording,
     createdAt: now,
     updatedAt: now,
-    ...(typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
-    ...(typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(typeof made.speedStep === "string" ? { speedStep: made.speedStep } : typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
+    ...(typeof made.cadenceStep === "string" ? { cadenceStep: made.cadenceStep } : typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
+    ...(typeof made.tone === "string" ? { tone: made.tone as import("./delivery").ToneId } : typeof w.tone === "string" ? { tone: w.tone as import("./delivery").ToneId } : {}),
     ...(audioStarts && audioStarts.length === made.lines.length ? { lineStarts: audioStarts } : {}),
     ...(audioEnds && audioEnds.length === made.lines.length ? { lineEnds: audioEnds } : {}),
   };

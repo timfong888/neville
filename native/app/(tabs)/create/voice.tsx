@@ -11,7 +11,8 @@ import { useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { OptionRow, SmallButton } from "../../../src/ui/OptionRow";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
-import { space, type } from "../../../src/theme";
+import { space } from "../../../src/theme";
+import { useTheme } from "../../../src/appearanceContext";
 import { SHOW_VOICE_MODEL } from "../../../src/config";
 import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
@@ -27,7 +28,7 @@ export default function VoicePicker() {
   useEffect(() => void load(), []);
   const isDefault = c.voiceId === saved.voiceId;
 
-  const filteredVoices = filterVoicesByLanguage(voices, saved.language);
+  const filteredVoices = filterVoicesByLanguage(voices.filter((v) => v.generate), saved.language);
 
   const makeDefault = async () => {
     clearError();
@@ -38,6 +39,8 @@ export default function VoicePicker() {
     stop();
     router.back();
   };
+
+  const { type } = useTheme();
 
   return (
     <Screen title="Choose a voice" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
@@ -57,9 +60,8 @@ export default function VoicePicker() {
           <OptionRow
             key={v.id}
             label={v.name}
-            note={[v.generate ? "" : "Sample only", v.id === saved.voiceId ? "Your Settings voice" : "", voiceRowNote(v, SHOW_VOICE_MODEL)].filter(Boolean).join(" · ")}
+            note={[v.id === saved.voiceId ? "Your Settings voice" : "", voiceRowNote(v, SHOW_VOICE_MODEL)].filter(Boolean).join(" · ")}
             selected={c.voiceId === v.id}
-            disabled={!v.generate}
             onPress={() => (setNote(""), clearError(), void pickVoice(v.id))}
             right={<SmallButton label={playing === v.id ? "Stop" : "Play"} a11y={`${playing === v.id ? "Stop" : "Play"} sample of ${v.name}`} onPress={() => toggle(v.id, v.sample)} />}
           />

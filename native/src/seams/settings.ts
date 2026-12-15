@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   speedStep: DEFAULT_SPEED_STEP,
   cadenceStep: DEFAULT_CADENCE_STEP,
   language: "en",
+  appearance: "system",
 };
 
 /** The current choices, kept up to date as they change. `ready` is false until storage has been read. */
@@ -31,6 +32,9 @@ export function useSettings(): { settings: Settings; ready: boolean } {
       void settings.read().then((s) => {
         if (!live) return;
         setValue(s);
+        setReady(true);
+      }).catch(() => {
+        if (!live) return;
         setReady(true);
       });
     load();

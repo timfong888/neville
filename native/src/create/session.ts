@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
 import { newAttemptId } from "@/lib/attemptId";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
+import { DEFAULT_TONE_ID, resolveTone, type ToneId } from "@/lib/delivery";
 import { DRAFT_STORAGE_KEY, parseDraft } from "@/lib/draftStore";
 import { createAccess, isSignedIn } from "@/lib/createGate";
 import { getFirstName } from "../profileNameStore";
@@ -12,6 +13,7 @@ import { lineStarts } from "@/lib/audio";
 import { displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
 import { ApiError } from "@/lib/api/client";
+import { failureRef } from "@/lib/failureRef";
 import { resolveVoice } from "@/lib/voices";
 import { FALLBACK_VOICE_ID } from "../seams/voiceConstants";
 import { currentView } from "../accountStore";
@@ -36,6 +38,8 @@ export type CreateState = {
   voiceName: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
+  /** The tone for the next recording; loaded from Settings and persisted there. */
+  tone: ToneId;
   made: Made | null;
   /** The Library id of `made` once saved; empty until then. */
   savedId: string;
@@ -45,7 +49,7 @@ export type CreateState = {
   scriptMode: ScriptMode;
 };
 
-let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
+let state: CreateState = { want: "", used: 0, variant: 0, gate: false, making: false, picked: null, voiceId: FALLBACK_VOICE_ID, voiceName: resolveVoice(FALLBACK_VOICE_ID).name, speedStep: DEFAULT_SPEED_STEP, cadenceStep: DEFAULT_CADENCE_STEP, tone: DEFAULT_TONE_ID, made: null, savedId: "", paywallError: null, scriptMode: "enhance" };
 const subs = new Set<() => void>();
 const set = <P extends Partial<CreateState>>(p: P): P => {
   state = { ...state, ...p };
@@ -87,20 +91,26 @@ export async function load(): Promise<void> {
     ...voiceNow(chosen.voiceId),
     speedStep: resolveSpeed(chosen.speedStep).id,
     cadenceStep: resolveCadence(chosen.cadenceStep).id,
+    tone: resolveTone(chosen.tone).id,
     scriptMode,
   });
 }
 
-/** Picks the speed step for the next recording and remembers it. */
-export async function pickSpeed(id: SpeedStep): Promise<boolean> {
+/** Picks the speed step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickSpeed(id: SpeedStep, asDefault = true): Promise<boolean> {
   set({ speedStep: resolveSpeed(id).id });
-  return settings.write({ speedStep: id });
+  return asDefault ? settings.write({ speedStep: id }) : true;
 }
 
-/** Picks the cadence step for the next recording and remembers it. */
-export async function pickCadence(id: CadenceStep): Promise<boolean> {
+/** Picks the cadence step for the next recording. `asDefault` also makes it the Settings choice. */
+export async function pickCadence(id: CadenceStep, asDefault = true): Promise<boolean> {
   set({ cadenceStep: resolveCadence(id).id });
-  return settings.write({ cadenceStep: id });
+  return asDefault ? settings.write({ cadenceStep: id }) : true;
+}
+
+/** Picks the tone for this creation only — does not change the Settings default. */
+export function pickTone(id: ToneId): void {
+  set({ tone: resolveTone(id).id });
 }
 
 /** Typing saves the draft, so a trip to Settings or a restart keeps it (#100). */
@@ -135,57 +145,77 @@ export const getCreateState = () => state;
 let run = 0;
 let currentAttemptId = "";
 /** The wish the current `made` was asked for. The form can change afterwards. */
-let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string } = { want: "", name: "" };
+let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string; tone?: string } = { want: "", name: "" };
 async function generate(variant: number): Promise<void> {
   const mine = ++run;
   const attemptId = newAttemptId();
   currentAttemptId = attemptId;
-  // Capture speed/cadence from state before the async settings.read(): pickSpeed/pickCadence
+  // Capture speed/cadence/tone from state before the async settings.read(): pickSpeed/pickCadence
   // update state synchronously but write to storage async, so storage may be stale.
-  const { speedStep, cadenceStep } = state;
+  // tone is captured here because pickTone is a per-creation override that never writes to settings.
+  const { speedStep, cadenceStep, tone } = state;
   // Capture the user's on-screen pick before the async settings.read(), because
   // voiceNow() may clear state.picked if it detects the settings voice changed.
   const capturedPicked = state.picked;
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
-  const chosen = await settings.read();
-  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
-  const voiceId = capturedPicked ?? resolvedVoiceId;
-  const scriptMode = state.scriptMode;
 
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
+    // The watchdog timer covers only the network call, not settings.read(), so
+    // the abort window aligns with the billable work.
+    let controller: AbortController | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }), { attemptId });
+      const chosen = await settings.read();
+      // 90 s covers: server budget ~52 s (maxDuration 60 s) + ~38 s for request
+      // upload and audio-body download. The signal governs the full api.manifest
+      // call including response body, so on a very slow link the timer can still
+      // fire after the server has charged but before the body arrives.
+      controller = new AbortController();
+      timeoutId = setTimeout(() => controller!.abort(), 90_000);
+      const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+      const voiceId = capturedPicked ?? resolvedVoiceId;
+      const scriptMode = state.scriptMode;
+      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
+      clearTimeout(timeoutId);
       if (run !== mine) return;
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       const voice = resolveVoice(r.voiceId);
       const made: Made = {
         title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
         lines: r.lines,
         note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines) },
+        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         attemptId: r.attemptId ?? attemptId,
         ...(r.build ? { build: r.build } : {}),
+        tone,
+        speedStep,
+        cadenceStep,
       };
       set({ making: false, made });
     } catch (e) {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (run !== mine) return;
       const pe = detectPaywallError(e, true);
       if (pe) {
         set({ making: false, paywallError: pe });
         return;
       }
-      // Non-paywall error: build a "failed" Made.
+      const isAbort = e instanceof Error && e.name === "AbortError";
       const withReset = (err: ApiError) =>
         err.code === "visitor_full" || err.code === "day_full"
           ? `${err.message} It resets at midnight UTC.`
           : err.message;
-      const why = !(e instanceof ApiError) ? "The recording could not be made just now." : e.code ? withReset(e) : "Recording is not available just now.";
+      const why = isAbort
+        ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
+        : !(e instanceof ApiError) ? "The recording could not be made just now."
+        : e.code ? withReset(e) : "Recording is not available just now.";
       const written = e instanceof ApiError ? scriptLines(e.lines) : null;
       const how = canSpeak() ? "in your device's own voice" : "to read";
-      const support = e instanceof ApiError ? (e.data?.supportCode ?? e.data?.attemptId) : undefined;
+      const ref = failureRef(e);
+      const support = ref.supportCode ?? ref.attemptId;
       const gateBlock = e instanceof ApiError && e.code === "content_policy";
       const made: Made = {
         title: FALLBACK_TITLE,
@@ -194,20 +224,27 @@ async function generate(variant: number): Promise<void> {
         recording: null,
         attemptId,
         ...(support ? { supportCode: support } : {}),
+        ...(ref.build ? { build: ref.build } : {}),
         ...(gateBlock ? { gateBlock: true as const } : {}),
+        ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+        tone, speedStep, cadenceStep,
       };
-      asked = { ...wish, speedStep, cadenceStep };
+      asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
     }
     return;
   }
 
-  // Original non-paywall path.
-  const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep }, canSpeak(), attemptId);
+  // Original non-paywall path: read settings here (the PAYWALL path reads its own copy above).
+  const chosen = await settings.read();
+  const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
+  const voiceId = capturedPicked ?? resolvedVoiceId;
+  const scriptMode = state.scriptMode;
+  const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }, canSpeak(), attemptId);
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
-  asked = { ...wish, speedStep, cadenceStep };
-  set({ making: false, made });
+  asked = { ...wish, speedStep, cadenceStep, tone };
+  set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
 }
 
 /** The attempt ID for the most recent generation, for the reference display. */
@@ -232,9 +269,9 @@ function spend(): boolean {
   return true;
 }
 
-/** Starts a recording for the typed wish. False when there is no wish or no free creation left. */
+/** Starts a recording for the typed wish. False when there is no wish, no free creation left, or a request is already in flight. */
 export function create(): boolean {
-  if (!state.want.trim() || !spend()) return false;
+  if (state.making || !state.want.trim() || !spend()) return false;
   void generate(0);
   return true;
 }
@@ -273,6 +310,9 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       voiceName: used.name,
       starts: made.recording?.starts ?? [],
     },
+    tone: state.tone,
+    speedStep: state.speedStep,
+    cadenceStep: state.cadenceStep,
   };
   set({ made: updated });
   if (state.savedId) {
@@ -286,6 +326,17 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
   }
 }
 
+/** Updates the title of the in-memory recording and the saved library item when savedId is set. */
+export async function renameRecording(title: string): Promise<void> {
+  const made = state.made;
+  if (!made) return;
+  set({ made: { ...made, title } });
+  if (state.savedId) {
+    const existing = await library.get(state.savedId);
+    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
+  }
+}
+
 /** Keeps the result in the Library on this device and gives its id. Rejects with a message to show. */
 export async function save(): Promise<string> {
   const made = state.made;
@@ -294,7 +345,16 @@ export async function save(): Promise<string> {
   const id = newId();
   const audio = made.recording ? { bytes: new Uint8Array(made.recording.audio), mime: made.recording.mime } : null;
   await library.save(toManifestation(made, asked, id), audio);
-  // A new variation made while saving is not this saved one.
-  if (state.made === made) set({ savedId: id });
+  // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
+  // renameRecording creates a new state.made object but preserves attemptId, so the check survives a rename.
+  const currentMade = state.made;
+  if (currentMade != null && currentMade.attemptId === made.attemptId) {
+    set({ savedId: id });
+    // If renameRecording was called while save was in-flight, the saved title is stale.
+    if (currentMade.title !== made.title) {
+      const saved = await library.get(id);
+      if (saved) await library.save({ ...saved, title: currentMade.title, updatedAt: Date.now() });
+    }
+  }
   return id;
 }

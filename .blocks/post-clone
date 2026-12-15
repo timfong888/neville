@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+
+# Root dependencies: Next, Vitest, PGlite. Enough for typecheck and `npm test`.
+npm ci --no-audit --no-fund
+
+# native/ dependencies (Expo): needed for `npm run typecheck --prefix native`, the native
+# vitest project and jest. Not fatal, so a slow or offline Expo install never blocks a
+# session that only touches the server; run it by hand if it was skipped.
+npm ci --prefix native --no-audit --no-fund || echo "native install failed; run: npm ci --prefix native"

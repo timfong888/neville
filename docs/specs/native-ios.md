@@ -14,8 +14,7 @@ One UI codebase. One repo, one API.
   cookies, Origin checks and OAuth redirect URIs stay as they are.
 - The old DOM screens are deleted when the new build reaches parity.
 
-`ios-shell/` is a WebView shell. It is not the end goal and is not submitted
-for App Review. It is removed once the native build is on TestFlight.
+The old WebView shell was removed; see git history before `372b288`.
 
 ## Why this changed
 
@@ -96,8 +95,11 @@ domain serves the Expo web build and the old DOM screens are deleted.
 
 ### Phase 3: store (5 or more)
 
-In-app purchase on iOS and Stripe on web, App Store submission (#64), share
-page (#28) with links that open the app, Android.
+In-app purchase through RevenueCat (Stripe is not planned, architecture.md
+correction 11, #444). The iOS purchase is built (#482: `react-native-purchases`
+in `native/src/paywall/purchaseClient.native.ts`, `Purchases.logIn` after sign-in);
+still to do here: RevenueCat Web Billing for the web build, App Store submission
+(#64), share page (#28) with links that open the app, Android.
 
 ## Tracking
 

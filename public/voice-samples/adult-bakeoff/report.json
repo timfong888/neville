@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-12-11T22:31:22.692Z",
+  "results": [
+    {
+      "id": "orpheus-tara",
+      "model": "canopylabs/orpheus-3b-0.1-ft",
+      "voice": "tara",
+      "name": "romantic-evening",
+      "file": "orpheus-tara-romantic-evening.mp3",
+      "chars": 72,
+      "generationId": "gen-tts-1797028253-YBijwnwR8YiFmVOVt6bf",
+      "costUsd": 0.000504
+    },
+    {
+      "id": "orpheus-tara",
+      "model": "canopylabs/orpheus-3b-0.1-ft",
+      "voice": "tara",
+      "name": "romantic-trust",
+      "file": "orpheus-tara-romantic-trust.mp3",
+      "chars": 63,
+      "generationId": "gen-tts-1797028258-hoMdRVwog7FZ78vt58n3",
+      "costUsd": 0.000441
+    },
+    {
+      "id": "orpheus-tara",
+      "model": "canopylabs/orpheus-3b-0.1-ft",
+      "voice": "tara",
+      "name": "gentle-presence",
+      "file": "orpheus-tara-gentle-presence.mp3",
+      "chars": 68,
+      "generationId": "gen-tts-1797028264-8hrm43Tj0auTcneO5ngD",
+      "costUsd": 0.000476
+    },
+    {
+      "id": "orpheus-tara",
+      "model": "canopylabs/orpheus-3b-0.1-ft",
+      "voice": "tara",
+      "name": "warmth",
+      "file": "orpheus-tara-warmth.mp3",
+      "chars": 71,
+      "generationId": "gen-tts-1797028269-qwvKBRflQQClc0YQ9pst",
+      "costUsd": 0.000497
+    },
+    {
+      "id": "orpheus-tara",
+      "model": "canopylabs/orpheus-3b-0.1-ft",
+      "voice": "tara",
+      "name": "affection",
+      "file": "orpheus-tara-affection.mp3",
+      "chars": 70,
+      "generationId": "gen-tts-1797028274-2M7piVLrVYwKlSNewgvH",
+      "costUsd": 0.00049
+    },
+    {
+      "id": "kokoro-heart",
+      "model": "hexgrad/kokoro-82m",
+      "voice": "af_heart",
+      "name": "romantic-evening",
+      "file": "kokoro-heart-romantic-evening.mp3",
+      "chars": 72,
+      "generationId": "gen-tts-1797028279-zDK0IzBL3UQqkQkH7Bnp",
+      "costUsd": 0.00007128
+    },
+    {
+      "id": "kokoro-heart",
+      "model": "hexgrad/kokoro-82m",
+      "voice": "af_heart",
+      "name": "romantic-trust",
+      "file": "kokoro-heart-romantic-trust.mp3",
+      "chars": 63,
+      "generationId": "gen-tts-1797028280-p3rDdTT2zD63mL519sG6",
+      "costUsd": 0.00006237
+    },
+    {
+      "id": "kokoro-heart",
+      "model": "hexgrad/kokoro-82m",
+      "voice": "af_heart",
+      "name": "gentle-presence",
+      "file": "kokoro-heart-gentle-presence.mp3",
+      "chars": 68,
+      "generationId": "gen-tts-1797028281-tmcHE18K6Z4MzPvSEuvx",
+      "costUsd": 0.00006732
+    },
+    {
+      "id": "kokoro-heart",
+      "model": "hexgrad/kokoro-82m",
+      "voice": "af_heart",
+      "name": "warmth",
+      "file": "kokoro-heart-warmth.mp3",
+      "chars": 71,
+      "generationId": "gen-tts-1797028281-Yf6lvot65jxtZvRwfFuu",
+      "costUsd": 0.00007029
+    },
+    {
+      "id": "kokoro-heart",
+      "model": "hexgrad/kokoro-82m",
+      "voice": "af_heart",
+      "name": "affection",
+      "file": "kokoro-heart-affection.mp3",
+      "chars": 70,
+      "generationId": "gen-tts-1797028282-fYmw0Y3aMsVjoIYhM9NX",
+      "costUsd": 0.0000693
+    }
+  ]
+}

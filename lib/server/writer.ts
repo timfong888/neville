@@ -13,14 +13,16 @@ import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/mode
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
+import { generateIAmTitle } from "@/lib/server/titleWriter";
 
 type Catalog = { at: number; ids: Set<string> };
 let catalog: Catalog | null = null;
 
-async function available(): Promise<Set<string> | null> {
+async function available(timeoutMs = 5000): Promise<Set<string> | null> {
   if (catalog && Date.now() - catalog.at < 3_600_000) return catalog.ids;
   try {
-    const res = await fetch(`${OPENROUTER}/models`, { signal: AbortSignal.timeout(5000) });
+    if (timeoutMs < 1) return null;
+    const res = await fetch(`${OPENROUTER}/models`, { signal: AbortSignal.timeout(Math.min(5000, timeoutMs)) });
     if (!res.ok) return null;
     const json = (await res.json()) as { data?: Array<{ id?: string }> };
     catalog = { at: Date.now(), ids: new Set((json.data ?? []).map((m) => m.id ?? "")) };
@@ -31,26 +33,26 @@ async function available(): Promise<Set<string> | null> {
 }
 
 /** The models in `configured` that OpenRouter lists, in order; all of them if the list cannot be read. */
-async function listed(configured: string[]): Promise<string[]> {
-  const ids = await available();
+async function listed(configured: string[], timeoutMs?: number): Promise<string[]> {
+  const ids = await available(timeoutMs);
   const found = configured.filter((m) => !ids || ids.has(m));
   return found.length ? found : configured;
 }
 
 /** The script models (config/limits.json scriptModels), best first. */
-export function scriptModels(): Promise<string[]> {
-  return listed(limits.scriptModels);
+export function scriptModels(timeoutMs?: number): Promise<string[]> {
+  return listed(limits.scriptModels, timeoutMs);
 }
 
 /** The adult-tier script models (config/limits.json adultScriptModels), best first. */
-export function adultScriptModels(): Promise<string[]> {
+export function adultScriptModels(timeoutMs?: number): Promise<string[]> {
   const configured = (limits as unknown as { adultScriptModels?: string[] }).adultScriptModels ?? [];
-  return listed(configured);
+  return listed(configured, timeoutMs);
 }
 
 /** The cheap models that vet a listener's own script (config/limits.json vetModels). */
-export function vetModels(): Promise<string[]> {
-  return listed(limits.vetModels);
+export function vetModels(timeoutMs?: number): Promise<string[]> {
+  return listed(limits.vetModels, timeoutMs);
 }
 
 /** The refrain is spoken and looped too: it passes the same content guards as the script, or the default is used. */
@@ -75,7 +77,7 @@ export type Script = {
 };
 
 /** Why the last try did not give a script. */
-type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld"; status?: number; error?: string };
+type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
 
 /** A timeout or abort is a timeout; anything else is an exception, named by class only. */
 function classify(e: unknown): Failure {
@@ -91,8 +93,10 @@ function publicReason(f: Failure): string {
   return "writer_error";
 }
 
-export async function writeScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; relaxed?: boolean; attemptId?: string; voiceId?: string; voiceModel?: string }): Promise<Script> {
+export async function writeScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; relaxed?: boolean; attemptId?: string; voiceId?: string; voiceModel?: string; timeoutMs?: number }): Promise<Script> {
   const started = Date.now();
+  const timeoutMs = opts.timeoutMs != null ? Math.min(limits.scriptTimeoutMs, opts.timeoutMs) : limits.scriptTimeoutMs;
+  const deadline = started + timeoutMs;
   // Where the last try got to, so a fallback can say why (#176).
   let attempt = 0;
   let model: string | undefined;
@@ -113,6 +117,29 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     }
     return { lines: neutralScript(opts.name), source: "template", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN };
   };
+  // Adds an "I AM..." title to a finished model script after the name pass.
+  // Falls back to a built-in clause if the title call fails or returns bad output.
+  const addIAmTitle = async (s: Script): Promise<Script> => {
+    const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
+    const left = deadline - Date.now();
+    if (!titleModel || left < 1) return s;
+    const { title, costUsd: titleCost } = await generateIAmTitle({
+      key: opts.key,
+      lines: s.lines,
+      model: titleModel,
+      attemptId: opts.attemptId,
+      timeoutMs: left,
+    });
+    const addedCost = titleCost != null && titleCost > 0 ? titleCost : null;
+    return {
+      ...s,
+      title,
+      costUsd: s.costUsd != null
+        ? (s.costUsd + (addedCost ?? 0))
+        : addedCost,
+    };
+  };
+  const finalizeScript = async (s: Script): Promise<Script> => addIAmTitle(await withNamePass(s));
   // A romantic or sexual wish about someone under 18 is never sent to a model (#170).
   // Relaxed accounts use the narrower MINOR_CLEAR list; the check is never fully off.
   const withheld = opts.relaxed ? wishSexualisesMinorRelaxed(opts.want) : (wishSexualisesMinor(opts.want) || wishSexualisesFamilyRole(opts.want));
@@ -132,10 +159,14 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Apply the name placement pass to a finished model script.
   const withNamePass = async (s: Script): Promise<Script> => {
     if (!opts.name) return s;
-    const vet = await vetModels();
+    let left = deadline - Date.now();
+    if (left < 1) return s;
+    const vet = await vetModels(left);
     const vetModel = vet[0];
     if (!vetModel) return s;
-    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel);
+    left = deadline - Date.now();
+    if (left < 1) return s;
+    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left);
     return { ...s, lines: named };
   };
   // Vividness retry state: first passing-content script that failed vividness.
@@ -143,12 +174,11 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   let vividReasons: string[] = [];
   let vividNote: string | undefined;
   try {
-    const models = await scriptModels();
+    const models = await scriptModels(deadline - Date.now());
     // Up to two tries within the time box (config/limits.json scriptTimeoutMs). A model that is rate-limited or down
     // (429, 5xx) hands over to the next configured model; a reply that is
     // unusable (too thin, or a stock phrase) is asked again for fresh wording.
-    // The recording still needs the rest of the minute: the route allows 60 s.
-    const deadline = Date.now() + limits.scriptTimeoutMs;
+    // The caller may reserve a separate window for speech.
     let m = 0;
     // Bumped only after an unusable reply, so a handover after a rate limit
     // still asks for the version the listener chose.
@@ -241,7 +271,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           refrain: safeRefrain(parts?.refrain ?? null, opts.want),
           ...(titleParts?.title ? { title: titleParts.title } : {}),
         };
-        if (vr.pass) return withNamePass(result);
+        if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
           // First content-valid script failed vividness; retry once with reasons.
           vividCandidate = result;
@@ -254,12 +284,12 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         }
         // Second attempt also failed; return the script with fewer issues.
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return withNamePass(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
+        return finalizeScript(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
       }
       failure = { reason: "unusable_reply", status: res.status };
       variant++;
     }
-    if (vividCandidate) return withNamePass(vividCandidate);
+    if (vividCandidate) return finalizeScript(vividCandidate);
     return template();
   } catch (e) {
     // The abort signal stays live while the body is read, so a timeout can surface here too.
@@ -282,6 +312,7 @@ Adult tier — additional rules (apply on top of all rules above):
 - No real people, no likeness of a real person, no violence, no coercion.`;
 
 const ADULT_SYSTEM = SYSTEM + ADULT_ADDENDUM;
+const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
@@ -293,11 +324,12 @@ export type AdultScriptResult =
  * Falls back to ok:false/"no_model" when no adult model is configured.
  * Tries every model in adultScriptModels in order within the script time budget.
  */
-export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string }): Promise<AdultScriptResult> {
-  const models = await adultScriptModels();
-  if (!models.length) return { ok: false, reason: "no_model" };
-
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
   const started = Date.now();
+  const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
+  const deadline = started + timeoutMs;
+  const models = await adultScriptModels(deadline - Date.now());
+  if (!models.length) return { ok: false, reason: "no_model" };
   let failure: Failure = { reason: "no_model" };
   let model: string | undefined;
   let cost = 0;
@@ -309,11 +341,13 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
   };
 
   try {
-    const deadline = Date.now() + limits.scriptTimeoutMs;
+    // The caller reserves a separate window for speech.  Adult fallback models
+    // must never consume that window just because each one is healthy enough to
+    // wait until the general script timeout.
     let variant = opts.variant;
     for (let m = 0; m < models.length; m++) {
       const left = deadline - Date.now();
-      if (left < limits.scriptTimeoutMs / 10) break;
+      if (left < Math.min(1_000, timeoutMs / 10)) break;
       model = models[m];
       const tryStart = Date.now();
       let res: Response;
@@ -335,19 +369,25 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         });
       } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms0 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms0 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms0 });
         continue;
       }
       if (!res.ok) {
         failure = { reason: "http_status", status: res.status };
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: Date.now() - tryStart }));
+        const ms1 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms: ms1 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "http_status", status: res.status, elapsedMs: ms1 });
         if (res.status === 429 || res.status >= 500) continue;
         return template();
       }
       let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: Date.now() - tryStart }));
+        const ms2 = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms2 }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms2 });
         if (failure.reason !== "timeout") return template();
         continue;
       }
@@ -368,15 +408,36 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.
         const verdict = classifyScript(lines);
         if (verdict.verdict === "refuse") {
+          const msGate = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
+          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: Date.now() - tryStart }));
-        const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleParts?.title ? { title: titleParts.title } : {}) };
+        const msOk = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
+        const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
+          ?? (limits as unknown as { titleModel?: string }).titleModel;
+        let titleForScript: string | undefined;
+        const titleLeft = deadline - Date.now();
+        if (adultTitleModel && titleLeft > 0) {
+          const { title: t } = await generateIAmTitle({
+            key: opts.key,
+            lines,
+            model: adultTitleModel,
+            attemptId: opts.attemptId,
+            timeoutMs: titleLeft,
+          });
+          titleForScript = t;
+        }
+        const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
         return { ok: true, script };
       }
       failure = { reason: "unusable_reply", status: res.status };
-      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: Date.now() - tryStart }));
+      const msUn = Date.now() - tryStart;
+      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: msUn }));
+      captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
       variant++;
     }
     return template();
@@ -392,7 +453,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "word_budget" | "no_model" | "withheld"; detail?: string };
+  | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
 /**
  * Write a guided-visualization script.
@@ -412,6 +473,8 @@ export async function writeVisualizationScript(opts: {
   relaxed?: boolean;
   attemptId?: string;
   voiceId?: string;
+  /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
+  isAdult?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
   const withheld = opts.relaxed
@@ -422,8 +485,11 @@ export async function writeVisualizationScript(opts: {
   const wordBudget = DURATION_WORD_BUDGET[opts.durationMinutes];
   const minWords = Math.floor(wordBudget * (1 - WORD_BUDGET_TOLERANCE));
   const maxWords = Math.ceil(wordBudget * (1 + WORD_BUDGET_TOLERANCE));
-  // Raise the max-script-chars ceiling proportionally to the word budget.
-  const scaledMaxChars = Math.ceil((limits.maxScriptChars * wordBudget) / 600);
+  // Character ceiling for cleanLines: 8 chars/word gives enough headroom for
+  // speech text (~5-char words + spaces + punctuation). The old formula
+  // (maxScriptChars * wordBudget / 600) produced 480 chars for 3-min, which
+  // only fits ~80 words — well below the 306-word minimum. All durations failed.
+  const scaledMaxChars = wordBudget * 8;
   const scaledMinLines = Math.max(limits.scriptMinLines, Math.floor((limits.scriptMinLines * wordBudget) / 600));
   const scaledMinWords = minWords;
 
@@ -433,21 +499,32 @@ export async function writeVisualizationScript(opts: {
   let cost = 0;
   let priced = false;
   let variant = opts.variant;
+  const tries: Array<{ model: string; ms: number; outcome: string }> = [];
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
+    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
 
   try {
-    const models = await scriptModels();
+    const models = await (opts.isAdult ? adultScriptModels() : scriptModels());
     if (!models.length) return fail();
     const deadline = Date.now() + limits.scriptTimeoutMs;
     let m = 0;
-    for (let i = 0; i < 2 && m < models.length; i++) {
+    // True when the previous try on this model failed word_budget; next try gets a stronger length note.
+    let wordBudgetRetryPending = false;
+    for (let i = 0; m < models.length; i++) {
       const left = deadline - Date.now();
-      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
+      if (m > 0 && left < limits.scriptTimeoutMs / 5) break;
       model = models[m];
+      // Per-try clean time slice: divide the remaining budget evenly among the remaining models so
+      // a slow or large model cannot consume the entire budget and starve the others.
+      const tryTimeout = Math.min(
+        limits.scriptTryTimeoutMs * 2,
+        Math.floor(left / Math.max(1, models.length - m)),
+      );
+      const tryStart = Date.now();
       let res: Response;
       try {
         res = await fetch(`${OPENROUTER}/chat/completions`, {
@@ -460,54 +537,134 @@ export async function writeVisualizationScript(opts: {
             reasoning: { effort: limits.scriptReasoningEffort },
             usage: { include: true },
             messages: [
-              { role: "system", content: VISUALIZATION_SYSTEM },
+              { role: "system", content: opts.isAdult ? ADULT_VISUALIZATION_SYSTEM : VISUALIZATION_SYSTEM },
               {
                 role: "user",
-                content: visualizationMessage({ want: opts.want, focus: opts.focus, name: opts.name, wordBudget, variant, toneNote: opts.toneNote }),
+                content: visualizationMessage({
+                  want: opts.want,
+                  focus: opts.focus,
+                  name: opts.name,
+                  wordBudget,
+                  variant,
+                  toneNote: opts.toneNote,
+                  ...(wordBudgetRetryPending ? { lengthNote: `Write at least ${minWords} words to reach the full ${wordBudget}-word target.` } : {}),
+                }),
               },
             ],
           }),
-          signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs * 2, left)),
+          signal: AbortSignal.timeout(tryTimeout),
         });
       } catch (e) {
         failure = classify(e);
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: failure.reason });
+        console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms }));
+        wordBudgetRetryPending = false;
         m++;
         continue;
       }
       if (!res.ok) {
         failure = { reason: "http_status", status: res.status };
-        if (res.status === 429 || res.status >= 500) { m++; continue; }
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: `http_${res.status}` });
+        console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms }));
+        if (res.status === 429 || res.status >= 500) { wordBudgetRetryPending = false; m++; continue; }
         return fail();
       }
       let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: failure.reason });
+        console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms }));
         if (failure.reason !== "timeout") return fail();
+        wordBudgetRetryPending = false;
         m++;
         continue;
       }
       const text = json.choices?.[0]?.message?.content;
+      const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       const rawLines = titleParts
-        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords })
+        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (lines && opts.isAdult) {
+        const verdict = classifyScript(lines);
+        if (verdict.verdict === "refuse") {
+          const ms = Date.now() - tryStart;
+          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          tries.push({ model, ms, outcome: "output_gate" });
+          console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms }));
+          failure = { reason: "output_gate" };
+          wordBudgetRetryPending = false;
+          if (m + 1 < models.length) { m++; variant++; continue; }
+          return fail();
+        }
+      }
       if (lines) {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
         if (fpIssue || tyIssue) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
+          const unusableReason = fpIssue ? "first_person" : "thank_you";
+          const ms = Date.now() - tryStart;
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
+          tries.push({ model, ms, outcome: unusableReason });
+          failure = { reason: "unusable_reply" };
+          variant++;
+          wordBudgetRetryPending = false;
+          if (m + 1 < models.length) {
+            // More models available: move to the next one.
+            m++;
+            continue;
+          }
+          // Last model: apply transform as final attempt.
           const transformed = pronounTransform(lines);
-          lines = transformed.filter((l) => !thankYouIn([l]));
-          if (!lines.length) { failure = { reason: "unusable_reply" }; break; }
+          const fixed = transformed.filter((l) => !thankYouIn([l]));
+          if (!fixed.length) break;
+          lines = fixed;
         }
         const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
         if (wordCount < minWords || wordCount > maxWords) {
-          if (i === 0) { failure = { reason: "unusable_reply" }; variant++; continue; }
-          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}` };
+          const ms = Date.now() - tryStart;
+          console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: "word_budget", length: replyLen }));
+          tries.push({ model, ms, outcome: "word_budget" });
+          failure = { reason: "unusable_reply" };
+          if (!wordBudgetRetryPending) {
+            // First word_budget on this model: retry once with a stronger length instruction.
+            wordBudgetRetryPending = true;
+            variant++;
+            continue; // same m, next i
+          }
+          // Already retried for word_budget; move to the next model.
+          wordBudgetRetryPending = false;
+          if (m + 1 < models.length) {
+            m++;
+            variant++;
+            continue;
+          }
+          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}`, tries };
         }
+        if (opts.isAdult) {
+          // These lines can differ from the ones checked above: on the last model the pronoun
+          // transform and the thank-you filter have run, and removing a line can join words into
+          // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
+          const finalVerdict = classifyScript(lines);
+          if (finalVerdict.verdict === "refuse") {
+            const ms = Date.now() - tryStart;
+            console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+            tries.push({ model, ms, outcome: "output_gate_final" });
+            failure = { reason: "output_gate" };
+            wordBudgetRetryPending = false;
+            if (m + 1 < models.length) { m++; variant++; continue; }
+            return fail();
+          }
+        }
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: "ok" });
+        console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms }));
         return {
           ok: true,
           script: {
@@ -520,7 +677,20 @@ export async function writeVisualizationScript(opts: {
           },
         };
       }
+      const rawWordCount = typeof text === "string" ? text.trim().split(/\s+/).filter(Boolean).length : 0;
+      const unusableReason = replyLen === 0 ? "empty" : rawWordCount < scaledMinWords ? "word_budget" : "refusal_detected";
+      const ms = Date.now() - tryStart;
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
+      tries.push({ model, ms, outcome: unusableReason });
       failure = { reason: "unusable_reply" };
+      if (unusableReason === "word_budget" && !wordBudgetRetryPending) {
+        // First word_budget on this model: retry once with a stronger length instruction.
+        wordBudgetRetryPending = true;
+        variant++;
+        continue;
+      }
+      wordBudgetRetryPending = false;
+      m++;
       variant++;
     }
     return fail();

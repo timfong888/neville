@@ -61,13 +61,16 @@ export function isFilterRelaxed(
   return unlimitedEmails(rawEmails).has(user.email.trim().toLowerCase());
 }
 
-export type Pack = { id: string; credits: number };
+export type Pack = { id: string; credits: number; price: string };
 
-/** The packs an account may buy: starter only while it has never bought it. */
-export function availablePacks(boughtStarter: boolean): Pack[] {
+/**
+ * The packs an account may buy. `boughtOncePerAccount` hides every `oncePerAccount` product (today only
+ * `first_recording`), so the flag is about the once-per-account slot, not one product by name.
+ */
+export function availablePacks(boughtOncePerAccount: boolean): Pack[] {
   return Object.entries(config.products)
-    .filter(([, p]) => !(p.oncePerAccount && boughtStarter))
-    .map(([id, p]) => ({ id, credits: p.credits }));
+    .filter(([, p]) => !(p.oncePerAccount && boughtOncePerAccount))
+    .map(([id, p]) => ({ id, credits: p.credits, price: p.price }));
 }
 
 export function productOf(id: string): { credits: number; oncePerAccount: boolean } | null {

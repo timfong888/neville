@@ -256,9 +256,10 @@ describe("AT-6: retry once on bad reply, then deterministic fallback", () => {
     );
     expect(retries).toBeGreaterThanOrEqual(1);
     expect(fallbackUsed).toBe(true);
-    // Deterministic fallback: name at end of lines 1, 3, 5, … (0-indexed odd)
-    expect(lines[0]).toBe(TEN_LINES[0]); // even index, no name
-    expect(/\bTim\b/i.test(lines[1])).toBe(true); // odd index, has name
+    // Deterministic fallback: name on max-non-adjacent eligible indices.
+    // TEN_LINES are all ≤8 words, so greedy selects even indices [0,2,4,6,8].
+    expect(/\bTim\b/i.test(lines[0])).toBe(true);  // index 0 selected, has name
+    expect(/\bTim\b/i.test(lines[1])).toBe(false); // index 1 not selected, no name
   });
 
   it("bad-first good-second reply succeeds without fallback", async () => {
@@ -273,29 +274,27 @@ describe("AT-6: retry once on bad reply, then deterministic fallback", () => {
     expect(lines[0]).toBe(GOOD_REPLY[0]);
   });
 
-  it("deterministicNameFallback places name on lines at odd indices (2,4,6…)", async () => {
+  it("deterministicNameFallback places name on max-non-adjacent eligible indices", async () => {
     const { deterministicNameFallback } = await getNamePass();
     const result = deterministicNameFallback(TEN_LINES, "Tim");
-    // Index 0 — no name
-    expect(/\bTim\b/i.test(result[0])).toBe(false);
-    // Index 1 — has name (line 2 in 1-indexed)
-    expect(/\bTim\b/i.test(result[1])).toBe(true);
-    // Index 2 — no name
-    expect(/\bTim\b/i.test(result[2])).toBe(false);
-    // Index 3 — has name (line 4 in 1-indexed)
-    expect(/\bTim\b/i.test(result[3])).toBe(true);
+    // TEN_LINES all ≤8 words → greedy selects even indices [0,2,4,6,8].
+    expect(/\bTim\b/i.test(result[0])).toBe(true);  // index 0 — selected
+    expect(/\bTim\b/i.test(result[1])).toBe(false); // index 1 — not selected
+    expect(/\bTim\b/i.test(result[2])).toBe(true);  // index 2 — selected
+    expect(/\bTim\b/i.test(result[3])).toBe(false); // index 3 — not selected
   });
 
   it("deterministicNameFallback skips lines that would exceed 9 words", async () => {
     const { deterministicNameFallback } = await getNamePass();
     const lines = [
-      "You are calm.",                    // 3w, index 0 — skipped (even)
-      "You feel strong confident steady.", // 5w → 6w with name, fine
-      "You are well.",                    // 3w, index 2 — skipped (even)
-      "You are calm and confident and very relaxed now.", // 9w → would be 10w — SKIP
+      "You are calm.",                    // 3w, index 0 — eligible, greedy-selected
+      "You feel strong confident steady.", // 5w, index 1 — eligible but adjacent to 0, skipped
+      "You are well.",                    // 3w, index 2 — eligible, greedy-selected
+      "You are calm and confident and very relaxed now.", // 9w, index 3 — not eligible
     ];
     const result = deterministicNameFallback(lines, "Tim");
-    expect(/\bTim\b/i.test(result[1])).toBe(true);  // 6 words ok
-    expect(/\bTim\b/i.test(result[3])).toBe(false); // 9+1=10 words → skipped
+    expect(/\bTim\b/i.test(result[0])).toBe(true);  // index 0 selected, has name
+    expect(/\bTim\b/i.test(result[1])).toBe(false); // index 1 not selected
+    expect(/\bTim\b/i.test(result[3])).toBe(false); // 9w → not eligible, skipped
   });
 });

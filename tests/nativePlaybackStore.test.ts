@@ -95,14 +95,17 @@ describe("state machine: pause, resume, stop", () => {
   });
 
   it("lock screen / headphone pause → stopped-mid, session not ended", async () => {
+    vi.useFakeTimers();
     const { audio, opens } = fakeAudio();
     const np = makeNowPlaying(audio);
     await np.play(job());
     opens[0].o.onState({ playing: true, index: 0, ended: false });
-    // System pauses audio.
+    // System pauses audio. 50 ms wrap-detect confirms real pause before stopped-mid.
     opens[0].o.onState({ playing: false, index: 0, ended: false });
+    await vi.advanceTimersByTimeAsync(51);
     expect(np.state().status).toBe("stopped-mid");
     expect(opens[0].stop).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("when session finishes naturally → idle", async () => {
@@ -136,10 +139,8 @@ describe("music store: single update on change", () => {
       },
     };
     const player = makeMusicPlayer(engine);
-    const f = player.attach();
-    f.voice(true);
-
     player.setTarget({ id: "rise" as never, src: "rise.mp3", volume: 0.3 });
+    player.start(0);
     await new Promise((r) => setTimeout(r, 0));
     expect(handles).toHaveLength(1);
     expect(handles[0].play).toHaveBeenCalled();
@@ -150,6 +151,6 @@ describe("music store: single update on change", () => {
     expect(handles).toHaveLength(2);
     expect(handles[1].play).toHaveBeenCalled();
 
-    f.close();
+    player.stop(1);
   });
 });

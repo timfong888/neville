@@ -33,6 +33,10 @@ export type CreditsResponse = {
   paywallEnabled: boolean;
   signInRequired: boolean;
   packs: PackInfo[];
+  /** How many recordings this account has made (spend rows in the ledger). */
+  madeCount?: number;
+  /** True when the account has at least one real purchase row in the ledger (delta > 0). */
+  hasPurchased?: boolean;
 };
 
 /** Safe fields retained from an unsuccessful API response. */
@@ -46,6 +50,8 @@ export type ApiErrorData = {
   supportCode?: string;
   /** The full attempt UUID, from X-Attempt-Id header or body. */
   attemptId?: string;
+  /** Short build tag from X-Build, when the server sent it on the error response. */
+  build?: string;
   /** Plain-language reason returned by the server for a content_policy gate block. */
   reason?: string;
 };
@@ -68,6 +74,10 @@ export type Recording = {
   voiceId: string;
   /** The voice the client requested; may differ from voiceId when the server used a fallback. */
   requestedVoiceId?: string;
+  /** "adult" only when the configured allowlisted-adult voice route was used. */
+  voiceRoute?: "adult";
+  /** Provider identifier for the configured adult route; omitted on the normal route. */
+  voiceProvider?: string;
   source: string;
   /** Why the template was used; set when source is "template". */
   reason?: string;
@@ -141,6 +151,9 @@ export type DeepenRequest = {
   voiceId: string;
   durationMinutes: 3 | 5 | 10;
   variant?: number;
+  tone?: string;
+  speedStep?: unknown;
+  cadenceStep?: unknown;
 };
 
 /** What POST /api/deepen returns. Extends Recording with variation-specific fields. */
@@ -212,6 +225,7 @@ export function createApi(opts: ApiOptions) {
     const attemptId = typeof j?.attemptId === "string" && j.attemptId
       ? j.attemptId
       : (res.headers.get("X-Attempt-Id") ?? undefined);
+    const build = res.headers.get("X-Build") ?? undefined;
     const data = j
       ? {
           ...(typeof j.code === "string" ? { code: j.code } : {}),
@@ -220,6 +234,7 @@ export function createApi(opts: ApiOptions) {
           ...(typeof j.hint === "string" && j.hint ? { hint: j.hint } : {}),
           ...(supportCode ? { supportCode } : {}),
           ...(attemptId ? { attemptId } : {}),
+          ...(build ? { build } : {}),
           ...(typeof j.reason === "string" && j.reason ? { reason: j.reason } : {}),
         }
       : undefined;
@@ -242,12 +257,35 @@ export function createApi(opts: ApiOptions) {
     const scriptModeHeader = res.headers.get("X-Script-Mode");
     const attemptId = res.headers.get("X-Attempt-Id") ?? undefined;
     const build = res.headers.get("X-Build") ?? undefined;
+    // Large Deepen recordings: route uploads to blob and returns JSON {audioUrl, mime}.
+    const ct = res.headers.get("content-type") ?? "";
+    let audio: ArrayBuffer;
+    let mime: string;
+    if (ct.includes("application/json")) {
+      const j = (await res.json()) as { audioUrl: string; mime: string };
+      mime = j.mime;
+      // Strip the origin so call() can prepend the configured base and add auth
+      // headers. The serving endpoint (/api/deepen/audio) authenticates the user.
+      let audioPath: string;
+      try {
+        const u = new URL(j.audioUrl);
+        audioPath = u.pathname + u.search;
+      } catch {
+        audioPath = j.audioUrl;
+      }
+      audio = await (await call(audioPath)).arrayBuffer();
+    } else {
+      audio = await res.arrayBuffer();
+      mime = ct || "audio/mpeg";
+    }
     return {
-      audio: await res.arrayBuffer(),
-      mime: res.headers.get("Content-Type") ?? "audio/mpeg",
+      audio,
+      mime,
       lines: script,
       voiceId: res.headers.get("X-Voice-Id") ?? "",
       requestedVoiceId: res.headers.get("X-Requested-Voice-Id") ?? undefined,
+      ...(res.headers.get("X-Voice-Route") === "adult" ? { voiceRoute: "adult" as const } : {}),
+      ...(res.headers.get("X-Voice-Provider") ? { voiceProvider: res.headers.get("X-Voice-Provider")! } : {}),
       source: res.headers.get("X-Script-Source") ?? "",
       ...(reason !== undefined ? { reason } : {}),
       ...(title !== undefined ? { title } : {}),
@@ -281,11 +319,12 @@ export function createApi(opts: ApiOptions) {
     },
 
     /** A wish in; a script and its recording out. One paid request. */
-    async manifest(req: WishRequest, opts: { attemptId?: string } = {}): Promise<Recording> {
-      return recording(await call("/api/manifest", withAttemptId(json(req), opts.attemptId)));
+    async manifest(req: WishRequest, opts: { attemptId?: string; signal?: AbortSignal } = {}): Promise<Recording> {
+      const { attemptId, signal } = opts;
+      return recording(await call("/api/manifest", { ...withAttemptId(json(req), attemptId), ...(signal ? { signal } : {}) }));
     },
     /** Records an existing script again, in one voice. */
-    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
+    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
       const { attemptId, ...rest } = opts;
       return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
     },
@@ -338,6 +377,15 @@ export function createApi(opts: ApiOptions) {
       },
       async deleteManifestation(id: string): Promise<void> {
         await call(`/api/library/manifestations/${encodeURIComponent(id)}`, { method: "DELETE" });
+      },
+      /** Idempotently increments the edit count for `id`. Returns the new count (N445). */
+      async notifyScriptEdit(id: string, editEventId: string): Promise<number> {
+        const res = await call(`/api/library/manifestations/${encodeURIComponent(id)}/edit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ editEventId }),
+        });
+        return ((await res.json()) as { editCount: number }).editCount;
       },
       /** The stored recording, or null when there is none. */
       async audio(id: string): Promise<ArrayBuffer | null> {

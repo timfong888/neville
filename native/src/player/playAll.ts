@@ -1,16 +1,15 @@
 // "Play all on loop" (#157) as a job for the app-level controller: every recording in the Library's order,
 // a pause after each (with a soft bell when on), the engine's loop returning to the first after the last.
 import { gapClip, roundAt } from "@/lib/playerQueue";
+import { fixedTimeStop } from "@/lib/session/fixedTimeStop";
 import type { AudioSeam } from "../seams/types";
 import { LOOP_GAP_MS, type LoopItem, loopQueue, playlistGapName } from "./loop";
 import type { PlayJob, Prepared } from "./nowPlaying";
 
-export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boolean): Promise<LoopItem<string>[]>; /** Whether the gap carries the bell. Read at each build. */ bell(): Promise<boolean>; /** Measure the duration of a clip in seconds. When provided, the prepared result includes `durationSec`. */ duration?: (src: string) => Promise<number> }) {
+export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boolean): Promise<LoopItem<string>[]>; /** Whether the gap carries the bell. Read at each build. */ bell(): Promise<boolean>; /** Measure the duration of a clip in seconds. When provided, the prepared result includes `durationSec`. */ duration?: (src: string) => Promise<number>; /** Pass through to every prepared result so library-rebuild and watchdog jobs re-attach the music bed. */ music?: boolean }) {
   let ready: Promise<Prepared | null> | null = null;
   // Bumped by `reset`, so a build the Library has outdated stops copying and cannot replace the new build's names.
   let gen = 0;
-  // The clip-ordered items from the last completed build, so a library change can find the playing item's id.
-  let lastQueueItems: LoopItem<string>[] = [];
   const listeners = new Set<() => void>();
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
   //   - null → standard build from the first item.
@@ -25,19 +24,24 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const prevIdx = startId ? items.findIndex((i) => i.id === startId) : -1;
     const effectiveStart = prevIdx >= 0 ? items[(prevIdx + 1) % items.length].id : items[0].id;
     const q = loopQueue("all", items, effectiveStart, gapFile);
-    if (mine === gen) lastQueueItems = q.items;
     const at = (i: number) => {
       const n = Math.min(q.items.length, roundAt(i).round);
-      return { title: q.items[n - 1].title, position: n, total: q.items.length };
+      return { title: q.items[n - 1].title, position: n, total: q.items.length, itemId: q.items[n - 1].id };
     };
     let durationSec: number | undefined;
+    let itemDurations: number[] | undefined;
     if (d.duration && items.length > 0) {
       const durs = await Promise.all(items.map((it) => d.duration!(it.src).catch(() => 0)));
       const gapSec = LOOP_GAP_MS / 1000;
       // Each item is followed by a gap (including the last, before looping back).
       durationSec = durs.reduce((s, v) => s + v, 0) + items.length * gapSec;
+      // Only publish durations when every measurement is valid; a zero from a failed read
+      // (AudioSeam.duration returns 0 rather than rejecting) must not reach fixedTimeStop.
+      if (durs.every((v) => v > 0 && isFinite(v))) {
+        itemDurations = durs;
+      }
     }
-    return { clips: q.clips, loop: true, at, durationSec };
+    return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
   const prepare = () => {
@@ -57,15 +61,47 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   return {
     job,
     prepare: current,
-    /** The item id at clip index `i` in the last completed build's queue order, for finding the playing item. */
-    idAtClipIndex(clipIndex: number): string | undefined {
-      return lastQueueItems[Math.floor(Math.max(0, clipIndex) / 2)]?.id;
-    },
     /** A one-shot job that starts from the item after `prevPlayingId` in the new library.
      *  If `prevPlayingId` was deleted, starts from the first item. Shows the library-change
      *  note when nothing remains. */
     jobFrom(prevPlayingId: string | null): PlayJob {
       return { ...job, empty: "Playback stopped because your library changed.", prepare: () => buildFrom(prevPlayingId) };
+    },
+    /**
+     * A one-shot fixed-time job (issue 398). Plays recordings until adding the next
+     * would reach or exceed `limitSec`. Always plays at least one recording.
+     *
+     * Stop rule (Tim, 2026-12-01): cumulative time INCLUDING the recording must be
+     * strictly less than the limit. Equal means "do not start".
+     *
+     * Falls back to the continuous loop job when item durations are unavailable.
+     */
+    jobFixed(limitSec: number): PlayJob {
+      return {
+        ...job,
+        prepare: async () => {
+          const p = await current();
+          if (!p) return null;
+          if (!p.itemDurations || p.itemDurations.length === 0) {
+            // No durations available (device error, file not measured): fall back to loop.
+            return p;
+          }
+          const gapSec = LOOP_GAP_MS / 1000;
+          const { count, warn } = fixedTimeStop(p.itemDurations, gapSec, limitSec);
+          const M = p.itemDurations.length; // recordings per pass
+          // Build clips for `count` recordings. Each pass is p.clips = [r0,gap,r1,gap,...,rM-1,gap].
+          // Extending and slicing to 2*count-1 gives: [r0,gap,r1,gap,...,r_{count-1}] — no trailing gap.
+          const passCount = Math.ceil(count / M) + 1;
+          const extended = Array.from({ length: passCount }, () => p.clips).flat();
+          const clips = extended.slice(0, 2 * count - 1);
+          const at = (i: number) => {
+            const k = Math.floor(i / 2); // 0-indexed recording
+            const item = p.at(k % M * 2); // map to pass-local at() result for title + itemId
+            return { title: item.title, position: k + 1, total: count, itemId: item.itemId };
+          };
+          return { clips, loop: false, at, warn, music: d.music };
+        },
+      };
     },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {

@@ -16,10 +16,12 @@ export type PlayState = {
   failed?: boolean;
   /** How far through the current clip, 0 to 1, when the engine knows. */
   progress?: number;
+  /** True when playing→false is a native loop-wrap transition (didJustFinish on last clip), not a real external pause. */
+  loopWrap?: boolean;
 };
 
 /** One playing session. `stop` also frees it and clears the lock screen. */
-export type PlaySession = { play(): void; pause(): void; stop(): void };
+export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updates the platform lock-screen/media-session title without stopping playback. */ updateTitle?(title: string): void };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {
@@ -45,10 +47,8 @@ export interface AudioSeam {
    * is shown on the lock screen. With `loop`, the first clip plays again after the last,
    * the session never ends by itself, and `stop` is the only way out.
    * One session at a time: opening one ends the one before it, which gets `ended` and `replaced`.
-   * `music` puts the app's one music player under the voice (seams/music). Which track, and at what level, is the
-   * stored choice, followed live. The music plays, pauses and stops with the session, and goes when it ends or fails.
    */
-  open(srcs: string[], o: { title: string; loop?: boolean; music?: boolean; onState(s: PlayState): void }): PlaySession;
+  open(srcs: string[], o: { title: string; loop?: boolean; onState(s: PlayState): void }): PlaySession;
   /** How many sessions have opened so far. A caller that sees it change while it waits knows another session took over. */
   opened(): number;
 

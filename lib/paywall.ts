@@ -33,7 +33,39 @@ export function shouldShowPaywall(credits: CreditsResponse | null): boolean {
   return credits.paywallEnabled && !credits.unlimited;
 }
 
+/**
+ * True when a user has zero recordings left and should see the upgrade sheet
+ * BEFORE any generation attempt — so no work starts and no charge is made.
+ */
+export function needsRecordingFirst(credits: CreditsResponse | null): boolean {
+  if (!shouldShowPaywall(credits)) return false;
+  return (credits!.balance ?? 1) <= 0;
+}
+
 /** True for the pack the server designates as best value. */
 export function isBestValue(pack: PackInfo): boolean {
-  return pack.id === "pack10";
+  return pack.id === "pack5";
+}
+
+/**
+ * True when Edit script should open the upgrade sheet instead of the editor.
+ * "Free" is: paywall enabled + balance ≤0 + not unlimited + hasPurchased=false.
+ * A paid user (hasPurchased=true) keeps local editing even at zero balance.
+ * Returns false when credits is null (failed fetch) so a network error never blocks editing.
+ */
+export function isEditScriptGated(credits: CreditsResponse | null): boolean {
+  if (!credits) return false;
+  return credits.paywallEnabled && !credits.unlimited && (credits.balance ?? 1) <= 0 && !credits.hasPurchased;
+}
+
+/**
+ * Library playback is NEVER credit-gated. A fresh account with zero credits plays
+ * any pre-built library recording without an entitlement check.
+ *
+ * This function always returns true regardless of the credits state. It exists
+ * purely as a named invariant: calling it in the play path makes the rule explicit,
+ * and the regression test N645 fails if this ever returns false for any user.
+ */
+export function isLibraryPlayAllowed(_credits: CreditsResponse | null): true {
+  return true;
 }

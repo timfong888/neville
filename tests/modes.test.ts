@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import { pauseFor, resolvePace, resolveTone, speedFor } from "@/lib/delivery";
 import { MODES, resolveMode, SLEEP_FADE_S, sleepState } from "@/lib/modes";
 import { DUCK_GAIN, musicGain, musicTrack } from "@/lib/music";
+import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 
 describe("modes", () => {
   it("every mode points at real presets and a bundled track", () => {
     for (const m of MODES) {
       expect(resolvePace(m.pace).id).toBe(m.pace);
       expect(resolveTone(m.tone).id).toBe(m.tone);
+      expect(resolveSpeed(m.speedStep).id).toBe(m.speedStep);
+      expect(resolveCadence(m.cadenceStep).id).toBe(m.cadenceStep);
       expect(musicTrack(m.music)).not.toBeNull();
     }
   });

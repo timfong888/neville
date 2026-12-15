@@ -1,5 +1,6 @@
 // Framework-free: no Next, React or browser APIs, so a native app and the
 // server store can import it. The saved library: manifestations and playlists.
+import type { ToneId } from "../delivery";
 
 export const VARIATION_DURATIONS = [3, 5, 10] as const;
 export type VariationDuration = (typeof VARIATION_DURATIONS)[number];
@@ -9,6 +10,18 @@ export const MAX_FOCUS = 120;
 
 /** Word budget (approximate spoken words) for each duration choice. */
 export const DURATION_WORD_BUDGET: Record<VariationDuration, number> = { 3: 360, 5: 600, 10: 1200 };
+
+/**
+ * A recording already in the account's storage, named by its key: the account
+ * library adopts it in place rather than uploading the bytes again, and a device
+ * library fetches it from `url`. /api/deepen hands one out when a recording is
+ * too long for a single response.
+ */
+export type StoredAudio = { key: string; url: string; mime: string };
+
+export function isStoredAudio(a: unknown): a is StoredAudio {
+  return !!a && typeof a === "object" && typeof (a as StoredAudio).key === "string" && typeof (a as StoredAudio).url === "string";
+}
 
 export type Manifestation = {
   id: string;
@@ -46,6 +59,10 @@ export type Manifestation = {
   focus?: string;
   /** Duration choice that was used to generate this variation. */
   durationMinutes?: VariationDuration;
+  /** How many times the script has been edited. 0 for new items or items created before N445. */
+  editCount?: number;
+  /** Tone used when this variation was generated. Absent for recordings created before tone was added. */
+  tone?: ToneId;
 };
 
 /** A named, ordered set of manifestations. */
@@ -63,6 +80,11 @@ export const EMPTY_LIBRARY: Library = { manifestations: [], playlists: [] };
 
 export const MAX_TITLE = 80;
 export const MAX_LINE = 400;
+
+/** "Recording done." message shown after a new recording is created (N445-3). */
+export function doneMessage(editCount: number | undefined): string {
+  return `Recording done.${editCount ? `  Edits: ${editCount}` : ""}`;
+}
 export const MAX_LINES = 40;
 export const MAX_PLAYLIST_NAME = 60;
 export const MAX_PLAYLIST_ITEMS = 100;
@@ -93,6 +115,13 @@ export function newId(): string {
 
 export function cleanTitle(s: string): string {
   return s.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+}
+
+/** Returns a new manifestation with only title and updatedAt changed, or null if the cleaned title is empty. */
+export function applyRename(m: Manifestation, rawTitle: string, now = Date.now()): Manifestation | null {
+  const cleaned = cleanTitle(rawTitle);
+  if (!cleaned) return null;
+  return { ...m, title: cleaned, updatedAt: now };
 }
 
 /** Script text from an editor: one line per non-empty row, capped. */
