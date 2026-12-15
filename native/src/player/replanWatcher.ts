@@ -14,12 +14,17 @@ import { makeNowPlaying } from "./nowPlaying";
 export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
   let pendingJob: PlayJob | null = null;
   let prevPosition = -1;
+  // Per-itemId count of how many occurrences were in the prefix that was sliced off by the
+  // most recent replan.  A second replan adds this to its local occurrence count so that it
+  // finds the correct absolute occurrence in the new queue, not just the first occurrence.
+  let occurrenceBase = new Map<string, number>();
+  const reset = () => { prevPosition = -1; pendingJob = null; occurrenceBase = new Map(); };
 
   const unsub = np.subscribe(() => {
     const { id, status, position, index, itemId } = np.state();
-    if (id !== "all") { prevPosition = -1; pendingJob = null; return; }
+    if (id !== "all") { reset(); return; }
     // stopped-mid: preserve state so a resume followed by a boundary can still replan.
-    if (status !== "playing" && status !== "stopped-mid") { prevPosition = -1; pendingJob = null; return; }
+    if (status !== "playing" && status !== "stopped-mid") { reset(); return; }
     if (status !== "playing") return;
     if (prevPosition === -1) { prevPosition = position; return; } // first position — ignore
     if (position === prevPosition) return;
@@ -34,11 +39,15 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
     // Track which occurrence (pass) of capturedItemId we are on. Multi-pass fixed-time
     // queues repeat the same itemId every pass; without this, the new-queue search would
     // always match pass 1 and restart playback from the beginning.
+    // Add occurrenceBase so that a second replan in the same session (where the current
+    // queue is already a sliced portion) counts occurrences from the original queue start,
+    // not just from the slice point.
     let capturedOccurrence = 0;
     if (capturedItemId) {
       for (let i = 0; i <= capturedIndex; i++) {
         if (np.atIndex(i)?.itemId === capturedItemId) capturedOccurrence++;
       }
+      capturedOccurrence += occurrenceBase.get(capturedItemId) ?? 0;
     }
 
     // Build a job whose prepare() starts from the current recording.
@@ -73,6 +82,21 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
           safeIndex = found >= 0 ? found : (lastFound >= 0 ? lastFound : 0);
         }
         safeIndex = Math.min(safeIndex, p.clips.length - 1);
+
+        // Record the skipped-prefix occurrence counts so that a future replan in this
+        // new (sliced) session can compute absolute occurrences correctly.  For loop
+        // (rotation) mode the queue is not shortened, so the base stays empty.
+        if (!p.loop && safeIndex > 0) {
+          const newBase = new Map<string, number>();
+          for (let i = 0; i < safeIndex; i++) {
+            const id = p.at(i).itemId;
+            if (id) newBase.set(id, (newBase.get(id) ?? 0) + 1);
+          }
+          occurrenceBase = newBase;
+        } else {
+          occurrenceBase = new Map();
+        }
+
         if (safeIndex <= 0) return p;
         if (p.loop) {
           // Rotate: [safeIndex..end, 0..safeIndex-1] — full library, starting now.

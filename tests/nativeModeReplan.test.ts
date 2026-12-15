@@ -365,6 +365,75 @@ describe("AT-4: mode change during play takes effect at next recording boundary"
     expect(openedWith[1]).toEqual(newPrepared.clips.slice(6));
   });
 
+  it("second settings change in same session does not rewind passes", async () => {
+    // P1 regression: after a first replan slices the queue, occurrenceBase was not updated.
+    // A second replan then counted capturedOccurrence from the sliced queue only (local=1)
+    // instead of the absolute occurrence (3), found occurrence 1 in the new queue, and
+    // rewound playback by whole passes back to pass 1.
+    const { audio, onStates } = fakeAudio();
+    const openedWith: string[][] = [];
+    const origOpen = audio.open;
+    audio.open = function (srcs: string[], o: FakeOpts) {
+      openedWith.push([...srcs]);
+      return origOpen(srcs, o);
+    };
+
+    const np = makeNowPlaying(audio);
+    const watcher = makeReplanWatcher(np);
+
+    const recs = ["a.wav", "b.wav", "c.wav"];
+    const makeMultiPass = (passCount: number) => {
+      const M = recs.length;
+      const clips: string[] = [];
+      for (let pass = 0; pass < passCount; pass++) {
+        for (let r = 0; r < M; r++) {
+          clips.push(recs[r]);
+          if (!(pass === passCount - 1 && r === M - 1)) clips.push(`gap-${pass}-${r}`);
+        }
+      }
+      return {
+        clips, loop: false,
+        at: (i: number) => {
+          const k = Math.floor(i / 2);
+          return { title: recs[k % M], position: k + 1, total: passCount * M, itemId: recs[k % M] };
+        },
+      };
+    };
+
+    // Session starts with 2 passes.
+    const two = makeMultiPass(2);
+    await np.play({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => two });
+    onStates[0]({ playing: true, index: 0, ended: false }); // first position (a.wav pass 1)
+
+    // First settings change: 2 → 3 passes.
+    const three = makeMultiPass(3);
+    watcher.setPending({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => three });
+
+    // Boundary fires at pass 2, a.wav (index 6 in 2-pass queue).
+    // capturedOccurrence = count("a.wav" in [0..6]) = 3 (indices 0,1,6).
+    onStates[0]({ playing: true, index: 6, ended: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(openedWith).toHaveLength(2);
+    // 3rd occurrence of "a.wav" in 3-pass queue at index 6 → slice(6).
+    expect(openedWith[1]).toEqual(three.clips.slice(6));
+
+    // Second settings change: 3 → 4 passes.
+    const four = makeMultiPass(4);
+    watcher.setPending({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => four });
+
+    // Advance in the sliced session (local index 4 = c.wav, threePass.at(10)).
+    // Without fix: capturedOccurrence = local 1 → 1st c.wav in 4-pass at index 4 → slice(4).
+    // With fix:   capturedOccurrence = 1 + base[c]=2 = 3 → 3rd c.wav at index 10 → slice(10).
+    onStates[1]({ playing: true, index: 0, ended: false }); // first position in replanned session
+    onStates[1]({ playing: true, index: 4, ended: false }); // position advance
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(openedWith).toHaveLength(3);
+    expect(openedWith[2]).toEqual(four.clips.slice(10)); // pass 2, c.wav — not slice(4) which rewinds
+    watcher.dispose();
+  });
+
   it("cross-mode replan uses itemId to find current recording in new queue, not raw old-queue index", async () => {
     // P1 regression: capturedIndex=2 in old queue maps to "b.wav" (itemId).
     // New queue reorders clips so "b.wav" is at index 3. Without the fix the
