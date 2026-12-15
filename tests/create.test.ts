@@ -94,7 +94,7 @@ describe("the Create flow (#120)", () => {
       expect(m.lines.join(" ")).not.toContain("unkind");
       expect(m.title).toBe("A moment of calm");
     }
-    expect((await makeManifestation(api(new Error("offline")), wish, true)).note).toMatch(/^The recording could not be made just now\./);
+    expect((await makeManifestation(api(new Error("offline")), wish, true)).note).toMatch(/^No connection to Neville\./);
     expect((await makeManifestation(api(new ApiError("Request failed (504).", 504)), wish, true)).note).toMatch(/^Recording is not available just now\./);
   });
   it("counts free creations like the website", () => {

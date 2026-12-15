@@ -2,7 +2,7 @@
 // free-creation count, and the script and recording once made. Rules are in lib/create.ts.
 import { useSyncExternalStore } from "react";
 import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
-import { newAttemptId } from "@/lib/attemptId";
+import { newAttemptId, codeRef } from "@/lib/attemptId";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, resolveTone, type ToneId } from "@/lib/delivery";
 import { DRAFT_STORAGE_KEY, parseDraft } from "@/lib/draftStore";
@@ -12,7 +12,7 @@ import { newId } from "@/lib/library/model";
 import { lineStarts } from "@/lib/audio";
 import { displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, type Recording } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
 import { resolveVoice } from "@/lib/voices";
 import { FALLBACK_VOICE_ID } from "../seams/voiceConstants";
@@ -160,6 +160,7 @@ async function generate(variant: number): Promise<void> {
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
 
+  try {
   if (PAYWALL_ENABLED) {
     // Paywall path: call api.manifest directly so we can intercept 401/402/504.
     // The watchdog timer covers only the network call, not settings.read(), so
@@ -168,69 +169,126 @@ async function generate(variant: number): Promise<void> {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const chosen = await settings.read();
-      // 90 s covers: server budget ~52 s (maxDuration 60 s) + ~38 s for request
-      // upload and audio-body download. The signal governs the full api.manifest
-      // call including response body, so on a very slow link the timer can still
-      // fire after the server has charged but before the body arrives.
-      controller = new AbortController();
-      timeoutId = setTimeout(() => controller!.abort(), 90_000);
       const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
       const voiceId = capturedPicked ?? resolvedVoiceId;
       const scriptMode = state.scriptMode;
-      const r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (run !== mine) return;
-      asked = { ...wish, speedStep, cadenceStep, tone };
-      const voice = resolveVoice(r.voiceId);
+
+      // Retry once on a pure network error (non-ApiError, non-Abort) with the same
+      // attempt ID, keeping the server's idempotency guard from charging twice.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // 90 s covers: server budget ~52 s (maxDuration 60 s) + ~38 s for request
+        // upload and audio-body download. The signal governs the full api.manifest
+        // call including response body, so on a very slow link the timer can still
+        // fire after the server has charged but before the body arrives.
+        controller = new AbortController();
+        timeoutId = setTimeout(() => controller!.abort(), 90_000);
+        let r: Recording | undefined;
+        let caughtErr: unknown;
+        try {
+          r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
+        } catch (e) {
+          caughtErr = e;
+        }
+        clearTimeout(timeoutId);
+        timeoutId = undefined;
+        if (run !== mine) return;
+
+        if (r !== undefined) {
+          asked = { ...wish, speedStep, cadenceStep, tone };
+          const voice = resolveVoice(r.voiceId);
+          const made: Made = {
+            title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
+            lines: r.lines,
+            note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
+            ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
+            attemptId: r.attemptId ?? attemptId,
+            ...(r.build ? { build: r.build } : {}),
+            tone,
+            speedStep,
+            cadenceStep,
+          };
+          set({ making: false, made });
+          return;
+        }
+
+        const pe = detectPaywallError(caughtErr, true);
+        if (pe) {
+          set({ making: false, paywallError: pe });
+          return;
+        }
+
+        const isAbort = caughtErr instanceof Error && caughtErr.name === "AbortError";
+        if (caughtErr instanceof ApiError || isAbort) {
+          // Server responded (ApiError) or watchdog fired (AbortError) — no retry.
+          const withReset = (err: ApiError) =>
+            err.code === "visitor_full" || err.code === "day_full"
+              ? `${err.message} It resets at midnight UTC.`
+              : err.message;
+          const why = isAbort
+            ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
+            : caughtErr instanceof ApiError && caughtErr.code ? withReset(caughtErr) : "Recording is not available just now.";
+          const written = caughtErr instanceof ApiError ? scriptLines(caughtErr.lines) : null;
+          const how = canSpeak() ? "in your device's own voice" : "to read";
+          const ref = caughtErr instanceof ApiError ? failureRef(caughtErr) : undefined;
+          const support = ref?.supportCode ?? ref?.attemptId;
+          const gateBlock = caughtErr instanceof ApiError && caughtErr.code === "content_policy";
+          const made: Made = {
+            title: FALLBACK_TITLE,
+            lines: written ?? neutralScript(wish.name.trim()),
+            note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+            recording: null,
+            attemptId,
+            ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
+            ...(ref?.build ? { build: ref.build } : {}),
+            ...(gateBlock ? { gateBlock: true as const } : {}),
+            ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+          };
+          asked = { ...wish, speedStep, cadenceStep, tone };
+          set({ making: false, made });
+          if (isAbort) {
+            void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "timeout" }).catch(() => {});
+          }
+          return;
+        }
+        // Pure network error — retry once with the same attempt ID.
+      }
+
+      // Both network attempts failed: show a reference code and fire a client event.
+      const how = canSpeak() ? "in your device's own voice" : "to read";
       const made: Made = {
-        title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
-        lines: r.lines,
-        note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
-        ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
-        attemptId: r.attemptId ?? attemptId,
-        ...(r.build ? { build: r.build } : {}),
-        tone,
-        speedStep,
-        cadenceStep,
+        title: FALLBACK_TITLE,
+        lines: neutralScript(wish.name.trim()),
+        note: `No connection to Neville. Check your signal, then try again. Here is a general version ${how}.`,
+        recording: null,
+        attemptId,
+        supportCode: codeRef(attemptId),
+        creditReturned: true as const,
+        networkError: true as const,
       };
+      asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
+      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
     } catch (e) {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (run !== mine) return;
-      const pe = detectPaywallError(e, true);
-      if (pe) {
-        set({ making: false, paywallError: pe });
-        return;
-      }
-      const isAbort = e instanceof Error && e.name === "AbortError";
-      const withReset = (err: ApiError) =>
-        err.code === "visitor_full" || err.code === "day_full"
-          ? `${err.message} It resets at midnight UTC.`
-          : err.message;
-      const why = isAbort
-        ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
-        : !(e instanceof ApiError) ? "The recording could not be made just now."
-        : e.code ? withReset(e) : "Recording is not available just now.";
-      const written = e instanceof ApiError ? scriptLines(e.lines) : null;
+      // Unexpected failure (e.g. settings.read() error).
       const how = canSpeak() ? "in your device's own voice" : "to read";
       const ref = failureRef(e);
       const support = ref.supportCode ?? ref.attemptId;
-      const gateBlock = e instanceof ApiError && e.code === "content_policy";
       const made: Made = {
         title: FALLBACK_TITLE,
-        lines: written ?? neutralScript(wish.name.trim()),
-        note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+        lines: neutralScript(wish.name.trim()),
+        note: `Your app settings could not be read. Try restarting Neville. Here is a general version ${how}.`,
         recording: null,
         attemptId,
-        ...(support ? { supportCode: support } : {}),
-        ...(ref.build ? { build: ref.build } : {}),
-        ...(gateBlock ? { gateBlock: true as const } : {}),
-        ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+        supportCode: codeRef(attemptId),
+        creditReturned: true as const,
         tone, speedStep, cadenceStep,
       };
       asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
+      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
     }
     return;
   }
@@ -245,6 +303,28 @@ async function generate(variant: number): Promise<void> {
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
   set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
+  // Fire a best-effort client event when the request never reached the server so PostHog
+  // has an attempt_failed row to trace (the server fires attempt_started for all requests it processes).
+  if (made.networkError) {
+    void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
+  }
+  } catch (e) {
+    // Outer catch: covers any rejection that escapes both paywall branches.
+    // The PAYWALL inner catch handles its own path and always returns before reaching here.
+    if (run !== mine) return;
+    const how = canSpeak() ? "in your device's own voice" : "to read";
+    const errMade: Made = {
+      title: FALLBACK_TITLE,
+      lines: neutralScript(wish.name.trim()),
+      note: `Your app settings could not be read. Try restarting Neville. Here is a general version ${how}.`,
+      recording: null,
+      attemptId,
+      supportCode: codeRef(attemptId),
+    };
+    asked = { ...wish, speedStep, cadenceStep };
+    set({ making: false, made: errMade });
+    void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
+  }
 }
 
 /** The attempt ID for the most recent generation, for the reference display. */

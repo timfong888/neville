@@ -25,7 +25,7 @@ const signedInUser = { enabled: true as const, user: { id: "u1", name: "Tim", em
 vi.mock("@/native/src/accountStore", () => ({
   currentView: () => ({ account: signedInUser, checked: true }),
 }));
-vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest } }));
+vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest, clientEvent: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: true, SHOW_VOICE_MODEL: false }));
 vi.mock("@/native/src/seams/kv", () => ({
   kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },

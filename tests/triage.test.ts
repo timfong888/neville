@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/server/admin", () => ({
+  ADMIN_COOKIE: "nv_admin",
+  adminToken: () => process.env.ADMIN_TOKEN ?? "",
+  isAdminCookie: () => false,
+  tokenMatches: (t: string) => !!process.env.ADMIN_TOKEN && t === process.env.ADMIN_TOKEN,
+}));
 
 describe("runTriage", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -216,5 +222,99 @@ describe("runTriage", () => {
     expect(result.created).toHaveLength(0);
     expect(result.skipped).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(2); // page1 + page2, no create call
+  });
+});
+
+describe("triage route — client namespace filter (PR-696 P1 regression)", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    process.env.GITHUB_TOKEN = "ghp_testtoken";
+    process.env.ADMIN_TOKEN = "test_admin_token";
+    process.env.UPSTASH_REDIS_REST_URL = "https://redis.test";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "redis_token";
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.ADMIN_TOKEN;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  });
+
+  it("does not open a GitHub issue when the summary contains only client:manifest_network:* entries", async () => {
+    // Redis SMEMBERS returns a client-only reason; the pipeline returns its count.
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: ["client:manifest_network:network"] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([{ result: "10" }, { result: ["id1", "id2", "id3", "id4", "id5"] }]),
+          { status: 200 },
+        ),
+      );
+
+    const { POST } = await import("@/app/api/admin/triage/route");
+    const req = new Request("https://example.com/api/admin/triage", {
+      method: "POST",
+      headers: { Authorization: "Bearer test_admin_token" },
+    });
+    const res = await POST(req);
+    const body = await res.json() as { created: unknown[]; message?: string };
+
+    // The client:manifest_network:* entry must be excluded: no GitHub fetch, no issue created.
+    const githubCalls = fetchMock.mock.calls.filter((args: unknown[]) =>
+      String(args[0]).includes("github.com"),
+    );
+    expect(githubCalls).toHaveLength(0);
+    expect(body.created).toHaveLength(0);
+  });
+
+  it("still opens a GitHub issue for server-side failures when client entries are also present", async () => {
+    // Redis SMEMBERS returns both a server and a client reason.
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ result: ["voice_failed:http_status", "client:manifest_network:network"] }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { result: "3" }, { result: ["r1"] },
+            { result: "10" }, { result: ["id1"] },
+          ]),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 })) // GitHub listIssues: none open
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ result: "OK" }]), { status: 200 }), // Redis triage lock: acquired
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ html_url: "https://github.com/timfong888/neville/issues/400", number: 400 }),
+          { status: 201 },
+        ),
+      );
+
+    const { POST } = await import("@/app/api/admin/triage/route");
+    const req = new Request("https://example.com/api/admin/triage", {
+      method: "POST",
+      headers: { Authorization: "Bearer test_admin_token" },
+    });
+    const res = await POST(req);
+    const body = await res.json() as { created: Array<{ reason: string }>; skipped: unknown[] };
+
+    // Server failure opens an issue; client entry is silently excluded.
+    expect(body.created).toHaveLength(1);
+    expect(body.created[0].reason).toBe("voice_failed:http_status");
+    expect(body.skipped).toHaveLength(0);
   });
 });
