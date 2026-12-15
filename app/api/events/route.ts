@@ -82,8 +82,10 @@ export async function POST(req: Request) {
     const reason = KNOWN_REASON_CODES.has(rawReason) ? rawReason : "network";
     const rawId = typeof b.attempt_id === "string" ? b.attempt_id : "";
     const attemptId = ATTEMPT_ID_RE.test(rawId) ? rawId : undefined;
-    // Write only to Redis — no GitHub write from this public endpoint.
-    const work = recordFailureDurable(`manifest_network:${reason}`, attemptId ?? "unknown").catch(() => {});
+    // Write under a client-only namespace so the privileged daily triage reader
+    // (app/api/admin/triage) can exclude these entries and forged events cannot
+    // open GitHub issues. The dashboard still counts them separately.
+    const work = recordFailureDurable(`client:manifest_network:${reason}`, attemptId ?? "unknown").catch(() => {});
     try {
       waitUntil(work);
     } catch {}

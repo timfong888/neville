@@ -239,13 +239,16 @@ async function generate(variant: number): Promise<void> {
             note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
             recording: null,
             attemptId,
-            ...(support ? { supportCode: support } : {}),
+            ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
             ...(ref?.build ? { build: ref.build } : {}),
             ...(gateBlock ? { gateBlock: true as const } : {}),
             ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
           };
           asked = { ...wish, speedStep, cadenceStep, tone };
           set({ making: false, made });
+          if (isAbort) {
+            void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "timeout" }).catch(() => {});
+          }
           return;
         }
         // Pure network error — retry once with the same attempt ID.

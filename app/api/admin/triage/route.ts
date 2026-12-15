@@ -33,8 +33,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ day, message: "No failures recorded today.", created: [], skipped: [] });
   }
 
+  // Exclude client-submitted namespaces (client:*) from triage so forged public
+  // events cannot open GitHub issues. The pick-3 decision record (2026-12-13)
+  // says the public endpoint must never trigger a GitHub write.
+  const triageable = Object.fromEntries(
+    Object.entries(summary).filter(([key]) => !key.startsWith("client:")),
+  );
+
+  if (Object.keys(triageable).length === 0) {
+    return NextResponse.json({ day, message: "No server failures to triage today.", created: [], skipped: [] });
+  }
+
   try {
-    const result = await runTriage(summary, day);
+    const result = await runTriage(triageable, day);
     return NextResponse.json({ day, ...result });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "triage failed";
