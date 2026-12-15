@@ -1,8 +1,6 @@
 // AT-648-9: Webhook order — first purchase written to credit_ledger before grantReferralReward
 // is called. The reward must still be granted (currentTransactionId excludes the current row).
 // Without the fix, this scenario always rejected with already_rewarded.
-import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/lib/server/libraryDb";
 import {
@@ -10,24 +8,14 @@ import {
   grantReferralReward,
   getReferralRows,
 } from "@/lib/server/referralDb";
+import { createTestDb } from "@/tests/helpers/createTestDb";
 
 vi.mock("server-only", () => ({}));
 
 let db: Db;
 
 beforeAll(async () => {
-  const pg = new PGlite();
-  for (const name of [
-    "001_accounts_and_library.sql",
-    "002_share_links.sql",
-    "003_apple_revocation_pending.sql",
-    "004_credit_ledger.sql",
-    "005_variation_parent.sql",
-    "006_attempt_response_meta.sql",
-  ]) {
-    await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
-  }
-  db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
+  db = await createTestDb();
   for (const id of ["sharer-9", "buyer-9"]) {
     await db.query(
       `insert into "user" (id, name, email, "emailVerified") values ($1, $1, $1 || '@x.test', true)`,
