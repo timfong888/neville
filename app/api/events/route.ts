@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
 const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
 const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error"]);
 const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const IP_RATE_LIMIT = 20; // max attempt_failed events per IP per 60-second window
+const IP_RATE_LIMIT = 20; // max events per IP per 60-second window (all event types)
+const MAX_BODY_BYTES = 2048; // 2 KB cap — all fields in this endpoint are short strings
 
 // Returns false when the IP has exceeded the rate limit; true when within limits
 // or when Redis is unavailable (fail open — never block on Redis downtime).
@@ -45,9 +46,14 @@ async function ipRateOk(req: Request): Promise<boolean> {
 }
 
 export async function POST(req: Request) {
+  // Payload size cap — read raw text first so oversized requests are rejected
+  // without JSON-parsing attacker-controlled input.
+  const raw = await req.text().catch(() => null);
+  if (raw === null) return NextResponse.json({ error: "invalid body" }, { status: 400 });
+  if (raw.length > MAX_BODY_BYTES) return NextResponse.json({ error: "payload too large" }, { status: 413 });
   let body: unknown;
   try {
-    body = await req.json();
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: "invalid body" }, { status: 400 });
   }
@@ -59,18 +65,19 @@ export async function POST(req: Request) {
   if (!event || !ALLOWED_EVENTS.has(event)) {
     return NextResponse.json({ error: "unknown event" }, { status: 400 });
   }
+  // Rate-limit before telemetry: applies to all event types so attempt_started
+  // cannot be used to generate unlimited PostHog rows.
+  if (!(await ipRateOk(req))) {
+    return NextResponse.json({ error: "rate limit exceeded" }, { status: 429 });
+  }
   const props: Record<string, unknown> = { source: "client" };
   if (typeof b.attempt_id === "string" && b.attempt_id) props.attempt_id = b.attempt_id;
   if (typeof b.route === "string" && b.route) props.route = b.route;
   if (typeof b.reason === "string" && b.reason) props.reason = b.reason;
   if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
   if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
+  captureEvent(event, props);
   if (event === "attempt_failed") {
-    // Rate-limit before telemetry: a blocked request must not produce a PostHog row.
-    if (!(await ipRateOk(req))) {
-      return NextResponse.json({ error: "rate limit exceeded" }, { status: 429 });
-    }
-    captureEvent(event, props);
     const rawReason = typeof b.reason_code === "string" && b.reason_code ? b.reason_code : "network";
     const reason = KNOWN_REASON_CODES.has(rawReason) ? rawReason : "network";
     const rawId = typeof b.attempt_id === "string" ? b.attempt_id : "";
@@ -80,8 +87,6 @@ export async function POST(req: Request) {
     try {
       waitUntil(work);
     } catch {}
-  } else {
-    captureEvent(event, props);
   }
   return NextResponse.json({ ok: true });
 }
