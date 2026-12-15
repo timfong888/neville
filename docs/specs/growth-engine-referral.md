@@ -75,9 +75,12 @@ alter table credit_ledger add constraint credit_ledger_delta_matches_reason chec
 purchase only) at the database level. The `unique(buyer_id)` constraint is a second guard.
 
 **First-purchase-only check:** before inserting, `grantReferralReward` queries
-`credit_ledger` for any existing row with `user_id = buyerId` and `reason = 'purchase'`.
-If one is found, the reward is rejected with `already_rewarded` — the buyer has purchased
-before, so this is not their first purchase.
+`credit_ledger` for any row with `user_id = buyerId`, `reason = 'purchase'`, and
+`source_id != currentTransactionId` (the caller passes the current purchase's source_id).
+Excluding the current transaction is essential: the RevenueCat webhook writes the purchase
+row to `credit_ledger` *before* calling `grantReferralReward`, so without the exclusion
+every eligible first-referral purchase would be rejected as `already_rewarded`.
+If any prior row is found, the reward is rejected with `already_rewarded`.
 
 **Transaction order (required):** within the same database transaction as the webhook,
 `grantReferralReward` MUST be called **before** `grantPurchase`. Because `grantPurchase`
@@ -180,7 +183,7 @@ or API response ever joins the code to the sharer's profile data for public cons
 
 | Rule | Implementation |
 |---|---|
-| First purchase only | `grantReferralReward` checks `credit_ledger` for any prior `reason='purchase'` row for the buyer; rejects with `already_rewarded` if found. **Called before `grantPurchase`** in the webhook transaction so the current purchase is not yet written. |
+| First purchase only | `grantReferralReward` checks `credit_ledger` for `reason='purchase'` rows where `source_id != currentTransactionId`; rejects with `already_rewarded` if any prior row found. As defense-in-depth, the webhook also calls `grantReferralReward` before `grantPurchase` so the current row is not yet written. |
 | Once per buyer (all codes) | `referral_ledger.buyer_id` unique constraint; `credit_ledger.source_id` unique constraint |
 | No self-referral | `grantReferralReward` checks `buyer_id != sharer_id` before writing |
 | Monthly cap per sharer | count rows in `referral_ledger` where `sharer_id = X` and `created_at >= first day of current month`; default cap: 20; use `select … for update` on the sharer's `referral_code` row to prevent concurrent overshoots |

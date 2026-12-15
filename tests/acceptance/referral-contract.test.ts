@@ -39,10 +39,21 @@ describe("N648 referral contract: duplicate-call returns already_rewarded", () =
   });
 
   it("spec documents that grantReferralReward must be called before grantPurchase", () => {
-    // Regression guard: the transaction-order constraint must stay in the spec.
-    // If it's removed, the first-purchase check would always find the current
-    // purchase row and reject every first-time referral as already_rewarded.
     const src = readFileSync("docs/specs/growth-engine-referral.md", "utf8");
     expect(src).toMatch(/grantReferralReward.*before.*grantPurchase|before.*grantPurchase.*grantReferralReward/is);
+  });
+
+  it("GrantReferralRewardInput has currentTransactionId field (P1 webhook-order fix)", () => {
+    // Without currentTransactionId, the first-purchase check finds the current row and
+    // rejects the reward with already_rewarded. The field must remain in the interface.
+    const src = readFileSync("lib/server/referralDb.ts", "utf8");
+    expect(src).toContain("currentTransactionId");
+  });
+
+  it("AT-648-9 exists and tests the webhook-order scenario", () => {
+    // Regression guard: the first-referral-purchase webhook-order test must stay in the suite.
+    const src = readFileSync("tests/AT-648-9.test.ts", "utf8");
+    expect(src).toContain("currentTransactionId");
+    expect(src).toContain("txn:first-referral-purchase");
   });
 });

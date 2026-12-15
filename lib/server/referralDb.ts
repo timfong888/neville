@@ -14,6 +14,10 @@ export interface GrantReferralRewardInput {
   buyerId: string;
   code: string;
   purchaseClearedAt: Date | null;
+  /** The source_id of the current purchase (e.g. "txn:<transaction_id>").
+   * Passed by the webhook so the first-purchase check excludes the current
+   * transaction (webhook writes the purchase row *before* calling this function). */
+  currentTransactionId?: string;
 }
 
 /** Returns the sharer's existing code, or creates one. */

@@ -51,11 +51,21 @@ describe("AT-648-8: first purchase only — prior purchase blocks reward", () =>
 
     const code = await ensureReferralCode(db, "sharer-8");
 
-    // Attempt reward on a later purchase attributed to the code
+    // Simulate the webhook: it writes the NEW purchase to credit_ledger before calling
+    // grantReferralReward. The reward call must exclude this row via currentTransactionId.
+    const currentTransactionId = "txn:new-purchase-with-code";
+    await db.query(
+      `insert into credit_ledger (user_id, delta, reason, source_id)
+       values ($1, 5, 'purchase', $2)`,
+      ["buyer-8", currentTransactionId],
+    );
+
+    // Attempt reward on the new purchase — buyer-8 has a prior row so it should be rejected.
     const result = await grantReferralReward(db, {
       buyerId: "buyer-8",
       code,
       purchaseClearedAt: new Date(),
+      currentTransactionId,
     });
     expect(result).toEqual({ ok: false, reason: "already_rewarded" });
 
