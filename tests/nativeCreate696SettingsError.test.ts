@@ -80,6 +80,18 @@ describe("696 — session.ts outer catch (settings-read failure)", () => {
     expect(s.made!.supportCode!.length).toBeGreaterThan(0);
   });
 
+  it("shows a specific settings-read message, not the generic fallback", async () => {
+    mockSettingsRead.mockRejectedValueOnce(new Error("settings read failed"));
+
+    createFn();
+    await wait();
+
+    const s = getCreateState();
+    expect(s.made!.note).toMatch(/settings/i);
+    expect(s.made!.note).toMatch(/restart/i);
+    expect(s.made!.note).not.toContain("could not be made just now");
+  });
+
   it("emits attempt_failed clientEvent with stage=settings when settings.read() throws", async () => {
     mockSettingsRead.mockRejectedValueOnce(new Error("settings read failed"));
 
