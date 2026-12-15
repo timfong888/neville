@@ -30,10 +30,51 @@ import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle"
 import { startQuoteCycle } from "@/lib/quoteCycle";
 import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
+import type { ThemeColors } from "../../src/appearanceContext";
 import { streakStore } from "../../src/player/streakStore";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
+
+type PlaylistColors = Pick<ThemeColors, "text" | "accent" | "accentFaint" | "border">;
+
+/** Scrollable playlist of all recordings shown below the hero card. */
+export function HomePlaylist({ items, playingId, isPlaying, onPlay, colors }: {
+  items: Manifestation[];
+  playingId: string;
+  isPlaying: boolean;
+  onPlay: (item: Manifestation) => void;
+  colors: PlaylistColors;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <View style={ps.list}>
+      {items.map((item) => {
+        const active = isPlaying && playingId === item.id;
+        return (
+          <Pressable
+            key={item.id}
+            testID="home-playlist-row"
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            style={[ps.row, { borderBottomColor: colors.border, backgroundColor: active ? colors.accentFaint : "transparent" }]}
+            onPress={() => onPlay(item)}
+          >
+            <Text style={[ps.title, { color: active ? colors.accent : colors.text }]} numberOfLines={1}>
+              {item.title}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const ps = StyleSheet.create({
+  list: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
+  row: { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  title: { fontSize: 15, fontWeight: "500" },
+});
 
 const loopStore = makeLoopStore(kv);
 
@@ -441,6 +482,15 @@ export default function HomeScreen() {
               </View>
             )}
           </View>
+
+          {/* Playlist */}
+          <HomePlaylist
+            items={itemsWithAudio}
+            playingId={np.itemId}
+            isPlaying={isPlaying}
+            onPlay={(item) => void playItemWithMode(item)}
+            colors={tc}
+          />
 
           {/* Neville quote */}
           <Animated.View style={[s.quoteWrap, { opacity: fadeAnim }]}>
