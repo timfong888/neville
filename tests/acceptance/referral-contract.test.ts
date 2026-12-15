@@ -65,10 +65,14 @@ describe("N648 referral contract", () => {
     expect(src).not.toMatch(/currentTransactionId\?:/);
   });
 
-  it("AT-648-9 exists and tests the webhook-order scenario", () => {
+  it("AT-648-9 tests reward-before-purchase (required order per Done criterion)", () => {
+    // Guard: AT-648-9 must NOT pre-insert a purchase row before calling grantReferralReward.
+    // The spec requires grantReferralReward to be called before grantPurchase.
     const src = readFileSync("tests/AT-648-9.test.ts", "utf8");
+    expect(src).toContain("reward-before-purchase");
     expect(src).toContain("currentTransactionId");
-    expect(src).toContain("txn:first-referral-purchase");
+    // Must NOT set up a purchase row before the reward call
+    expect(src).not.toMatch(/insert into credit_ledger.*values.*purchase.*\n.*grantReferralReward/s);
   });
 
   it("AT-648-8 exists and tests prior-purchase blocks referral reward", () => {

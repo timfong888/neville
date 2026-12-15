@@ -1,6 +1,7 @@
-// AT-648-9: Webhook order — first purchase written to credit_ledger before grantReferralReward
-// is called. The reward must still be granted (currentTransactionId excludes the current row).
-// Without the fix, this scenario always rejected with already_rewarded.
+// AT-648-9: Webhook order — grantReferralReward is called BEFORE grantPurchase.
+// This is the REQUIRED order per the spec Done criterion:
+//   "grantReferralReward … before grantPurchase in the same transaction."
+// No prior purchase row exists when the reward call is made.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/lib/server/libraryDb";
 import {
@@ -24,36 +25,26 @@ beforeAll(async () => {
   }
 });
 
-describe("AT-648-9: webhook order — purchase written before reward call", () => {
+describe("AT-648-9: webhook calls grantReferralReward before grantPurchase", () => {
   // Given:  buyer-9 has never purchased before and is attributed to sharer-9's code
-  // Given:  the webhook writes the first purchase to credit_ledger first
-  //         (this is the existing webhook's order: grantPurchase runs before grantReferralReward)
-  // When:   grantReferralReward is called with currentTransactionId matching the written row
+  // Given:  no purchase row exists yet (correct required order: reward before purchase)
+  // When:   grantReferralReward is called
   // Then:   result is { ok: true } and one row is written to referral_ledger
-  //         (the current purchase row is excluded from the prior-purchase check)
+  //         (grantPurchase runs afterwards in the same DB transaction)
 
   // NOTE: change it.skip → it in the implementation PR (migration 007).
-  it.skip("grants reward when the only purchase row is the current transaction", async () => {
+  it.skip("grants reward when no purchase row exists yet (reward-before-purchase order)", async () => {
     const code = await ensureReferralCode(db, "sharer-9");
-
-    // Simulate the webhook writing the purchase BEFORE calling grantReferralReward.
     const currentTransactionId = "txn:first-referral-purchase";
-    await db.query(
-      `insert into credit_ledger (user_id, delta, reason, source_id)
-       values ($1, 5, 'purchase', $2)`,
-      ["buyer-9", currentTransactionId],
-    );
 
-    // Webhook then calls grantReferralReward with the same transaction id.
+    // No pre-inserted purchase row — this is the correct required order.
+    // The webhook must call grantReferralReward BEFORE grantPurchase.
     const result = await grantReferralReward(db, {
       buyerId: "buyer-9",
       code,
       purchaseClearedAt: new Date(),
       currentTransactionId,
     });
-
-    // Without the fix, this would be { ok: false, reason: 'already_rewarded' }
-    // because the check would find the row just written above.
     expect(result).toEqual({ ok: true });
 
     const rows = await getReferralRows(db, "buyer-9");
