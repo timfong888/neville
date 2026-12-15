@@ -16,7 +16,16 @@ let db: Db;
 
 beforeAll(async () => {
   const pg = new PGlite();
-  await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+  for (const name of [
+    "001_accounts_and_library.sql",
+    "002_share_links.sql",
+    "003_apple_revocation_pending.sql",
+    "004_credit_ledger.sql",
+    "005_variation_parent.sql",
+    "006_attempt_response_meta.sql",
+  ]) {
+    await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
+  }
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   for (const id of ["sharer-1", "buyer-1"]) {
     await db.query(
@@ -31,12 +40,12 @@ describe("AT-648-1: first buyer with a valid code", () => {
   // When:  buyer-1 completes a cleared purchase attributed to that code
   // Then:  one reward row is written; sharer has +1 pending reward
 
-  it.todo("creates a referral code for the sharer", async () => {
+  it.fails("creates a referral code for the sharer", async () => {
     const code = await ensureReferralCode(db, "sharer-1");
     expect(code).toMatch(/^[A-Za-z0-9_-]{10}$/);
   });
 
-  it.todo("writes one reward row for a first cleared purchase", async () => {
+  it.fails("writes one reward row for a first cleared purchase", async () => {
     const code = await ensureReferralCode(db, "sharer-1");
     const result = await grantReferralReward(db, {
       buyerId: "buyer-1",

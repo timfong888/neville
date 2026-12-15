@@ -16,7 +16,16 @@ let db: Db;
 
 beforeAll(async () => {
   const pg = new PGlite();
-  await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+  for (const name of [
+    "001_accounts_and_library.sql",
+    "002_share_links.sql",
+    "003_apple_revocation_pending.sql",
+    "004_credit_ledger.sql",
+    "005_variation_parent.sql",
+    "006_attempt_response_meta.sql",
+  ]) {
+    await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
+  }
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   await db.query(
     `insert into "user" (id, name, email, "emailVerified") values ($1, $1, $1 || '@x.test', true)`,
@@ -29,7 +38,7 @@ describe("AT-648-3: self-referral is blocked", () => {
   // When:   sharer-3 tries to earn a reward by purchasing through their own code
   // Then:   result is { ok: false, reason: 'self_referral' }; no row written
 
-  it.todo("returns self_referral when buyer is the code owner", async () => {
+  it.fails("returns self_referral when buyer is the code owner", async () => {
     const code = await ensureReferralCode(db, "sharer-3");
     const result = await grantReferralReward(db, {
       buyerId: "sharer-3", // same as the sharer

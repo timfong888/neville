@@ -16,7 +16,16 @@ let db: Db;
 
 beforeAll(async () => {
   const pg = new PGlite();
-  await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+  for (const name of [
+    "001_accounts_and_library.sql",
+    "002_share_links.sql",
+    "003_apple_revocation_pending.sql",
+    "004_credit_ledger.sql",
+    "005_variation_parent.sql",
+    "006_attempt_response_meta.sql",
+  ]) {
+    await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
+  }
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   for (const id of ["sharer-6", "buyer-6"]) {
     await db.query(
@@ -31,7 +40,7 @@ describe("AT-648-6: once per buyer account", () => {
   // When:   buyer-6 makes a second purchase (new transaction, same code)
   // Then:   result is { ok: false, reason: 'already_rewarded' }; still only one row
 
-  it.todo("does not reward twice for the same buyer even on a different purchase", async () => {
+  it.fails("does not reward twice for the same buyer even on a different purchase", async () => {
     const code = await ensureReferralCode(db, "sharer-6");
 
     const first = await grantReferralReward(db, {

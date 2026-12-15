@@ -23,9 +23,18 @@ describe("AT-648-2: duplicate purchase idempotency", () => {
   // per buyer account" (Decision 3) wins: the second call returns
   // { ok: false, reason: 'already_rewarded' } regardless of purchaseClearedAt.
   // DB idempotency (one row) is still guaranteed by the unique constraint.
-  it.todo("recording the same purchase twice returns already_rewarded and keeps exactly one row", async () => {
+  it.fails("recording the same purchase twice returns already_rewarded and keeps exactly one row", async () => {
     const pg = new PGlite();
-    await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+    for (const name of [
+      "001_accounts_and_library.sql",
+      "002_share_links.sql",
+      "003_apple_revocation_pending.sql",
+      "004_credit_ledger.sql",
+      "005_variation_parent.sql",
+      "006_attempt_response_meta.sql",
+    ]) {
+      await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
+    }
     const db: Db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
     for (const id of ["sharer-2", "buyer-2"]) {
       await db.query(

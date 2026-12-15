@@ -14,7 +14,7 @@ Prior ticket: [N555](https://github.com/timfong888/neville/issues/555) (public l
 | 3 | A code credits at most once per buyer account |
 | 4 | No self-referral |
 | 5 | Monthly cap per sharer (default: 20 rewards / calendar month) |
-| 6 | Reward is written only after the purchase clears (RevenueCat event `INITIAL_PURCHASE` with `is_trial_period: false`) |
+| 6 | Reward is written only after the purchase clears (RevenueCat event `NON_RENEWING_PURCHASE` or `INITIAL_PURCHASE`, with `period_type ≠ 'TRIAL'`) |
 
 ---
 
@@ -37,29 +37,51 @@ create table if not exists referral_code (
 );
 create index if not exists referral_code_user_idx on referral_code(user_id);
 
--- One row per earned reward. id is deterministic: referral:<buyer_id>:<code>.
--- The unique constraint on id is the idempotency guard: a duplicate
--- (buyer, code) pair is a no-op at the database level.
+-- One row per earned reward. id is deterministic: referral:<buyer_id>.
+-- A buyer can earn at most one reward across all codes (Decision 1: first purchase only).
+-- The PK on id enforces this at the DB level.
 create table if not exists referral_ledger (
-  id            text primary key
-                  check (id ~ '^referral:[^:]+:[A-Za-z0-9_-]{10}$'),
+  id            text primary key,
   sharer_id     text not null references "user"("id") on delete cascade,
   buyer_id      text not null references "user"("id") on delete cascade,
   code          text not null,
   created_at    timestamptz not null default now(),
-  constraint referral_ledger_buyer_code_unique unique (buyer_id, code)
+  constraint referral_ledger_buyer_unique unique (buyer_id)
 );
 create index if not exists referral_ledger_sharer_idx on referral_ledger(sharer_id, created_at);
+
+-- Attribution: persist the referral code from the landing URL to the buyer account.
+-- Written once at account creation; a later code is ignored.
+create table if not exists referral_attribution (
+  user_id     text primary key references "user"("id") on delete cascade,
+  code        text not null check (code ~ '^[A-Za-z0-9_-]{10}$'),
+  captured_at timestamptz not null default now()
+);
+
+-- Extend credit_ledger.reason to include 'referral'.
+-- Drop and recreate both constraints that name the allowed reasons.
+alter table credit_ledger drop constraint if exists credit_ledger_reason_check;
+alter table credit_ledger add constraint credit_ledger_reason_check
+  check (reason in ('free', 'purchase', 'spend', 'refund', 'tester', 'referral'));
+alter table credit_ledger drop constraint credit_ledger_delta_matches_reason;
+alter table credit_ledger add constraint credit_ledger_delta_matches_reason check (
+  (reason in ('free', 'purchase', 'refund', 'referral') and delta >= 0)
+  or (reason = 'spend' and delta < 0)
+  or (reason = 'tester' and delta = 0)
+);
 ```
 
-**Row id format:** `referral:<buyer_id>:<code>` — constructed by the server before the
-`INSERT`, making every (buyer, code) pair idempotent at the database level. The unique
-constraint on `(buyer_id, code)` is a second guard so the idempotency holds even if two
-reward attempts race.
+**Row id format:** `referral:<buyer_id>` — one row per buyer, enforcing Decision 1 (first
+purchase only) at the database level. The `unique(buyer_id)` constraint is a second guard.
+
+**First-purchase-only check:** before inserting, `grantReferralReward` queries
+`credit_ledger` for any existing row with `user_id = buyerId` and `reason = 'purchase'`.
+If one is found, the reward is rejected with `already_rewarded` — the buyer has purchased
+before, so this is not their first purchase.
 
 The reward itself is a `+1` row in `credit_ledger` with:
-- `reason = 'referral'` (requires migration 007 to add this to the check constraint)
-- `source_id = 'referral:<buyer_id>:<code>'` (unique; second idempotency layer)
+- `reason = 'referral'` (migration 007 extends the check constraint to allow this)
+- `source_id = 'referral:<buyer_id>'` (unique; second idempotency layer)
 - `delta = 1`
 
 ---
@@ -98,7 +120,29 @@ Replaces the caller's referral code with a fresh one. Old code stops earning.
 
 This endpoint is **not public**. The RevenueCat webhook handler at
 `POST /api/revenuecat/webhook` calls `grantReferralReward(db, { ... })` directly
-after an `INITIAL_PURCHASE` event clears. No external caller reaches it.
+after a cleared purchase event (`NON_RENEWING_PURCHASE` or `INITIAL_PURCHASE` with
+`period_type ≠ 'TRIAL'`, `environment = 'PRODUCTION'`). No external caller reaches it.
+
+The webhook reads `referral_attribution` by buyer `user_id` to retrieve the code. If no
+attribution row exists, the reward path is skipped silently.
+
+---
+
+## Attribution store
+
+A buyer who clicks a referral link before having an account must have their code persisted
+so the RevenueCat webhook can retrieve it at purchase time.
+
+**Write path:**
+1. `/?ref=CODE` stores `ref=CODE` in a 30-day `HttpOnly` cookie named `referral_ref`.
+2. At account creation (or first sign-in), the cookie value is read server-side and
+   written to `referral_attribution(user_id, code, captured_at)` — once per user; a
+   second attribution for the same user is silently ignored.
+3. The RevenueCat webhook reads `referral_attribution` by buyer `user_id`, then passes
+   the code to `grantReferralReward`. If no attribution row exists, the reward is skipped.
+
+**Expiry:** the attribution row is kept indefinitely. The cookie expires after 30 days;
+a user who returns after 30 days without a code in the URL is not attributed.
 
 ---
 
@@ -129,10 +173,12 @@ or API response ever joins the code to the sharer's profile data for public cons
 
 | Rule | Implementation |
 |---|---|
-| Once per buyer account | `referral_ledger.buyer_id + code` unique constraint; `credit_ledger.source_id` unique constraint |
+| First purchase only | `grantReferralReward` checks `credit_ledger` for any prior `reason='purchase'` row for the buyer; rejects with `already_rewarded` if found |
+| Once per buyer (all codes) | `referral_ledger.buyer_id` unique constraint; `credit_ledger.source_id` unique constraint |
 | No self-referral | `grantReferralReward` checks `buyer_id != sharer_id` before writing |
-| Monthly cap per sharer | count rows in `referral_ledger` where `sharer_id = X` and `created_at >= first day of current month`; default cap: 20 |
-| Reward after purchase clears | reward is written only inside the RevenueCat webhook handler, on `INITIAL_PURCHASE` with the transaction confirmed |
+| Monthly cap per sharer | count rows in `referral_ledger` where `sharer_id = X` and `created_at >= first day of current month`; default cap: 20; use `select … for update` on the sharer's `referral_code` row to prevent concurrent overshoots |
+| Production only | the webhook handler skips the reward call when `environment != 'PRODUCTION'`; sandbox purchases earn no rewards |
+| Reward after purchase clears | reward is written only inside the RevenueCat webhook handler, on `NON_RENEWING_PURCHASE` or `INITIAL_PURCHASE` with `period_type ≠ 'TRIAL'` |
 
 The monthly cap default (`REFERRAL_MONTHLY_CAP`, default `20`) is read from the
 environment. Setting it to `0` disables rewards entirely (kill switch).

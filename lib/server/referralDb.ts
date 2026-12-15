@@ -3,7 +3,8 @@
 import type { Db } from "@/lib/server/libraryDb";
 
 export const REFERRAL_CODE_RE = /^[A-Za-z0-9_-]{10}$/;
-export const REFERRAL_MONTHLY_CAP = Number(process.env.REFERRAL_MONTHLY_CAP ?? "20");
+const _parsedCap = Number.parseInt(process.env.REFERRAL_MONTHLY_CAP ?? "20", 10);
+export const REFERRAL_MONTHLY_CAP = Number.isFinite(_parsedCap) && _parsedCap >= 0 ? _parsedCap : 20;
 
 export type RewardResult =
   | { ok: true }
@@ -34,11 +35,11 @@ export async function grantReferralReward(_db: Db, _input: GrantReferralRewardIn
   throw new Error("not implemented: grantReferralReward requires migration 007");
 }
 
-/** Returns all reward rows for a (buyerId, code) pair — used in idempotency tests. */
+/** Returns all reward rows for a buyer (optionally filtered by code) — used in acceptance tests. */
 export async function getReferralRows(
   _db: Db,
   _buyerId: string,
-  _code: string,
+  _code?: string,
 ): Promise<{ id: string; sharerId: string; buyerId: string }[]> {
   throw new Error("not implemented: getReferralRows requires migration 007");
 }

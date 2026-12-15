@@ -17,7 +17,16 @@ let db: Db;
 
 beforeAll(async () => {
   const pg = new PGlite();
-  await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+  for (const name of [
+    "001_accounts_and_library.sql",
+    "002_share_links.sql",
+    "003_apple_revocation_pending.sql",
+    "004_credit_ledger.sql",
+    "005_variation_parent.sql",
+    "006_attempt_response_meta.sql",
+  ]) {
+    await pg.exec(readFileSync(`db/migrations/${name}`, "utf8"));
+  }
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   // sharer-4 plus enough buyers to hit the cap
   for (let i = 0; i <= REFERRAL_MONTHLY_CAP + 1; i++) {
@@ -34,7 +43,7 @@ describe("AT-648-4: monthly cap per sharer", () => {
   // When:   one more buyer purchases with their code
   // Then:   result is { ok: false, reason: 'cap_reached' }; no new row written
 
-  it.todo("refuses once the monthly cap is reached", async () => {
+  it.fails("refuses once the monthly cap is reached", async () => {
     const code = await ensureReferralCode(db, "sharer-4");
 
     // Fill up to the cap
