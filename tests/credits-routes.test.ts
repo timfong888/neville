@@ -608,6 +608,27 @@ describe("referral reward via webhook (N648)", () => {
     expect(referralRows.rows[0]).toMatchObject({ delta: 1, reason: "referral" });
   });
 
+  it("does not grant a referral reward when the product is unknown", async () => {
+    await pg.query(
+      `insert into "user" (id, name, email, "emailVerified") values ('sharer-unk', 'sharer-unk', 'sharer-unk@x.test', true)`,
+    );
+    await pg.query(`insert into referral_code (code, user_id) values ('UNtest0001', 'sharer-unk')`);
+    await pg.query(`insert into referral_attribution (user_id, code) values ('alice', 'UNtest0001')`);
+
+    // "gold" is not a known product — grantPurchase returns unknown_product
+    const res = await callHook(
+      hook(purchase({ id: "ref-unk-1", environment: "PRODUCTION", transaction_id: "tx-unk-1", product_id: "gold" })),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "ignored", reason: "product" });
+
+    // No referral credit written
+    const referralRows = await pg.query(
+      `select * from credit_ledger where user_id = 'sharer-unk' and reason = 'referral'`,
+    );
+    expect(referralRows.rows).toHaveLength(0);
+  });
+
   it("two concurrent PRODUCTION purchases at cap-1 give exactly one referral reward", async () => {
     vi.stubEnv("REFERRAL_MONTHLY_CAP", "1");
 
@@ -632,7 +653,7 @@ describe("referral reward via webhook (N648)", () => {
     expect(resAlice.status).toBe(200);
     expect(resBob.status).toBe(200);
 
-    // Exactly one referral reward written (atomic CTE INSERT prevents the second from landing)
+    // Exactly one referral reward written (FOR UPDATE on referral_code row serializes per sharer)
     const referralRows = await pg.query(
       `select * from credit_ledger where user_id = 'sharer-cap' and reason = 'referral'`,
     );

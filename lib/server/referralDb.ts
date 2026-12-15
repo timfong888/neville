@@ -55,8 +55,9 @@ export async function grantReferralReward(db: Db, input: GrantReferralRewardInpu
     return { ok: false, reason: "purchase_not_cleared" };
   }
 
-  // 2. Resolve code to sharer
-  const codeRows = await db.query(`SELECT user_id FROM referral_code WHERE code = $1`, [code]);
+  // 2. Resolve code to sharer; FOR UPDATE serializes concurrent transactions per sharer so the
+  //    cap CTE below sees a consistent count (two concurrent reads can both pass cap-1 otherwise).
+  const codeRows = await db.query(`SELECT user_id FROM referral_code WHERE code = $1 FOR UPDATE`, [code]);
   if (codeRows.rows.length === 0) {
     return { ok: false, reason: "invalid_code" };
   }

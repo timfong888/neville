@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { grantPurchase, firstExistingUser } from "@/lib/server/creditsDb";
 import { dbConfigured, withTx } from "@/lib/server/db";
+import { productOf } from "@/lib/credits";
 import { grantReferralReward } from "@/lib/server/referralDb";
 
 export const dynamic = "force-dynamic";
@@ -82,8 +83,8 @@ export async function POST(req: Request) {
       if (!userId) return { status: "ignored" as const, reason: "unknown_user" };
 
       // Grant referral reward before purchase (required order per spec Done criterion).
-      // Only for PRODUCTION purchases with a non-TRIAL period type.
-      if (environment === "PRODUCTION" && periodType !== "TRIAL") {
+      // Only for PRODUCTION purchases of a known product with a non-TRIAL period type.
+      if (environment === "PRODUCTION" && periodType !== "TRIAL" && productOf(productId) !== null) {
         const attribution = await db.query(
           `SELECT code FROM referral_attribution WHERE user_id = $1`,
           [userId],
