@@ -19,6 +19,7 @@ import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { selectHomeJob } from "../../src/player/homePlayback";
 import { applyOrder, readOrder } from "../../src/player/playlistOrder";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
@@ -171,14 +172,15 @@ export default function HomeScreen() {
 
   // ── transport handlers ─────────────────────────────────────────────────────
   const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode) => {
-    if (mode === "all") {
-      const idx = itemsWithAudio.findIndex((m) => m.id === item.id);
-      void nowPlaying.play(idx <= 0 ? playAll.job : playAll.jobFrom(itemsWithAudio[idx - 1].id));
+    const heroIdx = itemsWithAudio.findIndex((m) => m.id === item.id);
+    const queueJob = selectHomeJob(mode, heroIdx, itemsWithAudio, playAll.job, (prevId) => playAll.jobFrom(prevId));
+    if (queueJob) {
+      void nowPlaying.play(queueJob);
       return;
     }
+    // mode === "one": loop this item only
     const uri = await library.audioUri(item.id).catch(() => null);
     if (!uri) return;
-    const looping = mode === "one";
     void nowPlaying.play({
       id: item.id,
       title: item.title || "Neville",
@@ -186,12 +188,9 @@ export default function HomeScreen() {
       empty: "No audio for this recording.",
       prepare: async () => {
         await audio.configure().catch(() => {});
-        if (looping) {
-          const gap = await audio.save(playerGapName(true, true), gapClip(true, LOOP_GAP_MS), "audio/wav");
-          const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
-          return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
-        }
-        return { clips: [uri], loop: false, music: false, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+        const gap = await audio.save(playerGapName(true, true), gapClip(true, LOOP_GAP_MS), "audio/wav");
+        const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
+        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
       },
     });
   }, [loopMode, itemsWithAudio]);
