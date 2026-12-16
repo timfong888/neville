@@ -359,7 +359,7 @@ export default function LibraryDetail() {
         </Pressable>
       </View>
       <Text style={type.muted} numberOfLines={1}>
-        {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : ` · Saved ${new Date(m.createdAt).toLocaleDateString()}`}
+        {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : m.hasAudio ? ` · Recorded ${new Date(m.createdAt).toLocaleDateString()}` : ""}
       </Text>
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
@@ -425,7 +425,10 @@ export default function LibraryDetail() {
       {MUSIC_ENABLED ? <PlayOptions /> : <Text style={type.muted}>Background music is unavailable in this build.</Text>}
     </View>
   ) : selectedTab === "voice" ? (
-    <View style={[s.tabPanel, s.voiceTabPanel]} testID="recording-tab-voice">
+    <View style={s.tabPanel} testID="recording-tab-voice">
+      {m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") ? (
+        <Text testID="replace-copy" style={type.muted}>This replaces your current recording and uses 1 recording.</Text>
+      ) : null}
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
@@ -443,7 +446,6 @@ export default function LibraryDetail() {
         onPickSpeed={setRrSpeed}
         onPickCadence={setRrCadence}
         initiallyOpen
-        contained
       />
     </View>
   ) : (
@@ -483,7 +485,13 @@ export default function LibraryDetail() {
           </View>
         </Modal>
       ) : null}
-      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive} fill>
+      <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || selectedTab === "voice"} fill>
+        {m.hasAudio && rrState.status === "saved_not_recorded" ? (
+          <View testID="edited-not-recorded-banner" style={s.editedBanner}>
+            <Text style={s.editedBannerText}>Script edited. Your recording still uses the old script.</Text>
+            <Button kind="primary" label="Re-record with this script" onPress={() => setSelectedTab("voice")} />
+          </View>
+        ) : null}
         {tabPanel}
         {deepenIsActive ? <DeepenPanel key={recording.id} m={recording} disabled={isRecording || confirming} initiallyOpen scrollRef={pageScrollRef} onDone={(vid) => router.navigate(`/library/${vid}`)} onClose={() => setDeepenIsActive(false)} /> : null}
       </Screen>
@@ -514,6 +522,8 @@ function makeDetailStyles(colors: ThemeColors) {
     acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
     tabPanel: { minHeight: 116, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
     voiceTabPanel: { flex: 1, minHeight: 0 },
+    editedBanner: { borderWidth: 1, borderColor: colors.accentText, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
+    editedBannerText: { color: colors.text, fontSize: 15, lineHeight: 22 },
     accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },
     accTag: { flex: 1, textAlign: "right" as const },
     accBody: { padding: space.md, gap: space.md, backgroundColor: colors.bg },
