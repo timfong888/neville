@@ -132,7 +132,7 @@ export default function LibraryDetail() {
 
   useEffect(() => {
     if (m != null) {
-      initSession(id, m.hasAudio);
+      initSession(id, m.hasAudio, m.hasUnrecordedEdit);
       setRrVoiceId(m.voiceId || null);
       setRrSpeed(resolveSpeed(m.speedStep).id);
       setRrCadence(resolveCadence(m.cadenceStep).id);
@@ -277,7 +277,7 @@ export default function LibraryDetail() {
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
-    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount };
+    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount, ...(scriptChanged && m.hasAudio ? { hasUnrecordedEdit: true } : {}) };
     try {
       await library.save(next, undefined);
       setM(next);
@@ -521,7 +521,6 @@ function makeDetailStyles(colors: ThemeColors) {
     queueNext: { color: colors.muted, fontSize: 13, flex: 1 },
     acc: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, overflow: "hidden" as const },
     tabPanel: { minHeight: 116, borderWidth: 1, borderColor: colors.line, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
-    voiceTabPanel: { flex: 1, minHeight: 0 },
     editedBanner: { borderWidth: 1, borderColor: colors.accentText, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: colors.card },
     editedBannerText: { color: colors.text, fontSize: 15, lineHeight: 22 },
     accHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.md, backgroundColor: colors.card },

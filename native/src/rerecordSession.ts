@@ -36,11 +36,12 @@ function dispatch(id: string, event: RerecordEvent): RerecordState {
 
 /**
  * Called when the library detail screen mounts. If the item is the active
- * session, its in-flight state is kept. Otherwise resets for this id.
+ * session, its in-flight state is kept. Otherwise resets for this id,
+ * restoring saved_not_recorded from the durable library flag when present.
  */
-export function initSession(id: string, hasAudio: boolean): void {
+export function initSession(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
   if (session.id === id) return; // already tracking: keep state across nav
-  setState(id, hasAudio ? INITIAL_STATE : savedNotRecorded());
+  setState(id, hasAudio && hasUnrecordedEdit ? savedNotRecorded() : (hasAudio ? INITIAL_STATE : savedNotRecorded()));
 }
 
 /** Fire after saving an edit that removes the audio. */
@@ -89,6 +90,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       hasAudio: true,
       updatedAt: now,
       recordedAt: now,
+      hasUnrecordedEdit: false,
       ...(m.speedStep !== undefined ? { speedStep: m.speedStep } : {}),
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
       ...(m.tone !== undefined ? { tone: m.tone } : {}),

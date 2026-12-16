@@ -293,3 +293,36 @@ it("N761-5: DeliverySection in voice tab does not receive contained prop (page s
   // contained must be falsy — page scroll handles voice options on small phones.
   expect(lastCall.contained).toBeFalsy();
 });
+
+// ── Test 6: initSession called with hasUnrecordedEdit ─────────────────────────
+
+it("N761-6: initSession is called with hasUnrecordedEdit from the library item on mount", async () => {
+  const { initSession } = jest.requireMock("../rerecordSession") as { initSession: jest.Mock };
+  initSession.mockClear();
+
+  const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
+  lib.library.get.mockResolvedValue({ ...BASE_MANIFESTATION, hasUnrecordedEdit: true });
+
+  await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(initSession).toHaveBeenCalledWith("m1", true, true);
+});
+
+// ── Test 7: Recorded date does not use updatedAt ───────────────────────────────
+
+it("N761-7: hero subtitle uses recordedAt when present, not updatedAt", async () => {
+  const recordedAt = new Date(2024, 0, 15).getTime();
+  const updatedAt = new Date(2024, 5, 1).getTime();
+  const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
+  lib.library.get.mockResolvedValue({ ...BASE_MANIFESTATION, recordedAt, updatedAt });
+
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  // Should show the recordedAt date, not the updatedAt date.
+  const recordedLabel = new Date(recordedAt).toLocaleDateString();
+  const updatedLabel = new Date(updatedAt).toLocaleDateString();
+  expect(screen.queryByText(new RegExp(recordedLabel))).not.toBeNull();
+  expect(screen.queryByText(new RegExp(updatedLabel))).toBeNull();
+});

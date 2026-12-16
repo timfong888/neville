@@ -65,6 +65,8 @@ export type Manifestation = {
   tone?: ToneId;
   /** When the last successful recording was saved. Absent for items recorded before N761. */
   recordedAt?: number;
+  /** True when the script was edited after the last recording, so the banner persists across navigation. Cleared on successful re-record. */
+  hasUnrecordedEdit?: boolean;
 };
 
 /** A named, ordered set of manifestations. */
