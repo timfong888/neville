@@ -431,7 +431,14 @@ export default function LibraryDetail() {
   ) : selectedTab === "voice" ? (
     <View style={s.tabPanel} testID="recording-tab-voice">
       {m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") ? (
-        <Text testID="replace-copy" style={type.muted}>This replaces your current recording{PAYWALL_ENABLED && credits?.paywallEnabled && !credits?.unlimited ? " and uses 1 recording" : ""}.</Text>
+        <>
+          <Text testID="replace-copy" style={type.muted}>This replaces your current recording.</Text>
+          {PAYWALL_ENABLED && credits?.paywallEnabled && !credits?.unlimited ? (
+            <Text testID="uses-copy" style={type.muted}>Uses 1 recording.</Text>
+          ) : PAYWALL_ENABLED && credits?.unlimited ? (
+            <Text testID="unlimited-copy" style={type.muted}>Unlimited: this does not use a recording.</Text>
+          ) : null}
+        </>
       ) : null}
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}

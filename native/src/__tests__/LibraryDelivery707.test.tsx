@@ -258,7 +258,7 @@ it("N761-2: tapping Re-record with this script opens voice tab with DeliverySect
   expect(dsTracker.calls.length).toBeGreaterThan(0);
 });
 
-it("N761-3: voice tab shows 'replaces' copy when item has audio", async () => {
+it("N761-3: voice tab always shows replace copy for items with audio; credit info absent when paywall off", async () => {
   const screen = await render(<LibraryDetail />);
   await act(async () => {});
 
@@ -266,9 +266,12 @@ it("N761-3: voice tab shows 'replaces' copy when item has audio", async () => {
     fireEvent.press(screen.getByTestId("voice-tab-btn"));
   });
 
+  // Replace line always present for items with audio — no credit info embedded.
+  expect(screen.queryByTestId("replace-copy")).not.toBeNull();
   expect(screen.queryByText(/replaces your current recording/i)).not.toBeNull();
-  // "uses 1 recording" is gated on PAYWALL_ENABLED — absent when PAYWALL_ENABLED: false.
-  expect(screen.queryByText(/uses 1 recording/i)).toBeNull();
+  // Credit info lines are separate elements, absent when PAYWALL_ENABLED: false.
+  expect(screen.queryByTestId("uses-copy")).toBeNull();
+  expect(screen.queryByTestId("unlimited-copy")).toBeNull();
 });
 
 it("N761-4: hero subtitle shows Recorded not Saved when item has audio", async () => {
