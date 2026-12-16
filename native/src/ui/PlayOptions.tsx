@@ -77,5 +77,5 @@ const s = StyleSheet.create({
   box: { gap: space.sm },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   spread: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
-  chip: { borderWidth: 1, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
+  chip: { borderWidth: 1, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md, minHeight: 44, justifyContent: "center" as const },
 });

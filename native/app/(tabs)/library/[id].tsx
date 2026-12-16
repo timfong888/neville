@@ -54,7 +54,7 @@ import { resolveVoice } from "@/lib/voices";
 const IMAGES_ENABLED = process.env.EXPO_PUBLIC_IMAGES === "1";
 
 const SESSION_LABEL: Record<SessionMode, string> = {
-  "until-stopped": "Until I stop",
+  "until-stopped": "Until stopped",
   loops: "Loops",
   time: "Time",
 };
@@ -502,8 +502,8 @@ function makeDetailStyles(colors: ThemeColors) {
     titleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm },
     dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentText, flexShrink: 0 },
     h1: { color: colors.text, fontSize: 20, fontWeight: "700" as const, flex: 1 },
-    progress: { height: 2, backgroundColor: colors.line, borderRadius: 1 },
-    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 1 },
+    progress: { height: 4, backgroundColor: colors.line, borderRadius: 2 },
+    progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 2 },
     transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
     transportFlex: { flex: 1 },
     skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
