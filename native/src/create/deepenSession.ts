@@ -116,6 +116,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     hasAudio: true,
     createdAt: Date.now(),
     updatedAt: Date.now(),
+    recordedAt: Date.now(),
     parentId: params.parentId,
     focus: r.focus || params.focus,
     durationMinutes: r.durationMinutes ?? params.durationMinutes,

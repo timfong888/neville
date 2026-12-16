@@ -81,12 +81,14 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     // Persist the new recording to the library.
     // describeVoice (not resolveVoice) so a picker-hidden dedicated voice keeps its own id/name.
     const usedVoice = describeVoice(r.voiceId);
+    const now = Date.now();
     const updated: Manifestation = {
       ...m,
       voiceId: usedVoice.id,
       voiceName: usedVoice.name,
       hasAudio: true,
-      updatedAt: Date.now(),
+      updatedAt: now,
+      recordedAt: now,
       ...(m.speedStep !== undefined ? { speedStep: m.speedStep } : {}),
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
       ...(m.tone !== undefined ? { tone: m.tone } : {}),

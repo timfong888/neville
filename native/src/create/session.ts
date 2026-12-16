@@ -399,7 +399,7 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
     const existing = await library.get(state.savedId);
     if (existing) {
       await library.save(
-        { ...existing, lines, voiceId: used.id, voiceName: used.name, hasAudio: true, updatedAt: Date.now() },
+        { ...existing, lines, voiceId: used.id, voiceName: used.name, hasAudio: true, updatedAt: Date.now(), recordedAt: Date.now() },
         { bytes: new Uint8Array(audio), mime },
       );
     }

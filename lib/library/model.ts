@@ -63,6 +63,8 @@ export type Manifestation = {
   editCount?: number;
   /** Tone used when this variation was generated. Absent for recordings created before tone was added. */
   tone?: ToneId;
+  /** When the last successful recording was saved. Absent for items recorded before N761. */
+  recordedAt?: number;
 };
 
 /** A named, ordered set of manifestations. */

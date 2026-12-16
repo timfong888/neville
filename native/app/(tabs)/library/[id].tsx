@@ -359,7 +359,7 @@ export default function LibraryDetail() {
         </Pressable>
       </View>
       <Text style={type.muted} numberOfLines={1}>
-        {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : m.hasAudio ? ` · Recorded ${new Date(m.createdAt).toLocaleDateString()}` : ""}
+        {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : m.hasAudio ? ` · Recorded ${new Date(m.recordedAt ?? m.updatedAt).toLocaleDateString()}` : ""}
       </Text>
       <View style={s.progress}>
         <View style={[s.progressFill, { width: `${Math.round(((mine || playlistActive) ? np.progress : 0) * 100)}%` as `${number}%` }]} />
