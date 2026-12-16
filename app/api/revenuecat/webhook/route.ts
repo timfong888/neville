@@ -2,8 +2,6 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { grantPurchase, firstExistingUser } from "@/lib/server/creditsDb";
 import { dbConfigured, withTx } from "@/lib/server/db";
-import { productOf } from "@/lib/credits";
-import { grantReferralReward } from "@/lib/server/referralDb";
 
 export const dynamic = "force-dynamic";
 
@@ -75,30 +73,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, status: "ignored", reason: "sandbox" });
   }
 
-  const periodType = typeof event.period_type === "string" ? event.period_type : "";
   const ids = [event.app_user_id, ...(Array.isArray(event.aliases) ? event.aliases : [])].filter((i): i is string => typeof i === "string");
   try {
     const result = await withTx(async (db) => {
       const userId = await firstExistingUser(db, ids);
       if (!userId) return { status: "ignored" as const, reason: "unknown_user" };
-
-      // Grant referral reward before purchase (required order per spec Done criterion).
-      // Only for PRODUCTION purchases of a known product with a non-TRIAL period type.
-      if (environment === "PRODUCTION" && periodType !== "TRIAL" && productOf(productId) !== null) {
-        const attribution = await db.query(
-          `SELECT code FROM referral_attribution WHERE user_id = $1`,
-          [userId],
-        );
-        if (attribution.rows.length > 0) {
-          const code = attribution.rows[0].code as string;
-          await grantReferralReward(db, {
-            buyerId: userId,
-            code,
-            purchaseClearedAt: new Date(),
-            currentTransactionId: key,
-          });
-        }
-      }
 
       return { status: await grantPurchase(db, { userId, productId, eventId: key, environment }), userId };
     });
