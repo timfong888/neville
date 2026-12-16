@@ -277,7 +277,9 @@ export default function LibraryDetail() {
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
-    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount, ...(scriptChanged && m.hasAudio ? { hasUnrecordedEdit: true } : {}) };
+    // Preserve a stable recording timestamp for legacy items before updatedAt is bumped.
+    const preservedRecordedAt = m.hasAudio && m.recordedAt === undefined ? { recordedAt: m.updatedAt } : {};
+    const next: Manifestation = { ...m, title: cleanTitle(title) || m.title, lines: newLines, updatedAt: Date.now(), editCount, ...preservedRecordedAt, ...(scriptChanged && m.hasAudio ? { hasUnrecordedEdit: true } : {}) };
     try {
       await library.save(next, undefined);
       setM(next);
@@ -295,8 +297,10 @@ export default function LibraryDetail() {
   // Only the title and updatedAt change. The player hears of the save from the library and keeps
   // playing with the new title (#728); nothing here touches it.
   const saveRename = async () => {
-    const next = applyRename(m, renameText);
-    if (!next) { setRenameMsg("Title cannot be empty."); return; }
+    const renamed = applyRename(m, renameText);
+    if (!renamed) { setRenameMsg("Title cannot be empty."); return; }
+    // Preserve a stable recording timestamp for legacy items before updatedAt is bumped.
+    const next = m.hasAudio && m.recordedAt === undefined ? { ...renamed, recordedAt: m.updatedAt } : renamed;
     try {
       await library.save(next, undefined);
       setM(next);
@@ -427,7 +431,7 @@ export default function LibraryDetail() {
   ) : selectedTab === "voice" ? (
     <View style={s.tabPanel} testID="recording-tab-voice">
       {m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") ? (
-        <Text testID="replace-copy" style={type.muted}>This replaces your current recording and uses 1 recording.</Text>
+        <Text testID="replace-copy" style={type.muted}>This replaces your current recording{PAYWALL_ENABLED && credits?.paywallEnabled && !credits?.unlimited ? " and uses 1 recording" : ""}.</Text>
       ) : null}
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}

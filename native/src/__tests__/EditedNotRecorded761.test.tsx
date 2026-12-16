@@ -263,7 +263,8 @@ it("N761-3: voice tab shows 'replaces' copy when item has audio", async () => {
 
   // The copy must be in the voice tab.
   expect(screen.queryByText(/replaces your current recording/i)).not.toBeNull();
-  expect(screen.queryByText(/uses 1 recording/i)).not.toBeNull();
+  // "uses 1 recording" is gated on PAYWALL_ENABLED — absent in this test (PAYWALL_ENABLED: false).
+  expect(screen.queryByText(/uses 1 recording/i)).toBeNull();
 });
 
 // ── Test 4: date subtitle shows "Recorded" not "Saved" ───────────────────────
