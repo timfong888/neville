@@ -207,7 +207,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
-      const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
+      const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS, route: "manifest" });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         if (adultResult.reason === "output_gate") {

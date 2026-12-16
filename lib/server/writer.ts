@@ -5,6 +5,8 @@
 import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
+import { silkEnabled, silkApiKey, callSilk, SILK_MODEL } from "@/lib/server/silk";
+import { record } from "@/lib/server/ledger";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
@@ -316,7 +318,40 @@ const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "output_gate" | "no_model"; category?: string };
+  | { ok: false; reason: "output_gate" | "no_model"; category?: string; costUsd?: number };
+
+/** Parse raw model text through the adult pipeline. Returns phrase-repaired lines or null when unusable. */
+function parseAdultText(text: string, want: string, name: string): string[] | null {
+  const parts = splitRefrain(text, want);
+  const titleParts = parts ? splitTitle(parts.script, name) : null;
+  // Adult scripts may contain explicit content: skip the sexualIn guard but keep
+  // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
+  // The output gate (classifyScript) handles content appropriateness instead.
+  const raw = titleParts
+    ? cleanLines(titleParts.script, limits.maxScriptChars, want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
+    : null;
+  // One-pass phrase repair: same contract as writeScript.
+  return raw ? splitPhraseLines(raw) : null;
+}
+
+/** Emit one [adult_script_try] console.info line and matching PostHog event. */
+function logAdultTry(attemptId: string | undefined, model: string, attempt: number, outcome: string, ms: number, extra?: { status?: number }): void {
+  console.info("[adult_script_try]", JSON.stringify({ attempt_id: attemptId ?? null, model, attempt, outcome, ...(extra?.status != null ? { status: extra.status } : {}), ms }));
+  captureEvent("adult_script_try", { attempt_id: attemptId, model, try: attempt, reason: outcome, elapsedMs: ms });
+}
+
+type AdultRoute = "manifest" | "rerecord" | "share" | "deepen";
+
+/** Fetch the adult title via adultTitleModel or titleModel, if configured and time allows. */
+async function fetchAdultTitle(key: string, lines: string[], attemptId: string | undefined, deadline: number): Promise<string | undefined> {
+  const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
+    ?? (limits as unknown as { titleModel?: string }).titleModel;
+  if (!adultTitleModel) return undefined;
+  const titleLeft = deadline - Date.now();
+  if (titleLeft <= 0) return undefined;
+  const { title: t } = await generateIAmTitle({ key, lines, model: adultTitleModel, attemptId, timeoutMs: titleLeft });
+  return t;
+}
 
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
@@ -324,12 +359,12 @@ export type AdultScriptResult =
  * Falls back to ok:false/"no_model" when no adult model is configured.
  * Tries every model in adultScriptModels in order within the script time budget.
  */
-export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number; route?: AdultRoute }): Promise<AdultScriptResult> {
   const started = Date.now();
   const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
   const deadline = started + timeoutMs;
   const models = await adultScriptModels(deadline - Date.now());
-  if (!models.length) return { ok: false, reason: "no_model" };
+  if (!models.length && !(silkEnabled() && silkApiKey())) return { ok: false, reason: "no_model" };
   let failure: Failure = { reason: "no_model" };
   let model: string | undefined;
   let cost = 0;
@@ -337,7 +372,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
   const template = (): AdultScriptResult => {
     console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: "no_model", ...(priced ? { costUsd: cost } : {}) };
   };
 
   try {
@@ -392,16 +427,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         continue;
       }
       const text = json.choices?.[0]?.message?.content;
-      const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
-      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
-      // Adult scripts may contain explicit content: skip the sexualIn guard but keep
-      // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
-      // The output gate (classifyScript) handles content appropriateness instead.
-      const rawAdultLines = titleParts
-        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
-        : null;
-      // One-pass phrase repair: same contract as writeScript.
-      const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
+      const lines = typeof text === "string" ? parseAdultText(text, opts.want, opts.name) : null;
       if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
@@ -410,36 +436,68 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         if (verdict.verdict === "refuse") {
           const msGate = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
-          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
+          logAdultTry(opts.attemptId, model, m + 1, "output_gate", msGate);
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
         const msOk = Date.now() - tryStart;
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
-        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
-        const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
-          ?? (limits as unknown as { titleModel?: string }).titleModel;
-        let titleForScript: string | undefined;
-        const titleLeft = deadline - Date.now();
-        if (adultTitleModel && titleLeft > 0) {
-          const { title: t } = await generateIAmTitle({
-            key: opts.key,
-            lines,
-            model: adultTitleModel,
-            attemptId: opts.attemptId,
-            timeoutMs: titleLeft,
-          });
-          titleForScript = t;
-        }
+        logAdultTry(opts.attemptId, model, m + 1, "ok", msOk);
+        const titleForScript = await fetchAdultTitle(opts.key, lines, opts.attemptId, deadline);
         const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
         return { ok: true, script };
       }
       failure = { reason: "unusable_reply", status: res.status };
       const msUn = Date.now() - tryStart;
-      console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "unusable_reply", ms: msUn }));
-      captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "unusable_reply", elapsedMs: msUn });
+      logAdultTry(opts.attemptId, model, m + 1, "unusable_reply", msUn, { status: res.status });
       variant++;
     }
+
+    // Silk fallback: tried after all OpenRouter adult models, only when
+    // silkEnabled is true and SILK_API_KEY is set. Ships dark (flag off).
+    // Never used for standard, kids, vet or title paths.
+    if (silkEnabled() && silkApiKey()) {
+      const silkLeft = deadline - Date.now();
+      if (silkLeft >= Math.min(1_000, timeoutMs / 10)) {
+        const silkStart = Date.now();
+        const sr = await callSilk({
+          messages: [
+            { role: "system", content: ADULT_SYSTEM },
+            { role: "user", content: wishMessage(opts.want, opts.name, variant) },
+          ],
+          maxTokens: limits.scriptMaxTokens,
+          timeoutMs: silkLeft,
+        });
+        const silkMs = Date.now() - silkStart;
+        if (!sr.ok) {
+          failure = sr.reason === "http_status" ? { reason: "http_status", status: sr.status } : { reason: "exception" };
+          logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, sr.reason, silkMs, sr.reason === "http_status" ? { status: sr.status } : undefined);
+        } else {
+          const lines = parseAdultText(sr.text, opts.want, opts.name);
+          if (lines) {
+            const verdict = classifyScript(lines);
+            if (verdict.verdict === "refuse") {
+              console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: SILK_MODEL, elapsedMs: Date.now() - silkStart, attempt_id: opts.attemptId ?? null }));
+              logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "output_gate", silkMs);
+              const billedGate = cost + sr.costUsd;
+              if (opts.route && billedGate > 0) {
+                await record({ route: opts.route, kind: "script", source: "model", model: SILK_MODEL, chars: 0, estUsd: billedGate, ok: false, attempt_id: opts.attemptId });
+              }
+              return { ok: false, reason: "output_gate", category: verdict.category, costUsd: billedGate };
+            }
+            logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "ok", silkMs);
+            const titleForScript = await fetchAdultTitle(opts.key, lines, opts.attemptId, deadline);
+            const script: Script = { lines, source: "model", model: SILK_MODEL, costUsd: cost + sr.costUsd, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
+            return { ok: true, script };
+          }
+          if (opts.route && sr.costUsd > 0) {
+            await record({ route: opts.route, kind: "script", source: "model", model: SILK_MODEL, chars: 0, estUsd: sr.costUsd, ok: false, attempt_id: opts.attemptId });
+          }
+          cost += sr.costUsd; priced = true;
+          failure = { reason: "unusable_reply" };
+          logAdultTry(opts.attemptId, SILK_MODEL, models.length + 1, "unusable_reply", silkMs);
+        }
+      }
+    }
+
     return template();
   } catch (e) {
     failure = classify(e);
