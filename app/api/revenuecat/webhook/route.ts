@@ -78,7 +78,6 @@ export async function POST(req: Request) {
     const result = await withTx(async (db) => {
       const userId = await firstExistingUser(db, ids);
       if (!userId) return { status: "ignored" as const, reason: "unknown_user" };
-
       return { status: await grantPurchase(db, { userId, productId, eventId: key, environment }), userId };
     });
     if (result.status === "ignored") {
