@@ -1,8 +1,6 @@
 /**
  * AT-707-4: Library player Voice tab renders DeliverySection (not VoiceSheet).
- *
- * Verifies that the voice tab mounts DeliverySection with toneId.
- * Fails without the fix (voice tab had VoiceSheet with no tone).
+ * N761: edited-not-recorded banner, voice-tab scroll fix, Recorded date.
  */
 import React from "react";
 import { render, act, fireEvent } from "@testing-library/react-native";
@@ -111,8 +109,12 @@ jest.mock("../ui/Button", () => ({
 jest.mock("../ui/CurrentLinePanel", () => ({ CurrentLinePanel: () => null }));
 jest.mock("../ui/RecordingTabs", () => ({
   RecordingTabs: ({ onSelect }: { onSelect: (t: string) => void }) => {
-    const { Pressable, Text: T } = require("react-native");
-    return <Pressable testID="voice-tab-btn" onPress={() => onSelect("voice")}><T>Voice</T></Pressable>;
+    const { View, Pressable, Text: T } = require("react-native");
+    return (
+      <View>
+        <Pressable testID="voice-tab-btn" onPress={() => onSelect("voice")}><T>Voice</T></Pressable>
+      </View>
+    );
   },
 }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
@@ -144,28 +146,40 @@ jest.mock("../creditsStore", () => ({
 }));
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
-jest.mock("../rerecordSession", () => ({
-  editSaved: jest.fn(),
-  initSession: jest.fn(),
-  startRecording: jest.fn(),
-  useRerecordState: () => ({ status: "idle", balance: null, failReason: null, failHint: null, failCode: null, supportCode: null, attemptId: null, build: null, creditReturned: false }),
-}));
 jest.mock("../api", () => ({ api: { library: { notifyScriptEdit: jest.fn() } } }));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
 jest.mock("../image/Gallery", () => ({ ImageGallery: () => null }));
 
+// ── Rerecord state control (N761) ─────────────────────────────────────────────
+
+let mockRrStatus: string = "idle";
+jest.mock("../rerecordSession", () => ({
+  editSaved: jest.fn(),
+  initSession: jest.fn(),
+  startRecording: jest.fn(),
+  useRerecordState: () => ({
+    status: mockRrStatus,
+    balance: null, failReason: null, failHint: null, failCode: null,
+    supportCode: null, attemptId: null, build: null, creditReturned: false,
+  }),
+}));
+
 // ── DeliverySection tracker ───────────────────────────────────────────────────
 
-const deliveryTracker = { callCount: 0, lastProps: null as Record<string, unknown> | null };
+type DSProps = { contained?: boolean; toneId?: string; [key: string]: unknown };
+const dsTracker: { calls: DSProps[] } = { calls: [] };
+const deliveryTracker = {
+  get callCount() { return dsTracker.calls.length; },
+  get lastProps() { return dsTracker.calls[dsTracker.calls.length - 1] ?? null; },
+};
 jest.mock("../ui/DeliverySection", () => ({
-  DeliverySection: (props: Record<string, unknown>) => {
-    deliveryTracker.callCount++;
-    deliveryTracker.lastProps = props;
+  DeliverySection: (props: DSProps) => {
+    dsTracker.calls.push({ ...props });
     return null;
   },
 }));
 
-// ── Test setup ────────────────────────────────────────────────────────────────
+// ── Fixture ───────────────────────────────────────────────────────────────────
 
 const m = {
   id: "m1",
@@ -176,26 +190,27 @@ const m = {
   voiceId: "v1",
   voiceName: "Sample Voice",
   hasAudio: true,
-  createdAt: 1000,
-  updatedAt: 1000,
+  createdAt: 1000000000000,
+  updatedAt: 1000000000000,
   tone: "calm" as const,
 };
 
 import LibraryDetail from "../../app/(tabs)/library/[id]";
 
 beforeEach(() => {
-  deliveryTracker.callCount = 0;
-  deliveryTracker.lastProps = null;
+  dsTracker.calls = [];
+  mockRrStatus = "idle";
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
-  lib.library.get.mockResolvedValue(m);
+  lib.library.get.mockResolvedValue({ ...m });
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
   rr.startRecording.mockClear();
 });
 
+// ── AT-707-4 ──────────────────────────────────────────────────────────────────
+
 it("AT-707-4: library voice tab renders DeliverySection with toneId", async () => {
   const screen = await render(<LibraryDetail />);
 
-  // Switch to voice tab (m is loaded after render flushes effects)
   await act(async () => {
     fireEvent.press(screen.getByTestId("voice-tab-btn"));
   });
@@ -208,16 +223,99 @@ it("AT-707-P1-2: pressing Record sends tone with the re-record request", async (
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
   const screen = await render(<LibraryDetail />);
 
-  // Load the manifestation and switch to voice tab
   await act(async () => {
     fireEvent.press(screen.getByTestId("voice-tab-btn"));
   });
 
-  // Press Record — should call startRecording with the current rrTone
   await act(async () => {
     fireEvent.press(screen.getByText("Record"));
   });
 
   expect(rr.startRecording).toHaveBeenCalledTimes(1);
   expect(rr.startRecording.mock.calls[0][0]).toMatchObject({ tone: "calm" });
+});
+
+// ── N761 ──────────────────────────────────────────────────────────────────────
+
+it("N761-1: edited-not-recorded banner is visible when status is saved_not_recorded", async () => {
+  mockRrStatus = "saved_not_recorded";
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(screen.queryByTestId("edited-not-recorded-banner")).not.toBeNull();
+  expect(screen.queryByText(/Script edited/i)).not.toBeNull();
+});
+
+it("N761-2: tapping Re-record with this script opens voice tab with DeliverySection", async () => {
+  mockRrStatus = "saved_not_recorded";
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  await act(async () => {
+    fireEvent.press(screen.getByText(/Re-record with this script/i));
+  });
+
+  expect(dsTracker.calls.length).toBeGreaterThan(0);
+});
+
+it("N761-3: voice tab shows 'replaces' copy when item has audio", async () => {
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  await act(async () => {
+    fireEvent.press(screen.getByTestId("voice-tab-btn"));
+  });
+
+  expect(screen.queryByText(/replaces your current recording/i)).not.toBeNull();
+  // "uses 1 recording" is gated on PAYWALL_ENABLED — absent when PAYWALL_ENABLED: false.
+  expect(screen.queryByText(/uses 1 recording/i)).toBeNull();
+});
+
+it("N761-4: hero subtitle shows Recorded not Saved when item has audio", async () => {
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(screen.queryByText(/Saved/)).toBeNull();
+  expect(screen.queryByText(/Recorded/)).not.toBeNull();
+});
+
+it("N761-5: DeliverySection in voice tab does not receive contained prop (page scrolls instead)", async () => {
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  await act(async () => {
+    fireEvent.press(screen.getByTestId("voice-tab-btn"));
+  });
+
+  expect(dsTracker.calls.length).toBeGreaterThan(0);
+  const lastCall = dsTracker.calls[dsTracker.calls.length - 1];
+  expect(lastCall.contained).toBeFalsy();
+});
+
+it("N761-6: initSession is called with hasUnrecordedEdit from the library item on mount", async () => {
+  const { initSession } = jest.requireMock("../rerecordSession") as { initSession: jest.Mock };
+  initSession.mockClear();
+
+  const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
+  lib.library.get.mockResolvedValue({ ...m, hasUnrecordedEdit: true });
+
+  await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(initSession).toHaveBeenCalledWith("m1", true, true);
+});
+
+it("N761-7: hero subtitle uses recordedAt when present, not updatedAt", async () => {
+  const recordedAt = new Date(2024, 0, 15).getTime();
+  const updatedAt = new Date(2024, 5, 1).getTime();
+  const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
+  lib.library.get.mockResolvedValue({ ...m, recordedAt, updatedAt });
+
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  const recordedLabel = new Date(recordedAt).toLocaleDateString();
+  const updatedLabel = new Date(updatedAt).toLocaleDateString();
+  expect(screen.queryByText(new RegExp(recordedLabel))).not.toBeNull();
+  expect(screen.queryByText(new RegExp(updatedLabel))).toBeNull();
 });

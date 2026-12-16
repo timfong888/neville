@@ -116,7 +116,7 @@ describe("the Create flow (#120)", () => {
     const made = await makeManifestation({ manifest: async () => rec() }, w, false);
     expect(toManifestation(made, w, "id-1", 5)).toEqual({
       id: "id-1", title: made.title, want: "to be calm", firstName: "Tim", lines: LINES,
-      voiceId: made.recording?.voiceId, voiceName: made.recording?.voiceName, hasAudio: true, createdAt: 5, updatedAt: 5,
+      voiceId: made.recording?.voiceId, voiceName: made.recording?.voiceName, hasAudio: true, createdAt: 5, updatedAt: 5, recordedAt: 5,
     });
   });
   it("persists speedStep and cadenceStep so Library re-record can reuse them", async () => {
