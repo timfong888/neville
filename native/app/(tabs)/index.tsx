@@ -92,6 +92,41 @@ const ps = StyleSheet.create({
 const loopStore = makeLoopStore(kv);
 const sessionStore = makeSessionStore(kv);
 
+function buildSessionJob(mode: SessionMode, loops: number, target: number) {
+  return {
+    ...playAll.job,
+    prepare: async () => {
+      if (mode === "loops") {
+        const p = await playAll.job.prepare();
+        if (!p) return null;
+        const allClips = Array.from({ length: loops }, () => p.clips).flat();
+        const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
+        const M = p.at(0).total;
+        const totalRec = loops * M;
+        const at = (i: number) => {
+          const k = Math.floor(i / 2);
+          const item = p.at(k % M * 2);
+          return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
+        };
+        return { clips, loop: false, music: MUSIC_ENABLED, at };
+      }
+      if (mode === "time") {
+        const p = await playAll.jobFixed(target * 60).prepare();
+        if (!p) return null;
+        if (p.warn) {
+          Alert.alert(
+            "Recording longer than your time limit",
+            "Your first recording is longer than your chosen time, so it will play in full.",
+          );
+        }
+        return { ...p, music: MUSIC_ENABLED };
+      }
+      const p = await playAll.job.prepare();
+      return p ? { ...p, music: MUSIC_ENABLED } : null;
+    },
+  };
+}
+
 export default function HomeScreen() {
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
@@ -303,70 +338,11 @@ export default function HomeScreen() {
     }
 
     // Session-length modes (loops / time): use the full playlist job like Library.
-    void nowPlaying.play({
-      ...playAll.job,
-      prepare: async () => {
-        if (sessionMode === "loops") {
-          const p = await playAll.job.prepare();
-          if (!p) return null;
-          const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
-          const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-          const M = p.at(0).total;
-          const totalRec = sessionLoops * M;
-          const at = (i: number) => {
-            const k = Math.floor(i / 2);
-            const item = p.at(k % M * 2);
-            return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
-          };
-          return { clips, loop: false, music: MUSIC_ENABLED, at };
-        }
-        // time mode
-        const p = await playAll.jobFixed(sessionTarget * 60).prepare();
-        if (!p) return null;
-        if (p.warn) {
-          Alert.alert(
-            "Recording longer than your time limit",
-            "Your first recording is longer than your chosen time, so it will play in full.",
-          );
-        }
-        return { ...p, music: MUSIC_ENABLED };
-      },
-    });
+    void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
   }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
-  const playJob = {
-    ...playAll.job,
-    prepare: async () => {
-      if (sessionMode === "loops") {
-        const p = await playAll.job.prepare();
-        if (!p) return null;
-        const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
-        const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
-        const M = p.at(0).total;
-        const totalRec = sessionLoops * M;
-        const at = (i: number) => {
-          const k = Math.floor(i / 2);
-          const item = p.at(k % M * 2);
-          return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
-        };
-        return { clips, loop: false, music: MUSIC_ENABLED, at };
-      }
-      if (sessionMode === "time") {
-        const p = await playAll.jobFixed(sessionTarget * 60).prepare();
-        if (!p) return null;
-        if (p.warn) {
-          Alert.alert(
-            "Recording longer than your time limit",
-            "Your first recording is longer than your chosen time, so it will play in full.",
-          );
-        }
-        return { ...p, music: MUSIC_ENABLED };
-      }
-      const p = await playAll.job.prepare();
-      return p ? { ...p, music: MUSIC_ENABLED } : null;
-    },
-  };
+  const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
   const playJobRef = useRef(playJob);
   playJobRef.current = playJob;
   const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
