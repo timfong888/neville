@@ -21,6 +21,8 @@ migration is an advisory note for Tim's one-way list, not a request for Tim to
 approve the PR. Escalate only a production migration that drops, rewrites, or
 deletes data.
 
+SonarCloud is off (Tim, 2026-12-17). Its check, comments and duplication results never block.
+
 Always flag loss of saved data or paid work, a wrong charge, a lockout, or a broken
 ticket requirement at P0/P1 as appropriate. Cosmetic findings and P3 findings do
 not block a merge.
