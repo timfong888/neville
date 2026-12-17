@@ -433,10 +433,10 @@ export default function LibraryDetail() {
       {m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") ? (
         <>
           <Text testID="replace-copy" style={type.muted}>This replaces your current recording.</Text>
-          {PAYWALL_ENABLED && credits?.paywallEnabled && !credits?.unlimited ? (
-            <Text testID="uses-copy" style={type.muted}>Uses 1 recording.</Text>
-          ) : PAYWALL_ENABLED && credits?.unlimited ? (
+          {PAYWALL_ENABLED && credits?.unlimited ? (
             <Text testID="unlimited-copy" style={type.muted}>Unlimited: this does not use a recording.</Text>
+          ) : PAYWALL_ENABLED && (credits === null || (credits.paywallEnabled && !credits.unlimited)) ? (
+            <Text testID="uses-copy" style={type.muted}>Uses 1 recording.</Text>
           ) : null}
         </>
       ) : null}

@@ -274,6 +274,22 @@ it("N761-3: voice tab always shows replace copy for items with audio; credit inf
   expect(screen.queryByTestId("unlimited-copy")).toBeNull();
 });
 
+it("N761-3b: shows 'Uses 1 recording.' when PAYWALL_ENABLED and credits still loading (null)", async () => {
+  const config = jest.requireMock("../config") as { PAYWALL_ENABLED: boolean };
+  config.PAYWALL_ENABLED = true;
+  try {
+    const screen = await render(<LibraryDetail />);
+    await act(async () => {});
+    await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+
+    // credits is null (mocked as null globally) — safe disclosure must appear.
+    expect(screen.queryByTestId("uses-copy")).not.toBeNull();
+    expect(screen.queryByTestId("unlimited-copy")).toBeNull();
+  } finally {
+    config.PAYWALL_ENABLED = false;
+  }
+});
+
 it("N761-4: hero subtitle shows Recorded not Saved when item has audio", async () => {
   const screen = await render(<LibraryDetail />);
   await act(async () => {});
