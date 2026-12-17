@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Outfit } from "next/font/google";
+import { Inter, Playfair_Display, Lora } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 
-// Type and colour follow the screens in Tim's PRD: a geometric sans for
-// headings and the wordmark, a plain sans for body text.
-const outfit = Outfit({ subsets: ["latin"], variable: "--font-display", display: "swap" });
+const display = Playfair_Display({ subsets: ["latin"], variable: "--font-display", display: "swap" });
+const script = Lora({ subsets: ["latin"], variable: "--font-script", display: "swap", style: ["normal", "italic"] });
 const inter = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
 
 export const metadata: Metadata = {
@@ -19,12 +18,15 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#151820",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0A0A0F" },
+    { media: "(prefers-color-scheme: light)", color: "#F2EDE3" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${outfit.variable} ${inter.variable}`}>
+    <html lang="en" className={`${display.variable} ${script.variable} ${inter.variable}`}>
       <body>
         <header className="top">
           <Link href="/" className="brand" aria-label="Neville, home">
