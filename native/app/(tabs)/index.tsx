@@ -260,6 +260,7 @@ export default function HomeScreen() {
           else if (m === "time") setSessionTarget(t);
         });
       });
+      void playAll.prepare();
     }, []),
   );
   useEffect(() => {
@@ -353,9 +354,18 @@ export default function HomeScreen() {
   }, []);
   const stRef = useRef(np.status);
   stRef.current = np.status;
+  const npIdRef = useRef(np.id);
+  npIdRef.current = np.id;
   useEffect(() => {
     if (stRef.current === "playing" || stRef.current === "stopped-mid") {
-      replanWatcherRef.current?.setPending(playJobRef.current);
+      if (npIdRef.current === "all") {
+        // Playlist job — replan at the next recording boundary.
+        replanWatcherRef.current?.setPending(playJobRef.current);
+      } else if (sessionMode !== "until-stopped") {
+        // Single-item job (loop toggle = "one") — the replan watcher resets on id≠"all",
+        // so switch immediately to the playlist-based session job instead.
+        void nowPlaying.play(playJobRef.current);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionMode, sessionLoops, sessionTarget]);
