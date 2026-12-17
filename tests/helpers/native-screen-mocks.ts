@@ -10,7 +10,8 @@ export const reactNativeMock = {
     View: "AnimatedView",
     timing: () => ({ start: (_cb?: () => void) => { _cb?.(); } }),
     loop: () => ({ start: () => {}, stop: () => {} }),
-    sequence: () => ({}),
+    sequence: () => ({ start: () => {}, stop: () => {} }),
+    parallel: () => ({ start: () => {}, stop: () => {} }),
   },
   PanResponder: { create: (handlers: unknown) => ({ panHandlers: handlers }) },
   View: "View",
@@ -27,6 +28,15 @@ export const reactNativeMock = {
   Modal: "Modal",
   Image: "Image",
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  Easing: {
+    in: (fn: unknown) => fn,
+    out: (fn: unknown) => fn,
+    inOut: (fn: unknown) => fn,
+    ease: (t: number) => t,
+    linear: (t: number) => t,
+    quad: (t: number) => t * t,
+    cubic: (t: number) => t * t * t,
+  },
 };
 
 export const libScriptMock = {
