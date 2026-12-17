@@ -366,9 +366,9 @@ export default function HomeScreen() {
       if (npIdRef.current === "all") {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
-      } else if (sessionMode !== "until-stopped") {
+      } else {
         // Single-item job (loop toggle = "one") — the replan watcher resets on id≠"all",
-        // so switch immediately to the playlist-based session job instead.
+        // so switch immediately (including switching back to until-stopped).
         void nowPlaying.play(playJobRef.current);
       }
     }
@@ -739,7 +739,7 @@ export default function HomeScreen() {
                   accessibilityState={{ selected: sessionMode === m }}
                   style={[ms.chip, { borderColor: tc.line }, sessionMode === m && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
                   onPress={() => {
-                    userChangedSessionRef.current = true;
+                    if (m !== sessionMode) userChangedSessionRef.current = true;
                     setSessionMode(m);
                     void sessionStore.writeMode(m);
                     if (m === "loops") void sessionStore.writeTarget(sessionLoops);
@@ -754,11 +754,11 @@ export default function HomeScreen() {
               <View style={[ms.between, { marginTop: space.sm }]}>
                 <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20 }}>Loops</Text>
                 <View style={ms.optRow}>
-                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="Fewer loops" onPress={() => { userChangedSessionRef.current = true; const v = Math.max(1, sessionLoops - 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); if (v !== sessionLoops) userChangedSessionRef.current = true; setSessionLoops(v); void sessionStore.writeTarget(v); }}>
                     <Text style={[ms.chipText, { color: tc.text }]}>−</Text>
                   </Pressable>
                   <Text style={{ color: tc.text, fontSize: 15, lineHeight: 20 }}>{sessionLoops}</Text>
-                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="More loops" onPress={() => { userChangedSessionRef.current = true; const v = Math.min(MAX_LOOPS, sessionLoops + 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); if (v !== sessionLoops) userChangedSessionRef.current = true; setSessionLoops(v); void sessionStore.writeTarget(v); }}>
                     <Text style={[ms.chipText, { color: tc.text }]}>+</Text>
                   </Pressable>
                 </View>
@@ -773,7 +773,7 @@ export default function HomeScreen() {
                     accessibilityLabel={`${t} minutes`}
                     accessibilityState={{ selected: sessionTarget === t }}
                     style={[ms.chip, { borderColor: tc.line }, sessionTarget === t && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
-                    onPress={() => { userChangedSessionRef.current = true; setSessionTarget(t); void sessionStore.writeTarget(t); }}
+                    onPress={() => { if (t !== sessionTarget) userChangedSessionRef.current = true; setSessionTarget(t); void sessionStore.writeTarget(t); }}
                   >
                     <Text style={[ms.chipText, { color: tc.text }]}>{t}m</Text>
                   </Pressable>

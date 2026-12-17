@@ -152,4 +152,43 @@ describe("AT-4 stale-mode restart guard", () => {
     expect(mockPlay).toHaveBeenCalledTimes(1);
     renderer.unmount();
   });
+
+  it("DOES restart when switching to Until stopped from Loops while single-item is playing", () => {
+    // Start on "loops". User explicitly selects "Until stopped".
+    // Before fix: the else-if guard skipped play() when sessionMode === "until-stopped".
+    modeOverride.v = "loops";
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => { renderer = create(React.createElement(HomeScreen)); });
+
+    expect(mockPlay).not.toHaveBeenCalled(); // restore path — guard blocks initial fire
+
+    const untilStoppedChip = renderer.root.find((n) => n.props.accessibilityLabel === "Until stopped");
+    act(() => { untilStoppedChip.props.onPress(); });
+
+    expect(mockPlay).toHaveBeenCalledTimes(1);
+    renderer.unmount();
+  });
+
+  it("does NOT restart when the user presses the already-selected mode chip", () => {
+    // Start on "loops". User taps the Loops chip again (no-op tap).
+    // Before fix: flag was always set, leaving it armed for a later focus restore.
+    modeOverride.v = "loops";
+
+    let renderer!: ReturnType<typeof create>;
+    act(() => { renderer = create(React.createElement(HomeScreen)); });
+
+    expect(mockPlay).not.toHaveBeenCalled();
+
+    // Open the sheet first so the chip is rendered, then press the already-selected chip.
+    const slidersBtn = renderer.root.find((n) => n.props.accessibilityLabel === "Playback options");
+    act(() => { slidersBtn.props.onPress(); });
+
+    const loopsChip = renderer.root.find((n) => n.props.accessibilityLabel === "Loops");
+    act(() => { loopsChip.props.onPress(); });
+
+    // State did not change → effect does not re-run → play must not be called.
+    expect(mockPlay).not.toHaveBeenCalled();
+    renderer.unmount();
+  });
 });
