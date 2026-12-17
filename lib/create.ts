@@ -286,6 +286,7 @@ export function toManifestation(made: Made, w: Wish, id: string, now = Date.now(
     hasAudio: !!made.recording,
     createdAt: now,
     updatedAt: now,
+    ...(made.recording ? { recordedAt: now } : {}),
     ...(typeof made.speedStep === "string" ? { speedStep: made.speedStep } : typeof w.speedStep === "string" ? { speedStep: w.speedStep } : {}),
     ...(typeof made.cadenceStep === "string" ? { cadenceStep: made.cadenceStep } : typeof w.cadenceStep === "string" ? { cadenceStep: w.cadenceStep } : {}),
     ...(typeof made.tone === "string" ? { tone: made.tone as import("./delivery").ToneId } : typeof w.tone === "string" ? { tone: w.tone as import("./delivery").ToneId } : {}),

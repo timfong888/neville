@@ -126,7 +126,7 @@ describe("#728 C3: empty or whitespace-only title is refused", () => {
   });
 
   it("the dialog shows a message and keeps the old title when the title is empty", () => {
-    expect(detailSrc).toMatch(/if \(!next\) \{ setRenameMsg\("Title cannot be empty\."\); return; \}/);
+    expect(detailSrc).toMatch(/if \(!renamed\) \{ setRenameMsg\("Title cannot be empty\."\); return; \}/);
   });
 });
 

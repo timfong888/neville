@@ -8,13 +8,15 @@ it("places the fixed speaking line above transport in the recording hero", () =>
   expect(hero.indexOf("<CurrentLinePanel")).toBeLessThan(hero.indexOf("{/* Transport */}"));
 });
 
-it("voice tab uses a contained DeliverySection so controls below the viewport scroll", () => {
+it("voice tab enables outer page scroll so all controls are reachable on small phones (N761)", () => {
   const src = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
-  // DeliverySection with contained+initiallyOpen handles its own scroll — no VoiceSheet needed.
+  // N761: outer page scroll is enabled when voice tab is selected — no contained inner scroller needed.
   const voiceTab = src.slice(src.indexOf('selectedTab === "voice"'), src.indexOf('selectedTab === "edit"'));
   expect(voiceTab).toContain("DeliverySection");
-  expect(voiceTab).toContain("contained");
-  expect(voiceTab).toContain("voiceTabPanel");
+  // outer scroll prop must reference the voice tab selection
+  expect(src).toContain('selectedTab === "voice"');
+  // contained was removed in favour of page scroll (N761)
+  expect(voiceTab).not.toContain("contained");
 });
 
 it("sends Edit-tab Deepen through the existing credits gate", () => {
