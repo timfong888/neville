@@ -125,17 +125,17 @@ vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
-vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "SafeAreaView" }));
-vi.mock("@/native/src/seams/audio", () => ({ audio: { configure: vi.fn(() => Promise.resolve()), duration: vi.fn(() => Promise.resolve(0)), save: vi.fn(() => Promise.resolve("")) } }));
-vi.mock("@/native/src/seams/library", () => ({ library: { audioUri: vi.fn(() => Promise.resolve(null)) } }));
-vi.mock("@/native/src/player/homePlayback", () => ({ selectHomeJob: vi.fn(() => null) }));
-vi.mock("@/native/src/player/loop", () => ({ LOOP_GAP_MS: 4000, LOOP_KEY: "nvn_loop", parseLoop: (v: unknown) => v ?? "off", makeLoopStore: () => ({ read: vi.fn(() => Promise.resolve("off")), write: vi.fn() }), loopQueue: vi.fn(() => ({ clips: [] })), playerGapName: vi.fn(() => "gap.wav") }));
-vi.mock("@/native/src/player/streakStore", () => ({ streakStore: { read: vi.fn(() => Promise.resolve({ days: 0, todayDone: false })) } }));
-vi.mock("@/native/src/homeHero", () => ({ selectHeroItem: (ms: unknown[]) => ms[0] ?? null }));
-vi.mock("@/lib/waitingQuotes", () => ({ QUOTES: [{ text: "Q", durationMs: 5000 }], nextQuote: (s: unknown) => ({ quote: { text: "Q2", durationMs: 5000 }, nextState: s }), emptyQuoteState: () => ({}) }));
-vi.mock("@/lib/quoteStyle", () => ({ FADE_MS: 300, QUOTE_WRAP_HEIGHT: 80, QUOTE_LINE_HEIGHT: 20 }));
-vi.mock("@/lib/quoteCycle", () => ({ startQuoteCycle: vi.fn(() => () => {}) }));
-vi.mock("@/lib/playerQueue", () => ({ gapClip: vi.fn(() => new Uint8Array()) }));
+vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);
+vi.mock("@/native/src/seams/audio", async () => (await import("./helpers/native-screen-mocks")).audioSeamMock);
+vi.mock("@/native/src/seams/library", async () => (await import("./helpers/native-screen-mocks")).librarySeamMock);
+vi.mock("@/native/src/player/homePlayback", async () => (await import("./helpers/native-screen-mocks")).homePlaybackMock);
+vi.mock("@/native/src/player/loop", async () => (await import("./helpers/native-screen-mocks")).loopMock);
+vi.mock("@/native/src/player/streakStore", async () => (await import("./helpers/native-screen-mocks")).streakStoreMock);
+vi.mock("@/native/src/homeHero", async () => (await import("./helpers/native-screen-mocks")).homeHeroMock);
+vi.mock("@/lib/waitingQuotes", async () => (await import("./helpers/native-screen-mocks")).waitingQuotesMock);
+vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-mocks")).quoteStyleMock);
+vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
+vi.mock("@/lib/playerQueue", async () => (await import("./helpers/native-screen-mocks")).playerQueueMock);
 
 import LibraryScreen from "@/native/app/(tabs)/index";
 

@@ -81,3 +81,52 @@ export const themeMock = {
   space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
   type: _t,
 };
+
+// Home-screen seam mocks — shared by the four retargeted native tests that render HomeScreen.
+// Using `vi.mock("...", async () => (await import("./helpers/native-screen-mocks")).xxxMock)`
+// keeps each test file's mock registration short while the objects live here once.
+
+export const safeAreaContextMock = { SafeAreaView: "SafeAreaView" };
+
+export const audioSeamMock = {
+  audio: {
+    configure: vi.fn(() => Promise.resolve()),
+    duration: vi.fn(() => Promise.resolve(0)),
+    save: vi.fn(() => Promise.resolve("")),
+  },
+};
+
+export const librarySeamMock = {
+  library: { audioUri: vi.fn(() => Promise.resolve(null)) },
+};
+
+export const homePlaybackMock = { selectHomeJob: vi.fn(() => null) };
+
+export const loopMock = {
+  LOOP_GAP_MS: 4000,
+  LOOP_KEY: "nvn_loop",
+  parseLoop: (v: unknown) => v ?? "off",
+  makeLoopStore: () => ({ read: vi.fn(() => Promise.resolve("off")), write: vi.fn() }),
+  loopQueue: vi.fn(() => ({ clips: [] as never[] })),
+  playerGapName: vi.fn(() => "gap.wav"),
+};
+
+export const streakStoreMock = {
+  streakStore: { read: vi.fn(() => Promise.resolve({ days: 0, todayDone: false })) },
+};
+
+export const homeHeroMock = { selectHeroItem: (ms: unknown[]) => ms[0] ?? null };
+
+export const waitingQuotesMock = {
+  QUOTES: [{ text: "Q", durationMs: 5000 }],
+  nextQuote: (s: unknown) => ({ quote: { text: "Q2", durationMs: 5000 }, nextState: s }),
+  emptyQuoteState: () => ({}),
+};
+
+export const quoteStyleMock = { FADE_MS: 300, QUOTE_WRAP_HEIGHT: 80, QUOTE_LINE_HEIGHT: 20 };
+
+export const quoteCycleMock = { startQuoteCycle: vi.fn(() => () => {}) };
+
+export const playerQueueMock = { gapClip: vi.fn(() => new Uint8Array()) };
+
+export const playingItemIdMock = { playingItemId: () => null };
