@@ -43,6 +43,8 @@ import { playingItemId } from "@/lib/playingItemId";
 import { LibraryRow } from "../../src/ui/LibraryRow";
 import { SortableList } from "../../src/ui/SortableList";
 import { PlayOptions } from "../../src/ui/PlayOptions";
+import { Button } from "../../src/ui/Button";
+import { makeReplanWatcher } from "../../src/player/replanWatcher";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
@@ -93,7 +95,7 @@ const sessionStore = makeSessionStore(kv);
 export default function HomeScreen() {
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
-  const { lib, ready } = useLibrary();
+  const { lib, ready, error, reload } = useLibrary();
   const np = useNowPlaying();
   const bell = useBell();
   const pending = usePendingSaves();
@@ -332,6 +334,56 @@ export default function HomeScreen() {
     });
   }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
+  // AT-4: changing session mode during play takes effect at the next recording boundary.
+  const playJob = {
+    ...playAll.job,
+    prepare: async () => {
+      if (sessionMode === "loops") {
+        const p = await playAll.job.prepare();
+        if (!p) return null;
+        const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
+        const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
+        const M = p.at(0).total;
+        const totalRec = sessionLoops * M;
+        const at = (i: number) => {
+          const k = Math.floor(i / 2);
+          const item = p.at(k % M * 2);
+          return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
+        };
+        return { clips, loop: false, music: MUSIC_ENABLED, at };
+      }
+      if (sessionMode === "time") {
+        const p = await playAll.jobFixed(sessionTarget * 60).prepare();
+        if (!p) return null;
+        if (p.warn) {
+          Alert.alert(
+            "Recording longer than your time limit",
+            "Your first recording is longer than your chosen time, so it will play in full.",
+          );
+        }
+        return { ...p, music: MUSIC_ENABLED };
+      }
+      const p = await playAll.job.prepare();
+      return p ? { ...p, music: MUSIC_ENABLED } : null;
+    },
+  };
+  const playJobRef = useRef(playJob);
+  playJobRef.current = playJob;
+  const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
+  useEffect(() => {
+    const watcher = makeReplanWatcher(nowPlaying);
+    replanWatcherRef.current = watcher;
+    return watcher.dispose;
+  }, []);
+  const stRef = useRef(np.status);
+  stRef.current = np.status;
+  useEffect(() => {
+    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
+      replanWatcherRef.current?.setPending(playJobRef.current);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionMode, sessionLoops, sessionTarget]);
+
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
@@ -530,6 +582,11 @@ export default function HomeScreen() {
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
+            ) : error ? (
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
+                <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
+                <Button label="Try again" onPress={reload} />
+              </View>
             ) : hero ? (
               <View
                 style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
@@ -693,6 +750,8 @@ export default function HomeScreen() {
                   onPress={() => {
                     setSessionMode(m);
                     void sessionStore.writeMode(m);
+                    if (m === "loops") void sessionStore.writeTarget(sessionLoops);
+                    else if (m === "time") void sessionStore.writeTarget(sessionTarget);
                   }}
                 >
                   <Text style={[ms.chipText, { color: tc.text }]}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>

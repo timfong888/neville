@@ -23,11 +23,16 @@ jest.mock("../seams/kv", () => ({
   kv: { get: jest.fn(() => Promise.resolve(null)), set: jest.fn() },
 }));
 jest.mock("../seams/useLibrary", () => ({
-  useLibrary: () => ({ lib: { manifestations: [] }, ready: true }),
+  useLibrary: () => ({ lib: { manifestations: [] }, ready: true, error: "", reload: jest.fn() }),
 }));
 jest.mock("../player/nowPlayingStore", () => ({
   nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn() },
-  playAll: { job: { id: "all", title: "Neville", route: "/library", empty: "", prepare: jest.fn() }, jobFrom: jest.fn() },
+  playAll: {
+    job: { id: "all", title: "Neville", route: "/library", empty: "", prepare: jest.fn() },
+    jobFrom: jest.fn(),
+    jobFixed: jest.fn(() => ({ prepare: jest.fn(() => Promise.resolve(null)) })),
+    reset: jest.fn(),
+  },
   useNowPlaying: () => ({ status: "idle", id: "", itemId: "", position: 0, total: 0, loop: false, note: "", progress: 0, title: "", route: "", index: 0 }),
 }));
 jest.mock("../player/streakStore", () => ({ streakStore: { read: jest.fn(() => Promise.resolve({ days: 0, todayDone: false })) } }));
@@ -50,8 +55,55 @@ jest.mock("../player/loop", () => ({
   loopQueue: jest.fn(() => ({ clips: [], items: [] })),
   playerGapName: jest.fn(() => "gap.wav"),
   LOOP_MODES: ["off", "one", "all"],
+  DEFAULT_BELL: true,
+  makeBellStore: () => ({ read: jest.fn(() => Promise.resolve(true)), write: jest.fn(() => Promise.resolve(true)) }),
 }));
 jest.mock("../player/musicStore", () => ({ MUSIC_ENABLED: true }));
+jest.mock("../player/sessionStore", () => ({
+  DEFAULT_SESSION_MODE: "until-stopped",
+  DEFAULT_TIME: 10,
+  MAX_LOOPS: 10,
+  TIME_OPTIONS: [5, 10, 20],
+  makeSessionStore: () => ({ readMode: jest.fn(() => Promise.resolve("until-stopped")), readTarget: jest.fn(() => Promise.resolve(10)), writeMode: jest.fn(), writeTarget: jest.fn() }),
+}));
+jest.mock("../player/bellStore", () => ({
+  setBell: jest.fn(),
+  useBell: () => true,
+}));
+jest.mock("../create/saveRecovery", () => ({
+  replayPendingSaves: jest.fn(),
+  usePendingSaves: () => ({ failed: 0, busy: false }),
+}));
+jest.mock("@/lib/playingItemId", () => ({
+  playingItemId: () => null,
+}));
+jest.mock("../ui/LibraryRow", () => ({
+  LibraryRow: "View",
+}));
+jest.mock("../ui/SortableList", () => ({
+  SortableList: ({ items, renderRow }: { items: unknown[]; renderRow: (m: unknown, i: number) => unknown }) =>
+    items.map((m, i) => renderRow(m, i)),
+}));
+jest.mock("../ui/PlayOptions", () => ({
+  PlayOptions: "View",
+}));
+jest.mock("../player/playlistOrder", () => ({
+  applyOrder: (items: unknown[]) => items,
+  readOrder: jest.fn(() => Promise.resolve([])),
+  reorder: (arr: unknown[], from: number, to: number) => {
+    const r = [...arr]; const [item] = r.splice(from, 1); r.splice(to, 0, item); return r;
+  },
+  writeOrder: jest.fn(() => Promise.resolve()),
+}));
+jest.mock("../player/homePlayback", () => ({
+  selectHomeJob: jest.fn(() => null),
+}));
+jest.mock("../player/replanWatcher", () => ({
+  makeReplanWatcher: () => ({ setPending: jest.fn(), dispose: jest.fn() }),
+}));
+jest.mock("../ui/Button", () => ({
+  Button: "Button",
+}));
 
 import type { Manifestation } from "@/lib/library/model";
 import { HomePlaylist } from "../../app/(tabs)/index";
