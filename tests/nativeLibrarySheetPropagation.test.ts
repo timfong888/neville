@@ -35,6 +35,8 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView",
   Modal: "Modal",
   Switch: "Switch",
+  Image: "Image",
+  AppState: { addEventListener: () => ({ remove: () => {} }) },
   StyleSheet: { create: <T>(s: T): T => s },
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => false,
@@ -117,10 +119,25 @@ vi.mock("@/native/src/player/releaseReorder", () => ({
 vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+vi.mock("@/native/src/ui/SortableList", () => ({ SortableList: "SortableList" }));
+vi.mock("@/native/src/ui/LibraryRow", () => ({ LibraryRow: "LibraryRow" }));
+vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
-import LibraryScreen from "@/native/app/(tabs)/library";
+vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);
+vi.mock("@/native/src/seams/audio", async () => (await import("./helpers/native-screen-mocks")).audioSeamMock);
+vi.mock("@/native/src/seams/library", async () => (await import("./helpers/native-screen-mocks")).librarySeamMock);
+vi.mock("@/native/src/player/homePlayback", async () => (await import("./helpers/native-screen-mocks")).homePlaybackMock);
+vi.mock("@/native/src/player/loop", async () => (await import("./helpers/native-screen-mocks")).loopMock);
+vi.mock("@/native/src/player/streakStore", async () => (await import("./helpers/native-screen-mocks")).streakStoreMock);
+vi.mock("@/native/src/homeHero", async () => (await import("./helpers/native-screen-mocks")).homeHeroMock);
+vi.mock("@/lib/waitingQuotes", async () => (await import("./helpers/native-screen-mocks")).waitingQuotesMock);
+vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-mocks")).quoteStyleMock);
+vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
+vi.mock("@/lib/playerQueue", async () => (await import("./helpers/native-screen-mocks")).playerQueueMock);
+
+import LibraryScreen from "@/native/app/(tabs)/index";
 
 describe("RS-554 sheet event propagation (fix for PR #559 review P1)", () => {
   it("RS-6: sheet container's onPress calls e.stopPropagation() to prevent backdrop close on option tap", () => {

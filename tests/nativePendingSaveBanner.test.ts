@@ -62,7 +62,20 @@ vi.mock("@/native/src/ui/SortableList", () => ({ SortableList: "SortableList" })
 vi.mock("@/native/src/ui/LibraryRow", () => ({ LibraryRow: "LibraryRow" }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
-import LibraryScreen from "@/native/app/(tabs)/library";
+vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);
+vi.mock("@/native/src/seams/audio", async () => (await import("./helpers/native-screen-mocks")).audioSeamMock);
+vi.mock("@/native/src/seams/library", async () => (await import("./helpers/native-screen-mocks")).librarySeamMock);
+vi.mock("@/native/src/player/homePlayback", async () => (await import("./helpers/native-screen-mocks")).homePlaybackMock);
+vi.mock("@/native/src/player/loop", async () => (await import("./helpers/native-screen-mocks")).loopMock);
+vi.mock("@/native/src/player/streakStore", async () => (await import("./helpers/native-screen-mocks")).streakStoreMock);
+vi.mock("@/native/src/homeHero", async () => (await import("./helpers/native-screen-mocks")).homeHeroMock);
+vi.mock("@/lib/waitingQuotes", async () => (await import("./helpers/native-screen-mocks")).waitingQuotesMock);
+vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-mocks")).quoteStyleMock);
+vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
+vi.mock("@/lib/playerQueue", async () => (await import("./helpers/native-screen-mocks")).playerQueueMock);
+vi.mock("@/lib/playingItemId", async () => (await import("./helpers/native-screen-mocks")).playingItemIdMock);
+
+import LibraryScreen from "@/native/app/(tabs)/index";
 
 const texts = (renderer: ReturnType<typeof create>) =>
   renderer.root.findAll((n) => n.type === "Text").flatMap((n) => React.Children.toArray(n.props.children)).map(String);

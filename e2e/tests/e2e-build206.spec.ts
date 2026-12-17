@@ -78,17 +78,15 @@ test.describe("1 · app shell", () => {
 // ─── 2. Library navigation ─────────────────────────────────────────────────
 
 test.describe("2 · library", () => {
-  test("library tab is reachable and renders", async ({ page }) => {
+  test("library content is shown on the Home screen", async ({ page }) => {
     await mockSignedIn(page);
     await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
     // Seed the library after navigation so localStorage is accessible.
     await seedLibrary(page);
-    // Navigate to Library tab.
-    await page.getByText("Library").click();
-    // Scoped to library-item-row to avoid matching the home-tab playlist row with the same title.
+    // The Library tab was merged into Home (#763) — the playlist row is now on the Home screen.
     await expect(page.getByTestId("library-item-row").getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
-    await page.screenshot({ path: `${SCREENSHOTS}/03-library-tab.png`, fullPage: false });
+    await page.screenshot({ path: `${SCREENSHOTS}/03-library-on-home.png`, fullPage: false });
   });
 });
 

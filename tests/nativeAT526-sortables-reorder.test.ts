@@ -55,8 +55,21 @@ vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
+vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);
+vi.mock("@/native/src/seams/audio", async () => (await import("./helpers/native-screen-mocks")).audioSeamMock);
+vi.mock("@/native/src/seams/library", async () => (await import("./helpers/native-screen-mocks")).librarySeamMock);
+vi.mock("@/native/src/player/homePlayback", async () => (await import("./helpers/native-screen-mocks")).homePlaybackMock);
+vi.mock("@/native/src/player/loop", async () => (await import("./helpers/native-screen-mocks")).loopMock);
+vi.mock("@/native/src/player/streakStore", async () => (await import("./helpers/native-screen-mocks")).streakStoreMock);
+vi.mock("@/native/src/homeHero", async () => (await import("./helpers/native-screen-mocks")).homeHeroMock);
+vi.mock("@/lib/waitingQuotes", async () => (await import("./helpers/native-screen-mocks")).waitingQuotesMock);
+vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-mocks")).quoteStyleMock);
+vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
+vi.mock("@/lib/playerQueue", async () => (await import("./helpers/native-screen-mocks")).playerQueueMock);
+vi.mock("@/lib/playingItemId", async () => (await import("./helpers/native-screen-mocks")).playingItemIdMock);
+
 import { LibraryRow } from "@/native/src/ui/LibraryRow";
-import LibraryScreen from "@/native/app/(tabs)/library";
+import LibraryScreen from "@/native/app/(tabs)/index";
 import type { Manifestation } from "@/lib/library/model";
 
 const mockM: Manifestation = {
@@ -107,10 +120,10 @@ describe("AT-526: sortables-based library reorder", () => {
     expect(handles).toHaveLength(1);
   });
 
-  it("AT-2: sortables drag is wired — SortableList.native uses react-native-sortables, library/index exposes onDragEnd", () => {
+  it("AT-2: sortables drag is wired — SortableList.native uses react-native-sortables, home index exposes onDragEnd via SortableList", () => {
     // After refactor, react-native-sortables lives in SortableList.native.tsx (not index).
-    // library/index.tsx uses <SortableList> and passes onDragEnd down.
-    // Fails on main where PanResponder was used instead of sortables.
+    // app/(tabs)/index.tsx uses <SortableList> and passes onDragEnd down.
+    // Fails on main where PanResponder was used instead of sortables for drag-to-reorder.
     const sortableListSrc = readFileSync(
       fileURLToPath(new URL("../native/src/ui/SortableList.native.tsx", import.meta.url)),
       "utf-8",
@@ -119,11 +132,11 @@ describe("AT-526: sortables-based library reorder", () => {
     expect(sortableListSrc).not.toContain("PanResponder");
 
     const indexSrc = readFileSync(
-      fileURLToPath(new URL("../native/app/(tabs)/library/index.tsx", import.meta.url)),
+      fileURLToPath(new URL("../native/app/(tabs)/index.tsx", import.meta.url)),
       "utf-8",
     );
     expect(indexSrc).toContain("onDragEnd");
-    expect(indexSrc).not.toContain("PanResponder");
+    expect(indexSrc).toContain("SortableList");
   });
 
   it("AT-3: drag commits new order to KV and persists on remount", async () => {
