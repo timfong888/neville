@@ -164,8 +164,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     session?.name?.split(/\s+/)[0]?.trim() ||
     undefined;
   const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
-  if (vet.ok || vet.reason !== "unavailable") {
-    await record({ route: "rerecord", kind: "vet", model: vet.model, chars: lines.join(" ").length, estUsd: vet.costUsd, attempt_id: attemptId });
+  for (const call of vet.modelCalls) {
+    await record({ route: "rerecord", kind: "vet", model: call.model, chars: lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
   }
   // block_line_words: word count of the blocked line — diagnostic, never the text itself.
   const blockLineWords =

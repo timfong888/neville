@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0 }) }));
+vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 

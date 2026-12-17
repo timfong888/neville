@@ -65,7 +65,7 @@ vi.mock("@/lib/server/writer", () => ({
 vi.mock("@/lib/server/vet", () => ({
   vetScript: async () => {
     if (vetDelayMs) await sleep(vetDelayMs);
-    return { ok: true, model: "m", costUsd: 0 };
+    return { ok: true, model: "m", costUsd: 0, explicit: false, modelCalls: [] };
   },
 }));
 vi.mock("@/lib/server/tts", () => ({ synthesize: (o: unknown) => synth(o) }));

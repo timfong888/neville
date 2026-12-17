@@ -234,8 +234,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // only obtains the explicit marker for voice routing; an unavailable or
     // conservative classification must not change a generated script's path.
     const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
-    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
-      await record({ route: "manifest", kind: "vet", model: scriptVet.model, chars: adultScript.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
+    for (const call of scriptVet.modelCalls) {
+      await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
     }
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,

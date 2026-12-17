@@ -48,7 +48,7 @@ vi.mock("@/lib/server/limits", () => ({
 }));
 const writeScriptFn = vi.fn();
 vi.mock("@/lib/server/writer", () => ({ writeScript: (...a: unknown[]) => writeScriptFn(...a) }));
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "m", costUsd: 0 }) }));
+vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "m", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/tts", () => ({ synthesize: (o: unknown) => synth(o) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 
