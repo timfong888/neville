@@ -1,32 +1,14 @@
 import { Tabs } from "expo-router";
-import { Platform, Text, View } from "react-native";
-import { isActive } from "../../src/player/nowPlaying";
-import { useNowPlaying } from "../../src/player/nowPlayingStore";
+import { Platform, Text } from "react-native";
 import { useTheme } from "../../src/appearanceContext";
 
 const TABS = [
   { name: "create", title: "Create", glyph: "＋" },
-  { name: "library", title: "Library", glyph: "≡" },
   { name: "settings", title: "Settings", glyph: "◐" },
   { name: "account", title: "Profile", glyph: "○" },
 ] as const;
 
 const HOME_GLYPH = "⌂";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function LibraryGlyph({ color }: { color: any }) {
-  const { colors } = useTheme();
-  const c: string | undefined = typeof color === "string" ? color : undefined;
-  const np = useNowPlaying();
-  return (
-    <View>
-      <Text style={{ color: c, fontSize: 17, lineHeight: 20 }}>≡</Text>
-      {isActive(np) && (
-        <View style={{ position: "absolute", top: -2, right: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.violet }} />
-      )}
-    </View>
-  );
-}
 
 // Only real tabs are declared here. Detail screens live in a stack inside their tab
 // (create/_layout.tsx, library/_layout.tsx). Never add a detail screen as a hidden tab
@@ -63,13 +45,17 @@ export default function TabsLayout() {
           name={t.name}
           options={{
             title: t.title,
-            tabBarIcon: t.name === "library"
-              ? ({ color }) => <LibraryGlyph color={color} />
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            : ({ color }: { color: any }) => <Text style={{ color: typeof color === "string" ? color : undefined, fontSize: 17, lineHeight: 20 }}>{t.glyph}</Text>,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            tabBarIcon: ({ color }: { color: any }) => <Text style={{ color: typeof color === "string" ? color : undefined, fontSize: 17, lineHeight: 20 }}>{t.glyph}</Text>,
           }}
         />
       ))}
+      {/* Library tab hidden — its index is merged into Home. The stack and
+          /library/[id] detail screen remain so row taps open recordings. */}
+      <Tabs.Screen
+        name="library"
+        options={{ tabBarButton: () => null }}
+      />
     </Tabs>
   );
 }

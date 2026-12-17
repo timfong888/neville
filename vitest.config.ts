@@ -37,6 +37,9 @@ export default defineConfig({
       "react-native": fileURLToPath(new URL("./tests/stubs/react-native.ts", import.meta.url)),
       // Native packages that require a device runtime; stub them for all test levels.
       "expo-router": fileURLToPath(new URL("./tests/stubs/expo-router.ts", import.meta.url)),
+      // react-native-safe-area-context pulls in codegenNativeComponent (Flow-typed RN internals)
+      // which cannot be parsed by Rolldown. Stub it so tests that render SafeAreaView work.
+      "react-native-safe-area-context": fileURLToPath(new URL("./tests/stubs/react-native-safe-area-context.ts", import.meta.url)),
       "react-native-sortables": fileURLToPath(new URL("./tests/stubs/react-native-sortables.ts", import.meta.url)),
       "react-native-reanimated": fileURLToPath(new URL("./tests/stubs/react-native-reanimated.ts", import.meta.url)),
       "react-native-gesture-handler": fileURLToPath(new URL("./tests/stubs/react-native-gesture-handler.ts", import.meta.url)),
@@ -65,7 +68,14 @@ export default defineConfig({
       },
       { extends: true, test: { name: "integration", include: integration } },
       { extends: true, test: { name: "acceptance", include: acceptance } },
-      { extends: true, test: { name: "native", include: native } },
+      {
+        extends: true,
+        test: {
+          name: "native",
+          include: native,
+          setupFiles: ["./tests/setup/native-asset-stubs.ts"],
+        },
+      },
     ],
   },
 });

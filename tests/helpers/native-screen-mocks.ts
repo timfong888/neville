@@ -25,6 +25,8 @@ export const reactNativeMock = {
   Alert: { alert: () => {} },
   ScrollView: "ScrollView",
   Modal: "Modal",
+  Image: "Image",
+  AppState: { addEventListener: () => ({ remove: () => {} }) },
 };
 
 export const libScriptMock = {

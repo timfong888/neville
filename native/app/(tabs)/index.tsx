@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
   AppState,
   Easing,
   Image,
+  Modal,
   PanResponder,
   Pressable,
+  type PressableInstance,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   View,
@@ -20,11 +24,11 @@ import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
 import { selectHomeJob } from "../../src/player/homePlayback";
-import { applyOrder, readOrder } from "../../src/player/playlistOrder";
+import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, parseLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
-import { space } from "../../src/theme";
+import { radius, space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
 import { startQuoteCycle } from "@/lib/quoteCycle";
@@ -32,6 +36,13 @@ import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
 import type { ThemeColors } from "../../src/appearanceContext";
 import { streakStore } from "../../src/player/streakStore";
+import { makeSessionStore, DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, type SessionMode } from "../../src/player/sessionStore";
+import { setBell, useBell } from "../../src/player/bellStore";
+import { replayPendingSaves, usePendingSaves } from "../../src/create/saveRecovery";
+import { playingItemId } from "@/lib/playingItemId";
+import { LibraryRow } from "../../src/ui/LibraryRow";
+import { SortableList } from "../../src/ui/SortableList";
+import { PlayOptions } from "../../src/ui/PlayOptions";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
@@ -77,12 +88,15 @@ const ps = StyleSheet.create({
 });
 
 const loopStore = makeLoopStore(kv);
+const sessionStore = makeSessionStore(kv);
 
 export default function HomeScreen() {
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready } = useLibrary();
   const np = useNowPlaying();
+  const bell = useBell();
+  const pending = usePendingSaves();
 
   // ── hero follows playback ──────────────────────────────────────────────────
   const lastPlayedIdRef = useRef("");
@@ -99,10 +113,17 @@ export default function HomeScreen() {
     return selectHeroItem(lib.manifestations);
   }, [heroId, lib.manifestations]);
 
-  // Ordered list for prev/next navigation — same order as playAll (Library's custom or newest-first).
+  // ── ordered lists ──────────────────────────────────────────────────────────
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
   useEffect(() => { void readOrder(kv).then(setSavedOrder); }, []);
 
+  // All items for the full playlist (sortable list shows everything, like Library)
+  const allItems = useMemo(
+    () => applyOrder(lib.manifestations, savedOrder),
+    [lib.manifestations, savedOrder],
+  );
+
+  // Items with audio for transport prev/next navigation
   const itemsWithAudio = useMemo(
     () => applyOrder(lib.manifestations.filter((m) => m.hasAudio), savedOrder),
     [lib.manifestations, savedOrder],
@@ -143,13 +164,41 @@ export default function HomeScreen() {
       if (raw !== null) {
         setLoopMode(parseLoop(raw));
       } else {
-        // Smart default: loop all when multiple recordings, else loop one.
         const n = itemsWithAudio.length;
         setLoopMode(n > 1 ? "all" : "one");
       }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // ── session mode (from playback options sheet) ─────────────────────────────
+  const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
+  const [sessionLoops, setSessionLoops] = useState(3);
+  const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
+  const [showSheet, setShowSheet] = useState(false);
+
+  // ── playlist drag / scroll ─────────────────────────────────────────────────
+  const isDraggingRef = useRef(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const rowRefs = useRef(new Map<string, PressableInstance | null>());
+
+  const playingId = playingItemId(np);
+  const prevPlayingId = useRef<string | null>(null);
+  useEffect(() => {
+    if (playingId === prevPlayingId.current) return;
+    prevPlayingId.current = playingId;
+    if (!playingId || isDraggingRef.current) return;
+    const row = rowRefs.current.get(playingId);
+    const sv = scrollRef.current;
+    if (!row || !sv) return;
+    const innerView = sv.getInnerViewRef();
+    if (!innerView) return;
+    row.measureLayout(
+      innerView,
+      (_x, y) => sv.scrollTo({ y: Math.max(0, y - 80), animated: true }),
+      () => {},
+    );
+  }, [playingId]);
 
   // Ref so cycleLoop can call the latest playItemWithMode without a forward reference.
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
@@ -158,7 +207,6 @@ export default function HomeScreen() {
     const next: LoopMode = loopMode === "off" ? "all" : loopMode === "all" ? "one" : "off";
     setLoopMode(next);
     void loopStore.write(next);
-    // Apply to active session so the new mode takes effect immediately without pause/resume.
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
   }, [loopMode, isPlaying, hero]);
 
@@ -168,9 +216,15 @@ export default function HomeScreen() {
     useCallback(() => {
       void streakStore.read().then(setStreak);
       void readOrder(kv).then(setSavedOrder);
+      void sessionStore.readMode().then((m) => {
+        setSessionMode(m);
+        void sessionStore.readTarget(m).then((t) => {
+          if (m === "loops") setSessionLoops(t);
+          else if (m === "time") setSessionTarget(t);
+        });
+      });
     }, []),
   );
-  // Refresh streak badge when a new play starts (covers first-listen and daily increment).
   useEffect(() => {
     if (np.status === "playing" && np.itemId) {
       void streakStore.read().then(setStreak);
@@ -219,7 +273,6 @@ export default function HomeScreen() {
       void nowPlaying.play(queueJob);
       return;
     }
-    // mode === "one": loop this item only
     const uri = await library.audioUri(item.id).catch(() => null);
     if (!uri) return;
     void nowPlaying.play({
@@ -235,16 +288,49 @@ export default function HomeScreen() {
       },
     });
   }, [loopMode, itemsWithAudio]);
-  // Keep ref current so cycleLoop can call it without a forward reference in its deps.
   playItemWithModeRef.current = playItemWithMode;
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    // Only resume if the stopped item is the displayed hero — otherwise start fresh.
     if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
     if (!hero) return;
-    void playItemWithMode(hero);
-  }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode]);
+
+    if (sessionMode === "until-stopped") {
+      void playItemWithMode(hero);
+      return;
+    }
+
+    // Session-length modes (loops / time): use the full playlist job like Library.
+    void nowPlaying.play({
+      ...playAll.job,
+      prepare: async () => {
+        if (sessionMode === "loops") {
+          const p = await playAll.job.prepare();
+          if (!p) return null;
+          const allClips = Array.from({ length: sessionLoops }, () => p.clips).flat();
+          const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
+          const M = p.at(0).total;
+          const totalRec = sessionLoops * M;
+          const at = (i: number) => {
+            const k = Math.floor(i / 2);
+            const item = p.at(k % M * 2);
+            return { title: item.title, position: k + 1, total: totalRec, itemId: item.itemId };
+          };
+          return { clips, loop: false, music: MUSIC_ENABLED, at };
+        }
+        // time mode
+        const p = await playAll.jobFixed(sessionTarget * 60).prepare();
+        if (!p) return null;
+        if (p.warn) {
+          Alert.alert(
+            "Recording longer than your time limit",
+            "Your first recording is longer than your chosen time, so it will play in full.",
+          );
+        }
+        return { ...p, music: MUSIC_ENABLED };
+      },
+    });
+  }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
@@ -260,8 +346,52 @@ export default function HomeScreen() {
     void playItemWithMode(prev);
   }, [heroIdx, itemsWithAudio, playItemWithMode]);
 
+  // ── drag-to-reorder ────────────────────────────────────────────────────────
+  const allItemsRef = useRef(allItems);
+  allItemsRef.current = allItems;
+
+  const handleDragEnd = useCallback(({ order }: { order: (arr: Manifestation[]) => Manifestation[] }) => {
+    isDraggingRef.current = false;
+    const next = order(allItemsRef.current);
+    const ids = next.map((m) => m.id);
+    if (ids.join(",") === allItemsRef.current.map((m) => m.id).join(",")) return;
+    setSavedOrder(ids);
+    void writeOrder(kv, ids).then(() => playAll.reset());
+  }, []);
+
+  const renderRow = useCallback((m: Manifestation, index: number, dragHandle?: ReactNode) => {
+    const isRowPlaying = playingId === m.id;
+    const isRowPaused = isRowPlaying && np.status === "stopped-mid";
+    const moveUp = () => {
+      if (index === 0) return;
+      const next = reorder(allItemsRef.current, index, index - 1);
+      const ids = next.map((x) => x.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    };
+    const moveDown = () => {
+      if (index === allItemsRef.current.length - 1) return;
+      const next = reorder(allItemsRef.current, index, index + 1);
+      const ids = next.map((x) => x.id);
+      setSavedOrder(ids);
+      void writeOrder(kv, ids).then(() => playAll.reset());
+    };
+    return (
+      <LibraryRow
+        m={m}
+        isPlaying={isRowPlaying}
+        isPaused={isRowPaused}
+        onPress={() => router.navigate(`/library/${m.id}`)}
+        onMoveUp={moveUp}
+        onMoveDown={moveDown}
+        rowRef={(r) => { rowRefs.current.set(m.id, r); }}
+        dragHandle={dragHandle}
+      />
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playingId, np.status, router]);
+
   // ── swipe gesture ──────────────────────────────────────────────────────────
-  // PanResponder callbacks are captured at creation; use refs to call the latest version.
   const handleNextRef = useRef(handleNext);
   const handlePrevRef = useRef(handlePrev);
   useEffect(() => { handleNextRef.current = handleNext; }, [handleNext]);
@@ -349,7 +479,13 @@ export default function HomeScreen() {
       <View style={[s.tintLayer, { backgroundColor: bgTint }]} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
-        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={s.scroll}
+          showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
+          onScrollEndDrag={() => { isDraggingRef.current = false; }}
+        >
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -360,6 +496,26 @@ export default function HomeScreen() {
               </View>
             )}
           </View>
+
+          {/* Pending saves banner */}
+          {pending.failed > 0 ? (
+            <View style={[s.pendingCard, { borderColor: tc.danger, backgroundColor: tc.nightRaised }]} testID="pending-save-banner" accessibilityLiveRegion="polite">
+              <Text style={[s.pendingText, { color: tc.text }]}>
+                {pending.failed === 1
+                  ? "A paid recording could not be saved to your Library."
+                  : `${pending.failed} paid recordings could not be saved to your Library.`}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry saving"
+                testID="btn-retry-pending"
+                disabled={pending.busy}
+                onPress={() => void replayPendingSaves()}
+              >
+                <Text style={{ color: tc.accent, fontSize: 14, fontWeight: "600" }}>{pending.busy ? "Retrying…" : "Tap to retry"}</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* Hero card */}
           <View style={s.heroWrap}>
@@ -380,7 +536,7 @@ export default function HomeScreen() {
                 accessibilityLabel={`Now playing: ${hero.title}`}
                 {...swipePanDynamic.panHandlers}
               >
-                {/* Title + Open */}
+                {/* Title + Playback options */}
                 <View style={s.heroTitleRow}>
                   <Text
                     style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
@@ -389,12 +545,12 @@ export default function HomeScreen() {
                     {hero.title}
                   </Text>
                   <Pressable
-                    accessibilityRole="link"
-                    accessibilityLabel="Open recording"
+                    accessibilityRole="button"
+                    accessibilityLabel="Playback options"
                     style={s.openBtn}
-                    onPress={() => router.push(`/library/${hero.id}`)}
+                    onPress={() => setShowSheet(true)}
                   >
-                    <Text style={[s.openText, { color: tc.accentText }]}>Open →</Text>
+                    <Text style={[s.slidersGlyph, { color: tc.muted }]}>⊟</Text>
                   </Pressable>
                 </View>
 
@@ -407,9 +563,8 @@ export default function HomeScreen() {
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
 
-                {/* Transport row: [loop] [prev] [play/pause] [next] */}
+                {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
                 <View style={s.transport}>
-                  {/* Loop button */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Loop: ${loopMode}`}
@@ -427,7 +582,6 @@ export default function HomeScreen() {
                     </View>
                   </Pressable>
 
-                  {/* Previous */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Previous"
@@ -439,7 +593,6 @@ export default function HomeScreen() {
                     <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏮</Text>
                   </Pressable>
 
-                  {/* Play / Pause — big button with pulse ring */}
                   <View style={s.playBtnWrap}>
                     <Animated.View
                       style={[
@@ -459,7 +612,6 @@ export default function HomeScreen() {
                     </Pressable>
                   </View>
 
-                  {/* Next */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Next"
@@ -471,7 +623,6 @@ export default function HomeScreen() {
                     <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏭</Text>
                   </Pressable>
 
-                  {/* Spacer to balance loop icon */}
                   <View style={s.transportBtn} />
                 </View>
               </View>
@@ -483,16 +634,20 @@ export default function HomeScreen() {
             )}
           </View>
 
-          {/* Playlist */}
-          <HomePlaylist
-            items={itemsWithAudio}
-            playingId={np.itemId}
-            isPlaying={isPlaying}
-            onPlay={(item) => void playItemWithMode(item)}
-            colors={tc}
-          />
+          {/* Playlist — full Library rows with drag-to-reorder and tap-to-open */}
+          {allItems.length > 0 && (
+            <View accessibilityRole="list">
+              <SortableList
+                items={allItems}
+                renderRow={renderRow}
+                gap={space.sm}
+                onDragStart={() => { isDraggingRef.current = true; }}
+                onDragEnd={handleDragEnd}
+              />
+            </View>
+          )}
 
-          {/* Neville quote */}
+          {/* Neville quote — always below the list */}
           <Animated.View style={[s.quoteWrap, { opacity: fadeAnim }]}>
             <Text
               style={[s.quoteText, { color: tc.muted, fontFamily: scheme === "light" ? "serif" : undefined }]}
@@ -503,7 +658,7 @@ export default function HomeScreen() {
             </Text>
           </Animated.View>
 
-          {/* CTA */}
+          {/* CTA — always below the list */}
           <Pressable
             style={[s.cta, { borderColor: tc.border, backgroundColor: tc.nightRaised }]}
             accessibilityRole="button"
@@ -514,6 +669,75 @@ export default function HomeScreen() {
           </Pressable>
         </ScrollView>
       </SafeAreaView>
+
+      {/* Playback options sheet */}
+      <Modal
+        visible={showSheet}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSheet(false)}
+      >
+        <Pressable style={[ms.sheetOverlay, { backgroundColor: tc.overlay }]} onPress={() => setShowSheet(false)}>
+          <Pressable style={[ms.sheet, { backgroundColor: tc.nightRaised, borderColor: tc.border }]} onPress={(e) => e.stopPropagation()}>
+            <View style={[ms.sheetGrabber, { backgroundColor: tc.border }]} />
+            <Text style={[ms.sheetTitle, { color: tc.text }]}>Playback options</Text>
+            <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20, marginBottom: space.xs }}>Session length</Text>
+            <View style={ms.optRow}>
+              {(["until-stopped", "loops", "time"] as const).map((m) => (
+                <Pressable
+                  key={m}
+                  accessibilityRole="radio"
+                  accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
+                  accessibilityState={{ selected: sessionMode === m }}
+                  style={[ms.chip, { borderColor: tc.line }, sessionMode === m && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
+                  onPress={() => {
+                    setSessionMode(m);
+                    void sessionStore.writeMode(m);
+                  }}
+                >
+                  <Text style={[ms.chipText, { color: tc.text }]}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {sessionMode === "loops" && (
+              <View style={[ms.between, { marginTop: space.sm }]}>
+                <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20 }}>Loops</Text>
+                <View style={ms.optRow}>
+                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                    <Text style={[ms.chipText, { color: tc.text }]}>−</Text>
+                  </Pressable>
+                  <Text style={{ color: tc.text, fontSize: 15, lineHeight: 20 }}>{sessionLoops}</Text>
+                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); setSessionLoops(v); void sessionStore.writeTarget(v); }}>
+                    <Text style={[ms.chipText, { color: tc.text }]}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+            {sessionMode === "time" && (
+              <View style={[ms.optRow, { marginTop: space.sm }]}>
+                {TIME_OPTIONS.map((t) => (
+                  <Pressable
+                    key={t}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${t} minutes`}
+                    accessibilityState={{ selected: sessionTarget === t }}
+                    style={[ms.chip, { borderColor: tc.line }, sessionTarget === t && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
+                    onPress={() => { setSessionTarget(t); void sessionStore.writeTarget(t); }}
+                  >
+                    <Text style={[ms.chipText, { color: tc.text }]}>{t}m</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            <View style={{ marginTop: space.md }}>
+              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
+            </View>
+            <Pressable style={[ms.doneBtn, { borderColor: tc.border }]} onPress={() => setShowSheet(false)} accessibilityRole="button" accessibilityLabel="Done">
+              <Text style={[ms.doneBtnText, { color: tc.text }]}>Done</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -534,7 +758,7 @@ const s = StyleSheet.create({
   heroTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
   heroTitle: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
   openBtn: { paddingTop: 3 },
-  openText: { fontSize: 13, fontWeight: "600" },
+  slidersGlyph: { fontSize: 20 },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
@@ -550,8 +774,36 @@ const s = StyleSheet.create({
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
   playBtnDisabled: { opacity: 0.4 },
   playGlyph: { fontSize: 22 },
+  pendingCard: { borderRadius: radius.md, borderWidth: 1, padding: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
+  pendingText: { fontSize: 14, flex: 1 },
   quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
   quoteText: { fontSize: 15, lineHeight: QUOTE_LINE_HEIGHT, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
   cta: { borderRadius: 12, borderWidth: 1, paddingVertical: space.lg, alignItems: "center" },
   ctaText: { fontSize: 15, fontWeight: "600" },
+});
+
+const ms = StyleSheet.create({
+  sheetOverlay: { flex: 1, justifyContent: "flex-end" },
+  sheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: space.xl,
+    paddingBottom: 40,
+    gap: space.md,
+    borderTopWidth: 1,
+  },
+  sheetGrabber: { width: 36, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: space.sm },
+  sheetTitle: { fontSize: 17, fontWeight: "600" },
+  doneBtn: {
+    marginTop: space.sm,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  doneBtnText: { fontSize: 15 },
+  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
+  chip: { borderWidth: 1, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
+  chipText: { fontSize: 14 },
 });
