@@ -1,15 +1,21 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const DETAIL_SRC = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
-const CLP_SRC = readFileSync(join(__dirname, "../ui/CurrentLinePanel.tsx"), "utf8");
-const MODEL_SRC = readFileSync(join(__dirname, "../../../lib/library/model.ts"), "utf8");
+let DETAIL_SRC: string;
+let CLP_SRC: string;
+let MODEL_SRC: string;
+
+beforeAll(() => {
+  DETAIL_SRC = readFileSync(join(__dirname, "../../app/(tabs)/library/[id].tsx"), "utf8");
+  CLP_SRC = readFileSync(join(__dirname, "../ui/CurrentLinePanel.tsx"), "utf8");
+  MODEL_SRC = readFileSync(join(__dirname, "../../../lib/library/model.ts"), "utf8");
+});
 
 // ── Accessibility fixes ──────────────────────────────────────────────────────
 
 describe("N443 accessibility", () => {
   it("skip buttons have minWidth: 44 for touch-target compliance", () => {
-    expect(DETAIL_SRC).toMatch(/skipBtn:.*minWidth:\s*44/);
+    expect(DETAIL_SRC).toMatch(/skipBtn:.*minWidth:\s*44/s);
   });
 
   it("bell switch says 'between repeats' not 'between plays'", () => {
