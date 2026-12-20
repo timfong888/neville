@@ -293,9 +293,9 @@ describe("writeScript fallback log (#176)", () => {
   });
 
   it("logs an exception by its name only, never its message or the reply body", async () => {
-    plan = { [M1]: ["garbage"] };
+    plan = { [M1]: ["garbage"], [M2]: ["garbage"] };
     expect((await write(0, WISH)).source).toBe("template");
-    expect(fallback()).toMatchObject({ reason: "exception", error: "SyntaxError", model: M1, attempt: 1 });
+    expect(fallback()).toMatchObject({ reason: "exception", error: "SyntaxError", model: M2, attempt: 2 });
   });
 
   it("logs a timeout that hits while the reply body is read as a timeout, not an exception", async () => {

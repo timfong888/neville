@@ -31,7 +31,7 @@ describe("config/limits.json adultScriptModels", () => {
 
 let server: Server;
 let POST: (req: Request) => Promise<Response>;
-let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; lines: string[]; refrain: string; source: string };
+let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; script: { lines: string[]; refrain: string; source: string; model: string; costUsd: number } };
 let writeScriptCalled = false;
 let adultScriptDelayMs = 0;
 
@@ -129,7 +129,7 @@ afterAll(() => {
 beforeEach(() => {
   writeScriptCalled = false;
   adultScriptDelayMs = 0;
-  writeAdultScriptResult = { ok: true, lines: ["OK"], refrain: "OK", source: "model" };
+  writeAdultScriptResult = { ok: true, script: { lines: ["OK"], refrain: "OK", source: "model", model: "m", costUsd: 0.001 } };
 });
 
 const req = () =>

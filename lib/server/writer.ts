@@ -173,6 +173,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   let vividCandidate: Script | null = null;
   let vividReasons: string[] = [];
   let vividNote: string | undefined;
+  let hasRetriedFp = false;
   try {
     const models = await scriptModels(deadline - Date.now());
     // Try every configured model in order (#251, #337). A model that is
@@ -228,7 +229,6 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         json = await res.json();
       } catch (e) {
         failure = classify(e);
-        if (failure.reason !== "timeout") return template();
         m++;
         continue;
       }
@@ -248,6 +248,12 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           if (m + 1 < models.length) {
             failure = { reason: "unusable_reply", status: res.status };
             m++;
+            variant++;
+            continue;
+          }
+          if (!hasRetriedFp) {
+            hasRetriedFp = true;
+            failure = { reason: "unusable_reply", status: res.status };
             variant++;
             continue;
           }
@@ -281,6 +287,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         if (vr.reasons.length < vividReasons.length) {
           vividCandidate = result;
           vividReasons = vr.reasons;
+          vividNote = vr.reasons.join(",");
         }
         failure = { reason: "unusable_reply", status: res.status };
         m++;

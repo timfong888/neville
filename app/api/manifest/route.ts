@@ -211,13 +211,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         if (adultResult.reason === "output_gate") {
-          await charged.refund();
-          await slot?.release();
+          try { await charged.refund(); } finally { await slot?.release(); }
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
         // no_model: every adult writer model failed — return error, never a generic script (#337, #323).
-        await charged.refund();
-        await slot?.release();
+        try { await charged.refund(); } finally { await slot?.release(); }
         alertFailure("adult_models_unavailable", { route: "manifest", reason: adultResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
         return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
       } else {
