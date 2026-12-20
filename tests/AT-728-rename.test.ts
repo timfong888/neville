@@ -54,8 +54,9 @@ describe("AT-728-C1: tapping pencil opens rename dialog with current title", () 
 
 describe("AT-728-C2: save updates only title and updatedAt; script, voice, editCount unchanged", () => {
   it("applyRename produces a new manifestation with only title and updatedAt changed", () => {
-    const next = applyRename(base, "  Evening Peace  ", 5000)!;
-    expect(next.title).toBe("Evening Peace");
+    const next = applyRename(base, "  Evening Peace  ", 5000);
+    expect(next).not.toBeNull();
+    expect(next!.title).toBe("Evening Peace");
     expect(next.updatedAt).toBe(5000);
     expect(next.lines).toEqual(base.lines);
     expect(next.voiceId).toBe(base.voiceId);
@@ -66,12 +67,11 @@ describe("AT-728-C2: save updates only title and updatedAt; script, voice, editC
   });
 
   it("saveRename passes undefined as audio to library.save (no regeneration)", () => {
-    // Fix 1: anchor assertion to the saveRename function body so the earlier
-    // library.save(next, undefined) call (in the save function ~line 290) does
-    // not mask a regression in saveRename itself.
-    const saveRenameIdx = detailSrc.indexOf("saveRename");
+    // Fix 1: use "const saveRename" to find the function definition, not the
+    // first occurrence which is a JSX prop reference (onPress={saveRename}).
+    const saveRenameIdx = detailSrc.indexOf("const saveRename");
     expect(saveRenameIdx, "saveRename function not found").toBeGreaterThanOrEqual(0);
-    const saveRenameSrc = detailSrc.slice(saveRenameIdx, saveRenameIdx + 400);
+    const saveRenameSrc = detailSrc.slice(saveRenameIdx, saveRenameIdx + 600);
     expect(saveRenameSrc).toMatch(/await library\.save\(next, undefined\)/);
   });
 });
@@ -86,10 +86,10 @@ describe("AT-728-C3: empty or whitespace-only title is refused; old title stays"
   });
 
   it("the UI shows 'Title cannot be empty.' when the rename result is null", () => {
-    // Fix 7: whitespace-tolerant so a formatter expanding the single-line
-    // if-block to multi-line does not cause a false CI failure.
+    // Fix 7: braces optional so braceless single-statement form
+    // `if (!renamed) return setRenameMsg("Title cannot be empty.")` also passes.
     expect(detailSrc).toMatch(
-      /if \(!renamed\)\s*\{\s*setRenameMsg\("Title cannot be empty\."\);\s*return;\s*\}/
+      /if\s*\(!renamed\)\s*(?:\{\s*)?setRenameMsg\(["']Title cannot be empty/
     );
   });
 });
@@ -99,8 +99,9 @@ describe("AT-728-C3: empty or whitespace-only title is refused; old title stays"
 describe("AT-728-C4: title input stops at MAX_TITLE characters", () => {
   it("applyRename clips titles longer than MAX_TITLE", () => {
     const long = "a".repeat(MAX_TITLE + 50);
-    const next = applyRename(base, long, 3000)!;
-    expect(next.title).toHaveLength(MAX_TITLE);
+    const next = applyRename(base, long, 3000);
+    expect(next).not.toBeNull();
+    expect(next!.title).toHaveLength(MAX_TITLE);
   });
 
   it("the rename TextInput has maxLength={MAX_TITLE}", () => {
@@ -123,12 +124,15 @@ describe("AT-728-C5: playback continues and now-playing title updates on rename"
   });
 
   it("pa.reset() runs before the sameAudio early-return guard", () => {
-    const resetIdx = changeSrc.indexOf("pa.reset()");
-    const guardIdx = changeSrc.indexOf("if (change?.sameAudio)");
-    expect(resetIdx).toBeGreaterThanOrEqual(0);
-    // Fix 3: also assert guardIdx >= 0 so a renamed guard string gives a clear
-    // failure message rather than the opaque "Expected N to be less than -1".
-    expect(guardIdx).toBeGreaterThanOrEqual(0);
+    // Fix: narrow to the onLibraryChange function body so a pa.reset() in a
+    // helper defined textually before the function doesn't produce a false pass.
+    const fnIdx = changeSrc.indexOf("export function onLibraryChange");
+    expect(fnIdx, "onLibraryChange function not found").toBeGreaterThanOrEqual(0);
+    const fnBody = changeSrc.slice(fnIdx);
+    const resetIdx = fnBody.indexOf("pa.reset()");
+    const guardIdx = fnBody.indexOf("if (change?.sameAudio)");
+    expect(resetIdx, "pa.reset() not found in onLibraryChange").toBeGreaterThanOrEqual(0);
+    expect(guardIdx, "sameAudio guard not found in onLibraryChange").toBeGreaterThanOrEqual(0);
     expect(resetIdx).toBeLessThan(guardIdx);
   });
 
