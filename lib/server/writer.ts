@@ -278,7 +278,14 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           continue;
         }
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return finalizeScript(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
+        if (vr.reasons.length < vividReasons.length) {
+          vividCandidate = result;
+          vividReasons = vr.reasons;
+        }
+        failure = { reason: "unusable_reply", status: res.status };
+        m++;
+        variant++;
+        continue;
       }
       failure = { reason: "unusable_reply", status: res.status };
       m++;
