@@ -140,3 +140,5 @@ export const quoteCycleMock = { startQuoteCycle: vi.fn(() => () => {}) };
 export const playerQueueMock = { gapClip: vi.fn(() => new Uint8Array()) };
 
 export const playingItemIdMock = { playingItemId: () => null };
+
+export const currentLinePanelMock = { CurrentLinePanel: "CurrentLinePanel" };

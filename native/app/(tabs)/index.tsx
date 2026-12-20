@@ -45,6 +45,8 @@ import { SortableList } from "../../src/ui/SortableList";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Button } from "../../src/ui/Button";
 import { makeReplanWatcher } from "../../src/player/replanWatcher";
+import { lineForProgress, resolveLineStarts } from "@/lib/create";
+import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
@@ -171,6 +173,33 @@ export default function HomeScreen() {
   const isPlaying = np.status === "playing";
   const isStopped = np.status === "stopped-mid";
   const progress = hero && np.itemId === hero.id ? np.progress : 0;
+
+  // ── line tracking for CurrentLinePanel ────────────────────────────────────
+  const heroLines = hero?.lines ?? [];
+  const heroStarts = useMemo(
+    () => resolveLineStarts(hero?.lineStarts, hero?.lines ?? []),
+    [hero?.lineStarts, hero?.lines],
+  );
+  const lastHeroLineRef = useRef(0);
+  const prevHeroActiveRef = useRef(false);
+  const heroActive = (isPlaying || isStopped) && hero != null && np.itemId === hero.id;
+  // reset on new play session (false → true); ref update during render is safe for bookkeeping refs
+  if (heroActive && !prevHeroActiveRef.current) lastHeroLineRef.current = 0;
+  prevHeroActiveRef.current = heroActive;
+  // compute synchronously during render — no effect lag; ref used only as gap-clip fallback
+  const heroCurrentLine: number | null = useMemo(
+    () => heroActive ? (lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current) : null,
+    [heroActive, np.index, np.progress, heroStarts],
+  );
+  // keep ref fresh for the next gap-clip render
+  useEffect(() => {
+    if (!heroActive) return;
+    const l = lineForProgress(np.index, np.progress, heroStarts);
+    if (l !== null) lastHeroLineRef.current = l;
+  }, [heroActive, np.index, np.progress, heroStarts]);
+  const heroLineText = heroCurrentLine !== null
+    ? (heroLines[heroCurrentLine] ?? heroLines[0] ?? "Ready when you are.")
+    : (heroLines[0] ?? "Ready when you are.");
 
   // ── hero audio pre-load ────────────────────────────────────────────────────
   const heroRef = useRef<{ src: string; seconds: number } | null>(null);
@@ -610,6 +639,15 @@ export default function HomeScreen() {
                 >
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
+
+                {heroActive && (
+                  <CurrentLinePanel
+                    line={heroLineText}
+                    railFill={progress}
+                    phase={isPlaying ? "speaking" : "done"}
+                    reducedMotion={reduceMotion}
+                  />
+                )}
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
                 <View style={s.transport}>
