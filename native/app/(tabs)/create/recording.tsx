@@ -169,42 +169,34 @@ export default function Recording() {
     return () => sub.remove();
   }, [stop, watch]);
 
+  const start = () => {
+    const m = made;
+    if (!m) return;
+    stop();
+    setToast("");
+    setIdx(0);
+    setPlaying(true);
+    stopper.current = play(m, {
+      onLine: setIdx,
+      onEnd: () => (setPlaying(false), setPaused(false), setIdx(m.lines.length)),
+      onError: (e) => (setPlaying(false), setPaused(false), setToast(e)),
+      onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
+      onWarn: setToast,
+    }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
+  };
   useEffect(() => {
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
     if (made.gateBlock) return;
     if (!made.recording && !canSpeak()) return;
     autoPlayed.current = true;
-    stop();
-    setToast("");
-    setIdx(0);
-    setPlaying(true);
-    stopper.current = play(made, {
-      onLine: setIdx,
-      onEnd: () => (setPlaying(false), setPaused(false), setIdx(made.lines.length)),
-      onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
-      onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
-      onWarn: setToast,
-    }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
+    start();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;
 
   const done = idx >= made.lines.length;
-  const start = () => {
-    stop();
-    setToast("");
-    setIdx(0);
-    setPlaying(true);
-    stopper.current = play(made, {
-      onLine: setIdx,
-      onEnd: () => (setPlaying(false), setPaused(false), setIdx(made.lines.length)),
-      onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
-      onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
-      onWarn: setToast,
-    }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
-  };
   const again = () => { stop(); if (newVariation()) router.back(); };
   const keep = async () => {
     if (saving) return;
