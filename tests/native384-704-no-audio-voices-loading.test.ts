@@ -1,6 +1,7 @@
 // Regression tests for #384 and #704 lovability fixes:
 //   RT-1: "This recording is not on this device." is followed by a "Record it now" action.
 //   RT-2: DeliverySection shows "Loading voices…" when voices have not loaded, not "No voices match".
+//   RT-4: VoiceSection mirrors the same three-state loading/error/empty pattern.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -98,5 +99,37 @@ describe("#704: useVoices does not swallow exceptions as silent infinite loading
     // The catch block must set the error field (may be conditional on cached voices).
     const catchBlock = src.slice(catchIdx);
     expect(catchBlock).toContain("error:");
+  });
+});
+
+// ---- RT-4: VoiceSection mirrors DeliverySection three-state pattern (#704) --
+
+describe("#704: VoiceSection shows loading/error/empty states for useVoices()", () => {
+  const src = readFileSync(join(root, "native/src/ui/VoiceSection.tsx"), "utf8");
+
+  it("destructures ready and error from useVoices", () => {
+    expect(src).toMatch(/\bready:\s*voicesReady\b/);
+    expect(src).toMatch(/\berror:\s*voicesError\b/);
+  });
+
+  it('has a "Loading voices…" branch gated on !voicesReady and !voicesError', () => {
+    expect(src).toContain('testID="voices-loading"');
+    expect(src).toContain("Loading voices");
+    expect(src).toContain("!voicesError");
+  });
+
+  it('has a dedicated voices-error branch when voicesError is true', () => {
+    expect(src).toContain('testID="voices-error"');
+    // Error branch must appear before "No voices match" fallback.
+    const errorIdx = src.indexOf('testID="voices-error"');
+    const noMatchIdx = src.indexOf("No voices match");
+    expect(errorIdx).toBeGreaterThan(-1);
+    expect(noMatchIdx).toBeGreaterThan(-1);
+    expect(errorIdx).toBeLessThan(noMatchIdx);
+  });
+
+  it('has a voices-empty branch for the filtered-to-zero case', () => {
+    expect(src).toContain('testID="voices-empty"');
+    expect(src).toContain("No voices match");
   });
 });
