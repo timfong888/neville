@@ -104,13 +104,13 @@ const req = () =>
     body: JSON.stringify({ want: "intimate evening with my wife", name: "Alex" }),
   });
 
-describe("AT-2: all adult models fail → falls back to standard writer (issue #610)", () => {
-  it("AT-2a: no_model falls through to standard writer, returns 200 with audio", async () => {
+describe("AT-2: all adult models fail → 503 adult_writer_unavailable, no generic fallback (#337, #323)", () => {
+  it("AT-2a: no_model returns 503 adult_writer_unavailable", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(200);
-    const ct = res.headers.get("Content-Type") ?? "";
-    expect(ct).toMatch(/audio/);
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.code).toBe("adult_writer_unavailable");
   });
 
   it("AT-2b: no_model response carries X-Attempt-Id header", async () => {
@@ -119,32 +119,32 @@ describe("AT-2: all adult models fail → falls back to standard writer (issue #
     expect(res.headers.get("X-Attempt-Id")).toBeTruthy();
   });
 
-  it("AT-2c: no_model response carries X-Script header (standard writer script used)", async () => {
+  it("AT-2c: no_model response does NOT carry X-Script header (no generic script)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.headers.get("X-Script")).toBeTruthy();
+    expect(res.headers.get("X-Script")).toBeNull();
   });
 
-  it("AT-2d: no_model response does NOT carry X-Adult header (standard writer, not adult path)", async () => {
+  it("AT-2d: no_model response does NOT carry X-Adult header", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
     expect(res.headers.get("X-Adult")).toBeNull();
   });
 
-  it("AT-2e: no_model response is audio binary, not JSON with error code", async () => {
+  it("AT-2e: no_model response is JSON with error code, not audio", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(200);
-    const ct = res.headers.get("Content-Type") ?? "";
-    expect(ct).not.toContain("json");
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toHaveProperty("code");
   });
 
-  it("AT-2f: no_model uses writeScript (standard writer), not adult_writer_unavailable", async () => {
+  it("AT-2f: no_model never serves a generic standard-writer script", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(200);
-    // X-Script-Source confirms the standard writer ran
-    expect(res.headers.get("X-Script-Source")).toBe("model");
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("lines");
   });
 
   it("output_gate still refuses with 422 content_policy (unchanged)", async () => {
