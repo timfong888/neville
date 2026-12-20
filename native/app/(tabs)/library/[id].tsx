@@ -59,6 +59,8 @@ const SESSION_LABEL: Record<SessionMode, string> = {
   time: "Time",
 };
 
+const SCRIPT_ITEM_HEIGHT = 32; // scriptLine lineHeight 26 + paddingVertical 3*2
+
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
@@ -97,6 +99,7 @@ export default function LibraryDetail() {
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const lastLineRef = useRef(0);
+  const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const np = useNowPlaying();
   const credits = useCredits();
   const rrState = useRerecordState(id);
@@ -171,6 +174,17 @@ export default function LibraryDetail() {
   const lines = m?.lines;
   const starts = useMemo(() => resolveLineStarts(m?.lineStarts, lines ?? []), [m?.lineStarts, lines]);
 
+  useEffect(() => {
+    if (m == null) return;
+    const isMine = np.id === m.id;
+    const inPl = np.id === "all";
+    const plActive = inPl && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
+    const isActive = isMine && (np.status === "playing" || np.status === "stopped-mid");
+    if (!isActive && !plActive) return;
+    const l = lineForProgress(np.index, np.progress, starts);
+    if (l != null) scriptScrollRef.current?.scrollTo({ y: l * SCRIPT_ITEM_HEIGHT, animated: true });
+  }, [m, np, starts]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -235,6 +249,7 @@ export default function LibraryDetail() {
     if (!isLibraryPlayAllowed(credits)) return; // N645 regression guard — never true; test N645 fails if this ever blocks
     const v = voice;
     if (!v) return;
+    lastLineRef.current = 0;
     const item = m;
     const looping = sessionMode === "until-stopped";
     const repeats = plan?.loops != null ? plan.loops - 1 : 0;
@@ -376,9 +391,9 @@ export default function LibraryDetail() {
         reducedMotion={reducedMotion}
       />
       {(active || playlistActive) && m.lines.length > 1 ? (
-        <ScrollView style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list">
+        <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list">
           {m.lines.map((line, i) => (
-            <Text key={i} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={`${i}-${line}`} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
@@ -402,7 +417,7 @@ export default function LibraryDetail() {
             </View>
           )
         ) : np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
-          <View style={s.transport}>
+          <View style={s.transport} testID="library-play-transport-active">
             {np.status === "stopped-mid" ? (
               <>
                 <View style={s.transportFlex}><Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} /></View>

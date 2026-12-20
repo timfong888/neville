@@ -48,14 +48,14 @@ describe("#197: script scroll list exists during playback", () => {
     ).toBeGreaterThan(panelLine);
   });
 
-  it("script-scroll-list appears before transport controls", () => {
+  it("script-scroll-list appears before active transport controls", () => {
     const scrollLine = lineOf(src, /script-scroll-list/);
-    const transportLine = lineOf(src, /testID="library-play-transport"/);
+    const transportLine = lineOf(src, /testID="library-play-transport-active"/);
     expect(scrollLine, "script-scroll-list must exist").toBeGreaterThan(0);
-    expect(transportLine, "transport testID must exist").toBeGreaterThan(0);
+    expect(transportLine, "active transport testID must exist").toBeGreaterThan(0);
     expect(
       scrollLine,
-      "script-scroll-list must appear before transport",
+      "script-scroll-list must appear before active transport",
     ).toBeLessThan(transportLine);
   });
 });
