@@ -375,6 +375,13 @@ export default function LibraryDetail() {
         phase={active || playlistActive ? "speaking" : "next"}
         reducedMotion={reducedMotion}
       />
+      {(active || playlistActive) && m.lines.length > 1 ? (
+        <ScrollView style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list">
+          {m.lines.map((line, i) => (
+            <Text key={i} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+          ))}
+        </ScrollView>
+      ) : null}
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
