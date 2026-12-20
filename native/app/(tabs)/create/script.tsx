@@ -266,7 +266,7 @@ export default function ReviewScript() {
           onPress={() => void recordThis()}
           disabled={over > 0}
         />
-        <Button small label="New version" onPress={newVariation} />
+        <Button small label="Write a new script" onPress={newVariation} />
       </View>
       <View style={s.row}>
         <Button small label="← Create another" onPress={() => { leave(); router.dismissTo("/create"); }} />
