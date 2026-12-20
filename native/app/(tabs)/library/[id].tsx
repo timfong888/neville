@@ -98,6 +98,7 @@ export default function LibraryDetail() {
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
   const [fromHereReady, setFromHereReady] = useState(false);
+  const [playAllGen, setPlayAllGen] = useState(0);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
   const credits = useCredits();
@@ -142,6 +143,9 @@ export default function LibraryDetail() {
     }
   }, [id, m]);
 
+  // Re-arm fromHereReady whenever playAll.reset() fires (library change clears readyFrom cache).
+  useEffect(() => playAll.subscribe(() => setPlayAllGen((n) => n + 1)), []);
+
   useEffect(() => {
     if (!m?.hasAudio) { setFromHereReady(false); return; }
     let live = true;
@@ -153,7 +157,7 @@ export default function LibraryDetail() {
       () => { if (live) setFromHereReady(false); },
     );
     return () => void (live = false);
-  }, [m?.id, m?.hasAudio]);
+  }, [m?.id, m?.hasAudio, playAllGen]);
 
   useEffect(() => {
     if (!m?.hasAudio) { setVoice(null); setVoiceLoadFailed(false); return; }
