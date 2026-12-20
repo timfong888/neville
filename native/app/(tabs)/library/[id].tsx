@@ -159,7 +159,10 @@ export default function LibraryDetail() {
       inOrder(() => (u && live ? audio.keep("player-voice", u) : Promise.resolve(null)));
     void (async () => {
       const src = await (demo ? demoAudioUri() : library.audioUri(m.id).then(own)).catch(() => null);
-      if (src) { const seconds = await audio.duration(src); if (live) setVoice({ src, seconds }); }
+      if (src) {
+        try { const seconds = await audio.duration(src); if (live) setVoice({ src, seconds }); }
+        catch { if (live) setVoiceLoadFailed(true); }
+      }
       else if (live) setVoiceLoadFailed(true);
     })();
     return () => void (live = false);
@@ -412,7 +415,7 @@ export default function LibraryDetail() {
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
             {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
-            {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted}>This recording could not be loaded.</Text> : null}
+            {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}
           </View>
         )
       ) : null}
