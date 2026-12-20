@@ -15,7 +15,7 @@ import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
-import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { vetScript } from "@/lib/server/vet";
@@ -165,7 +165,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return timeoutResponse(true);
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
   // Hard-block gate: runs for every account, no off switch.
