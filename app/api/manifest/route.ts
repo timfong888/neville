@@ -3,7 +3,8 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
-import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, addNameToExactLines, exactLines, splitPhraseLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { translateWish, TRANSLATE_MODEL } from "@/lib/translate";
 import { neutralScript } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
@@ -194,6 +195,31 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // Script generation may use this window only. Speech has its own fixed window.
   let writeScriptTimeoutMs = SCRIPT_BUDGET_MS;
 
+  async function buildExactScript(w: string, n: string): Promise<Script> {
+    try {
+      const translated = await translateWish(w, { key: key ?? "", timeoutMs: writeScriptTimeoutMs });
+      const phraseLines = splitPhraseLines(translated.lines);
+      const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
+      // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
+      let refrain = translated.lines[0] ?? "";
+      for (const s of translated.lines) if (s.length > refrain.length) refrain = s;
+      if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
+      if (translated.source === "model") {
+        const translateChars = translated.lines.join(" ").length;
+        try {
+          await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
+        } catch (ledgerErr) {
+          log.event("translate_ledger_failed", { error: String(ledgerErr) });
+        }
+      }
+      return { lines: withName, source: "exact", refrain, ...(translated.title ? { title: translated.title } : {}) };
+    } catch (err) {
+      log.event("translate_wish_fallback", { error: String(err) });
+      const { lines, refrain } = exactLines(w, n);
+      return { lines, source: "exact", refrain };
+    }
+  }
+
   if (isAdult) {
     let adultScript: Script | undefined;
     if (isExact) {
@@ -202,8 +228,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         log.event("script_withheld", { route: "manifest" });
         adultScript = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN };
       } else {
-        const { lines, refrain } = exactLines(want, name);
-        adultScript = { lines, source: "exact", refrain };
+        adultScript = await buildExactScript(want, name);
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
@@ -365,8 +390,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const category = wishSexualisesMinorCategory(want);
       script = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN, ...(category ? {} : {}) };
     } else {
-      const { lines, refrain } = exactLines(want, name);
-      script = { lines, source: "exact", refrain };
+      script = await buildExactScript(want, name);
     }
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });

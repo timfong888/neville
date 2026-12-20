@@ -133,6 +133,69 @@ describe("checkTranslation", () => {
       checkTranslation(["I want to be heatlhy."], ["You are healthy."]),
     ).toEqual({ ok: true });
   });
+
+  it("fails when multi-sentence input has a sentence completely omitted from output", () => {
+    const r = checkTranslation(
+      ["I want a house.", "I want health."],
+      ["You have a house."],
+    );
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("sentence_dropped");
+  });
+
+  it("passes when multi-sentence input is fully covered across output sentences", () => {
+    expect(
+      checkTranslation(
+        ["I want a house.", "I want health."],
+        ["You have a house.", "You are healthy."],
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("passes when multi-sentence input includes a gratitude phrase that is omitted from output", () => {
+    expect(
+      checkTranslation(
+        ["I want a house.", "Thank you so much."],
+        ["You have a house."],
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("passes when multi-sentence input includes 'Thanks' variant that is omitted from output", () => {
+    expect(
+      checkTranslation(
+        ["I want a house.", "Thanks so much."],
+        ["You have a house."],
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("fails when a sentence uses 'thank' in non-gratitude context and its content is omitted", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "I want to thank my team for my promotion."],
+        ["You are calm."],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("passes when sentence starts with 'Thank you for X' (whole-sentence gratitude skip)", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "Thank you for healing me."],
+        ["You are calm."],
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("passes when a sentence using 'thank' in a non-gratitude context has its content covered", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "I want to thank my team for my promotion."],
+        ["You are calm.", "You have a team.", "You have a promotion."],
+      ),
+    ).toEqual({ ok: true });
+  });
 });
 
 // ── regexFallback ─────────────────────────────────────────────────────────────
