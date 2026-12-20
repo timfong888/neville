@@ -23,7 +23,7 @@ import { DEFAULT_TONE_ID, MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, s
 import { DEFAULT_SPEED_STEP, DEFAULT_CADENCE_STEP, resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
-import { TIMEOUT_MSG, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
@@ -68,10 +68,6 @@ function visitor(req: Request): string {
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown"
   );
-}
-
-function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
-  return timeoutRes.json() as Promise<Record<string, unknown>>;
 }
 
 export async function POST(req: Request) {
@@ -199,7 +195,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   state.charged = charged;
   if (state.timedOut) {
     const creditReturned = await charged.refund();
-    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned });
+    return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
   // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is

@@ -179,6 +179,10 @@ export function voiceBudget(state: PaidState, base: number): number | null {
 }
 
 /** Gives the credit back and answers with the timeout, for a deadline that passed or a voice call that could not be started. */
+export function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
+  return timeoutRes.json() as Promise<Record<string, unknown>>;
+}
+
 export async function timeoutAnswer(state: PaidState): Promise<Response> {
   state.timedOut = true;
   // The credit is still being taken: nothing is known yet. handle() refunds it as soon as it lands.

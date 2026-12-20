@@ -6,7 +6,7 @@ import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { parseRerecord } from "@/lib/rerecord";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
-import { TIMEOUT_MSG, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -41,10 +41,6 @@ function visitor(req: Request): string {
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     "unknown"
   );
-}
-
-function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
-  return timeoutRes.json() as Promise<Record<string, unknown>>;
 }
 
 /** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
