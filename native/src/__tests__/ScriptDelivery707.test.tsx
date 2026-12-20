@@ -25,12 +25,15 @@ let mockCreateState = {
   variant: 0, picked: null as string | null, savedId: "", scriptMode: "enhance" as "enhance" | "exact",
 };
 
-jest.mock("expo-router", () => ({
-  Redirect: () => null,
-  Stack: { Screen: () => null },
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }),
-  useNavigation: () => ({ addListener: (_type: string, _cb: unknown) => () => {} }),
-}));
+jest.mock("expo-router", () => {
+  const mockNavigation = { addListener: (_type: string, _cb: unknown) => () => {} };
+  return {
+    Redirect: () => null,
+    Stack: { Screen: () => null },
+    useRouter: () => ({ push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }),
+    useNavigation: () => mockNavigation,
+  };
+});
 
 jest.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true }));
 jest.mock("../accountStore", () => ({ useAccount: () => ({}) }));

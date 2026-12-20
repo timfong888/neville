@@ -78,7 +78,7 @@ export default function ReviewScript() {
     addListener(type: "beforeRemove", cb: (e: { preventDefault(): void }) => void): () => void;
   };
   const makingRef = useRef(c.making);
-  useLayoutEffect(() => { makingRef.current = c.making; });
+  makingRef.current = c.making;
   useLayoutEffect(() => {
     if (!c.making) return;
     return navigation.addListener("beforeRemove", (e) => {
