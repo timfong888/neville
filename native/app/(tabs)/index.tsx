@@ -225,13 +225,16 @@ export default function HomeScreen() {
   // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
   // "one" from an older build reads as "all", and a library with one recording is not a special
   // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all">("off");
+  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
+  // loopReady guards Play until the stored preference is read; prevents a returning "off" user
+  // from inadvertently triggering loop-all if they tap Play before the KV read settles.
+  const [loopReady, setLoopReady] = useState(false);
 
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
     void kv.get(LOOP_KEY).then((raw) => {
-      if (!cancelled) setLoopMode(homeLoop(raw));
+      if (!cancelled) { setLoopMode(homeLoop(raw)); setLoopReady(true); }
     });
     return () => { cancelled = true; };
   }, [ready]);
@@ -682,9 +685,9 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={isPlaying ? "Pause" : isStopped ? "Resume" : "Play"}
-                      style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && !isPlaying && s.playBtnDisabled]}
+                      style={[s.playBtn, { backgroundColor: tc.accent }, (!heroReady || !loopReady) && !isPlaying && s.playBtnDisabled]}
                       onPress={handlePlayPause}
-                      disabled={!heroReady && !isPlaying && !isStopped}
+                      disabled={(!heroReady || !loopReady) && !isPlaying && !isStopped}
                     >
                       <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isPlaying ? "⏸" : "▶"}</Text>
                     </Pressable>
