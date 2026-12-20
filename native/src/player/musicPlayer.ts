@@ -156,9 +156,10 @@ export function makeMusicPlayer(engine: MusicEngine) {
      *  - Paused → resume with `fadeSec` s fade-in. Returns 0. */
     start(fadeSec = 2): number {
       if (!hasSession && fading) {
-        pauseCount = 0;
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
+          // Reset here only; the !target fallthrough reaches the main reset at line ~206.
+          pauseCount = 0;
           sessionId++;
           const mine = ++token; // invalidate the cleanup timer from stop()
           const h = fading;
@@ -217,7 +218,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
       shouldPlay = false;
       if (!loaded) return;
       if (!loaded.playing) return;
-      pauseCount++;
+      pauseCount++; // counts playing→paused transitions only; intent-only calls before the track loads are not counted
       loaded.playing = false;
       const h = loaded.h;
       if (h.fadePause) { try { h.fadePause(0.4); } catch {} }
@@ -244,6 +245,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
     stop(fadeSec: number, ownerToken?: number) {
       if (!hasSession) return;
       if (ownerToken !== undefined && ownerToken !== sessionId) return;
+      // __DEV__ is undefined in Vitest (no `define` in vitest.config.ts), so the typeof guard
+      // keeps this log active in tests without requiring a config define override.
       if (typeof __DEV__ === "undefined" || __DEV__) console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
       hasSession = false;
       shouldPlay = false;

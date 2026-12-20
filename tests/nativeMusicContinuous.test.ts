@@ -465,4 +465,19 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     expect(logs).toHaveLength(0);
     spy.mockRestore();
   });
+
+  it("logs the metric when stop() is called with the matching owner token", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+    const ownerToken = mp.start(0);
+    await r.finish(0);
+
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    mp.stop(1, ownerToken);
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(1);
+    spy.mockRestore();
+  });
 });
