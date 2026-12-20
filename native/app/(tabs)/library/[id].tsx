@@ -59,7 +59,7 @@ const SESSION_LABEL: Record<SessionMode, string> = {
   time: "Time",
 };
 
-const SCRIPT_ITEM_HEIGHT = 32; // scriptLine lineHeight 26 + paddingVertical 3*2
+const SCRIPT_ITEM_HEIGHT = 32; // lineHeight 26 + paddingVertical 3*2
 
 const sessionStore = makeSessionStore(kv);
 
@@ -174,16 +174,32 @@ export default function LibraryDetail() {
   const lines = m?.lines;
   const starts = useMemo(() => resolveLineStarts(m?.lineStarts, lines ?? []), [m?.lineStarts, lines]);
 
-  useEffect(() => {
-    if (m == null) return;
-    const isMine = np.id === m.id;
-    const inPl = np.id === "all";
-    const plActive = inPl && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
-    const isActive = isMine && (np.status === "playing" || np.status === "stopped-mid");
-    if (!isActive && !plActive) return;
+  // ─── Derived playback values (before early returns so effects can depend on them) ──
+  const mine = np.id === m?.id;
+  const inPlaylist = np.id === "all";
+  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
+  const playlistActive = inPlaylist && np.itemId === m?.id && (np.status === "playing" || np.status === "stopped-mid");
+  const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
+  const active = playPhase !== "idle";
+  if ((mine && active) || playlistActive) {
     const l = lineForProgress(np.index, np.progress, starts);
-    if (l != null) scriptScrollRef.current?.scrollTo({ y: l * SCRIPT_ITEM_HEIGHT, animated: true });
-  }, [m, np, starts]);
+    if (l !== null) lastLineRef.current = l;
+  }
+  const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
+
+  useEffect(() => {
+    if (currentLine != null) {
+      scriptScrollRef.current?.scrollTo({ y: currentLine * SCRIPT_ITEM_HEIGHT, animated: true });
+    }
+  }, [currentLine]);
+
+  // Reset scroll anchor at the start of each new play session so stale progress
+  // from a previous session isn't shown for a frame before lineForProgress catches up.
+  useEffect(() => {
+    if ((mine && np.status === "playing") || (playlistActive && np.status === "playing")) {
+      lastLineRef.current = 0;
+    }
+  }, [mine, playlistActive, np.status]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
@@ -197,20 +213,8 @@ export default function LibraryDetail() {
   const recording: Manifestation = m;
 
   // ─── Derived playback values ───────────────────────────────────────────────
-
-  const mine = np.id === m.id;
-  const inPlaylist = np.id === "all";
-  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
-  const playlistActive = inPlaylist && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
-  const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
-  const active = playPhase !== "idle";
+  // mine, inPlaylist, playlistActive, active, currentLine are computed before the early returns above.
   const busy = mine && np.status === "preparing";
-
-  if ((mine && active) || playlistActive) {
-    const l = lineForProgress(np.index, np.progress, starts);
-    if (l !== null) lastLineRef.current = l;
-  }
-  const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   const plan = (() => {
     const v = voice;
