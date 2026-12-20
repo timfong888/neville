@@ -158,7 +158,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
       if (!hasSession && fading) {
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
-          // Reset here only; the !target fallthrough reaches the main reset at line ~206.
+          // Reset here only; the !target fallthrough reaches the main pauseCount reset in the Off→new-session block below.
           pauseCount = 0;
           sessionId++;
           const mine = ++token; // invalidate the cleanup timer from stop()
@@ -202,11 +202,6 @@ export function makeMusicPlayer(engine: MusicEngine) {
 
       // Off → start a new session. Record intent even when target is undefined so that
       // setTarget() arriving later (user picks a track) will start music immediately.
-      // Defensive: hasSession should always be false here (the block above returns early when
-      // it is true), but guard against future refactors that could silently drop the metric.
-      if (hasSession) {
-        console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
-      }
       release();
       sessionId++;
       pauseCount = 0;
@@ -251,6 +246,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
       if (!hasSession) return;
       if (ownerToken !== undefined && ownerToken !== sessionId) return;
       console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
+      pauseCount = 0;
       hasSession = false;
       shouldPlay = false;
       const h = loaded?.h ?? null;

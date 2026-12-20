@@ -413,11 +413,11 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
-    mp.start(0);
-    await r.finish(0);
 
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
 
+    mp.start(0);
+    await r.finish(0);
     mp.pause();
     mp.resume();
     mp.pause();
@@ -501,7 +501,7 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
     const ownerToken = mp.start(0);
-    expect(typeof ownerToken).toBe("number"); // start() must return a numeric sessionId, not void/undefined
+    expect(ownerToken).toBeGreaterThan(0); // start() must return a positive sessionId, not 0 (guest) or undefined
     await r.finish(0);
 
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
