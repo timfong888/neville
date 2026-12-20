@@ -21,11 +21,15 @@ export function useVoices(): VoiceState {
   useEffect(() => {
     let live = true;
     void (async () => {
-      const cached = await readCache(kv);
-      if (cached && live) setState({ voices: cached.voices as ServerVoice[], defaultId: cached.default, ready: true, error: false });
-      const fresh = await fetchFresh(api, kv);
-      if (fresh && live) setState({ voices: fresh.voices as ServerVoice[], defaultId: fresh.default, ready: true, error: false });
-      else if (!cached && live) setState((s) => ({ ...s, ready: false, error: true }));
+      try {
+        const cached = await readCache(kv);
+        if (cached && live) setState({ voices: cached.voices as ServerVoice[], defaultId: cached.default, ready: true, error: false });
+        const fresh = await fetchFresh(api, kv);
+        if (fresh && live) setState({ voices: fresh.voices as ServerVoice[], defaultId: fresh.default, ready: true, error: false });
+        else if (!cached && live) setState((s) => ({ ...s, ready: false, error: true }));
+      } catch {
+        if (live) setState((s) => ({ ...s, ready: false, error: true }));
+      }
     })();
     return () => { live = false; };
   }, []);

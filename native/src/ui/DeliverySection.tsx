@@ -166,6 +166,8 @@ function Controls({
       <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
         {visibleVoices.length === 0 && !voicesReady ? (
           <Text style={ty.muted} testID="voices-loading">Loading voices…</Text>
+        ) : visibleVoices.length === 0 && voicesError ? (
+          <Text style={ty.muted} testID="voices-error">Voices unavailable — check your connection.</Text>
         ) : visibleVoices.length === 0 ? (
           <Text style={ty.muted} testID="voices-empty">No voices match — try All.</Text>
         ) : (

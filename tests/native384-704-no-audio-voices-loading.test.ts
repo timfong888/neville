@@ -72,4 +72,33 @@ describe("#704: DeliverySection shows loading state before voices arrive", () =>
   it("the loading guard also gates on !voicesError so a failed fetch exits the spinner", () => {
     expect(src).toContain("!voicesError");
   });
+
+  it("shows a dedicated error message when voicesError is true, not the misleading filter message", () => {
+    expect(src).toContain('testID="voices-error"');
+    // Error branch must appear before "No voices match" so the filter fallback
+    // is never shown when the fetch itself failed.
+    const errorIdx = src.indexOf('testID="voices-error"');
+    const noMatchIdx = src.indexOf("No voices match");
+    expect(errorIdx).toBeGreaterThan(-1);
+    expect(noMatchIdx).toBeGreaterThan(-1);
+    expect(errorIdx).toBeLessThan(noMatchIdx);
+  });
+});
+
+// ---- RT-3: voiceList exception safety (#704) --------------------------------
+
+describe("#704: useVoices does not swallow exceptions as silent infinite loading", () => {
+  const src = readFileSync(join(root, "native/src/seams/voiceList.ts"), "utf8");
+
+  it("wraps the async fetch body in try/catch so thrown exceptions set error=true", () => {
+    // The void-ed async IIFE must have a catch block that calls setState with error:true,
+    // so a thrown network error or unexpected rejection resolves the loading state.
+    const tryCatchIdx = src.indexOf("try {");
+    const catchIdx = src.indexOf("} catch");
+    expect(tryCatchIdx).toBeGreaterThan(-1);
+    expect(catchIdx).toBeGreaterThan(tryCatchIdx);
+    // The catch block must transition to the error state.
+    const catchBlock = src.slice(catchIdx);
+    expect(catchBlock).toMatch(/error:\s*true/);
+  });
 });
