@@ -433,7 +433,7 @@ export default function Recording() {
               <Text style={r.menuTxt}>Edit script</Text>
             </Pressable>
             <Pressable style={r.menuItem} onPress={() => { setMoreOpen(false); again(); }} accessibilityRole="button">
-              <Text style={r.menuTxt}>New version</Text>
+              <Text style={r.menuTxt}>Write a new script</Text>
             </Pressable>
             <View style={r.menuSep} />
             <Pressable style={r.menuItem} onPress={() => { setMoreOpen(false); setConfirmDelete(true); }} accessibilityRole="button">
