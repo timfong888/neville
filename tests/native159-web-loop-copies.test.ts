@@ -176,8 +176,8 @@ describe("#159 AT-3: quick All→Off→All — cancellation guard prevents stale
       if (gone) {
         results.push(null);
       } else {
-        const kept = await fakeAudio.keep(`player-loop-${results.length}`, src);
-        results.push(kept);
+        const url = await fakeAudio.keep(`player-loop-${results.length}`, src);
+        results.push(url);
       }
       // Cancel after first item — simulates Off pressed during copy
       if (results.length === 1) gone = true;

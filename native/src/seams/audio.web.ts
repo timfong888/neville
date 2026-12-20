@@ -33,6 +33,11 @@ export const audio: AudioSeam = {
       if (inUse.has(url)) stale.add(url);
       else URL.revokeObjectURL(url);
     }
+    // Drain stale entries that no open session will ever stop (e.g. a keep() that completed
+    // after its session was cancelled and never reached open()).
+    for (const url of stale) {
+      if (!inUse.has(url)) { stale.delete(url); URL.revokeObjectURL(url); }
+    }
   },
   async save(name, bytes, mime) {
     return put(name, new Blob([bytes as BlobPart], { type: mime }));

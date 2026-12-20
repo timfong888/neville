@@ -3,6 +3,7 @@
 // screen changes nothing. Framework-free; the audio seam is passed in.
 import type { MusicController } from "./musicPlayer";
 import type { AudioSeam, PlaySession } from "../seams/types";
+import { PLAYER_LOOP_PREFIX } from "./copies";
 
 export type NowPlayingState = {
   status: "idle" | "preparing" | "playing" | "stopped-mid";
@@ -54,7 +55,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     currentPrepared = null;
     state = IDLE;
     set(patch);
-    if (wasAll) audio.release("player-loop-");
+    if (wasAll) audio.release(PLAYER_LOOP_PREFIX);
   };
   return {
     state: () => state,
