@@ -102,7 +102,7 @@ export default function ReviewScript() {
   if (PAYWALL_ENABLED && c.paywallError) {
     return (
       <>
-        <Stack.Screen options={{ title: "Creating…" }} />
+        <Stack.Screen options={{ title: "Creating…", gestureEnabled: true, headerBackVisible: true }} />
         <Screen
           title="Couldn't create your recording"
           footer={
@@ -213,7 +213,7 @@ export default function ReviewScript() {
   if (rerecording) {
     return (
       <Screen title="Recording your edits…">
-        <Stack.Screen options={{ title: "Review your script" }} />
+        <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
         <Text style={s.muted}>This takes up to half a minute. Keep this screen open.</Text>
         <WaitingPhrases />
       </Screen>
