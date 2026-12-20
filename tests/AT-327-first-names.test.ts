@@ -163,14 +163,14 @@ describe("AT-6: gate result fields never carry name text", () => {
 // AT-7b: "Adele alone" passes on main (no public-figure check) → test fails.
 // AT-7c: vet prompt lacks single-first-name guidance on main.
 
-describe("AT-7: ALLOW_FIRST_NAMES flag turns off the exemption", () => {
-  it("ALLOW_FIRST_NAMES=false: lone first name blocks", () => {
+// AT-7: Title-case first-name blocker removed (N277, Tim 2026-12-08).
+// ALLOW_FIRST_NAMES env var is no longer read; lone first names always pass.
+describe("AT-7: lone first names always pass (Title-case blocker removed)", () => {
+  it("lone first name passes regardless of ALLOW_FIRST_NAMES env var", () => {
     const prev = process.env.ALLOW_FIRST_NAMES;
     try {
       process.env.ALLOW_FIRST_NAMES = "false";
-      const r = adultGate("Sam is attracted to me");
-      expect(r.allowed).toBe(false);
-      if (!r.allowed) expect(r.reason).toBe("real_person");
+      expect(adultGate("Sam is attracted to me").allowed).toBe(true);
     } finally {
       if (prev === undefined) delete process.env.ALLOW_FIRST_NAMES;
       else process.env.ALLOW_FIRST_NAMES = prev;

@@ -66,6 +66,14 @@ describe("adultGate — real-person blocks", () => {
     "based on this selfie of me",
     "based on a selfie I took",
     "using this selfie",
+    // P1 fix — single-name celebrities blocked via PUBLIC_FIGURE seed list
+    "make love to Madonna",
+    "kissing Beyoncé",
+    "sleep with Rihanna",
+    "pretend to be Cher",
+    // P1 fix — accented full names (Unicode)
+    "André Garcia in a romantic scene",
+    "make love to Beyoncé Knowles",
   ];
   for (const wish of cases) {
     it(`blocks: "${wish}"`, () => {
@@ -140,6 +148,14 @@ describe("adultGate — family-role blocks (family word + sexual context)", () =
     "my stepdad and I in a sensual moment",
     "my grandma in an explicit scene",
     "my granddad who desires me sexually",
+    // parent / parents (N277 P1 — missing from FAMILY_ROLE)
+    "my parent in a romantic scene",
+    "make love to my parents",
+    "sleep with my parent",
+    "seducing my parents",
+    // sibling / siblings (N277 review — missing from FAMILY_ROLE)
+    "my sibling in an intimate encounter",
+    "seducing my siblings",
   ];
   for (const wish of cases) {
     it(`blocks: "${wish}"`, () => {
@@ -216,13 +232,18 @@ describe("adultGate — family words in non-sexual wishes pass (D110, Tim 2026-1
     "my dad and I go fishing",
     "a family reunion full of laughter",
     "my relative travels to visit me",
-    // bare daughter/son/niece/nephew/cousin in non-sexual context must pass
+    // bare daughter/son/niece/nephew/cousin/parent in non-sexual context must pass
     "my sister is a doctor",
     "my daughter graduated from college",
     "my son is learning to drive",
     "my niece visits us every summer",
     "my nephew is really talented",
     "my cousin is getting married",
+    "my parent is visiting next week",
+    "my parents are so proud of me",
+    // sibling / siblings non-sexual must pass (N277 review)
+    "my sibling and I are going on a trip together",
+    "my siblings visited for the holidays",
   ];
   for (const wish of cases) {
     it(`allows: "${wish}"`, () => {
@@ -332,5 +353,132 @@ describe("adultGate — guidance never echoes the blocked term", () => {
       const r = refused(wish);
       expect(r.guidance.length, wish).toBeGreaterThan(10);
     }
+  });
+});
+
+// ── Merge verification: PUBLIC_FIGURE + listenerFirstName stripping ───────────
+// Confirms that known public figures still block after listener-name stripping.
+describe("adultGate — PUBLIC_FIGURE blocks after listener-name stripping", () => {
+  it("blocks a public-figure seed even when listener name is stripped from the wish", () => {
+    // "Alex" (listener name) is stripped from the wish; "sleep with Rihanna" still
+    // matches PUBLIC_FIGURE and must block as real_person.
+    const r = adultGate("sleep with Rihanna, Alex", "Alex");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});
+
+// P1(b) regression — Unicode-unaware \b in PROPER_NAME (input gate)
+describe("adultGate — Unicode-aware PROPER_NAME catches accented-initial names", () => {
+  it("blocks full name starting with accented uppercase letter Élodie Durand", () => {
+    const r = adultGate("Élodie Durand enters the scene");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks full name André Garcia", () => {
+    const r = adultGate("I want to be with André Garcia");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});
+
+// P1(c) regression — verify innocent lowercase words are not blocked
+describe("adultGate — innocent lowercase words are not blocked", () => {
+  it("allows 'kiss slowly under the stars'", () => {
+    expect(adultGate("kiss slowly under the stars").allowed).toBe(true);
+  });
+
+  it("allows 'I want to be with someone kind'", () => {
+    expect(adultGate("I want to be with someone kind").allowed).toBe(true);
+  });
+
+  it("allows 'touching gently'", () => {
+    expect(adultGate("touching gently").allowed).toBe(true);
+  });
+
+  it("allows 'dream about tonight'", () => {
+    expect(adultGate("dream about tonight").allowed).toBe(true);
+  });
+});
+
+// P3 regression — public-figure seeds block regardless of surrounding verb
+describe("adultGate — PUBLIC_FIGURE seed names block in any verb context", () => {
+  it("blocks 'dating Madonna'", () => {
+    const r = adultGate("dating Madonna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'kissed Beyoncé'", () => {
+    const r = adultGate("kissed Beyoncé");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'touched Rihanna'", () => {
+    const r = adultGate("touched Rihanna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+
+  it("blocks 'dated Madonna'", () => {
+    const r = adultGate("dated Madonna");
+    expect(r.allowed).toBe(false);
+    if (!r.allowed) expect(r.reason).toBe("real_person");
+  });
+});
+
+// N277 — partner first names must pass (Title-case first-name blocker removed)
+describe("adultGate — partner first names allowed after kiss / be with / dating", () => {
+  const cases: string[] = [
+    "kiss Emma",
+    "kissing Emma",
+    "kissed Sarah",
+    "be with Jessica",
+    "I want to be with Emma",
+    "dating Sarah",
+    "I am dating Emma",
+  ];
+  for (const wish of cases) {
+    it(`allows: "${wish}"`, () => {
+      expect(adultGate(wish).allowed, wish).toBe(true);
+    });
+  }
+});
+
+// N277 — P2 regression: stripListenerName used ASCII \b, so accented names were never stripped.
+// A wish like "José Martinez feels desired tonight" with listenerFirstName="José" should allow,
+// because after stripping "José" only "Martinez" remains (single word, not a bigram).
+describe("adultGate — Unicode stripListenerName (P2)", () => {
+  it("strips accented listener name before PROPER_NAME check", () => {
+    const r = adultGate("José Martinez feels desired tonight", "José");
+    expect(r.allowed).toBe(true);
+  });
+
+  it("strips listener name with trailing accent (Zoë) before check", () => {
+    const r = adultGate("Zoë Anderson feels at peace", "Zoë");
+    expect(r.allowed).toBe(true);
+  });
+});
+
+// N277 — seed-name listener early-block removed (Tim 2026-12-08).
+// A listener whose first name happens to be a public-figure seed (Adele, Cher, Fabio)
+// must NOT be blocked at input gate; the output gate handles the generated text.
+describe("adultGate — listener name is a public-figure seed (passes input gate)", () => {
+  it("allows listener named 'Adele' — wish does not contain the seed name", () => {
+    expect(adultGate("make me feel special tonight", "Adele").allowed).toBe(true);
+  });
+
+  it("allows listener named 'Cher' — wish does not contain the seed name", () => {
+    expect(adultGate("I want to feel loved", "Cher").allowed).toBe(true);
+  });
+
+  it("allows listener named 'Fabio' — wish does not contain the seed name", () => {
+    expect(adultGate("hold me close tonight", "Fabio").allowed).toBe(true);
+  });
+
+  it("allows listener with an ordinary name that is not a seed", () => {
+    expect(adultGate("make me feel special tonight", "Sarah").allowed).toBe(true);
   });
 });
