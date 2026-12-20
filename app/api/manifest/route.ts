@@ -229,7 +229,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // The adult writer has already applied its hard output gate. This vet call
     // only obtains the explicit marker for voice routing; an unavailable or
     // conservative classification must not change a generated script's path.
+    const vetStart = Date.now();
     const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
+    log.info("[vet_stage]", { stage: "vet", model: "model" in scriptVet ? scriptVet.model : null, ok: scriptVet.ok, explicit: scriptVet.ok ? scriptVet.explicit : false, ms: Date.now() - vetStart });
     for (const call of scriptVet.modelCalls) {
       await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
     }
@@ -262,7 +264,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
     if (state.timedOut) {
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
-      return timeoutResponse(true);
+      return reply(attemptId, 504, {
+        code: "timeout",
+        error: "The recording took too long. Your recording balance was restored.",
+        creditReturned: true,
+        ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
+      });
     }
     // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
     // The requested voice is first; config fallbacks follow if it refuses or errors.
@@ -293,7 +300,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        return await timeoutAnswer(state);
+        const timeoutRes = await timeoutAnswer(state);
+        if (adultScript.source !== "model") return timeoutRes;
+        const timeoutBody = await timeoutRes.json() as Record<string, unknown>;
+        return reply(attemptId, 504, { ...timeoutBody, lines: adultScript.lines });
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
@@ -396,16 +406,25 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await record({ route: "manifest", kind: "script", source: script.source, model: script.model ?? null, chars: spoken, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
+  // Return the written script so the client can show it instead of the generic template (#281 F4).
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return timeoutResponse(true);
+    return reply(attemptId, 504, {
+      code: "timeout",
+      error: "The recording took too long. Your recording balance was restored.",
+      creditReturned: true,
+      ...(script.source === "model" ? { lines: script.lines } : {}),
+    });
   }
   // Speech has a fixed 30-second reservation, independent of the writer's
   // speed. The paywall can shorten it only to avoid a late billed completion.
   const voiceMs = voiceBudget(state, VOICE_CHAIN_BUDGET_MS);
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return await timeoutAnswer(state);
+    const timeoutRes = await timeoutAnswer(state);
+    if (script.source !== "model") return timeoutRes;
+    const timeoutBody = await timeoutRes.json() as Record<string, unknown>;
+    return reply(attemptId, 504, { ...timeoutBody, lines: script.lines });
   }
 
   // Try the primary voice, then one fallback from standardTtsFallback if it fails or throws.
