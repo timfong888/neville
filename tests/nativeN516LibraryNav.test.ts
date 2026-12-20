@@ -83,6 +83,7 @@ vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 
 // Screen renders its children so the list is accessible to findAll.
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers/native-screen-mocks")).currentLinePanelMock);
 
 vi.mock("@/native/src/theme", () => ({
   colors: { bg: "#000", text: "#fff", card: "#111", line: "#222", accent: "#00f", muted: "#888", warn: "#f00" },

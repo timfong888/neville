@@ -45,6 +45,8 @@ import { SortableList } from "../../src/ui/SortableList";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Button } from "../../src/ui/Button";
 import { makeReplanWatcher } from "../../src/player/replanWatcher";
+import { lineForProgress, resolveLineStarts } from "@/lib/create";
+import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
@@ -171,6 +173,20 @@ export default function HomeScreen() {
   const isPlaying = np.status === "playing";
   const isStopped = np.status === "stopped-mid";
   const progress = hero && np.itemId === hero.id ? np.progress : 0;
+
+  // ── line tracking for CurrentLinePanel ────────────────────────────────────
+  const heroLines = hero?.lines ?? [];
+  const heroStarts = useMemo(() => resolveLineStarts(hero?.lineStarts, heroLines), [hero?.lineStarts, heroLines]);
+  const lastHeroLineRef = useRef(0);
+  const heroActive = (isPlaying || isStopped) && hero != null && np.itemId === hero.id;
+  if (heroActive) {
+    const l = lineForProgress(np.index, np.progress, heroStarts);
+    if (l !== null) lastHeroLineRef.current = l;
+  }
+  const heroCurrentLine: number | null = heroActive ? lastHeroLineRef.current : null;
+  const heroLineText = heroCurrentLine !== null
+    ? (heroLines[heroCurrentLine] ?? heroLines[0] ?? "Ready when you are.")
+    : (heroLines[0] ?? "Ready when you are.");
 
   // ── hero audio pre-load ────────────────────────────────────────────────────
   const heroRef = useRef<{ src: string; seconds: number } | null>(null);
@@ -610,6 +626,13 @@ export default function HomeScreen() {
                 >
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
+
+                <CurrentLinePanel
+                  line={heroLineText}
+                  railFill={progress}
+                  phase={heroActive ? "speaking" : "next"}
+                  reducedMotion={reduceMotion}
+                />
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
                 <View style={s.transport}>
