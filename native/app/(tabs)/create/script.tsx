@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect, Stack, useNavigation, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
 import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
@@ -68,10 +68,24 @@ export default function ReviewScript() {
   // Cancel any in-flight request when Script is popped so stale results never surface.
   useEffect(() => () => { leave(); }, []);
 
+  // While the creation is in flight the server may already have charged the recording, and a pop
+  // would drop its answer (above). So the screen cannot be left until the request ends: no back
+  // arrow, no swipe back, and a pop from anywhere (the Create tab pops its stack) is refused.
+  // The failure and paywall states that follow are left as before.
+  // expo-router's useNavigation is typed for the root param list and omits the stack's
+  // beforeRemove event, so the one call this screen needs is typed here.
+  const navigation = useNavigation() as unknown as {
+    addListener(type: "beforeRemove", cb: (e: { preventDefault(): void }) => void): () => void;
+  };
+  useEffect(() => {
+    if (!c.making) return;
+    return navigation.addListener("beforeRemove", (e) => { e.preventDefault(); });
+  }, [navigation, c.making]);
+
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
       <>
-        <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed" }} />
+        <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
         <GeneratingScreen
           wish={c.want}
           making={c.making}
