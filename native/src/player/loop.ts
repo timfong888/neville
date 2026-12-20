@@ -53,7 +53,7 @@ export const playerLoop = (v: string | null | undefined): LoopMode => (parseLoop
 /** Home has Off and All: Play always carries the whole playlist (#767). A stored One, from an older
  *  build's repeat-one, reads as All, so a listener is never left with a Play button that plays one
  *  recording forever and no labelled way out. Nothing stored reads as All, the smart default. */
-export const homeLoop = (v: string | null | undefined): "off" | "all" => (v !== null && v !== undefined && parseLoop(v) === "off" ? "off" : "all");
+export const homeLoop = (v: string | null | undefined): "off" | "all" => v === "off" ? "off" : "all";
 
 export function makeLoopStore(kv: KV) {
   return {

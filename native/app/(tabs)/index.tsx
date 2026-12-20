@@ -225,7 +225,7 @@ export default function HomeScreen() {
   // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
   // "one" from an older build reads as "all", and a library with one recording is not a special
   // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<LoopMode>("off");
+  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
 
   useEffect(() => {
     if (!ready) return;

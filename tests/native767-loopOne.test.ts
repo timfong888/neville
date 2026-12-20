@@ -30,9 +30,9 @@ const h = vi.hoisted(() => {
       opens.push(s);
       return s;
     },
-    save: async (name: string) => `gap:${name}`,
+    save: async (name: string, _b?: unknown, _m?: unknown) => `gap:${name}`,
     keep: async (_name: string, src: string) => src,
-    duration: async () => 60,
+    duration: async (_src?: unknown) => 60,
   };
   const kv = new Map<string, string>();
   const libSubs = new Set<() => void>();
