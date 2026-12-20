@@ -4,7 +4,7 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
-import { neutralScript } from "@/lib/script";
+import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
@@ -203,7 +203,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         adultScript = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN };
       } else {
         const { lines, refrain } = exactLines(want, name);
-        adultScript = { lines, source: "exact", refrain };
+        adultScript = { lines, source: "exact", refrain, title: displayTitle(toYouStatement(want)) };
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
@@ -366,7 +366,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       script = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN, ...(category ? {} : {}) };
     } else {
       const { lines, refrain } = exactLines(want, name);
-      script = { lines, source: "exact", refrain };
+      script = { lines, source: "exact", refrain, title: displayTitle(toYouStatement(want)) };
     }
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
