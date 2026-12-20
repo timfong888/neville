@@ -59,6 +59,7 @@ vi.mock("@/native/src/create/session", () => ({
   pickVoice: vi.fn(),
   updateMade: vi.fn(),
 }));
+vi.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true }));
 vi.mock("@/native/src/accountStore", () => ({ useAccount: () => ({ enabled: true, user: { id: "u1" } }) }));
 vi.mock("@/native/src/player/nowPlayingStore", async () => (await import("./helpers/native-screen-mocks")).createScriptNowPlayingStoreMock);
 vi.mock("@/native/src/creditsStore", async () => (await import("./helpers/native-screen-mocks")).createScriptCreditsStoreMock);

@@ -74,7 +74,9 @@ export default function ReviewScript() {
   // (re-exported by expo-router), which Native Stack honours for the back arrow, the swipe, a
   // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
-  const noop = useCallback(() => {}, []);
+  const noop = useCallback(() => {
+    if (__DEV__) console.warn("ReviewScript: navigation blocked while creation is in flight");
+  }, []);
   usePreventRemove(c.making, noop);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
@@ -220,7 +222,7 @@ export default function ReviewScript() {
 
   return (
     <Screen title="Review your script" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
-      <Stack.Screen options={{ title: "Review your script" }} />
+      <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
       {/* Fix #301: top note only when it truthfully describes the box contents. */}
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
       {/* #315: show support code with Copy when the initial generation was refused at the gate. */}
