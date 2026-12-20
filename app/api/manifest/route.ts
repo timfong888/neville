@@ -233,7 +233,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // conservative classification must not change a generated script's path.
     const vetStart = Date.now();
     const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
-    log.info("[vet_stage]", { stage: "vet", attempt_id: attemptId, model: "model" in scriptVet ? scriptVet.model : null, ok: scriptVet.ok, explicit: scriptVet.ok ? scriptVet.explicit : false, ms: Date.now() - vetStart });
+    log.info("[vet_stage]", { stage: "vet", attempt_id: attemptId, model: "model" in scriptVet ? scriptVet.model : null, ok: scriptVet.ok, explicit: scriptVet.ok ? scriptVet.explicit : null, ms: Date.now() - vetStart });
     for (const call of scriptVet.modelCalls) {
       await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
     }
@@ -303,14 +303,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
         const timeoutRes = await timeoutAnswer(state);
-        if (adultScript.source !== "model") return timeoutRes;
         let timeoutBody: Record<string, unknown> = {};
         try {
           timeoutBody = await timeoutRes.json() as Record<string, unknown>;
         } catch {
-          return timeoutRes;
+          timeoutBody = { code: "timeout", error: TIMEOUT_MSG, creditReturned: false };
         }
-        return reply(attemptId, 504, { ...timeoutBody, lines: adultScript.lines });
+        return reply(attemptId, 504, { ...timeoutBody, ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
@@ -429,14 +428,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     const timeoutRes = await timeoutAnswer(state);
-    if (script.source !== "model") return timeoutRes;
     let timeoutBody: Record<string, unknown> = {};
     try {
       timeoutBody = await timeoutRes.json() as Record<string, unknown>;
     } catch {
-      return timeoutRes;
+      timeoutBody = { code: "timeout", error: TIMEOUT_MSG, creditReturned: false };
     }
-    return reply(attemptId, 504, { ...timeoutBody, lines: script.lines });
+    return reply(attemptId, 504, { ...timeoutBody, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
   // Try the primary voice, then one fallback from standardTtsFallback if it fails or throws.

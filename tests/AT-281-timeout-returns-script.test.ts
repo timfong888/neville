@@ -188,7 +188,7 @@ describe("#281 — vet stage logging on adult path", () => {
       await POST(stdReq());
       const vetLogs = infoSpy.mock.calls
         .filter((c) => c[0] === "[vet_stage]")
-        .map((c) => JSON.parse(c[1] as string) as Record<string, unknown>);
+        .map((c) => { const a = c[1]; return (typeof a === "string" ? JSON.parse(a) : a) as Record<string, unknown>; });
       expect(vetLogs.length).toBeGreaterThanOrEqual(1);
       const v = vetLogs[0];
       expect(v.stage).toBe("vet");
