@@ -191,9 +191,10 @@ export default function Recording() {
     if (stopper.current?.active()) return;
     if (made.gateBlock) return;
     if (!made.recording) return;
-    autoPlayed.current = true;
     start();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    autoPlayed.current = true;
+    return () => { stopper.current?.stop(); };
+  }, []); // safe: runs once on mount; initial `made` is the recording to auto-play // eslint-disable-line react-hooks/exhaustive-deps
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;

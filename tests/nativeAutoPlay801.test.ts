@@ -209,7 +209,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
       lines: ["Content was refused"],
       title: "Blocked",
       note: "",
-      recording: null,
+      recording: { audio: new ArrayBuffer(8), mime: "audio/mpeg", voiceId: "v1", voiceName: "Voice", starts: [0, 0.5] },
       gateBlock: true,
     };
     act(() => { create(React.createElement(Recording)); });
