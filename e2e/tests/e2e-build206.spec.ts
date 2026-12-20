@@ -104,9 +104,9 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     // Confirm we're on the detail screen: the transport container is unique to this route.
     await expect(page.getByTestId("library-play-transport")).toBeVisible({ timeout: 15_000 });
     // After N645: the Play button in the library transport is enabled at zero credits.
-    // Scoped to data-testid="library-play-transport" to avoid the home-tab hero button.
+    // Scoped to data-testid="library-play-transport"; exact match avoids "Play list from here".
     const transport = page.getByTestId("library-play-transport");
-    const playBtn = transport.getByRole("button", { name: /play/i });
+    const playBtn = transport.getByRole("button", { name: "Play", exact: true });
     await expect(playBtn).toBeEnabled({ timeout: 15_000 });
     await playBtn.click();
     await page.screenshot({ path: `${SCREENSHOTS}/04-library-plays-free.png`, fullPage: false });
