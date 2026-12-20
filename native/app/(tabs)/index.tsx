@@ -187,19 +187,15 @@ export default function HomeScreen() {
   if (heroActive && !prevHeroActiveRef.current) lastHeroLineRef.current = 0;
   prevHeroActiveRef.current = heroActive;
   // compute synchronously during render — no effect lag; ref used only as gap-clip fallback
-  const heroCurrentLine: number | null = useMemo(
-    () => heroActive ? (lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current) : null,
-    [heroActive, np.index, np.progress, heroStarts],
-  );
-  // keep ref fresh for the next gap-clip render
-  useEffect(() => {
-    if (!heroActive) return;
-    const l = lineForProgress(np.index, np.progress, heroStarts);
+  const heroCurrentLine: number | null = useMemo(() => {
+    if (!heroActive) return null;
+    const l = lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current;
     if (l !== null) lastHeroLineRef.current = l;
+    return l;
   }, [heroActive, np.index, np.progress, heroStarts]);
-  const heroLineText = heroCurrentLine !== null
-    ? (heroLines[heroCurrentLine] ?? heroLines[0] ?? "Ready when you are.")
-    : (heroLines[0] ?? "Ready when you are.");
+  const heroLineText = heroActive
+    ? (heroLines[heroCurrentLine!] ?? heroLines[0] ?? "Ready when you are.")
+    : undefined;
 
   // ── hero audio pre-load ────────────────────────────────────────────────────
   const heroRef = useRef<{ src: string; seconds: number } | null>(null);
@@ -644,7 +640,7 @@ export default function HomeScreen() {
                   <CurrentLinePanel
                     line={heroLineText}
                     railFill={progress}
-                    phase={isPlaying ? "speaking" : "done"}
+                    phase={heroActive ? "speaking" : "next"}
                     reducedMotion={reduceMotion}
                   />
                 )}
