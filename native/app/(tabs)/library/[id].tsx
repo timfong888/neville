@@ -417,7 +417,7 @@ export default function LibraryDetail() {
             {!m.hasAudio ? (
               <View testID="no-audio-cta">
                 <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text>
-                <Button label="Record it now" onPress={() => setSelectedTab("voice")} />
+                <Button kind="primary" label="Record it now" onPress={() => setSelectedTab("voice")} />
               </View>
             ) : null}
             {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}

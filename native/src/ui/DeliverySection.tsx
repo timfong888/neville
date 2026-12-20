@@ -164,7 +164,7 @@ function Controls({
       <ChipRow label="Pitch filter" items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} chipStyle="filter" />
 
       <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-        {visibleVoices.length === 0 && !voicesReady && !voicesError ? (
+        {visibleVoices.length === 0 && !voicesReady ? (
           <Text style={ty.muted} testID="voices-loading">Loading voices…</Text>
         ) : visibleVoices.length === 0 ? (
           <Text style={ty.muted} testID="voices-empty">No voices match — try All.</Text>
