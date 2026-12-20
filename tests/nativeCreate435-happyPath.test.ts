@@ -39,6 +39,9 @@ vi.mock("@/native/src/seams/settings", () => ({
     subscribe: vi.fn().mockReturnValue(() => {}),
   },
 }));
+vi.mock("@/native/src/profileNameStore", () => ({
+  getFirstName: vi.fn().mockReturnValue("Tim"),
+}));
 
 type SessionState = {
   making: boolean;
@@ -65,16 +68,7 @@ beforeAll(async () => {
   clearPaywallErrorFn = session.clearPaywallError;
 });
 
-afterEach(async () => {
-  mockManifest.mockReset();
-  mockLibrarySave.mockClear();
-  mockLibraryGet.mockReset().mockResolvedValue(null);
-  leaveFn();
-  clearPaywallErrorFn();
-  editFn({ want: "" });
-  await new Promise<void>((r) => setTimeout(r, 20));
-});
-
+// rec() omits scriptMode (undefined = enhance mode); made.note will be "".
 const rec = () => ({
   audio: new ArrayBuffer(4),
   mime: "audio/wav",
@@ -82,21 +76,39 @@ const rec = () => ({
   voiceId: DEFAULT_VOICE_ID,
   source: "model" as const,
   title: "Calm and confident",
+  scriptMode: undefined,
 });
 
 const tick = () => Promise.resolve();
 const wait = () => new Promise<void>((r) => setTimeout(r, 50));
 
+afterEach(async () => {
+  mockManifest.mockReset();
+  mockLibrarySave.mockClear();
+  mockLibraryGet.mockReset().mockResolvedValue(null);
+  leaveFn();
+  clearPaywallErrorFn();
+  editFn({ want: "" });
+  await wait(); // 50 ms — matches the test settle window
+});
+
 describe("issue #435: Create produces a manifestation — full happy path (regression)", () => {
   it("AT-1: create() returns true for a valid wish and sets making=true (router can push /create/script)", async () => {
-    editFn({ want: "I am calm and confident" });
-    mockManifest.mockImplementationOnce(() => new Promise(() => {})); // hang
+    // Fake timers prevent the production 90s AbortController timer from leaking
+    // when mockManifest hangs indefinitely.
+    vi.useFakeTimers();
+    try {
+      editFn({ want: "I am calm and confident" });
+      mockManifest.mockImplementationOnce(() => new Promise(() => {})); // hang
 
-    const started = createFn();
+      const started = createFn();
 
-    expect(started).toBe(true);
-    expect(getCreateState().making).toBe(true);
-    expect(getCreateState().made).toBeNull();
+      expect(started).toBe(true);
+      expect(getCreateState().making).toBe(true);
+      expect(getCreateState().made).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("AT-2: after api.manifest resolves, made is set with a recording (audio is present)", async () => {
@@ -114,6 +126,7 @@ describe("issue #435: Create produces a manifestation — full happy path (regre
     expect(s.made!.recording!.mime).toBe("audio/wav");
     expect(s.made!.recording!.voiceId).toBe(DEFAULT_VOICE_ID);
     expect(s.made!.title).toBe("Calm and confident");
+    expect(s.made!.note).toBe(""); // scriptMode undefined → enhance path → note is ""
   });
 
   it("AT-3: save() writes the recording to the library and sets savedId", async () => {
@@ -134,6 +147,7 @@ describe("issue #435: Create produces a manifestation — full happy path (regre
     expect(savedItem.title).toBe("Calm and confident");
     expect(savedItem.lines).toEqual(["Tim, breathe in.", "You speak with calm."]);
     expect(savedItem.hasAudio).toBe(true);
+    expect(savedItem.firstName).toBe("Tim"); // getFirstName() mock returns "Tim"
   });
 
   it("AT-4: leave() resets making, made, and savedId — the PR 529 fix", async () => {
@@ -216,6 +230,7 @@ describe("issue #435: Create produces a manifestation — full happy path (regre
 
     const secondId = await saveFn();
     expect(secondId).toBeTruthy();
+    // newId() calls crypto.randomUUID(); IDs are distinct as long as crypto is not deterministically stubbed
     expect(secondId).not.toBe(firstId);
     expect(mockLibrarySave).toHaveBeenCalledTimes(2);
   });
