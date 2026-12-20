@@ -32,7 +32,7 @@ jest.mock("expo-router", () => {
     Stack: { Screen: () => null },
     useRouter: () => ({ push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }),
     useNavigation: () => mockNavigation,
-    usePreventRemove: () => () => {},
+    usePreventRemove: (_prevent?: unknown, _cb?: unknown) => {},
   };
 });
 

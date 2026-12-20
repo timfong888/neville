@@ -93,7 +93,7 @@ const stackOptions = (r: ReturnType<typeof create>) => r.root.find((n) => n.type
 
 const armed = () => h.prevent[h.prevent.length - 1];
 
-beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); });
+beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); h.state.making = true; });
 
 describe("the Review screen cannot be left while a paid creation is in flight", () => {
   it("while making: no back arrow, no swipe back, and removal is prevented", async () => {

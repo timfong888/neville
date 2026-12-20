@@ -76,6 +76,14 @@ export default function ReviewScript() {
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
   usePreventRemove(c.making, () => {});
 
+  // Belt-and-suspenders: if the session watchdog somehow fails to clear making (unhandled
+  // exception, frozen store), force leave() after the same 90 s ceiling so the lock releases.
+  useEffect(() => {
+    if (!c.making) return;
+    const id = setTimeout(() => { leave(); }, 90_000);
+    return () => clearTimeout(id);
+  }, [c.making]);
+
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
       <>
