@@ -42,7 +42,7 @@ function fakeAudio() {
     audio: {
       configure: async () => undefined,
       opened: () => opens.length,
-    release() {},
+      release() {},
       open(_srcs: string[], o: { title: string; onState(s: PlayState): void }) {
         const s: Session = { onState: o.onState, stops: 0, titles: [] };
         opens.push(s);

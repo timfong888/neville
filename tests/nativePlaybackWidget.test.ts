@@ -64,7 +64,7 @@ describe("playback widget routing", () => {
     const audio = {
       configure: async () => undefined,
       opened: () => count,
-    release() {},
+      release() {},
       open: (_srcs: string[], o: Opts) => {
         count++;
         return { srcs: _srcs, o, play: () => undefined, pause: () => undefined, stop: () => undefined };

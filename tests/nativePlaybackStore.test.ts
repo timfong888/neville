@@ -14,7 +14,7 @@ function fakeAudio() {
     audio: {
       configure: async () => undefined,
       opened: () => count,
-    release() {},
+      release() {},
       open: (srcs: string[], o: Opts) => {
         count++;
         const s = { srcs, o, play: vi.fn(), pause: vi.fn(), stop: vi.fn() };

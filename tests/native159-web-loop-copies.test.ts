@@ -152,10 +152,11 @@ describe("#159 AT-2: in-use clips are deferred, not revoked", () => {
 
 describe("#159 AT-3: quick All→Off→All — cancellation guard prevents stale writes", () => {
   it("gone() check prevents keep() after cancellation", async () => {
-    // Test the cancellation logic directly: libraryRecordings checks gone()
-    // before every audio.keep() call, so a cancelled build copies nothing.
-    // We test this at the inOrder/gone level since the full module mock approach
-    // would require top-level vi.mock.
+    // AT-3 exercises the gone() cancellation guard at the inOrder level.
+    // Testing libraryRecordings() directly would require top-level vi.mock() calls
+    // for audio/library/kv — incompatible with the per-test vi.resetModules() pattern
+    // used by the other tests in this file. The manual simulation below mirrors
+    // the inOrder(async () => { if (gone()) return null; ... }) pattern exactly.
     const kept: string[] = [];
     const fakeAudio = {
       keep: vi.fn(async (name: string, src: string) => { kept.push(name); return `kept:${src}`; }),

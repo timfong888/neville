@@ -30,10 +30,10 @@ export async function libraryRecordings(gone: () => boolean, me?: LoopItem<strin
             const idx = out.length;
             return inOrder(async () => {
               if (gone()) return null;
-              const url = await audio.keep(`${PLAYER_LOOP_PREFIX}${idx}`, u);
+              const url = await audio.keep(`${PLAYER_LOOP_PREFIX}${idx}-`, u);
               // The session may have been cancelled while the fetch was in flight; release
               // this entry immediately so it does not accumulate past the tab's lifetime.
-              if (gone()) { audio.release(`${PLAYER_LOOP_PREFIX}${idx}`); return null; }
+              if (gone()) { audio.release(`${PLAYER_LOOP_PREFIX}${idx}-`); return null; }
               return url;
             });
           }).catch(() => null);
