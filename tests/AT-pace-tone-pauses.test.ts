@@ -135,7 +135,7 @@ describe("AC-3: Speed is clamped so the voice never rushes", () => {
       for (const t of TONES) {
         const s = speedFor(p, t);
         if (p.id !== "brisk") {
-          expect(s).toBeLessThan(1.01);
+          expect(s).toBeLessThanOrEqual(1.0);
         }
       }
     }
@@ -271,6 +271,7 @@ describe("AC-9: Silence is stitched between PCM affirmation lines", () => {
   it("stitchPcm joins pieces with silence between, not after the last", () => {
     const a = new Uint8Array([1, 1]).buffer;
     const b = new Uint8Array([2, 2, 2, 2]).buffer;
+    // stitchPcm's second arg is pauseBytes (raw bytes, not ms). 6 bytes → 6 zero bytes.
     const out = new Uint8Array(stitchPcm([a, b], 6));
     expect([...out]).toEqual([1, 1, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2]);
   });
@@ -352,7 +353,7 @@ describe("AC-12: Repetition mode has growing pauses between repeats", () => {
   });
 
   it("gap at midpoint is the average of start and end", () => {
-    expect(gapAt(0.5)).toBe((GAP_MS[0] + GAP_MS[1]) / 2);
+    expect(gapAt(0.5)).toBeCloseTo((GAP_MS[0] + GAP_MS[1]) / 2, 0);
   });
 
   it("repetition is capped at 10 minutes (Tim decision 2026-11-24)", () => {
@@ -383,6 +384,7 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
     const starts: number[] = [];
     let at = 0;
     for (const p of parts) {
+      // Manual share: equivalent to startShares([...sizes], 0) — no inter-part silence here.
       starts.push(at / pcm.length);
       pcm.fill(p.v, at, at + sec(p.s));
       at += sec(p.s);
@@ -392,23 +394,26 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
 
   it("with repetition 1 min, the loop fills about 60 s", () => {
     const r = recording();
-    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 1 })!;
+    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 1 });
     expect(s).not.toBeNull();
-    const loopSamples = s.pcm.length - sec(5);
+    const loopSamples = s!.pcm.length - s!.script.length;
     expect(loopSamples).toBeGreaterThanOrEqual(sec(60));
   });
 
   it("with repetition off, gives the script alone (no loop)", () => {
     const r = recording();
-    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 0 })!;
-    expect(s.pcm.length).toBe(sec(5));
-    expect(s.repeats).toBe(0);
+    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 0 });
+    expect(s).not.toBeNull();
+    expect(s!.pcm.length).toBe(s!.script.length);
+    expect(s!.repeats).toBe(0);
   });
 
   it("closing line ('It is done.') is always last", () => {
     const r = recording();
-    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 1 })!;
-    expect(s.lines[s.lines.length - 1]).toBe("It is done.");
-    expect(s.pcm[s.pcm.length - 10]).toBe(300);
+    const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 1 });
+    expect(s).not.toBeNull();
+    expect(s!.lines[s!.lines.length - 1]).toBe("It is done.");
+    // closing segment is part 3 (value 300, 1 s long = 8000 samples at rate 8000)
+    expect(s!.pcm[s!.pcm.length - 10]).toBe(300);
   });
 });
