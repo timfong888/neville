@@ -414,7 +414,12 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
-            {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
+            {!m.hasAudio ? (
+              <View testID="no-audio-cta">
+                <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text>
+                <Button label="Record it now" onPress={() => setSelectedTab("voice")} />
+              </View>
+            ) : null}
             {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}
           </View>
         )

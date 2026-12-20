@@ -133,7 +133,7 @@ function Controls({
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
   useFocusEffect(useCallback(() => stop, [stop]));
-  const { voices, defaultId } = useVoices();
+  const { voices, defaultId, ready: voicesReady } = useVoices();
   const { settings } = useSettings();
 
   const candidateVoices = showSampleVoices
@@ -164,8 +164,10 @@ function Controls({
       <ChipRow label="Pitch filter" items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} chipStyle="filter" />
 
       <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-        {visibleVoices.length === 0 ? (
-          <Text style={ty.muted}>No voices match — try All.</Text>
+        {visibleVoices.length === 0 && !voicesReady ? (
+          <Text style={ty.muted} testID="voices-loading">Loading voices…</Text>
+        ) : visibleVoices.length === 0 ? (
+          <Text style={ty.muted} testID="voices-empty">No voices match — try All.</Text>
         ) : (
           visibleVoices.map((v) => {
             const isDisabled = disabled || (showSampleVoices && !v.generate);
