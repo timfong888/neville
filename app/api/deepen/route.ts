@@ -120,8 +120,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  if (!want || want.length > LIMITS.maxWantChars) {
-    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
+  const maxSource = (LIMITS as Record<string, unknown>).maxDeepenSourceChars as number | undefined ?? LIMITS.maxWantChars;
+  if (!want || want.length > maxSource) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxSource} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
