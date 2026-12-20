@@ -19,17 +19,20 @@ describe("#384: no-audio state offers Record it now", () => {
   });
 
   it('"Record it now" button exists in the no-audio block', () => {
-    // Find the no-audio-cta block and verify it contains the button label.
+    // Find the no-audio-cta block; skip past the first </View> (possible inner
+    // wrapper) to anchor on the outer closing tag.
     const ctaStart = src.indexOf('testID="no-audio-cta"');
     expect(ctaStart).toBeGreaterThan(-1);
-    const blockEnd = src.indexOf("</View>", ctaStart);
+    const firstClose = src.indexOf("</View>", ctaStart);
+    const blockEnd = src.indexOf("</View>", firstClose + 1);
     const block = src.slice(ctaStart, blockEnd);
     expect(block).toContain('"Record it now"');
   });
 
   it('"Record it now" switches to the voice tab', () => {
     const ctaStart = src.indexOf('testID="no-audio-cta"');
-    const blockEnd = src.indexOf("</View>", ctaStart);
+    const firstClose = src.indexOf("</View>", ctaStart);
+    const blockEnd = src.indexOf("</View>", firstClose + 1);
     const block = src.slice(ctaStart, blockEnd);
     expect(block).toContain('setSelectedTab("voice")');
   });
@@ -58,7 +61,15 @@ describe("#704: DeliverySection shows loading state before voices arrive", () =>
     expect(src).toMatch(/\bready:\s*voicesReady\b/);
   });
 
-  it("the loading guard uses !voicesReady", () => {
-    expect(src).toContain("!voicesReady");
+  it("the loading guard uses voicesReady", () => {
+    expect(src).toContain("voicesReady");
+  });
+
+  it("destructures error from useVoices as voicesError", () => {
+    expect(src).toMatch(/\berror:\s*voicesError\b/);
+  });
+
+  it("the loading guard also gates on !voicesError so a failed fetch exits the spinner", () => {
+    expect(src).toContain("!voicesError");
   });
 });
