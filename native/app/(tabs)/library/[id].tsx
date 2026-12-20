@@ -414,7 +414,7 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
-            <View testID="play-list-from-here"><Button label="Play list from here" disabled={!m.hasAudio} onPress={() => { void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
+            <View testID="play-list-from-here"><Button label="Play list from here" disabled={!m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={() => { void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
             {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
             {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}
           </View>
