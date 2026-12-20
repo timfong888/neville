@@ -35,4 +35,14 @@ describe("deepenSourceText", () => {
   it("MAX_DEEPEN_SOURCE_CHARS is 8000", () => {
     expect(MAX_DEEPEN_SOURCE_CHARS).toBe(8000);
   });
+
+  it("filters empty lines before joining — no double-space artifacts", () => {
+    const m = { lines: ["Good morning.", "", "Believe it."], want: "original wish" };
+    expect(deepenSourceText(m)).toBe("Good morning. Believe it.");
+  });
+
+  it("returns empty string when lines is absent and want is undefined", () => {
+    const m = { lines: undefined, want: undefined } as unknown as Parameters<typeof deepenSourceText>[0];
+    expect(deepenSourceText(m)).toBe("");
+  });
 });
