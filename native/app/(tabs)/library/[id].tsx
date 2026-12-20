@@ -107,6 +107,7 @@ export default function LibraryDetail() {
   const np = useNowPlaying();
   const prevNpStatusRef = useRef<string>(np.status);
   const prevPlaylistActiveRef = useRef(false);
+  const prevMineRef = useRef(false);
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
@@ -201,7 +202,8 @@ export default function LibraryDetail() {
       const heights = itemHeightsRef.current;
       const measured = heights.length > 0;
       const topOffset = measured
-        ? heights.slice(0, line).reduce((s, h) => s + (h ?? SCRIPT_ITEM_HEIGHT), 0)
+        ? Array.from({ length: line }, (_, i) => heights[i] ?? SCRIPT_ITEM_HEIGHT)
+            .reduce((s, h) => s + h, 0)
         : line * SCRIPT_ITEM_HEIGHT;
       const rowHeight = measured ? (heights[line] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
       const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
@@ -217,11 +219,13 @@ export default function LibraryDetail() {
   useLayoutEffect(() => {
     const prev = prevNpStatusRef.current;
     const prevPlaylistActive = prevPlaylistActiveRef.current;
+    const prevMine = prevMineRef.current;
     prevNpStatusRef.current = np.status;
     prevPlaylistActiveRef.current = playlistActive;
+    prevMineRef.current = mine;
     const freshPlay =
       np.status === "playing" &&
-      prev !== "playing" &&
+      (prev !== "playing" || (mine && !prevMine)) &&
       prev !== "stopped-mid" &&
       (mine || playlistActive);
     // Playlist auto-advance: this track just became active while np.status was already "playing".
