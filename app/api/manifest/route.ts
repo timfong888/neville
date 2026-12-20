@@ -272,6 +272,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
+    if (adultScript.source === "model") state.scriptLines = adultScript.lines;
     if (state.timedOut) {
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
       return reply(attemptId, 504, {
@@ -416,6 +417,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
   // Return the written script so the client can show it instead of the generic template (#281 F4).
+  if (script.source === "model") state.scriptLines = script.lines;
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, 504, {

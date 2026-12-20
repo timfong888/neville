@@ -45,7 +45,9 @@ vi.mock("@/lib/server/accounts", () => ({
 let budgetNull = false;
 
 vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
+  runPaid: vi.fn((fn: (s: { deadlineAt?: number; scriptLines?: string[] }) => Promise<Response>) =>
+    fn({ deadlineAt: Date.now() + 60_000 }),
+  ),
   charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
   whoIsAsking: async () => ({ email: "user@test.com" }),
   timeoutResponse: () => new Response(JSON.stringify({ code: "timeout", error: "timeout" }), { status: 504, headers: { "Content-Type": "application/json" } }),
@@ -171,6 +173,59 @@ describe("#281 — adult path: timeout after script returns the written script",
     expect(typeof j.supportCode).toBe("string");
     expect(j.supportCode!.length).toBe(8);
     expect(res.headers.get("X-Support-Code")).toBe(j.supportCode);
+  });
+});
+
+// ── Outer deadline (#281 P1): handle populates state.scriptLines before timedOut check ──
+
+describe("#281 — outer deadline: state.scriptLines is set before the timedOut check", () => {
+  it("standard path: handle sets state.scriptLines from model script", async () => {
+    const paywallMock = await import("@/lib/server/paywall");
+    let capturedState: { scriptLines?: string[] } = {};
+
+    vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
+      const state: { deadlineAt: number; scriptLines?: string[] } = { deadlineAt: Date.now() + 60_000 };
+      await fn(state);
+      capturedState = state;
+      return new Response(
+        JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state.scriptLines ? { lines: state.scriptLines } : {}) }),
+        { status: 504, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const res = await POST(stdReq());
+    expect(res.status).toBe(504);
+    expect(capturedState.scriptLines).toBeDefined();
+    expect(Array.isArray(capturedState.scriptLines)).toBe(true);
+    expect((capturedState.scriptLines ?? []).length).toBeGreaterThan(0);
+    const j = await res.json() as { lines?: string[] };
+    expect(j.lines).toEqual(capturedState.scriptLines);
+  });
+
+  it("adult path: handle sets state.scriptLines from adult model script", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "user@test.com";
+
+    const paywallMock = await import("@/lib/server/paywall");
+    let capturedState: { scriptLines?: string[] } = {};
+
+    vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
+      const state: { deadlineAt: number; scriptLines?: string[] } = { deadlineAt: Date.now() + 60_000 };
+      await fn(state);
+      capturedState = state;
+      return new Response(
+        JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state.scriptLines ? { lines: state.scriptLines } : {}) }),
+        { status: 504, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const res = await POST(stdReq());
+    expect(res.status).toBe(504);
+    expect(capturedState.scriptLines).toBeDefined();
+    expect(Array.isArray(capturedState.scriptLines)).toBe(true);
+    expect((capturedState.scriptLines ?? []).length).toBeGreaterThan(0);
+    const j = await res.json() as { lines?: string[] };
+    expect(j.lines).toEqual(capturedState.scriptLines);
   });
 });
 

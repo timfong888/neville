@@ -145,16 +145,19 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
 }
 
 /** What a paid route holds while it runs, so a deadline or an error can give the credit back. */
-export type PaidState = { charged?: Charged; charging?: boolean; timedOut?: boolean; deadlineAt?: number };
+export type PaidState = { charged?: Charged; charging?: boolean; timedOut?: boolean; deadlineAt?: number; scriptLines?: string[] };
 
 /**
  * The answer when the work did not finish before the deadline. `creditReturned` is true only once the refund was written,
  * false when nothing was charged or the refund failed, and left out while it is not yet known (the credit is still being taken).
  */
-export function timeoutResponse(creditReturned?: boolean): Response {
+export function timeoutResponse(creditReturned?: boolean, lines?: string[]): Response {
   const error =
     creditReturned === true ? "The recording took too long. Your recording balance was restored." : "The recording took too long. Try again.";
-  return NextResponse.json({ code: "timeout", error, ...(creditReturned === undefined ? {} : { creditReturned }) }, { status: 504 });
+  return NextResponse.json(
+    { code: "timeout", error, ...(creditReturned === undefined ? {} : { creditReturned }), ...(lines ? { lines } : {}) },
+    { status: 504 },
+  );
 }
 
 /** Time kept between the end of the voice call and the deadline, for the ledger writes and the refund. */
@@ -177,10 +180,10 @@ export function voiceBudget(state: PaidState, base: number): number | null {
 export async function timeoutAnswer(state: PaidState): Promise<Response> {
   state.timedOut = true;
   // The credit is still being taken: nothing is known yet. handle() refunds it as soon as it lands.
-  if (!state.charged && state.charging) return timeoutResponse(undefined);
+  if (!state.charged && state.charging) return timeoutResponse(undefined, state.scriptLines);
   const returned = state.charged ? await state.charged.refund() : false;
   const refundable = Boolean(state.charged && state.charged.left !== null && state.charged.left !== "unlimited");
-  return timeoutResponse(refundable ? returned : false);
+  return timeoutResponse(refundable ? returned : false, state.scriptLines);
 }
 
 /**
