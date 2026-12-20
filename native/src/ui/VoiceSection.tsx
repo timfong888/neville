@@ -91,7 +91,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
-  const { voices, defaultId } = useVoices();
+  const { voices, defaultId, ready: voicesReady, error: voicesError } = useVoices();
   const { settings } = useSettings();
   const pickableVoices = filterVoicesByLanguage(voices.filter((v) => v.generate), settings.language);
 
@@ -142,8 +142,12 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
           <FilterChipRow items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} label="Pitch filter" />
 
           <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-            {visibleVoices.length === 0 ? (
-              <Text style={ty.muted}>No voices match — try All.</Text>
+            {visibleVoices.length === 0 && !voicesReady && !voicesError ? (
+              <Text style={ty.muted} testID="voices-loading">Loading voices…</Text>
+            ) : visibleVoices.length === 0 && voicesError ? (
+              <Text style={ty.muted} testID="voices-error">Voices unavailable — check your connection.</Text>
+            ) : visibleVoices.length === 0 ? (
+              <Text style={ty.muted} testID="voices-empty">No voices match — try All.</Text>
             ) : (
               visibleVoices.map((v) => (
                 <OptionRow
