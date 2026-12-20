@@ -26,7 +26,7 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -118,9 +118,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  const maxSource = (LIMITS as Record<string, unknown>).maxDeepenSourceChars as number | undefined ?? LIMITS.maxWantChars;
-  if (!want || want.length > maxSource) {
-    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxSource} characters.` });
+  if (!want || want.length > MAX_DEEPEN_SOURCE_CHARS) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });

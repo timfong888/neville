@@ -16,6 +16,11 @@ describe("deepenSourceText", () => {
     expect(deepenSourceText(m)).toBe("original wish");
   });
 
+  it("falls back to want when all lines are whitespace-only", () => {
+    const m = { lines: ["", "   ", "\t"], want: "original wish" };
+    expect(deepenSourceText(m)).toBe("original wish");
+  });
+
   it("slices to MAX_DEEPEN_SOURCE_CHARS when script exceeds limit", () => {
     const longLine = "W".repeat(MAX_DEEPEN_SOURCE_CHARS + 1000);
     const m = { lines: [longLine], want: "short wish" };

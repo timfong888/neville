@@ -145,7 +145,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.sourceTitle || params.want, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle ?? params.want, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
