@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
@@ -96,7 +96,7 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
         body: JSON.stringify({
           parentId: m.id,
-          want: m.want,
+          want: deepenSourceText(m),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,

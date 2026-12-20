@@ -18,6 +18,8 @@ export type DeepenParams = {
   parentId: string;
   /** The parent recording's current script text (joined lines), or the original wish as fallback. */
   want: string;
+  /** The parent recording's original wish — stored on the variation. Defaults to `want` if omitted. */
+  originalWant?: string;
   /** The parent recording's title — shown on the wait screen. */
   sourceTitle?: string;
   focus: string;
@@ -110,7 +112,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
-    want: params.want,
+    want: params.originalWant ?? params.want,
     firstName: params.name,
     lines: r.lines,
     voiceId: usedVoice.id,
@@ -162,7 +164,7 @@ export function retryDeepen(): void {
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.sourceTitle ?? storedParams.want, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle ?? storedParams.want.slice(0, 100), parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -179,7 +181,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.sourceTitle ?? storedParams.want, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle ?? storedParams.want.slice(0, 100), parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
@@ -191,7 +193,7 @@ export function retryDeepen(): void {
 export function cancelDeepen(): void {
   unsavedResultId = null;
   run++;
-  set({ ...IDLE });
+  set({ ...IDLE, wish: "" });
 }
 
 /** Exposed for tests. */
