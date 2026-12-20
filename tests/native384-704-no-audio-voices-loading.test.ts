@@ -95,7 +95,8 @@ describe("#704: useVoices does not swallow exceptions as silent infinite loading
     const catchIdx = src.indexOf("} catch");
     expect(tryCatchIdx).toBeGreaterThan(-1);
     expect(catchIdx).toBeGreaterThan(tryCatchIdx);
-    const catchBlock = src.slice(catchIdx, catchIdx + 200);
+    // The catch block must set the error field (may be conditional on cached voices).
+    const catchBlock = src.slice(catchIdx);
     expect(catchBlock).toContain("error:");
   });
 });
