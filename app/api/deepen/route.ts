@@ -118,6 +118,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
+  // Deepen sends the recording's script (up to MAX_DEEPEN_SOURCE_CHARS), not the original 280-char wish.
   if (!want || want.length > MAX_DEEPEN_SOURCE_CHARS) {
     return reply(attemptId, 400, { code: "bad_request", error: `Script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }

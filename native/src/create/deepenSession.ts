@@ -147,7 +147,8 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.sourceTitle || params.want.slice(0, 100), parentId: params.parentId });
+  const wishSnippet = params.want.slice(0, 100) + (params.want.length > 100 ? "…" : "");
+  set({ ...IDLE, making: true, wish: params.sourceTitle || wishSnippet, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -161,10 +162,11 @@ export function retryDeepen(): void {
   if (!storedParams || !storedAttemptId) return;
   if (state.making) return; // synchronous guard: second tap fires after state.making is true
 
+  const wishSnippet = storedParams.want.slice(0, 100) + (storedParams.want.length > 100 ? "…" : "");
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.want.slice(0, 100), parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || wishSnippet, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -181,7 +183,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.want.slice(0, 100), parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || wishSnippet, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
