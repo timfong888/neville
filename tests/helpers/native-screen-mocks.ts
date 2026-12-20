@@ -115,8 +115,8 @@ export const homePlaybackMock = { selectHomeJob: vi.fn(() => null) };
 export const loopMock = {
   LOOP_GAP_MS: 4000,
   LOOP_KEY: "nvn_loop",
-  parseLoop: (v: unknown) => v ?? "off",
-  homeLoop: (v: unknown) => (v === "off" ? "off" : "all"),
+  parseLoop: (v: string | null | undefined) => v ?? "off",
+  homeLoop: (v: string | null | undefined) => (v === "off" ? "off" : "all"),
   makeLoopStore: () => ({ read: vi.fn(() => Promise.resolve("off")), write: vi.fn() }),
   loopQueue: vi.fn(() => ({ clips: [] as never[] })),
   playerGapName: vi.fn(() => "gap.wav"),

@@ -225,11 +225,15 @@ export default function HomeScreen() {
   // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
   // "one" from an older build reads as "all", and a library with one recording is not a special
   // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
+  const [loopMode, setLoopMode] = useState<"off" | "all">("off");
 
   useEffect(() => {
     if (!ready) return;
-    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw)));
+    let cancelled = false;
+    void kv.get(LOOP_KEY).then((raw) => {
+      if (!cancelled) setLoopMode(homeLoop(raw));
+    });
+    return () => { cancelled = true; };
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────
@@ -391,7 +395,7 @@ export default function HomeScreen() {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
       } else {
-        // Single-item job (loop toggle = "one") — the replan watcher resets on id≠"all",
+        // Single-item job (session mode, not loop-all) — the replan watcher resets on id≠"all",
         // so switch immediately (including switching back to until-stopped).
         void nowPlaying.play(playJobRef.current);
       }
