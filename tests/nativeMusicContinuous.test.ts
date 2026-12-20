@@ -445,7 +445,7 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     mp.pause();
     mp.stop(1);
 
-    // Session 2: start() re-enters via the fadingOut→cancel path (musicPlayer.ts line 158), which resets pauseCount
+    // pauseCount was already reset to 0 by the preceding stop() call; the fadingOut→cancel path does not reset it
     mp.start(0);
     mp.stop(1);
 

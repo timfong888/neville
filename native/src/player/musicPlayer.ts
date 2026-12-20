@@ -31,7 +31,7 @@ export type MusicView = { choice: MusicChoice; active: boolean };
 export type MusicController = { start(fadeSec?: number): number; pause(): void; resume(): void; stop(fadeSec: number, ownerToken?: number): void };
 
 /** Ring buffer of the last 20 music-state changes, exposed via diagnostics(). */
-type MusicStateEvent = { t: number; event: string; hasSession: boolean; shouldPlay: boolean; loadedPlaying: boolean | null; attempt: number };
+type MusicStateEvent = { t: number; event: string; hasSession: boolean; shouldPlay: boolean; loadedPlaying: boolean | null; attempt: number; pauseCount: number };
 
 export function makeMusicPlayer(engine: MusicEngine) {
   let target: Track | undefined;
@@ -56,7 +56,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
   const stateEvents: MusicStateEvent[] = [];
 
   const logState = (event: string) => {
-    const e: MusicStateEvent = { t: Date.now(), event, hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, attempt: token };
+    const e: MusicStateEvent = { t: Date.now(), event, hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, attempt: token, pauseCount };
     stateEvents.push(e);
     if (stateEvents.length > 20) stateEvents.shift();
     console.info("[music_state]", JSON.stringify(e));
