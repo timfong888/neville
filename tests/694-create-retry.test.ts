@@ -101,6 +101,22 @@ describe("#694 — reference code on network failure", () => {
     const made = await makeManifestation(fakeApi, WISH, false, "attempt-694-api2");
     expect(made.networkError).toBeUndefined();
   });
+
+  it("passes hint from ApiError through to Made — fails on main without #253 fix", async () => {
+    const fakeApi = {
+      manifest: async (): Promise<Recording> => {
+        throw new ApiError(
+          "The voice could not be recorded just now.",
+          502,
+          "voice_failed",
+          undefined,
+          { hint: "Provider issues usually clear quickly — tap Retry." },
+        );
+      },
+    };
+    const made = await makeManifestation(fakeApi, WISH, true, "attempt-253-hint");
+    expect(made.hint).toBe("Provider issues usually clear quickly — tap Retry.");
+  });
 });
 
 // ── Item 3 ────────────────────────────────────────────────────────────────────

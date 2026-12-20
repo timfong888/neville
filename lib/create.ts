@@ -137,6 +137,8 @@ export type Made = {
   cadenceStep?: CadenceStep;
   /** True when the failure was a network error that never reached the server (request did not start). */
   networkError?: true;
+  /** Actionable suggestions from the server, shown below the error message. */
+  hint?: string;
 };
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
@@ -196,6 +198,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
           ...(gateBlock ? { gateBlock: true as const } : {}),
           ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
           ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
+          ...(e.data?.hint ? { hint: e.data.hint } : {}),
         };
       }
       // Network / timeout error on first attempt — retry once with the same attempt ID.

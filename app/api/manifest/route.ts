@@ -322,7 +322,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
-      return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
+      return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", hint: "Provider issues usually clear quickly — tap Retry. If it keeps failing, hear the script now in your device's own voice.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
     }
     const usedVoice = resolveVoice(usedId);
     // Derive route attribution from the voice that actually produced the audio.
@@ -475,6 +475,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 502, {
       code: "voice_failed",
       error: "The voice could not be recorded just now.",
+      hint: "Provider issues usually clear quickly — tap Retry. If it keeps failing, hear the script now in your device's own voice.",
       // The model's script was already written and vetted: the device voice
       // reads it instead of the general one. A template script is not sent.
       ...(script.source === "model" ? { lines: script.lines } : {}),
