@@ -63,7 +63,14 @@ jest.mock("@/lib/voice/options", () => ({
   resolveCadence: () => ({ id: "natural", label: "Natural" }),
 }));
 jest.mock("../../src/ui/ToneSection", () => ({ ToneSection: () => null }));
-jest.mock("../../src/ui/DeliverySection", () => ({ DeliverySection: () => null }));
+const deliveryTracker: { callCount: number; lastProps: Record<string, unknown> | null } = { callCount: 0, lastProps: null };
+jest.mock("../../src/ui/DeliverySection", () => ({
+  DeliverySection: (props: Record<string, unknown>) => {
+    deliveryTracker.callCount++;
+    deliveryTracker.lastProps = props;
+    return null;
+  },
+}));
 jest.mock("../../src/ui/CollapsibleSection", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { View } = require("react-native");
@@ -75,6 +82,11 @@ jest.mock("../../src/ui/CollapsibleSection", () => {
 });
 
 import SettingsScreen from "../../app/(tabs)/settings";
+
+beforeEach(() => {
+  deliveryTracker.callCount = 0;
+  deliveryTracker.lastProps = null;
+});
 
 describe("N764 Settings collapsible sections", () => {
   it("renders a collapsible Voice section", async () => {
@@ -98,9 +110,9 @@ describe("N764 Settings collapsible sections", () => {
   });
 
   it("does not pass showSampleVoices to DeliverySection", async () => {
-    // Verifies the Voice section renders without crashing when showSampleVoices is absent
-    const { getByTestId } = await render(<SettingsScreen />);
-    expect(getByTestId("settings-voice-section")).toBeTruthy();
+    await render(<SettingsScreen />);
+    expect(deliveryTracker.callCount).toBeGreaterThan(0);
+    expect(deliveryTracker.lastProps).not.toHaveProperty("showSampleVoices", true);
   });
 
   it("renders all four collapsible sections", async () => {

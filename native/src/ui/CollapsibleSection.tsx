@@ -34,7 +34,7 @@ export function CollapsibleSection({ title, summary, children, initiallyOpen = f
 }
 
 const s = StyleSheet.create({
-  wrap: { borderWidth: 1, borderRadius: radius.md, overflow: "hidden" },
+  wrap: { borderWidth: 1, borderRadius: radius.md, overflow: "hidden", marginBottom: space.sm },
   header: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.md },
   title: { fontWeight: "600" },
   summary: { flex: 1, textAlign: "right" },

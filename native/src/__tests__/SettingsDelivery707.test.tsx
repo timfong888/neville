@@ -102,6 +102,8 @@ it("AT-707-6: Settings renders DeliverySection voiceOnly inside a collapsible Vo
     toneId: "calm",
     alwaysOpen: true,
     voiceOnly: true,
+    speedStep: "slower",
+    cadenceStep: "natural",
   });
   expect(deliveryTracker.lastProps).not.toHaveProperty("showSampleVoices", true);
 });
