@@ -21,7 +21,6 @@ import { MAX_TITLE, type Manifestation, applyRename } from "@/lib/library/model"
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
-const changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
 
 const base: Manifestation = {
   id: "00000000-0000-0000-0000-00000000000a",
@@ -34,8 +33,9 @@ const base: Manifestation = {
 
 describe("AT-728-C1: tapping pencil opens rename dialog with current title", () => {
   it("the recording screen has a Rename button that sets renameText to the current title and opens a Modal", () => {
-    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[^\n]*onPress=/);
+    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[\s\S]*?onPress=/);
     expect(detailSrc).toMatch(/setRenameText\(m\.title\)/);
+    expect(detailSrc).toMatch(/setRenameMsg\(""\)/);
     expect(detailSrc).toMatch(/setRenaming\(true\)/);
     expect(detailSrc).toMatch(/\{renaming \? \(\s*<Modal/);
   });
@@ -85,13 +85,22 @@ describe("AT-728-C4: title input stops at MAX_TITLE characters", () => {
   });
 
   it("the rename TextInput has maxLength={MAX_TITLE}", () => {
-    expect(detailSrc).toMatch(/maxLength=\{MAX_TITLE\}/);
+    expect(detailSrc).toMatch(/onChangeText=\{setRenameText\}[\s\S]*?maxLength=\{MAX_TITLE\}/);
   });
 });
 
 // ── C5: playback continues and now-playing title updates ─────────────────────
 
 describe("AT-728-C5: playback continues and now-playing title updates on rename", () => {
+  const changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
+
+  it("pa.reset() runs before the sameAudio early-return guard", () => {
+    const resetIdx = changeSrc.indexOf("pa.reset()");
+    const guardIdx = changeSrc.indexOf("if (change?.sameAudio)");
+    expect(resetIdx).toBeGreaterThanOrEqual(0);
+    expect(resetIdx).toBeLessThan(guardIdx);
+  });
+
   it("onLibraryChange calls setItemTitle (not stop) when sameAudio is true", () => {
     expect(changeSrc).toMatch(/if \(change\?\.sameAudio\) return np\.setItemTitle\(change\.id, change\.title\)/);
   });
