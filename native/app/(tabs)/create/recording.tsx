@@ -190,11 +190,11 @@ export default function Recording() {
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
     if (made.gateBlock) return;
-    if (!made.recording) return;
+    if (!made.recording && !canSpeak()) return;
     start();
     autoPlayed.current = true;
-    return () => { stopper.current?.stop(); };
-  }, []); // safe: runs once on mount; initial `made` is the recording to auto-play // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { stopper.current?.stop(); autoPlayed.current = false; };
+  }, []); // safe: runs once on mount; initial `made` is the recording to auto-play; loop/bell/music captured at mount — intentional for cold-start auto-play // eslint-disable-line react-hooks/exhaustive-deps
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;
