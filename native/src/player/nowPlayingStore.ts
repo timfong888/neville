@@ -13,7 +13,13 @@ import { makePlayAll } from "./playAll";
 import { streakStore } from "./streakStore";
 import { wireStreakSub } from "./midnightStreak";
 
-export const nowPlaying = makeNowPlaying(audio, musicPlayer);
+export const nowPlaying = makeNowPlaying(audio, musicPlayer, {
+  // When a Library loop ends, its blob URLs are released. Reset playAll's memoised Prepared
+  // so the next start rebuilds with fresh URLs rather than replaying revoked ones (#159 P1).
+  // Called synchronously before set(patch) fires subscribers, so gen is already incremented
+  // by the time any in-flight keep() callback checks gone() — fixing the P2 as well.
+  onLoopRelease: () => playAll.reset(),
+});
 export const playAll = makePlayAll({ save: (n, b, m) => audio.save(n, b, m), load: (gone) => libraryRecordings(gone), bell: bellNow, duration: (src) => audio.duration(src), music: MUSIC_ENABLED });
 // The gap clip carries the bell or not, so a changed choice makes the copies again (#177).
 onBellChange(() => playAll.reset());

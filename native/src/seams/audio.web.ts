@@ -30,12 +30,12 @@ export const audio: AudioSeam = {
     for (const [name, url] of saved) {
       if (!name.startsWith(prefix)) continue;
       saved.delete(name);
-      if (inUse.has(url)) stale.add(url);
+      if (inUse.has(url)) stale.add(url); // freed in the session stop callback when inUse reaches 0
       else URL.revokeObjectURL(url);
     }
-    // Drain all stale entries no longer held by any open session — not just those added
-    // in the prefix loop above; this opportunistically clears any unreferenced stale URL
-    // (e.g. a keep() that completed after its session was cancelled and never reached open()).
+    // Drain stale entries that were deferred before this call and are now unreferenced —
+    // entries added in the prefix loop above are skipped here because inUse.has(url) is
+    // still true for them; they are freed in the session stop callback when inUse reaches 0.
     // Snapshot before iterating so entries freshly added in the loop above are not revisited.
     for (const url of [...stale]) {
       if (!inUse.has(url)) { stale.delete(url); URL.revokeObjectURL(url); }

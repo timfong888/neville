@@ -38,7 +38,12 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened" | "release">, mc?: MusicController) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened" | "release">, mc?: MusicController, opts?: {
+  /** Called synchronously after blob URLs are released when a Library loop ends, before
+   *  subscribers fire. Use to invalidate any cache that holds references to those URLs
+   *  (e.g. `playAll.reset()` in nowPlayingStore). */
+  onLoopRelease?: () => void;
+}) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
@@ -64,8 +69,13 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session = null;
     currentPrepared = null;
     state = IDLE;
+    // Release before firing subscribers via set(patch): a synchronous subscriber that calls
+    // play() must not see a release() that follows it and revokes blobs the new session just saved.
+    if (wasAll) {
+      audio.release(PLAYER_LOOP_PREFIX);
+      opts?.onLoopRelease?.();
+    }
     set(patch);
-    if (wasAll) audio.release(PLAYER_LOOP_PREFIX);
   };
   return {
     state: () => state,

@@ -128,6 +128,51 @@ describe("#159 AT-1: release frees player-loop-* clips after stop", () => {
     np.stop();
     expect(released).toEqual([]);
   });
+
+  it("calls onLoopRelease callback when Library loop ends, not for single jobs", async () => {
+    // P1 regression guard: nowPlaying must invoke opts.onLoopRelease so the caller can
+    // reset any cache that holds references to the blob URLs released in the same end().
+    const loopReleased: string[] = [];
+    let count = 0;
+    const fakeAudio = {
+      configure: async () => {},
+      opened: () => count,
+      release(prefix: string) { loopReleased.push(`release:${prefix}`); },
+      open(_srcs: string[], _o: { title: string; loop?: boolean; onState(s: PlayState): void }) {
+        count++;
+        return { play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
+      },
+    };
+    const onLoopRelease = vi.fn();
+    const np = makeNowPlaying(fakeAudio, undefined, { onLoopRelease });
+
+    // Library loop: release and onLoopRelease both fire on stop
+    const allJob: PlayJob = {
+      id: "all", title: "Neville", route: "/library", empty: "",
+      prepare: async (): Promise<Prepared> => ({
+        clips: ["a.mp3", "gap.wav"], loop: true,
+        at: (i) => ({ title: `T${i}`, position: i + 1, total: 1, itemId: `m${i}` }),
+      }),
+    };
+    await np.play(allJob);
+    expect(onLoopRelease).not.toHaveBeenCalled();
+    np.stop();
+    expect(loopReleased).toEqual(["release:player-loop-"]);
+    expect(onLoopRelease).toHaveBeenCalledOnce();
+
+    // Single job: neither release nor onLoopRelease fire
+    const singleJob: PlayJob = {
+      id: "m1", title: "Calm", route: "/player/m1", empty: "",
+      prepare: async (): Promise<Prepared> => ({
+        clips: ["a.mp3"], loop: false,
+        at: () => ({ title: "Calm", position: 1, total: 1, itemId: "m1" }),
+      }),
+    };
+    await np.play(singleJob);
+    np.stop();
+    expect(loopReleased).toEqual(["release:player-loop-"]); // unchanged
+    expect(onLoopRelease).toHaveBeenCalledOnce(); // unchanged
+  });
 });
 
 // ── AT-2: a clip in use by an open session is not revoked ─────────────

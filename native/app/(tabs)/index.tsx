@@ -193,9 +193,13 @@ export default function HomeScreen() {
   // lastHeroLineRef.current is intentionally absent from the dependency array: it is a
   // stable ref whose .current changes do not trigger re-renders, so the exhaustive-deps
   // rule does not require it. It serves only as a gap-clip fallback, not a driving input.
+  // np.index is the global playlist clip index. lineForProgress returns null for odd indices
+  // (gap clips) using the invariant that the loop queue is always [clip,gap,clip,gap,…]:
+  // even = recording, odd = gap, regardless of the hero's position in the playlist. This
+  // is guaranteed by construction in loopQueue() which interleaves clips and gap clips.
   const heroCurrentLine: number | null = useMemo(
     () => heroActive ? (lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current) : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lastHeroLineRef.current intentionally omitted: stable ref, not a reactive input
     [heroActive, np.index, np.progress, heroStarts],
   );
   // keep ref fresh for the next gap-clip render
