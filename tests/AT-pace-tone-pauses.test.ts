@@ -23,7 +23,6 @@ import {
   speedFor,
   styleInstruction,
   stitchPcm,
-  startShares,
 } from "@/lib/delivery";
 
 // --- Phrase splitting and pauses (ticket #226) ---
@@ -54,7 +53,6 @@ import {
   buildSession,
   clampMinutes,
   gapAt,
-  toWav,
 } from "@/lib/repetition";
 
 // --- Script writer prompt ---
@@ -413,7 +411,7 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
     const s = buildSession({ pcm: r.pcm, rate, starts: r.starts, scriptLines: r.lines, refrain: r.refrain, minutes: 1 });
     expect(s).not.toBeNull();
     expect(s!.lines[s!.lines.length - 1]).toBe("It is done.");
-    // closing segment is part 3 (value 300, 1 s long = 8000 samples at rate 8000)
+    // closing segment is part 2 (index 2, value 300, 1 s long = 8000 samples at rate 8000)
     expect(s!.pcm[s!.pcm.length - 10]).toBe(300);
   });
 });
