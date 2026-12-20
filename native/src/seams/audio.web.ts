@@ -33,9 +33,10 @@ export const audio: AudioSeam = {
       if (inUse.has(url)) stale.add(url);
       else URL.revokeObjectURL(url);
     }
-    // Drain stale entries that no open session will ever stop (e.g. a keep() that completed
-    // after its session was cancelled and never reached open()). Snapshot before iterating
-    // so entries added to stale in the loop above are not visited here.
+    // Drain all stale entries no longer held by any open session — not just those added
+    // in the prefix loop above; this opportunistically clears any unreferenced stale URL
+    // (e.g. a keep() that completed after its session was cancelled and never reached open()).
+    // Snapshot before iterating so entries freshly added in the loop above are not revisited.
     for (const url of [...stale]) {
       if (!inUse.has(url)) { stale.delete(url); URL.revokeObjectURL(url); }
     }

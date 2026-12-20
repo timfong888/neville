@@ -183,12 +183,19 @@ export default function HomeScreen() {
   const lastHeroLineRef = useRef(0);
   const prevHeroActiveRef = useRef(false);
   const heroActive = (isPlaying || isStopped) && hero != null && np.itemId === hero.id;
-  // reset on new play session (false → true); ref update during render is safe for bookkeeping refs
+  // Render-phase write: intentional. lastHeroLineRef.current must be reset before the
+  // useMemo below reads it on this same render, so the reset cannot be deferred to an
+  // effect. Under React 18 concurrent deferred renders this can fire on a render that is
+  // later discarded, resetting the ref one render early — worst case the gap-clip fallback
+  // shows line 0 instead of the last known line, which is acceptable.
   if (heroActive && !prevHeroActiveRef.current) lastHeroLineRef.current = 0;
   prevHeroActiveRef.current = heroActive;
-  // compute synchronously during render — no effect lag; ref used only as gap-clip fallback
+  // lastHeroLineRef.current is intentionally absent from the dependency array: it is a
+  // stable ref whose .current changes do not trigger re-renders, so the exhaustive-deps
+  // rule does not require it. It serves only as a gap-clip fallback, not a driving input.
   const heroCurrentLine: number | null = useMemo(
     () => heroActive ? (lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current) : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [heroActive, np.index, np.progress, heroStarts],
   );
   // keep ref fresh for the next gap-clip render

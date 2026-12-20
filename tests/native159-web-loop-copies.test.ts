@@ -152,75 +152,80 @@ describe("#159 AT-2: in-use clips are deferred, not revoked", () => {
 
 describe("#159 AT-3: quick All→Off→All — cancellation guard prevents stale writes", () => {
   it("gone() check prevents keep() after cancellation", async () => {
-    // AT-3 exercises the gone() cancellation guard at the inOrder level.
-    // Testing libraryRecordings() directly would require top-level vi.mock() calls
-    // for audio/library/kv — incompatible with the per-test vi.resetModules() pattern
-    // used by the other tests in this file. The manual simulation below mirrors
-    // the inOrder(async () => { if (gone()) return null; ... }) pattern exactly.
-    const kept: string[] = [];
-    const fakeAudio = {
-      keep: vi.fn(async (name: string, src: string) => { kept.push(name); return `kept:${src}`; }),
-    };
+    // Call libraryRecordings() directly by mocking its dependencies with vi.doMock(),
+    // which is compatible with the per-test vi.resetModules() pattern used here.
+    // gone() is false at m1's outer-loop check (before audioUri fires) and true once
+    // audioUri resolves — so the inOrder pre-keep guard blocks keep() entirely.
+    let keepCallCount = 0;
+    let seenAudioUri = false;
+    vi.doMock("@/native/src/seams/audio", () => ({
+      audio: {
+        keep: vi.fn(async (name: string, _src: string) => { keepCallCount++; return `blob:${name}`; }),
+      },
+    }));
+    vi.doMock("@/native/src/seams/kv", () => ({ kv: {} }));
+    vi.doMock("@/native/src/seams/library", () => ({
+      library: {
+        load: vi.fn(async () => ({
+          manifestations: [
+            { id: "m1", hasAudio: true, title: "T1" },
+            { id: "m2", hasAudio: true, title: "T2" },
+          ],
+        })),
+        audioUri: vi.fn(async (id: string) => { seenAudioUri = true; return `http://example.com/${id}.wav`; }),
+      },
+    }));
+    vi.doMock("@/native/src/player/playlistOrder", () => ({
+      applyOrder: (m: unknown[]) => m,
+      readOrder: vi.fn(async () => null),
+    }));
 
-    // Simulate the pattern from copies.ts line 26:
-    // gone() ? Promise.resolve(null) : audio.keep(...)
-    let gone = false;
-    const items = [
-      { id: "m1", uri: "http://example.com/a.wav" },
-      { id: "m2", uri: "http://example.com/b.wav" },
-    ];
+    const { libraryRecordings } = await import("@/native/src/player/copies");
 
-    const results: (string | null)[] = [];
-    for (const item of items) {
-      // The audioUri resolves, then we check gone() before keep()
-      const src = item.uri;
-      if (gone) {
-        results.push(null);
-      } else {
-        const url = await fakeAudio.keep(`player-loop-${results.length}`, src);
-        results.push(url);
-      }
-      // Cancel after first item — simulates Off pressed during copy
-      if (results.length === 1) gone = true;
-    }
+    // gone() is false at the outer-loop check (seenAudioUri still false), then flips to
+    // true once audioUri resolves — the inOrder pre-keep guard fires before keep().
+    const gone = () => seenAudioUri;
 
-    expect(fakeAudio.keep).toHaveBeenCalledTimes(1);
-    expect(results).toEqual(["kept:http://example.com/a.wav", null]);
+    const results = await libraryRecordings(gone);
+
+    expect(keepCallCount).toBe(0); // inner pre-keep guard blocked all keep() calls
+    expect(results).toHaveLength(0);
   });
 
   it("calls release() when session is cancelled while keep() is in flight (post-keep guard)", async () => {
-    // Exercises the second guard in copies.ts:
-    //   const url = await audio.keep(key, src);
-    //   if (gone()) { audio.release(key); return null; }
-    // gone() is false when the inOrder callback starts (pre-keep), but becomes true after
-    // keep() resolves (session cancelled mid-fetch). release() must be called with the key.
-    const PREF = "player-loop-";
-    const released: string[] = [];
-    const fakeAudio = {
-      keep: vi.fn(async (name: string, _src: string) => `blob:${name}`),
-      release: vi.fn((prefix: string) => { released.push(prefix); }),
-    };
+    // gone() is false when the inOrder callback starts (pre-keep check passes), but becomes
+    // true after keep() resolves (session cancelled mid-fetch). release() must be called.
+    let keepCallCount = 0;
+    const releaseMock = vi.fn();
+    vi.doMock("@/native/src/seams/audio", () => ({
+      audio: {
+        keep: vi.fn(async (name: string, _src: string) => { keepCallCount++; return `blob:${name}`; }),
+        release: releaseMock,
+      },
+    }));
+    vi.doMock("@/native/src/seams/kv", () => ({ kv: {} }));
+    vi.doMock("@/native/src/seams/library", () => ({
+      library: {
+        load: vi.fn(async () => ({
+          manifestations: [{ id: "m1", hasAudio: true, title: "T1" }],
+        })),
+        audioUri: vi.fn(async (id: string) => `http://example.com/${id}.wav`),
+      },
+    }));
+    vi.doMock("@/native/src/player/playlistOrder", () => ({
+      applyOrder: (m: unknown[]) => m,
+      readOrder: vi.fn(async () => null),
+    }));
 
-    // gone() returns false on the first call (pre-keep check), true on all subsequent calls.
-    let calls = 0;
-    const gone = () => calls++ > 0;
-    const src = "http://example.com/a.wav";
-    const key = `${PREF}0-`;
+    const { libraryRecordings } = await import("@/native/src/player/copies");
 
-    // Mirror the inOrder callback pattern from copies.ts lines 31–42:
-    let result: string | null = null;
-    if (!gone()) {                           // 1st call → false → proceed to keep()
-      const url = await fakeAudio.keep(key, src);
-      if (gone()) {                          // 2nd call → true → cancel, release blob
-        fakeAudio.release(key);
-      } else {
-        result = url;
-      }
-    }
+    // gone() returns false on the pre-keep check (keepCallCount=0) and true on the
+    // post-keep check (keepCallCount=1 after keep() resolves).
+    const gone = () => keepCallCount >= 1;
 
-    expect(fakeAudio.keep).toHaveBeenCalledWith("player-loop-0-", src);
-    expect(fakeAudio.release).toHaveBeenCalledWith("player-loop-0-");
-    expect(result).toBeNull();
-    expect(released).toEqual(["player-loop-0-"]);
+    const results = await libraryRecordings(gone);
+
+    expect(releaseMock).toHaveBeenCalledWith("player-loop-0-");
+    expect(results).toHaveLength(0);
   });
 });

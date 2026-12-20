@@ -54,6 +54,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     // (e.g. a natural-finish patch left id="all" in the idle state), skip the release:
     // the previous end() already freed the blobs, and release() on an empty set is a no-op
     // but could fire side-effects if the method ever gains logging or callbacks.
+    // Edge case: inOrder callbacks that were in-flight at the moment end() ran will either
+    // find gone()=true and self-release, or briefly land in `saved` and get overwritten by
+    // put() when the next Loop All starts. Bounded accumulation; mitigated by put() overwrite.
     const wasAll = state.id === LIBRARY_LOOP_JOB_ID && state.status !== "idle";
     run++;
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
