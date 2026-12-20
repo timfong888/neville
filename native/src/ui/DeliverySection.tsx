@@ -38,6 +38,8 @@ type Props = {
   voiceNote?: string;
   /** Language-fallback notice shown above the voice list when non-null. */
   voiceFallbackNotice?: string | null;
+  /** Render only the voice list, omitting tone/speed/pauses (use when those have their own sections). */
+  voiceOnly?: boolean;
   onPickVoice: (id: string) => void;
   onPickTone: (id: ToneId) => void;
   onPickSpeed: (id: SpeedStep) => void;
@@ -115,7 +117,7 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 
 function Controls({
   voiceId, voiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
-  voiceNote, voiceFallbackNotice,
+  voiceNote, voiceFallbackNotice, voiceOnly,
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
 }: Omit<Props, "onOpenChange" | "initiallyOpen" | "alwaysOpen"> & { contained?: boolean }) {
   const { colors, type: ty } = useTheme();
@@ -186,13 +188,17 @@ function Controls({
         )}
       </View>
 
-      <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />
+      {voiceOnly ? null : (
+        <>
+          <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />
 
-      <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
-      <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
+          <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
+          <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
 
-      <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
-      <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
+          <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
+          <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
+        </>
+      )}
     </>
   );
 
@@ -217,7 +223,7 @@ export function DeliverySection({
   voiceId, voiceName, toneId, speedStep, cadenceStep,
   disabled = false, onOpenChange, contained = false,
   initiallyOpen = false, alwaysOpen = false,
-  showSampleVoices = false, voiceNote, voiceFallbackNotice,
+  showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
 }: Props) {
   const { colors, type: ty } = useTheme();
@@ -235,7 +241,7 @@ export function DeliverySection({
   const controlProps = {
     voiceId, voiceName, toneId, speedStep, cadenceStep, disabled,
     contained: contained && !alwaysOpen,
-    showSampleVoices, voiceNote, voiceFallbackNotice,
+    showSampleVoices, voiceOnly, voiceNote, voiceFallbackNotice,
     onPickVoice, onPickTone, onPickSpeed, onPickCadence,
   };
 

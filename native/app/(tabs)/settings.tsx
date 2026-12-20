@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { TONES } from "@/lib/delivery";
+import { CADENCE_OPTIONS, SPEED_OPTIONS, resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { resolveVoice } from "@/lib/voices";
 import { settings, useSettings, type Settings } from "../../src/seams/settings";
 import type { AppearanceMode } from "../../src/seams/settingsCore";
@@ -9,6 +10,8 @@ import { useNowPlaying } from "../../src/player/nowPlayingStore";
 import { musicPlayer } from "../../src/seams/music";
 import { OptionRow, SmallButton } from "../../src/ui/OptionRow";
 import { DeliverySection } from "../../src/ui/DeliverySection";
+import { CollapsibleSection } from "../../src/ui/CollapsibleSection";
+import { ToneSection } from "../../src/ui/ToneSection";
 import { PlaybackBar } from "../../src/ui/PlaybackBar";
 import { Screen } from "../../src/ui/Screen";
 import { space } from "../../src/theme";
@@ -40,23 +43,38 @@ export default function SettingsScreen() {
 
   return (
     <Screen title="Settings" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
-      <Text accessibilityRole="header" style={type.h2}>Delivery</Text>
-      <DeliverySection
-        voiceId={chosen.voiceId}
-        voiceName={resolveVoice(chosen.voiceId).name}
-        toneId={chosen.tone}
-        speedStep={chosen.speedStep}
-        cadenceStep={chosen.cadenceStep}
-        alwaysOpen
-        showSampleVoices
-        onPickVoice={(id) => void save({ voiceId: id }, `${resolveVoice(id).name} is your voice`)}
-        onPickTone={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)}
-        onPickSpeed={(id) => void save({ speedStep: id }, `${id} speed is set`)}
-        onPickCadence={(id) => void save({ cadenceStep: id }, `${id} pauses set`)}
-      />
-      <Text style={type.muted}>
-        Speed and pauses shape how the recording is read. Tone shapes the script and voice character. Voices differ in how much they follow.
-      </Text>
+      <CollapsibleSection testID="settings-voice-section" title="Voice" summary={resolveVoice(chosen.voiceId).name}>
+        <DeliverySection
+          voiceId={chosen.voiceId}
+          voiceName={resolveVoice(chosen.voiceId).name}
+          toneId={chosen.tone}
+          speedStep={chosen.speedStep}
+          cadenceStep={chosen.cadenceStep}
+          alwaysOpen
+          onPickVoice={(id) => void save({ voiceId: id }, `${resolveVoice(id).name} is your voice`)}
+          onPickTone={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)}
+          onPickSpeed={(id) => void save({ speedStep: id }, `${id} speed is set`)}
+          onPickCadence={(id) => void save({ cadenceStep: id }, `${id} pauses set`)}
+          voiceOnly
+        />
+      </CollapsibleSection>
+      <CollapsibleSection testID="settings-tone-section" title="Tone" summary={TONES.find((t) => t.id === chosen.tone)?.label ?? chosen.tone}>
+        <ToneSection toneId={chosen.tone} onSelect={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)} />
+      </CollapsibleSection>
+      <CollapsibleSection testID="settings-speed-section" title="Speed" summary={resolveSpeed(chosen.speedStep).label}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
+          {SPEED_OPTIONS.map((o) => (
+            <OptionRow key={o.id} label={o.label} selected={chosen.speedStep === o.id} onPress={() => save({ speedStep: o.id }, `${o.id} speed is set`)} />
+          ))}
+        </View>
+      </CollapsibleSection>
+      <CollapsibleSection testID="settings-pauses-section" title="Pauses" summary={resolveCadence(chosen.cadenceStep).label}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
+          {CADENCE_OPTIONS.map((o) => (
+            <OptionRow key={o.id} label={o.label} selected={chosen.cadenceStep === o.id} onPress={() => save({ cadenceStep: o.id }, `${o.id} pauses set`)} />
+          ))}
+        </View>
+      </CollapsibleSection>
 
       <Text accessibilityRole="header" style={type.h2}>Language</Text>
       <View style={s.list}>
@@ -72,7 +90,7 @@ export default function SettingsScreen() {
 
       <Text accessibilityLiveRegion="polite" style={type.body}>{note}</Text>
       <Text style={type.muted}>
-        Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose. Voices marked sample only can be heard here but not chosen yet.
+        Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose.
       </Text>
 
       {Platform.OS === "ios" ? <WatchSection /> : null}
