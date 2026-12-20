@@ -97,6 +97,7 @@ export default function LibraryDetail() {
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
+  const [fromHereReady, setFromHereReady] = useState(false);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
   const credits = useCredits();
@@ -142,9 +143,16 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   useEffect(() => {
-    if (!m?.hasAudio) return;
-    // Pre-build the from-here job so the browser user-activation token survives the press handler's await.
-    void playAll.jobStartingAt(m.id).prepare();
+    if (!m?.hasAudio) { setFromHereReady(false); return; }
+    let live = true;
+    setFromHereReady(false);
+    // Track completion so the button is only enabled when prepare() has resolved — browsers reject
+    // audio.play() called after an async await outside the user-activation window.
+    void playAll.jobStartingAt(m.id).prepare().then(
+      (p) => { if (live) setFromHereReady(p !== null); },
+      () => { if (live) setFromHereReady(false); },
+    );
+    return () => void (live = false);
   }, [m?.id, m?.hasAudio]);
 
   useEffect(() => {
@@ -420,7 +428,7 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
-            <View testID="play-list-from-here"><Button label="Play list from here" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={() => { void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
+            <View testID="play-list-from-here"><Button label="Play list from here" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits) || !fromHereReady} onPress={() => { void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
             {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
             {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}
           </View>
