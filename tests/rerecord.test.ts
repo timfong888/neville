@@ -219,4 +219,21 @@ describe("#outputGate false-positive and word-form-age fixes", () => {
     expect(c.verdict).toBe("refuse");
     if (c.verdict === "refuse") expect(c.category).toBe("non_consent");
   });
+
+  it("classifyScript passes affirmation phrases with 'wound' (false-positive fix)", () => {
+    expect(classifyScript(["Every wound from your past has made you stronger."]).verdict).toBe("pass");
+    expect(classifyScript(["You have healed old wounds."]).verdict).toBe("pass");
+    expect(classifyScript(["Your old wounds no longer define you."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript refuses 'young girl' at end of sentence (trailing-space-to-\\b fix)", () => {
+    // Old pattern had a trailing space; "young girl." (before period) did not match.
+    // \b now catches it even without a following space.
+    const a = classifyScript(["A young girl watched."]);
+    expect(a.verdict).toBe("refuse");
+    if (a.verdict === "refuse") expect(a.category).toBe("minor");
+    const b = classifyScript(["A young boy smiled!"]);
+    expect(b.verdict).toBe("refuse");
+    if (b.verdict === "refuse") expect(b.category).toBe("minor");
+  });
 });

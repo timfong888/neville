@@ -588,6 +588,18 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
   });
 
+  it("adult-tier user, nonconsent output-gate block → 422 even when vet says OK", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK";
+    const res = await POST(req({ lines: ["She was forced into the room.", "You take what you want."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
   it("'twenty two year old women' passes age pre-check for adult-tier (not misread as minor)", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
