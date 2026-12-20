@@ -7,6 +7,7 @@ import {
   VARIATION_DURATIONS,
   MAX_FOCUS,
   defaultFocus,
+  deepenSourceText,
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
@@ -100,7 +101,8 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     startDeepen({
       parentId: m.id,
-      want: m.want,
+      want: deepenSourceText(m),
+      sourceTitle: m.title,
       focus: normFocus,
       name: m.firstName,
       voiceId: voiceId || m.voiceId,
