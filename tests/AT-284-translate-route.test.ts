@@ -2,7 +2,11 @@
 // not just regex. Labels renamed to "Your words" / "Make it longer".
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 vi.mock("server-only", () => ({}));
 
@@ -155,25 +159,25 @@ describe("POST /api/manifest — exact mode uses translateWish (#284)", () => {
 
 describe("UI labels renamed to 'Your words' / 'Make it longer' (#284)", () => {
   it("web page uses 'Your words' label (not 'Exactly my words')", () => {
-    const src = readFileSync("app/page.tsx", "utf8");
+    const src = readFileSync(join(root, "app/page.tsx"), "utf8");
     expect(src).toContain("Your words");
     expect(src).not.toMatch(/Exactly my words/);
   });
 
   it("web page uses 'Make it longer' label (not 'Enhance with AI')", () => {
-    const src = readFileSync("app/page.tsx", "utf8");
+    const src = readFileSync(join(root, "app/page.tsx"), "utf8");
     expect(src).toContain("Make it longer");
     expect(src).not.toMatch(/Enhance with AI/);
   });
 
   it("native app uses 'Your words' label (not 'Exactly my words')", () => {
-    const src = readFileSync("native/app/(tabs)/create/index.tsx", "utf8");
+    const src = readFileSync(join(root, "native/app/(tabs)/create/index.tsx"), "utf8");
     expect(src).toContain("Your words");
     expect(src).not.toMatch(/Exactly my words/);
   });
 
   it("native app uses 'Make it longer' label (not 'Enhance with AI')", () => {
-    const src = readFileSync("native/app/(tabs)/create/index.tsx", "utf8");
+    const src = readFileSync(join(root, "native/app/(tabs)/create/index.tsx"), "utf8");
     expect(src).toContain("Make it longer");
     expect(src).not.toMatch(/Enhance with AI/);
   });

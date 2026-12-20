@@ -151,6 +151,15 @@ describe("checkTranslation", () => {
       ),
     ).toEqual({ ok: true });
   });
+
+  it("passes when multi-sentence input includes a gratitude phrase that is omitted from output", () => {
+    expect(
+      checkTranslation(
+        ["I want a house.", "Thank you so much."],
+        ["You have a house."],
+      ),
+    ).toEqual({ ok: true });
+  });
 });
 
 // ── regexFallback ─────────────────────────────────────────────────────────────

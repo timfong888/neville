@@ -202,7 +202,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
       // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
       let refrain = translated.lines[0] ?? "";
-      for (const s of translated.lines) if (s.length >= refrain.length) refrain = s;
+      for (const s of translated.lines) if (s.length > refrain.length) refrain = s;
       if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
       return { lines: withName, source: "exact", refrain, ...(translated.title ? { title: translated.title } : {}) };
     } catch {

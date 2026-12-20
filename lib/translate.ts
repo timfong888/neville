@@ -127,10 +127,13 @@ export function checkTranslation(
     return { ok: false, reason: "new_content" };
   }
 
-  // Per-sentence input coverage: each input sentence must have at least one content word in the output
+  // Per-sentence input coverage: each input sentence must have at least one content word in the output.
+  // Skip sentences that contain patterns the output is explicitly forbidden from echoing (e.g. "thank")
+  // — their content words can never appear in a valid translation.
   if (inputSentences.length > 1) {
     const allOutWordSet = new Set(contentWords(outputText));
     for (const sentence of inputSentences) {
+      if (/\bthank\b/i.test(sentence)) continue;
       const sentWords = contentWords(sentence);
       if (sentWords.length > 0 && !sentWords.some((w) => wordMatches(w, allOutWordSet))) {
         return { ok: false, reason: "new_content" };
