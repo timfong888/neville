@@ -265,6 +265,7 @@ export default function HomeScreen() {
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
 
   const cycleLoop = useCallback(() => {
+    if (loopMode === null) return;
     const next: "off" | "all" = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
     void loopStore.write(next);
@@ -648,10 +649,11 @@ export default function HomeScreen() {
                 <View style={s.transport}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Repeat: ${loopMode ?? "…"}`}
+                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode === "all" ? "all" : "off"}`}
                     onPress={cycleLoop}
                     style={s.loopBtn}
                     hitSlop={12}
+                    disabled={loopMode === null}
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
@@ -681,9 +683,9 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={isPlaying ? "Pause" : isStopped ? "Resume" : "Play"}
-                      style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && !isPlaying && s.playBtnDisabled]}
+                      style={[s.playBtn, { backgroundColor: tc.accent }, (!heroReady || loopMode === null) && !isPlaying && s.playBtnDisabled]}
                       onPress={handlePlayPause}
-                      disabled={!heroReady && !isPlaying && !isStopped}
+                      disabled={(!heroReady || loopMode === null) && !isPlaying && !isStopped}
                     >
                       <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isPlaying ? "⏸" : "▶"}</Text>
                     </Pressable>
