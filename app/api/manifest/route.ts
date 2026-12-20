@@ -15,7 +15,7 @@ import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "
 import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
-import { type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { vetScript } from "@/lib/server/vet";
@@ -27,14 +27,8 @@ export const dynamic = "force-dynamic";
 // its own short paid-work deadline below; this protects a late platform kill.
 export const maxDuration = 300;
 
-const TIMEOUT_MSG = "The recording took too long. Your recording balance was restored.";
-
 async function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
-  try {
-    return await timeoutRes.json() as Record<string, unknown>;
-  } catch {
-    return { code: "timeout", error: TIMEOUT_MSG, creditReturned: true };
-  }
+  return await timeoutRes.json() as Record<string, unknown>;
 }
 
 /** The model chain is deliberately short so speech always gets its own turn. */
@@ -313,7 +307,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
         const timeoutRes = await timeoutAnswer(state);
         const timeoutBody = await parseTimeoutBody(timeoutRes);
-        return reply(attemptId, 504, { ...timeoutBody, ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
+        return reply(attemptId, 504, timeoutBody);
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
@@ -434,7 +428,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     const timeoutRes = await timeoutAnswer(state);
     const timeoutBody = await parseTimeoutBody(timeoutRes);
-    return reply(attemptId, 504, { ...timeoutBody, ...(script.source === "model" ? { lines: script.lines } : {}) });
+    return reply(attemptId, 504, timeoutBody);
   }
 
   // Try the primary voice, then one fallback from standardTtsFallback if it fails or throws.

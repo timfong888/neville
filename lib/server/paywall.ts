@@ -151,9 +151,11 @@ export type PaidState = { charged?: Charged; charging?: boolean; timedOut?: bool
  * The answer when the work did not finish before the deadline. `creditReturned` is true only once the refund was written,
  * false when nothing was charged or the refund failed, and left out while it is not yet known (the credit is still being taken).
  */
+export const TIMEOUT_MSG = "The recording took too long. Your recording balance was restored.";
+
 export function timeoutResponse(creditReturned?: boolean, lines?: string[]): Response {
   const error =
-    creditReturned === true ? "The recording took too long. Your recording balance was restored." : "The recording took too long. Try again.";
+    creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.";
   return NextResponse.json(
     { code: "timeout", error, ...(creditReturned === undefined ? {} : { creditReturned }), ...(lines ? { lines } : {}) },
     { status: 504 },

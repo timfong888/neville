@@ -8,15 +8,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 vi.mock("server-only", () => ({}));
 
 vi.mock("@/lib/server/writer", () => ({
-  writeScript: async () => ({
+  writeScript: vi.fn(async () => ({
     lines: ["You are enough.", "You are whole.", "You are present.", "You are calm.", "You are strong.",
             "You are loved.", "You are free.", "You are here now."],
     refrain: "You are enough.",
     source: "model",
     model: "test-model",
     costUsd: 0.001,
-  }),
-  writeAdultScript: async () => ({
+  })),
+  writeAdultScript: vi.fn(async () => ({
     ok: true,
     script: {
       lines: ["You are powerful.", "You are radiant.", "You are bold.", "You are free.",
@@ -26,7 +26,7 @@ vi.mock("@/lib/server/writer", () => ({
       model: "adult-model",
       costUsd: 0.002,
     },
-  }),
+  })),
   scriptModels: async () => ["test-model"],
   adultScriptModels: async () => ["adult-model"],
 }));
@@ -45,13 +45,17 @@ vi.mock("@/lib/server/accounts", () => ({
 let budgetNull = false;
 
 vi.mock("@/lib/server/paywall", () => ({
+  TIMEOUT_MSG: "The recording took too long. Your recording balance was restored.",
   runPaid: vi.fn((fn: (s: { deadlineAt?: number; scriptLines?: string[] }) => Promise<Response>) =>
     fn({ deadlineAt: Date.now() + 60_000 }),
   ),
   charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
   whoIsAsking: async () => ({ email: "user@test.com" }),
   timeoutResponse: () => new Response(JSON.stringify({ code: "timeout", error: "timeout" }), { status: 504, headers: { "Content-Type": "application/json" } }),
-  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
+  timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
+    JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state?.scriptLines ? { lines: state.scriptLines } : {}) }),
+    { status: 504, headers: { "Content-Type": "application/json" } },
+  ),
   voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));
@@ -187,10 +191,8 @@ describe("#281 — outer deadline: state.scriptLines is set before the timedOut 
       const state: { deadlineAt: number; scriptLines?: string[] } = { deadlineAt: Date.now() + 60_000 };
       await fn(state);
       capturedState = state;
-      return new Response(
-        JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state.scriptLines ? { lines: state.scriptLines } : {}) }),
-        { status: 504, headers: { "Content-Type": "application/json" } },
-      );
+      // Use the mocked timeoutAnswer to simulate the outer deadline forwarding scriptLines.
+      return paywallMock.timeoutAnswer(state);
     });
 
     const res = await POST(stdReq());
@@ -213,10 +215,8 @@ describe("#281 — outer deadline: state.scriptLines is set before the timedOut 
       const state: { deadlineAt: number; scriptLines?: string[] } = { deadlineAt: Date.now() + 60_000 };
       await fn(state);
       capturedState = state;
-      return new Response(
-        JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state.scriptLines ? { lines: state.scriptLines } : {}) }),
-        { status: 504, headers: { "Content-Type": "application/json" } },
-      );
+      // Use the mocked timeoutAnswer to simulate the outer deadline forwarding scriptLines.
+      return paywallMock.timeoutAnswer(state);
     });
 
     const res = await POST(stdReq());
@@ -226,6 +226,63 @@ describe("#281 — outer deadline: state.scriptLines is set before the timedOut 
     expect((capturedState.scriptLines ?? []).length).toBeGreaterThan(0);
     const j = await res.json() as { lines?: string[] };
     expect(j.lines).toEqual(capturedState.scriptLines);
+  });
+});
+
+// ── timedOut branch (#281): deadline fires during script write; in-route timedOut branch returns lines ──
+
+describe("#281 — timedOut after script write: in-route timedOut branch returns script lines", () => {
+  it("standard path: deadline fires during writeScript; timedOut branch returns lines", async () => {
+    const paywallMock = await import("@/lib/server/paywall");
+    const writerMock = await import("@/lib/server/writer");
+    let stateRef: { timedOut?: boolean } = {};
+
+    vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
+      const state = { deadlineAt: Date.now() + 60_000 };
+      stateRef = state;
+      return fn(state);
+    });
+
+    // Simulate the outer deadline firing while writeScript is running.
+    vi.mocked(writerMock.writeScript).mockImplementationOnce(async () => {
+      stateRef.timedOut = true;
+      return { lines: ["You are enough.", "You are whole."], refrain: "You are enough.", source: "model" as const, model: "test-model", costUsd: 0.001 };
+    });
+
+    const res = await POST(stdReq());
+    expect(res.status).toBe(504);
+    const j = await res.json() as { code: string; lines?: string[] };
+    expect(j.code).toBe("timeout");
+    expect(Array.isArray(j.lines)).toBe(true);
+    expect((j.lines ?? []).length).toBeGreaterThan(0);
+  });
+
+  it("adult path: deadline fires during writeAdultScript; timedOut branch returns lines", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "user@test.com";
+
+    const paywallMock = await import("@/lib/server/paywall");
+    const writerMock = await import("@/lib/server/writer");
+    let stateRef: { timedOut?: boolean } = {};
+
+    vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
+      const state = { deadlineAt: Date.now() + 60_000 };
+      stateRef = state;
+      return fn(state);
+    });
+
+    // Simulate the outer deadline firing while writeAdultScript is running.
+    vi.mocked(writerMock.writeAdultScript).mockImplementationOnce(async () => {
+      stateRef.timedOut = true;
+      return { ok: true as const, script: { lines: ["You are powerful.", "You are radiant."], refrain: "You are powerful.", source: "model" as const, model: "adult-model", costUsd: 0.002 } };
+    });
+
+    const res = await POST(stdReq());
+    expect(res.status).toBe(504);
+    const j = await res.json() as { code: string; lines?: string[] };
+    expect(j.code).toBe("timeout");
+    expect(Array.isArray(j.lines)).toBe(true);
+    expect((j.lines ?? []).length).toBeGreaterThan(0);
   });
 });
 
