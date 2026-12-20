@@ -78,6 +78,7 @@ export default function Recording() {
   const music = useMusic();
   const stopper = useRef<Playback | null>(null);
   const pausedRef = useRef(false);
+  const autoPlayed = useRef(false);
 
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
@@ -167,6 +168,25 @@ export default function Recording() {
     });
     return () => sub.remove();
   }, [stop, watch]);
+
+  useEffect(() => {
+    if (autoPlayed.current || !made) return;
+    if (stopper.current?.active()) return;
+    if (made.gateBlock) return;
+    if (!made.recording && !canSpeak()) return;
+    autoPlayed.current = true;
+    stop();
+    setToast("");
+    setIdx(0);
+    setPlaying(true);
+    stopper.current = play(made, {
+      onLine: setIdx,
+      onEnd: () => (setPlaying(false), setPaused(false), setIdx(made.lines.length)),
+      onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
+      onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
+      onWarn: setToast,
+    }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;
