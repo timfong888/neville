@@ -1,0 +1,26 @@
+# Issue 767. Run with maestro test .maestro/home-auto-advance.yaml
+# Use a signed-in test account. Save two local recordings titled Queue A
+# and Queue B in that order. Start on Home, idle on A, Until stopped,
+# repeat off. A should last 10–20 seconds and B at least 30 seconds.
+# Keep the existing app data. A row in the list must never count as the
+# current title. No Next gesture or second Play is allowed during the wait.
+appId: pckg.neville
+---
+- assertVisible:
+    id: "home-current-recording-title"
+    text: "Queue A"
+- assertVisible: "Loop: off"
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "home-current-recording-title"
+      text: "Queue B"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 5000
+- takeScreenshot: home-auto-advance-second-playing
+- tapOn: "Pause"
