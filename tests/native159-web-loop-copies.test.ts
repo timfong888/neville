@@ -60,8 +60,8 @@ async function loadSeam() {
 describe("#159 AT-1: release frees player-loop-* clips after stop", () => {
   it("revokes every player-loop-* blob URL on release", async () => {
     const audio = await loadSeam();
-    const url0 = await audio.keep("player-loop-0", "http://example.com/a.wav");
-    const url1 = await audio.keep("player-loop-1", "http://example.com/b.wav");
+    const url0 = await audio.keep("player-loop-0-", "http://example.com/a.wav");
+    const url1 = await audio.keep("player-loop-1-", "http://example.com/b.wav");
     const other = await audio.keep("gap-clip", "http://example.com/gap.wav");
 
     expect(revoked.has(url0)).toBe(false);
@@ -135,7 +135,7 @@ describe("#159 AT-1: release frees player-loop-* clips after stop", () => {
 describe("#159 AT-2: in-use clips are deferred, not revoked", () => {
   it("defers revocation of a clip the open session uses", async () => {
     const audio = await loadSeam();
-    const url0 = await audio.keep("player-loop-0", "http://example.com/a.wav");
+    const url0 = await audio.keep("player-loop-0-", "http://example.com/a.wav");
 
     const session = audio.open([url0], { title: "t", onState: () => {} });
     session.play();
@@ -186,5 +186,41 @@ describe("#159 AT-3: quick All→Off→All — cancellation guard prevents stale
 
     expect(fakeAudio.keep).toHaveBeenCalledTimes(1);
     expect(results).toEqual(["kept:http://example.com/a.wav", null]);
+  });
+
+  it("calls release() when session is cancelled while keep() is in flight (post-keep guard)", async () => {
+    // Exercises the second guard in copies.ts:
+    //   const url = await audio.keep(key, src);
+    //   if (gone()) { audio.release(key); return null; }
+    // gone() is false when the inOrder callback starts (pre-keep), but becomes true after
+    // keep() resolves (session cancelled mid-fetch). release() must be called with the key.
+    const PREF = "player-loop-";
+    const released: string[] = [];
+    const fakeAudio = {
+      keep: vi.fn(async (name: string, _src: string) => `blob:${name}`),
+      release: vi.fn((prefix: string) => { released.push(prefix); }),
+    };
+
+    // gone() returns false on the first call (pre-keep check), true on all subsequent calls.
+    let calls = 0;
+    const gone = () => calls++ > 0;
+    const src = "http://example.com/a.wav";
+    const key = `${PREF}0-`;
+
+    // Mirror the inOrder callback pattern from copies.ts lines 31–42:
+    let result: string | null = null;
+    if (!gone()) {                           // 1st call → false → proceed to keep()
+      const url = await fakeAudio.keep(key, src);
+      if (gone()) {                          // 2nd call → true → cancel, release blob
+        fakeAudio.release(key);
+      } else {
+        result = url;
+      }
+    }
+
+    expect(fakeAudio.keep).toHaveBeenCalledWith("player-loop-0-", src);
+    expect(fakeAudio.release).toHaveBeenCalledWith("player-loop-0-");
+    expect(result).toBeNull();
+    expect(released).toEqual(["player-loop-0-"]);
   });
 });

@@ -5,6 +5,9 @@ import type { MusicController } from "./musicPlayer";
 import type { AudioSeam, PlaySession } from "../seams/types";
 import { PLAYER_LOOP_PREFIX } from "./copies";
 
+/** Canonical job ID for the Library Loop All session. Used to decide whether to free player-loop-* blobs on stop. */
+export const LIBRARY_LOOP_JOB_ID = "all";
+
 export type NowPlayingState = {
   status: "idle" | "preparing" | "playing" | "stopped-mid";
   /** Which job: a manifestation's id, or "all" for the Library loop. "" when nothing is. */
@@ -47,7 +50,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   let currentPrepared: Prepared | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
-    const wasAll = state.id === "all";
+    // Only release when an active Library loop is ending. If state is already idle
+    // (e.g. a natural-finish patch left id="all" in the idle state), skip the release:
+    // the previous end() already freed the blobs, and release() on an empty set is a no-op
+    // but could fire side-effects if the method ever gains logging or callbacks.
+    const wasAll = state.id === LIBRARY_LOOP_JOB_ID && state.status !== "idle";
     run++;
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
