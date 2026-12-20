@@ -18,7 +18,7 @@ import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 
 export type { GenderFilter, PitchFilter } from "./VoiceSection";
 
-type Props = {
+type BaseProps = {
   voiceId: string;
   voiceName: string;
   toneId: ToneId;
@@ -38,13 +38,21 @@ type Props = {
   voiceNote?: string;
   /** Language-fallback notice shown above the voice list when non-null. */
   voiceFallbackNotice?: string | null;
-  /** Render only the voice list, omitting tone/speed/pauses (use when those have their own sections). */
-  voiceOnly?: boolean;
   onPickVoice: (id: string) => void;
-  onPickTone?: (id: ToneId) => void;
-  onPickSpeed?: (id: SpeedStep) => void;
-  onPickCadence?: (id: CadenceStep) => void;
 };
+
+/** Voice-only mode: tone/speed/cadence rendered by separate CollapsibleSections. */
+type VoiceOnlyProps = BaseProps & { voiceOnly: true };
+
+/** Full mode: tone/speed/cadence rendered inline; callbacks are required. */
+type FullProps = BaseProps & {
+  voiceOnly?: false;
+  onPickTone: (id: ToneId) => void;
+  onPickSpeed: (id: SpeedStep) => void;
+  onPickCadence: (id: CadenceStep) => void;
+};
+
+type Props = VoiceOnlyProps | FullProps;
 
 type GenderFilter = "all" | "female" | "male";
 type PitchFilter = "any" | "Low" | "Medium" | "High";
@@ -118,8 +126,8 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 function Controls({
   voiceId, voiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
   voiceNote, voiceFallbackNotice, voiceOnly,
-  onPickVoice, onPickTone = () => {}, onPickSpeed = () => {}, onPickCadence = () => {},
-}: Omit<Props, "onOpenChange" | "initiallyOpen" | "alwaysOpen"> & { contained?: boolean }) {
+  onPickVoice, onPickTone, onPickSpeed, onPickCadence,
+}: BaseProps & { voiceOnly?: boolean; contained?: boolean; onPickTone: (id: ToneId) => void; onPickSpeed: (id: SpeedStep) => void; onPickCadence: (id: CadenceStep) => void }) {
   const { colors, type: ty } = useTheme();
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
@@ -219,13 +227,17 @@ function Controls({
   );
 }
 
-export function DeliverySection({
-  voiceId, voiceName, toneId, speedStep, cadenceStep,
-  disabled = false, onOpenChange, contained = false,
-  initiallyOpen = false, alwaysOpen = false,
-  showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
-  onPickVoice, onPickTone = () => {}, onPickSpeed = () => {}, onPickCadence = () => {},
-}: Props) {
+export function DeliverySection(props: Props) {
+  const {
+    voiceId, voiceName, toneId, speedStep, cadenceStep,
+    disabled = false, onOpenChange, contained = false,
+    initiallyOpen = false, alwaysOpen = false,
+    showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
+    onPickVoice,
+  } = props;
+  const onPickTone = !props.voiceOnly ? props.onPickTone : () => {};
+  const onPickSpeed = !props.voiceOnly ? props.onPickSpeed : () => {};
+  const onPickCadence = !props.voiceOnly ? props.onPickCadence : () => {};
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(initiallyOpen);
   const { playing, stop } = useSample();

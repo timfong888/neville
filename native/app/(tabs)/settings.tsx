@@ -58,14 +58,14 @@ export default function SettingsScreen() {
       <CollapsibleSection testID="settings-tone-section" title="Tone" summary={TONES.find((t) => t.id === chosen.tone)?.label ?? chosen.tone}>
         <ToneSection toneId={chosen.tone} showLabel={false} onSelect={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)} />
       </CollapsibleSection>
-      <CollapsibleSection testID="settings-speed-section" title="Speed" summary={resolveSpeed(chosen.speedStep).label}>
+      <CollapsibleSection testID="settings-speed-section" title="Speed" summary={resolveSpeed(chosen.speedStep)?.label ?? chosen.speedStep}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
           {SPEED_OPTIONS.map((o) => (
             <OptionRow key={o.id} label={o.label} selected={chosen.speedStep === o.id} onPress={() => void save({ speedStep: o.id }, `${o.id} speed is set`)} />
           ))}
         </View>
       </CollapsibleSection>
-      <CollapsibleSection testID="settings-pauses-section" title="Pauses" summary={resolveCadence(chosen.cadenceStep).label}>
+      <CollapsibleSection testID="settings-pauses-section" title="Pauses" summary={resolveCadence(chosen.cadenceStep)?.label ?? chosen.cadenceStep}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
           {CADENCE_OPTIONS.map((o) => (
             <OptionRow key={o.id} label={o.label} selected={chosen.cadenceStep === o.id} onPress={() => void save({ cadenceStep: o.id }, `${o.id} pauses set`)} />
