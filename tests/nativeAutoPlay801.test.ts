@@ -228,7 +228,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
-  it("auto-plays when recording is null but canSpeak is true (device reads aloud)", () => {
+  it("does not auto-play when recording is null even if canSpeak is true (gesture required)", () => {
     mockState.made = {
       lines: ["I am calm"],
       title: "Read aloud",
@@ -237,6 +237,6 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     };
     mockCanSpeak = true;
     act(() => { create(React.createElement(Recording)); });
-    expect(mockPlay).toHaveBeenCalledTimes(1);
+    expect(mockPlay).not.toHaveBeenCalled();
   });
 });

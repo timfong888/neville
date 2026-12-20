@@ -188,7 +188,7 @@ export default function Recording() {
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
     if (made.gateBlock) return;
-    if (!made.recording && !canSpeak()) return;
+    if (!made.recording) return;
     autoPlayed.current = true;
     start();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
