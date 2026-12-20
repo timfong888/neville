@@ -147,13 +147,14 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     expect(np.state().note).toBe(emptyMsg);
   });
 
-  it("player screen message text: hasAudio=false shows device message", () => {
-    // Verify the string the Player screen renders for each missing-audio case.
-    // These match the literals in native/app/(tabs)/player/[id].tsx.
-    const msgNoAudio = "This recording is not on this device.";
-    const msgLoadFail = "This recording could not be loaded.";
-    expect(msgNoAudio).toMatch(/not on this device/);
-    expect(msgLoadFail).toMatch(/could not be loaded/);
+  it("library detail screen shows 'not on this device' when hasAudio is false", () => {
+    const { readFileSync } = require("node:fs");
+    const { join } = require("node:path");
+    const src = readFileSync(
+      join(__dirname, "..", "native/app/(tabs)/library/[id].tsx"),
+      "utf8",
+    );
+    expect(src).toMatch(/hasAudio[\s\S]{0,200}not on this device/);
   });
 });
 

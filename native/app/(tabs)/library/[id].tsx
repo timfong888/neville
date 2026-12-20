@@ -408,6 +408,7 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
+            {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
           </View>
         )
       ) : null}
