@@ -154,7 +154,7 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
       join(__dirname, "..", "native/app/(tabs)/library/[id].tsx"),
       "utf8",
     );
-    expect(src).toMatch(/hasAudio[\s\S]{0,200}not on this device/);
+    expect(src).toMatch(/!m\.hasAudio[\s\S]{0,100}not on this device/);
   });
 });
 
