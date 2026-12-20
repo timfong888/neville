@@ -20,7 +20,7 @@ export function CollapsibleSection({ title, summary, children, initiallyOpen = f
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${title}: ${summary}. Tap to ${open ? "collapse" : "expand"}.`}
+        accessibilityLabel={`${title}: ${summary}`}
         onPress={() => setOpen((v) => !v)}
         style={[s.header, { backgroundColor: colors.card }]}
       >
@@ -28,7 +28,7 @@ export function CollapsibleSection({ title, summary, children, initiallyOpen = f
         <Text style={[ty.muted, s.summary]} numberOfLines={1}>{summary}</Text>
         <Text style={ty.muted}>{open ? "▲" : "▼"}</Text>
       </TouchableOpacity>
-      <View style={[s.body, { backgroundColor: colors.bg }, !open && { display: "none" }]}>{children}</View>
+      {open ? <View style={[s.body, { backgroundColor: colors.bg }]}>{children}</View> : null}
     </View>
   );
 }

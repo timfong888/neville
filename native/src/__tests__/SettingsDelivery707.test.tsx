@@ -69,9 +69,13 @@ jest.mock("@/lib/voice/options", () => ({
 }));
 
 jest.mock("../../src/ui/ToneSection", () => ({ ToneSection: () => null }));
-jest.mock("../../src/ui/CollapsibleSection", () => ({
-  CollapsibleSection: ({ children, testID }: { children: React.ReactNode; testID?: string }) => <div data-testid={testID}>{children}</div>,
-}));
+jest.mock("../../src/ui/CollapsibleSection", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { View } = require("react-native");
+  return {
+    CollapsibleSection: ({ children, testID }: { children: React.ReactNode; testID?: string }) => <View testID={testID}>{children}</View>,
+  };
+});
 
 // ── DeliverySection tracker ───────────────────────────────────────────────────
 

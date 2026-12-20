@@ -1,5 +1,6 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { View } from "react-native";
+import { render, fireEvent, waitFor } from "@testing-library/react-native";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -108,5 +109,20 @@ describe("N764 Settings collapsible sections", () => {
     expect(getByTestId("settings-tone-section")).toBeTruthy();
     expect(getByTestId("settings-speed-section")).toBeTruthy();
     expect(getByTestId("settings-pauses-section")).toBeTruthy();
+  });
+});
+
+describe("CollapsibleSection toggle", () => {
+  it("body is hidden by default and shown after pressing the header", async () => {
+    // Use the real component to verify the toggle interaction isn't broken
+    const { CollapsibleSection: Real } = jest.requireActual("../../src/ui/CollapsibleSection") as typeof import("../../src/ui/CollapsibleSection");
+    const { queryByTestId, getByRole } = await render(
+      <Real title="Voice" summary="Sample Voice" testID="cs-wrap">
+        <View testID="cs-body" />
+      </Real>,
+    );
+    expect(queryByTestId("cs-body")).toBeNull();
+    fireEvent.press(getByRole("button"));
+    await waitFor(() => expect(queryByTestId("cs-body")).not.toBeNull());
   });
 });

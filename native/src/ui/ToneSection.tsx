@@ -9,15 +9,17 @@ export function ToneSection({
   toneId,
   onSelect,
   disabled,
+  showLabel = true,
 }: {
   toneId: ToneId;
   onSelect: (id: ToneId) => void;
   disabled?: boolean;
+  showLabel?: boolean;
 }) {
   const { type } = useTheme();
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel="Tone" style={s.list}>
-      <Text style={type.muted}>Tone</Text>
+      {showLabel ? <Text style={type.muted}>Tone</Text> : null}
       {TONES.map((t) => (
         <OptionRow
           key={t.id}

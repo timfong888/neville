@@ -56,7 +56,7 @@ export default function SettingsScreen() {
         />
       </CollapsibleSection>
       <CollapsibleSection testID="settings-tone-section" title="Tone" summary={TONES.find((t) => t.id === chosen.tone)?.label ?? chosen.tone}>
-        <ToneSection toneId={chosen.tone} onSelect={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)} />
+        <ToneSection toneId={chosen.tone} showLabel={false} onSelect={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)} />
       </CollapsibleSection>
       <CollapsibleSection testID="settings-speed-section" title="Speed" summary={resolveSpeed(chosen.speedStep).label}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
