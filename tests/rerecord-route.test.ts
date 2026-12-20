@@ -552,7 +552,7 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(body.messages[0].content).toContain(VET_SYSTEM);
   });
 
-  it("adult-tier user with minor age ('17-year-old') → still 422 (hard block)", async () => {
+  it("adult-tier user with minor age ('17-year-old') → still 422 (hard block, no LLM call)", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
@@ -560,6 +560,7 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(res.status).toBe(422);
     const j = await res.json() as { vetCode?: string };
     expect(j.vetCode).toBe("minor");
+    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
   });
 
   it("adult-tier user with non-consent → still 422 when both models say NO", async () => {
