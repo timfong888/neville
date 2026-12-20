@@ -101,6 +101,7 @@ export default function LibraryDetail() {
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
+  const [itemLayoutsReady, setItemLayoutsReady] = useState(false);
   const lastLineRef = useRef(0);
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const itemHeightsRef = useRef<number[]>([]);
@@ -209,7 +210,7 @@ export default function LibraryDetail() {
       const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
-  }, [currentLine, scrollViewHeight]);
+  }, [currentLine, scrollViewHeight, itemLayoutsReady]);
 
   // Reset scroll anchor for a fresh-play start or playlist auto-advance.
   // Runs as useLayoutEffect (before paint) to avoid a one-frame flash of the wrong line.
@@ -430,7 +431,7 @@ export default function LibraryDetail() {
       {(active || playlistActive) && m.lines.length > 1 ? (
         <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
-            <Text key={String(i)} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={String(i)} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; if (!itemLayoutsReady) setItemLayoutsReady(true); }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
