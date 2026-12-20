@@ -47,7 +47,7 @@ type MockVoice = { id: string; name: string; generate: boolean; label: string; s
 let mockVoices: MockVoice[] = [{ id: "v1", name: "Sample Voice", generate: true, label: "", sample: "" }];
 
 jest.mock("../seams/voiceList", () => ({
-  useVoices: () => ({ voices: mockVoices, defaultId: "v1", ready: true, error: false }),
+  useVoices: () => ({ voices: mockVoices, defaultId: "v1", ready: true, error: false, stale: false }),
   resolveVoiceId: (id: string) => id,
 }));
 
