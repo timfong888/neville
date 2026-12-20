@@ -40,7 +40,7 @@ const h = vi.hoisted(() => {
     manifestations: [] as Manifestation[],
     uris: {} as Record<string, string | null>,
   };
-  return { opens, audio, kv, libSubs, state };
+  return { opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
 });
 
 vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
@@ -154,8 +154,11 @@ const lastOpen = (): FakeSession => {
 
 beforeEach(() => {
   h.opens.length = 0;
+  h.resetCount();
   h.kv.clear();
   h.libSubs.clear();
+  h.state.manifestations = [];
+  h.state.uris = {};
   nowPlaying.stop();
   playAll.reset();
 });
