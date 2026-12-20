@@ -59,6 +59,7 @@ function rerecordReply(opts: { starts?: number[]; lineEnds?: number[] } = {}) {
 }
 
 beforeEach(() => {
+  vi.resetModules();
   mockRerecord.mockReset();
   mockLibrarySave.mockReset().mockResolvedValue(undefined);
 });
@@ -91,17 +92,17 @@ describe("re-record session persists lineStarts and lineEnds from the server res
     expect(saved.lineEnds).toEqual(lineEnds);
   });
 
-  it("omits lineStarts when server does not return starts (fresh item)", async () => {
-    mockRerecord.mockResolvedValueOnce(rerecordReply());
+  it("clears stale lineStarts when server does not return starts (fresh item)", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply()); // no starts
 
     const { startRecording, initSession } = await import("@/native/src/rerecordSession");
     const id = "m-ls-3";
     initSession(id, true);
-    await startRecording({ ...baseM, id });
+    await startRecording({ ...baseM, id, lineStarts: [0, 0.52] }); // pre-existing timing
 
     expect(mockLibrarySave).toHaveBeenCalledTimes(1);
     const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
-    expect(saved.lineStarts).toBeUndefined();
+    expect(saved.lineStarts).toBeUndefined(); // must be cleared, not stale
   });
 
   it("clears stale lineStarts when server does not return starts", async () => {
@@ -115,5 +116,18 @@ describe("re-record session persists lineStarts and lineEnds from the server res
     expect(mockLibrarySave).toHaveBeenCalledTimes(1);
     const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
     expect(saved.lineStarts).toBeUndefined(); // must be cleared, not stale
+  });
+
+  it("omits lineStarts when starts length does not match lines length", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0] })); // 1 instead of 2
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-mismatch";
+    initSession(id, true);
+    await startRecording({ ...baseM, id, lineStarts: [0, 0.52] });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
+    expect(saved.lineStarts).toBeUndefined();
   });
 });

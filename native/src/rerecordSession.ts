@@ -83,6 +83,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
     // describeVoice (not resolveVoice) so a picker-hidden dedicated voice keeps its own id/name.
     const usedVoice = describeVoice(r.voiceId);
     const now = Date.now();
+    const startsOk = r.starts != null && r.starts.length === m.lines.length;
+    const endsOk = r.lineEnds != null && r.lineEnds.length === m.lines.length;
     const updated: Manifestation = {
       ...m,
       voiceId: usedVoice.id,
@@ -94,12 +96,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(m.speedStep !== undefined ? { speedStep: m.speedStep } : {}),
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
       ...(m.tone !== undefined ? { tone: m.tone } : {}),
-      ...(r.starts && r.starts.length === m.lines.length
-        ? { lineStarts: r.starts }
-        : { lineStarts: undefined }),
-      ...(r.lineEnds && r.lineEnds.length === m.lines.length
-        ? { lineEnds: r.lineEnds }
-        : { lineEnds: undefined }),
+      ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }),
+      ...(startsOk && endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
