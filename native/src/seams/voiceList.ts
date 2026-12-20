@@ -36,6 +36,7 @@ export function useVoices(): VoiceState {
         const fresh = await fetchFresh(api, kv);
         if (fresh && live) setState({ voices: fresh.voices as ServerVoice[], defaultId: fresh.default, ready: true, error: false, stale: false });
         else if (!cached && live) setState((s) => ({ ...s, ready: false, error: true }));
+        // ready stays true from the cache path above; stale signals the background refresh failed.
         else if (cached && live) setState((s) => ({ ...s, stale: true }));
       } catch {
         if (live) setState((s) => ({

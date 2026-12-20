@@ -20,11 +20,13 @@ describe("#384: no-audio state offers Record it now", () => {
   });
 
   it('"Record it now" button exists in the no-audio block', () => {
-    // Anchor on the closing tag of no-audio-cta itself (flat structure: no nested Views).
+    // Anchor on the closing tag of no-audio-cta itself (assumed flat: no nested Views).
+    // The guard below enforces that assumption — if nested Views are added, update the anchor.
     const ctaStart = src.indexOf('testID="no-audio-cta"');
     expect(ctaStart).toBeGreaterThan(-1);
     const blockEnd = src.indexOf("</View>", ctaStart);
     const block = src.slice(ctaStart, blockEnd);
+    expect(block).not.toContain("<View"); // flat-structure guard: a hit means the boundary is wrong
     expect(block).toContain('"Record it now"');
   });
 
@@ -32,6 +34,7 @@ describe("#384: no-audio state offers Record it now", () => {
     const ctaStart = src.indexOf('testID="no-audio-cta"');
     const blockEnd = src.indexOf("</View>", ctaStart);
     const block = src.slice(ctaStart, blockEnd);
+    expect(block).not.toContain("<View"); // flat-structure guard: a hit means the boundary is wrong
     expect(block).toContain('setSelectedTab("voice")');
   });
 });

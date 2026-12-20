@@ -133,6 +133,7 @@ function Controls({
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
   useFocusEffect(useCallback(() => stop, [stop]));
+  // stale is intentionally not surfaced here — no "Could not refresh" banner in this panel.
   const { voices, defaultId, ready: voicesReady, error: voicesError } = useVoices();
   const { settings } = useSettings();
 
