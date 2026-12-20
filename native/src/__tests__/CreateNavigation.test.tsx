@@ -19,10 +19,13 @@ const DEFAULT_CREATE_STATE = {
 jest.mock("expo-router", () => {
   const mockReact = require("react");
   const { Text: MockText } = require("react-native");
+  const mockNavigation = { addListener: (_type: string, _cb: unknown) => () => {} };
   return {
     Link: ({ children }: { children: React.ReactNode }) => mockReact.createElement(MockText, null, children),
     useFocusEffect: (...args: unknown[]) => mockUseFocusEffect(...args),
     useRouter: () => ({ push: mockPush, back: mockBack }),
+    useNavigation: () => mockNavigation,
+    usePreventRemove: (_prevent?: unknown, _cb?: unknown) => {},
     useSegments: () => mockUseSegments(),
   };
 });

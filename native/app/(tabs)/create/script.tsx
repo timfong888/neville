@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
 import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
@@ -68,10 +68,21 @@ export default function ReviewScript() {
   // Cancel any in-flight request when Script is popped so stale results never surface.
   useEffect(() => () => { leave(); }, []);
 
+  // While a creation or re-record is in flight the server may already have charged the recording,
+  // and a pop would drop its answer (above). So the screen cannot be left until the request ends.
+  // Expo's Stack is a native stack, so the removal is refused with React Navigation's usePreventRemove
+  // (re-exported by expo-router), which Native Stack honours for the back arrow, the swipe, a
+  // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
+  // options below hide the exits as well. The failure and paywall states that follow are left as before.
+  const noop = useCallback(() => {
+    if (__DEV__) console.warn("ReviewScript: navigation blocked while creation is in flight");
+  }, []);
+  usePreventRemove(c.making || rerecording, noop);
+
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
       <>
-        <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed" }} />
+        <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
         <GeneratingScreen
           wish={c.want}
           making={c.making}
@@ -91,7 +102,7 @@ export default function ReviewScript() {
   if (PAYWALL_ENABLED && c.paywallError) {
     return (
       <>
-        <Stack.Screen options={{ title: "Creating…" }} />
+        <Stack.Screen options={{ title: "Creating…", gestureEnabled: true, headerBackVisible: true }} />
         <Screen
           title="Couldn't create your recording"
           footer={
@@ -202,7 +213,7 @@ export default function ReviewScript() {
   if (rerecording) {
     return (
       <Screen title="Recording your edits…">
-        <Stack.Screen options={{ title: "Review your script" }} />
+        <Stack.Screen options={{ title: "Re-recording…", gestureEnabled: false, headerBackVisible: false }} />
         <Text style={s.muted}>This takes up to half a minute. Keep this screen open.</Text>
         <WaitingPhrases />
       </Screen>
@@ -211,7 +222,7 @@ export default function ReviewScript() {
 
   return (
     <Screen title="Review your script" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
-      <Stack.Screen options={{ title: "Review your script" }} />
+      <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
       {/* Fix #301: top note only when it truthfully describes the box contents. */}
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
       {/* #315: show support code with Copy when the initial generation was refused at the gate. */}
