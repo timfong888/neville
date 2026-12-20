@@ -3,7 +3,7 @@ import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearMaking, clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
@@ -75,17 +75,6 @@ export default function ReviewScript() {
   // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
   usePreventRemove(c.making, () => {});
-
-  // Belt-and-suspenders: if the session watchdog somehow fails to clear making (unhandled
-  // exception, frozen store), release the lock after the same 90 s ceiling. clearMaking() only
-  // sets making=false without bumping run, so a valid response that arrives just after the timer
-  // can still land — it is not invalidated. The session-layer AbortController handles the actual
-  // request cancellation; this effect only releases the usePreventRemove lock.
-  useEffect(() => {
-    if (!c.making) return;
-    const id = setTimeout(() => { clearMaking(); }, 90_000);
-    return () => clearTimeout(id);
-  }, [c.making]);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (

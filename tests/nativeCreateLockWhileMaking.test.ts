@@ -17,7 +17,6 @@ const h = vi.hoisted(() => ({
   prevent: [] as boolean[],
   state: { making: true as boolean },
   leave: vi.fn(),
-  clearMaking: vi.fn(),
 }));
 
 vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
@@ -51,7 +50,6 @@ vi.mock("@/native/src/create/session", () => ({
     scriptMode: "enhance",
   }),
   leave: h.leave,
-  clearMaking: h.clearMaking,
   clearPaywallError: vi.fn(),
   newVariation: vi.fn(),
   pickCadence: vi.fn(),
@@ -86,7 +84,7 @@ const stackOptions = (r: ReturnType<typeof create>) => r.root.find((n) => n.type
 
 const armed = () => h.prevent[h.prevent.length - 1];
 
-beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); h.clearMaking.mockClear(); h.state.making = true; });
+beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); h.state.making = true; });
 
 describe("the Review screen cannot be left while a paid creation is in flight", () => {
   it("while making: no back arrow, no swipe back, and removal is prevented", async () => {
@@ -116,18 +114,4 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     expect(stackOptions(r).gestureEnabled).toBe(true);
   });
 
-  it("the 90 s watchdog calls clearMaking() (not leave) when stuck making", async () => {
-    vi.useFakeTimers();
-    try {
-      h.state.making = true;
-      await render();
-      expect(h.clearMaking).not.toHaveBeenCalled();
-      expect(h.leave).not.toHaveBeenCalled();
-      await act(async () => { vi.advanceTimersByTime(90_000); });
-      expect(h.clearMaking).toHaveBeenCalledOnce();
-      expect(h.leave).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
