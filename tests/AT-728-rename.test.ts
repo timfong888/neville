@@ -13,14 +13,20 @@
 // Native player runtime tests live in native728-rename.test.ts (native project).
 // These acceptance tests use pure-function and source-code assertions only.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_TITLE, type Manifestation, applyRename } from "@/lib/library/model";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
+
+// Fix 4: moved from module scope to beforeAll so an ENOENT surfaces as a named
+// test failure rather than a module-load crash that kills every test in the file.
+let detailSrc = "";
+beforeAll(() => {
+  detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
+});
 
 const base: Manifestation = {
   id: "00000000-0000-0000-0000-00000000000a",
@@ -33,7 +39,10 @@ const base: Manifestation = {
 
 describe("AT-728-C1: tapping pencil opens rename dialog with current title", () => {
   it("the recording screen has a Rename button that sets renameText to the current title and opens a Modal", () => {
-    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[\s\S]*?onPress=/);
+    // Fix 2: [^>]* (not [\s\S]*?) prevents the match from spanning element
+    // boundaries — a label on a wrapper View + onPress on a child Pressable
+    // would no longer satisfy this assertion.
+    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[^>]*onPress=/);
     expect(detailSrc).toMatch(/setRenameText\(m\.title\)/);
     expect(detailSrc).toMatch(/setRenameMsg\(""\)/);
     expect(detailSrc).toMatch(/setRenaming\(true\)/);
@@ -57,7 +66,13 @@ describe("AT-728-C2: save updates only title and updatedAt; script, voice, editC
   });
 
   it("saveRename passes undefined as audio to library.save (no regeneration)", () => {
-    expect(detailSrc).toMatch(/await library\.save\(next, undefined\)/);
+    // Fix 1: anchor assertion to the saveRename function body so the earlier
+    // library.save(next, undefined) call (in the save function ~line 290) does
+    // not mask a regression in saveRename itself.
+    const saveRenameIdx = detailSrc.indexOf("saveRename");
+    expect(saveRenameIdx, "saveRename function not found").toBeGreaterThanOrEqual(0);
+    const saveRenameSrc = detailSrc.slice(saveRenameIdx, saveRenameIdx + 400);
+    expect(saveRenameSrc).toMatch(/await library\.save\(next, undefined\)/);
   });
 });
 
@@ -71,7 +86,11 @@ describe("AT-728-C3: empty or whitespace-only title is refused; old title stays"
   });
 
   it("the UI shows 'Title cannot be empty.' when the rename result is null", () => {
-    expect(detailSrc).toMatch(/if \(!renamed\) \{ setRenameMsg\("Title cannot be empty\."\); return; \}/);
+    // Fix 7: whitespace-tolerant so a formatter expanding the single-line
+    // if-block to multi-line does not cause a false CI failure.
+    expect(detailSrc).toMatch(
+      /if \(!renamed\)\s*\{\s*setRenameMsg\("Title cannot be empty\."\);\s*return;\s*\}/
+    );
   });
 });
 
@@ -85,24 +104,40 @@ describe("AT-728-C4: title input stops at MAX_TITLE characters", () => {
   });
 
   it("the rename TextInput has maxLength={MAX_TITLE}", () => {
-    expect(detailSrc).toMatch(/onChangeText=\{setRenameText\}[\s\S]*?maxLength=\{MAX_TITLE\}/);
+    // Fix 5: test each attribute independently (order-agnostic) so alphabetical
+    // JSX attribute sorting does not cause a false failure.
+    expect(detailSrc).toMatch(
+      /onChangeText=\{setRenameText\}[^>]*maxLength=\{MAX_TITLE\}|maxLength=\{MAX_TITLE\}[^>]*onChangeText=\{setRenameText\}/
+    );
   });
 });
 
 // ── C5: playback continues and now-playing title updates ─────────────────────
 
 describe("AT-728-C5: playback continues and now-playing title updates on rename", () => {
-  const changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
+  // Fix 4: moved from describe-body scope (collection time) to beforeAll
+  // (execution time) so an ENOENT surfaces as a named beforeAll failure.
+  let changeSrc = "";
+  beforeAll(() => {
+    changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
+  });
 
   it("pa.reset() runs before the sameAudio early-return guard", () => {
     const resetIdx = changeSrc.indexOf("pa.reset()");
     const guardIdx = changeSrc.indexOf("if (change?.sameAudio)");
     expect(resetIdx).toBeGreaterThanOrEqual(0);
+    // Fix 3: also assert guardIdx >= 0 so a renamed guard string gives a clear
+    // failure message rather than the opaque "Expected N to be less than -1".
+    expect(guardIdx).toBeGreaterThanOrEqual(0);
     expect(resetIdx).toBeLessThan(guardIdx);
   });
 
   it("onLibraryChange calls setItemTitle (not stop) when sameAudio is true", () => {
-    expect(changeSrc).toMatch(/if \(change\?\.sameAudio\) return np\.setItemTitle\(change\.id, change\.title\)/);
+    // Fix 8: tolerate braced block form in case the curly ESLint rule is
+    // enforced — `if (cond) { return f() }` must pass the same as `if (cond) return f()`.
+    expect(changeSrc).toMatch(
+      /if \(change\?\.sameAudio\)\s*(?:\{\s*)?return np\.setItemTitle\(change\.id, change\.title\)/
+    );
   });
 
   it("the library store compares audio names to decide sameAudio", () => {
@@ -119,8 +154,14 @@ describe("AT-728-C6: pencil icon has 'Rename recording' label and ≥44pt touch 
   });
 
   it("renameBtn style has minWidth and minHeight of at least 44", () => {
-    const widthM  = /renameBtn:[^}]*minWidth:\s*(\d+)/.exec(detailSrc);
-    const heightM = /renameBtn:[^}]*minHeight:\s*(\d+)/.exec(detailSrc);
+    // Fix 6: use indexOf + window slice instead of [^}]* so nested style
+    // objects (e.g. shadowOffset, transform) don't cause the regex to stop
+    // before minWidth / minHeight are reached.
+    const renameBtnIdx = detailSrc.indexOf("renameBtn:");
+    expect(renameBtnIdx, "renameBtn style not found").toBeGreaterThanOrEqual(0);
+    const renameBtnWindow = detailSrc.slice(renameBtnIdx, renameBtnIdx + 300);
+    const widthM  = /minWidth:\s*(\d+)/.exec(renameBtnWindow);
+    const heightM = /minHeight:\s*(\d+)/.exec(renameBtnWindow);
     expect(widthM).not.toBeNull();
     expect(heightM).not.toBeNull();
     expect(Number(widthM![1])).toBeGreaterThanOrEqual(44);
