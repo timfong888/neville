@@ -272,7 +272,7 @@ export default function HomeScreen() {
     if (loopMode === null) return;
     const next: "off" | "all" = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
-    void loopStore.write(next);
+    void loopStore.write(next).catch(() => setLoopMode(loopMode));
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
   }, [loopMode, isPlaying, hero]);
 
