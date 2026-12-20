@@ -100,7 +100,7 @@ export default function LibraryDetail() {
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
-  const [scrollViewHeight, setScrollViewHeight] = useState(180);
+  const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const lastLineRef = useRef(0);
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const np = useNowPlaying();
@@ -192,7 +192,7 @@ export default function LibraryDetail() {
   const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   useEffect(() => {
-    if (currentLine != null) {
+    if (scrollViewHeight > 0 && currentLine != null) {
       const offset = Math.max(0, currentLine * SCRIPT_ITEM_HEIGHT - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
@@ -263,7 +263,6 @@ export default function LibraryDetail() {
     if (!isLibraryPlayAllowed(credits)) return; // N645 regression guard — never true; test N645 fails if this ever blocks
     const v = voice;
     if (!v) return;
-    lastLineRef.current = 0;
     const item = m;
     const looping = sessionMode === "until-stopped";
     const repeats = plan?.loops != null ? plan.loops - 1 : 0;
@@ -407,7 +406,7 @@ export default function LibraryDetail() {
       {(active || playlistActive) && m.lines.length > 1 ? (
         <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
-            <Text key={`${i}-${line}`} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={`${i}-${line}`} numberOfLines={1} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
@@ -587,7 +586,7 @@ function makeDetailStyles(colors: ThemeColors) {
     pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
     scriptScroll: { maxHeight: 180 },
     scriptLine: { color: colors.text, fontSize: 15, lineHeight: SCRIPT_LINE_HEIGHT, paddingVertical: SCRIPT_LINE_PADDING_VERTICAL, paddingHorizontal: space.sm, borderRadius: 6 },
-    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet, paddingLeft: 3 },
     scriptPast: { color: colors.muted },
     renameBtn: { minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: space.sm },
     renameBtnText: { color: colors.muted, fontSize: 16 },
