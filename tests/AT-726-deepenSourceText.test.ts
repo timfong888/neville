@@ -45,4 +45,9 @@ describe("deepenSourceText", () => {
     const m = { lines: undefined, want: undefined } as unknown as Parameters<typeof deepenSourceText>[0];
     expect(deepenSourceText(m)).toBe("");
   });
+
+  it("trims leading/trailing whitespace from want fallback", () => {
+    const m = { lines: [], want: "  original wish  " };
+    expect(deepenSourceText(m)).toBe("original wish");
+  });
 });

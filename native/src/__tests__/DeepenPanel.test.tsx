@@ -12,10 +12,12 @@ jest.mock("@/lib/library/model", () => ({
   MAX_DEEPEN_SOURCE_CHARS: 8000,
   defaultFocus: () => "I am at peace",
   normaliseFocus: (s: string) => s,
-  deepenSourceText: (m: { lines?: string[]; want?: string }) =>
-    m.lines?.some((l: string) => l.trim().length > 0)
+  deepenSourceText: (m: { lines?: string[]; want?: string }) => {
+    const source = m.lines?.some((l: string) => l.trim().length > 0)
       ? m.lines.map((l: string) => l.trim()).filter((l: string) => l.length > 0).join(" ")
-      : (m.want ?? ""),
+      : (m.want ?? "").trim();
+    return source.slice(0, 8000);
+  },
 }));
 
 jest.mock("@/lib/api/client", () => ({
