@@ -185,6 +185,8 @@ export default function Recording() {
     }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
   };
   useEffect(() => {
+    if (c.making) return;
+    if (Platform.OS === "web") return;
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
     if (made.gateBlock) return;

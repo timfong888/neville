@@ -1,7 +1,7 @@
 // #801: auto-play on arrival at "Your recording" after Create.
 // The recording screen should call play() on mount so playback starts
-// without a manual tap. Guards: skip when gateBlock, skip when silent
-// (no recording AND canSpeak() is false), skip when already playing.
+// without a manual tap. Guards: skip when gateBlock, skip when no recording,
+// skip when c.making (still generating), skip on web (browser autoplay policy).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
@@ -228,15 +228,10 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
-  it("does not auto-play when recording is null even if canSpeak is true (gesture required)", () => {
-    mockState.made = {
-      lines: ["I am calm"],
-      title: "Read aloud",
-      note: "",
-      recording: null,
-    };
-    mockCanSpeak = true;
+  it("does not auto-play when c.making is true (still generating)", () => {
+    mockState.making = true;
     act(() => { create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
+    mockState.making = false;
   });
 });
