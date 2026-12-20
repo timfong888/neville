@@ -4,6 +4,7 @@
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS, type MusicChoice } from "@/lib/music";
 import { MUSIC_ENABLED, musicStore, useMusic, useMusicView } from "../player/musicStore";
+import { __devMusicPlayerCount } from "../seams/music";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 
@@ -67,6 +68,7 @@ export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: To
               </View>
             </View>
           ) : null}
+          {__devMusicPlayerCount ? <Text testID="debug-music-active-count" style={{ fontSize: 0 }}>{__devMusicPlayerCount()}</Text> : null}
         </>
       ) : null}
     </View>

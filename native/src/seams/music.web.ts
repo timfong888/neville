@@ -22,3 +22,6 @@ const engine: MusicEngine = {
 
 /** The only music player in the app. */
 export const musicPlayer = makeMusicPlayer(engine);
+
+const _isDev = typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined";
+export const __devMusicPlayerCount = _isDev ? () => 0 : undefined;
