@@ -148,13 +148,22 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
   });
 
   it("library detail screen shows 'not on this device' when hasAudio is false", () => {
-    const { readFileSync } = require("node:fs");
+    const { readFileSync, existsSync } = require("node:fs");
     const { join } = require("node:path");
-    const src = readFileSync(
-      join(__dirname, "..", "native/app/(tabs)/library/[id].tsx"),
-      "utf8",
-    );
+    const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
     expect(src).toMatch(/!m\.hasAudio[\s\S]{0,100}not on this device/);
+  });
+
+  it("player screen is a redirect shim — hasAudio handling lives in the library screen", () => {
+    const { readFileSync, existsSync } = require("node:fs");
+    const { join } = require("node:path");
+    const filePath = join(__dirname, "..", "native/app/player/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
+    expect(src).toMatch(/Redirect/);
+    expect(src).toMatch(/\/library\//);
   });
 });
 
