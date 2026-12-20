@@ -26,7 +26,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const q = loopQueue("all", items, effectiveStart, gapFile);
     const at = (i: number) => {
       const n = Math.min(q.items.length, roundAt(i).round);
-      return { title: q.items[n - 1].title, position: n, total: q.items.length, itemId: q.items[n - 1].id };
+      return { title: q.items[n - 1].title || "Untitled", position: n, total: q.items.length, itemId: q.items[n - 1].id };
     };
     let durationSec: number | undefined;
     let itemDurations: number[] | undefined;
