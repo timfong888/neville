@@ -265,7 +265,7 @@ export default function HomeScreen() {
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
 
   const cycleLoop = useCallback(() => {
-    const next: LoopMode = loopMode === "all" ? "off" : "all";
+    const next = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
     void loopStore.write(next);
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);

@@ -40,7 +40,7 @@ const h = vi.hoisted(() => {
     manifestations: [] as Manifestation[],
     uris: {} as Record<string, string | null>,
   };
-  return { opens, audio, kv, libSubs, state };
+  return { opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
 });
 
 vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
@@ -146,7 +146,7 @@ const press = async (r: ReactTestRenderer, label: string) => {
   await settle();
 };
 const loopLabel = (r: ReactTestRenderer) =>
-  r.root.find((n) => typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith("Loop: ")).props.accessibilityLabel as string;
+  r.root.find((n) => typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith("Loop: ") && typeof n.props.onPress === "function").props.accessibilityLabel as string;
 const lastOpen = (): FakeSession => {
   expect(h.opens.length, "the audio engine was never asked to open a session").toBeGreaterThan(0);
   return h.opens[h.opens.length - 1] as FakeSession;
@@ -154,8 +154,11 @@ const lastOpen = (): FakeSession => {
 
 beforeEach(() => {
   h.opens.length = 0;
+  h.resetCount();
   h.kv.clear();
   h.libSubs.clear();
+  h.state.manifestations = [];
+  h.state.uris = {};
   nowPlaying.stop();
   playAll.reset();
 });
