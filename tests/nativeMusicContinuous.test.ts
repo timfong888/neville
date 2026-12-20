@@ -406,6 +406,9 @@ describe("AT-3: crossfade scheduler", () => {
 
 // ── AT-6: music_pauses_per_session logged once at stop (#373) ──────────────
 describe("AT-6: music_pauses_per_session metric (#373)", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it("logs the pause count once at stop, and the count matches actual pause() calls", async () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
@@ -441,7 +444,7 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     mp.pause();
     mp.stop(1);
 
-    // Session 2: start() reuses the fading handle (no new load), 0 pauses
+    // Session 2: start() begins a fresh session (stop() on a paused track sets no fade handle), 0 pauses
     mp.start(0);
     mp.stop(1);
 

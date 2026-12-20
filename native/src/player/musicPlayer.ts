@@ -156,10 +156,10 @@ export function makeMusicPlayer(engine: MusicEngine) {
      *  - Paused → resume with `fadeSec` s fade-in. Returns 0. */
     start(fadeSec = 2): number {
       if (!hasSession && fading) {
+        pauseCount = 0;
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
           sessionId++;
-          pauseCount = 0;
           const mine = ++token; // invalidate the cleanup timer from stop()
           const h = fading;
           fading = null;
@@ -215,9 +215,9 @@ export function makeMusicPlayer(engine: MusicEngine) {
     pause() {
       if (!hasSession || !shouldPlay) return;
       shouldPlay = false;
-      pauseCount++;
       if (!loaded) return;
       if (!loaded.playing) return;
+      pauseCount++;
       loaded.playing = false;
       const h = loaded.h;
       if (h.fadePause) { try { h.fadePause(0.4); } catch {} }
@@ -244,7 +244,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     stop(fadeSec: number, ownerToken?: number) {
       if (!hasSession) return;
       if (ownerToken !== undefined && ownerToken !== sessionId) return;
-      console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
+      if (typeof __DEV__ === "undefined" || __DEV__) console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
       hasSession = false;
       shouldPlay = false;
       const h = loaded?.h ?? null;
