@@ -9,6 +9,7 @@ export const useSegments = (): string[] => [];
 export const usePathname = (): string => "/";
 const noopNavigation = { addListener: (_type: string, _cb: unknown) => () => {} };
 export const useNavigation = () => noopNavigation;
+export const usePreventRemove = (_prevent: boolean, _cb?: unknown): (() => void) => noop;
 export const useFocusEffect = (_fn: unknown): void => {};
 export const useIsFocused = (): boolean => true;
 export const Link = () => null;

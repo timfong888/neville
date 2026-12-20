@@ -19,6 +19,7 @@ vi.mock("expo-router", () => ({
   Redirect: "Redirect",
   Link: "Link",
   useRouter: () => ({ navigate: h.navigate, back: h.back, push: vi.fn(), dismissTo: vi.fn() }),
+  usePreventRemove: () => () => {},
 }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 vi.mock("@/native/src/appearanceContext", () => ({

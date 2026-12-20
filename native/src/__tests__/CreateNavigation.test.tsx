@@ -25,6 +25,7 @@ jest.mock("expo-router", () => {
     useFocusEffect: (...args: unknown[]) => mockUseFocusEffect(...args),
     useRouter: () => ({ push: mockPush, back: mockBack }),
     useNavigation: () => mockNavigation,
+    usePreventRemove: () => () => {},
     useSegments: () => mockUseSegments(),
   };
 });

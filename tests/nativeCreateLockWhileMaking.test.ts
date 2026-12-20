@@ -4,15 +4,17 @@
 // when it arrives — after the server has already charged the recording. The manifest route
 // has no replay for a finished attempt, so the paid recording is gone.
 //
-// The screen now refuses to be removed while making: no back arrow, no swipe, and a
-// beforeRemove listener that prevents the pop. Once the request ends (result or failure) the
-// screen can be left as before.
+// The screen now refuses to be removed while making: no back arrow, no swipe, and React
+// Navigation's usePreventRemove (re-exported by expo-router, honoured by Native Stack) armed with
+// `true`. Once the request ends (result or failure) it is armed with `false` and the screen can be
+// left as before.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
 const h = vi.hoisted(() => ({
-  listeners: [] as Array<{ event: string; cb: (e: { preventDefault: () => void }) => void }>,
+  /** Every usePreventRemove(preventRemove) argument seen, in render order. */
+  prevent: [] as boolean[],
   state: { making: true as boolean },
   leave: vi.fn(),
 }));
@@ -23,13 +25,7 @@ vi.mock("expo-router", () => ({
   Redirect: "Redirect",
   Link: "Link",
   useRouter: () => ({ navigate: vi.fn(), back: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }),
-  useNavigation: () => ({
-    addListener: (event: string, cb: (e: { preventDefault: () => void }) => void) => {
-      const entry = { event, cb };
-      h.listeners.push(entry);
-      return () => { h.listeners.splice(h.listeners.indexOf(entry), 1); };
-    },
-  }),
+  usePreventRemove: (prevent: boolean) => { h.prevent.push(prevent); return () => {}; },
 }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 vi.mock("@/native/src/appearanceContext", () => ({
@@ -95,43 +91,35 @@ const render = async () => {
 };
 const stackOptions = (r: ReturnType<typeof create>) => r.root.find((n) => n.type === "StackScreen").props.options as Record<string, unknown>;
 
-beforeEach(() => { h.listeners.length = 0; h.leave.mockClear(); });
+const armed = () => h.prevent[h.prevent.length - 1];
+
+beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); });
 
 describe("the Review screen cannot be left while a paid creation is in flight", () => {
-  it("while making: no back arrow, no swipe back, and a pop is prevented", async () => {
+  it("while making: no back arrow, no swipe back, and removal is prevented", async () => {
     h.state.making = true;
     const r = await render();
     expect(stackOptions(r)).toMatchObject({ title: "Creating…", gestureEnabled: false, headerBackVisible: false });
-
-    const before = h.listeners.filter((l) => l.event === "beforeRemove");
-    expect(before, "a beforeRemove listener while making").toHaveLength(1);
-    const preventDefault = vi.fn();
-    before[0].cb({ preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-
-    // Guard against stale-closure bugs: after making ends the same callback must not block.
-    h.state.making = false;
-    await act(async () => { r.update(React.createElement(ReviewScript)); });
-    before[0].cb({ preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(1); // still 1, not 2
+    expect(h.prevent.length, "usePreventRemove is called on every render").toBeGreaterThan(0);
+    expect(armed()).toBe(true);
   });
 
-  it("once the request has ended (failure shown): back works again and nothing prevents a pop", async () => {
+  it("once the request has ended (failure shown): back works again and removal is allowed", async () => {
     h.state.making = false;
     const r = await render();
     expect(stackOptions(r)).toMatchObject({ title: "Creation failed" });
     expect(stackOptions(r).gestureEnabled).toBe(true);
     expect(stackOptions(r).headerBackVisible).toBe(true);
-    expect(h.listeners.filter((l) => l.event === "beforeRemove")).toHaveLength(0);
+    expect(armed()).toBe(false);
   });
 
   it("the lock is released when making ends while the screen stays mounted", async () => {
     h.state.making = true;
     const r = await render();
-    expect(h.listeners.filter((l) => l.event === "beforeRemove")).toHaveLength(1);
+    expect(armed()).toBe(true);
     h.state.making = false;
     await act(async () => { r.update(React.createElement(ReviewScript)); });
-    expect(h.listeners.filter((l) => l.event === "beforeRemove")).toHaveLength(0);
+    expect(armed()).toBe(false);
     expect(stackOptions(r).gestureEnabled).toBe(true);
   });
 });
