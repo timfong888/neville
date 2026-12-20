@@ -16,8 +16,10 @@ import { keepAndSave, retryPendingSave } from "./saveRecovery";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's wish — shown in GeneratingScreen. */
+  /** The parent recording's current script text (joined lines), or the original wish as fallback. */
   want: string;
+  /** The parent recording's title — shown on the wait screen. */
+  sourceTitle?: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -143,7 +145,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.want, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle || params.want, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
