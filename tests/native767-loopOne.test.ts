@@ -146,7 +146,7 @@ const press = async (r: ReactTestRenderer, label: string) => {
   await settle();
 };
 const loopLabel = (r: ReactTestRenderer) =>
-  r.root.find((n) => typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith("Loop: ")).props.accessibilityLabel as string;
+  r.root.find((n) => typeof n.props.accessibilityLabel === "string" && n.props.accessibilityLabel.startsWith("Repeat: ")).props.accessibilityLabel as string;
 const lastOpen = (): FakeSession => {
   expect(h.opens.length, "the audio engine was never asked to open a session").toBeGreaterThan(0);
   return h.opens[h.opens.length - 1] as FakeSession;
@@ -179,14 +179,14 @@ describe("#767 Home Play never plays one recording alone", () => {
     seedLibrary(["a", "b", "c"]);
     h.kv.set(LOOP_KEY, "off");
     mounted = await mountHome();
-    expect(loopLabel(mounted)).toBe("Loop: off");
+    expect(loopLabel(mounted)).toBe("Repeat: off");
 
-    await press(mounted, "Loop: off");
-    expect(loopLabel(mounted)).toBe("Loop: all");
+    await press(mounted, "Repeat: off");
+    expect(loopLabel(mounted)).toBe("Repeat: all");
     expect(h.kv.get(LOOP_KEY)).toBe("all");
 
-    await press(mounted, "Loop: all");
-    expect(loopLabel(mounted)).toBe("Loop: off");
+    await press(mounted, "Repeat: all");
+    expect(loopLabel(mounted)).toBe("Repeat: off");
     expect(h.kv.get(LOOP_KEY)).toBe("off");
   });
 

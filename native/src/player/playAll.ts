@@ -103,6 +103,19 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         },
       };
     },
+    jobStartingAt(itemId: string): PlayJob {
+      return {
+        ...job,
+        prepare: async () => {
+          const mine = gen;
+          const items = await d.load(() => mine !== gen);
+          if (!items.length) return null;
+          const idx = items.findIndex((i) => i.id === itemId);
+          const prevId = idx > 0 ? items[idx - 1].id : null;
+          return buildFrom(prevId);
+        },
+      };
+    },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {
       gen++;

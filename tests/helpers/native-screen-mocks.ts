@@ -69,6 +69,7 @@ export const nowPlayingStoreMock = {
   playAll: {
     job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0, itemId: "" }) },
     jobFixed: () => ({ prepare: async () => null as null }),
+    jobStartingAt: () => ({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => null as null }),
     prepare: async () => {},
     subscribe: () => () => {},
     reset: vi.fn(),

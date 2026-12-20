@@ -648,12 +648,15 @@ export default function HomeScreen() {
                 <View style={s.transport}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Loop: ${loopMode}`}
+                    accessibilityLabel={`Repeat: ${loopMode}`}
                     onPress={cycleLoop}
-                    style={s.transportBtn}
+                    style={s.loopBtn}
                     hitSlop={12}
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "off" ? tc.muted : tc.accent }]}>
+                      {loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -844,6 +847,8 @@ const s = StyleSheet.create({
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
+  loopBtn: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 2 },
+  loopLabel: { fontSize: 11, fontWeight: "600" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
