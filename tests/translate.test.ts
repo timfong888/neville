@@ -169,6 +169,24 @@ describe("checkTranslation", () => {
       ),
     ).toEqual({ ok: true });
   });
+
+  it("fails when a sentence uses 'thank' in non-gratitude context and its content is omitted", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "I want to thank my team for my promotion."],
+        ["You are calm."],
+      ),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("passes when a sentence using 'thank' in a non-gratitude context has its content covered", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "I want to thank my team for my promotion."],
+        ["You are calm.", "You have a team.", "You have a promotion."],
+      ),
+    ).toEqual({ ok: true });
+  });
 });
 
 // ── regexFallback ─────────────────────────────────────────────────────────────

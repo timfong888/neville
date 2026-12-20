@@ -128,13 +128,17 @@ export function checkTranslation(
   }
 
   // Per-sentence input coverage: each input sentence must have at least one content word in the output.
-  // Skip sentences that contain patterns the output is explicitly forbidden from echoing (e.g. "thank")
-  // — their content words can never appear in a valid translation.
+  // Skip sentences that are entirely a thank-you phrase — the model is told to drop them and they
+  // have no translatable content. Strip common thank-you phrases first; if nothing remains, skip.
   if (inputSentences.length > 1) {
     const allOutWordSet = new Set(contentWords(outputText));
     for (const sentence of inputSentences) {
-      if (/\bthank/i.test(sentence)) continue;
-      const sentWords = contentWords(sentence);
+      const stripped = sentence
+        .replace(/\b(?:thanks|thank(?:\s+you)?)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?\s*/gi, "")
+        .replace(/^[,!.?\s]+|[,!.?\s]+$/g, "")
+        .trim();
+      if (!stripped || contentWords(stripped).length === 0) continue;
+      const sentWords = contentWords(stripped);
       if (sentWords.length > 0 && !sentWords.some((w) => wordMatches(w, allOutWordSet))) {
         return { ok: false, reason: "new_content" };
       }
