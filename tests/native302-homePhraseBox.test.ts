@@ -195,10 +195,13 @@ describe("Issue #302: CurrentLinePanel in Home hero", () => {
     const playBtn = Array.isArray(json) ? json.reduce<ReturnType<typeof findByLabel>>((f, j) => f ?? findByLabel(j, "Play"), null) : findByLabel(json, "Play");
     expect(playBtn).not.toBeNull();
 
+    expect(findByTestId(tree, "script-line-box")).toBeNull();
+
     await act(async () => { playBtn!.props.onPress(); });
     await settle();
 
     // Simulate the audio session starting playback
+    expect(h.opens.length).toBeGreaterThan(0);
     if (h.opens.length > 0) {
       await act(async () => { h.opens[h.opens.length - 1].o.onState("playing"); });
       await settle();
@@ -221,6 +224,7 @@ describe("Issue #302: CurrentLinePanel in Home hero", () => {
     await act(async () => { playBtn!.props.onPress(); });
     await settle();
 
+    expect(h.opens.length).toBeGreaterThan(0);
     if (h.opens.length > 0) {
       await act(async () => { h.opens[h.opens.length - 1].o.onState("playing"); });
       await settle();

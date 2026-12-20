@@ -181,13 +181,22 @@ export default function HomeScreen() {
     [hero?.lineStarts, hero?.lines],
   );
   const lastHeroLineRef = useRef(0);
+  const prevHeroActiveRef = useRef(false);
   const heroActive = (isPlaying || isStopped) && hero != null && np.itemId === hero.id;
+  // reset on new play session (false → true); ref update during render is safe for bookkeeping refs
+  if (heroActive && !prevHeroActiveRef.current) lastHeroLineRef.current = 0;
+  prevHeroActiveRef.current = heroActive;
+  // compute synchronously during render — no effect lag; ref used only as gap-clip fallback
+  const heroCurrentLine: number | null = useMemo(
+    () => heroActive ? (lineForProgress(np.index, np.progress, heroStarts) ?? lastHeroLineRef.current) : null,
+    [heroActive, np.index, np.progress, heroStarts],
+  );
+  // keep ref fresh for the next gap-clip render
   useEffect(() => {
     if (!heroActive) return;
     const l = lineForProgress(np.index, np.progress, heroStarts);
     if (l !== null) lastHeroLineRef.current = l;
   }, [heroActive, np.index, np.progress, heroStarts]);
-  const heroCurrentLine: number | null = heroActive ? lastHeroLineRef.current : null;
   const heroLineText = heroCurrentLine !== null
     ? (heroLines[heroCurrentLine] ?? heroLines[0] ?? "Ready when you are.")
     : (heroLines[0] ?? "Ready when you are.");
@@ -631,12 +640,14 @@ export default function HomeScreen() {
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
 
-                <CurrentLinePanel
-                  line={heroLineText}
-                  railFill={progress}
-                  phase={isPlaying ? "speaking" : "next"}
-                  reducedMotion={reduceMotion}
-                />
+                {heroActive && (
+                  <CurrentLinePanel
+                    line={heroLineText}
+                    railFill={progress}
+                    phase={isPlaying ? "speaking" : "done"}
+                    reducedMotion={reduceMotion}
+                  />
+                )}
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
                 <View style={s.transport}>
