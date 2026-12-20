@@ -1,0 +1,119 @@
+/**
+ * Re-record session must persist lineStarts (and lineEnds) from the server
+ * response into the saved Manifestation, matching the Create flow.
+ *
+ * Without the fix, rerecordSession.ts:86 builds the updated Manifestation
+ * without copying r.starts → lineStarts, so the spoken-line panel drifts
+ * on every re-recorded item (focusFrame falls back to a character-count
+ * estimate).
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mockLibrarySave = vi.fn().mockResolvedValue(undefined);
+const mockRerecord = vi.fn();
+
+vi.mock("@/native/src/api", () => ({ api: { rerecord: mockRerecord } }));
+vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: false }));
+vi.mock("@/native/src/seams/kv", () => ({
+  kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },
+}));
+vi.mock("@/native/src/seams/library", () => ({
+  library: {
+    save: mockLibrarySave,
+    audioUri: vi.fn().mockResolvedValue(null),
+    get: vi.fn(),
+    subscribe: vi.fn(() => () => {}),
+  },
+}));
+vi.mock("@/native/src/seams/audio", () => ({ audio: { play: vi.fn() } }));
+vi.mock("@/native/src/player/nowPlayingStore", () => ({ nowPlaying: { play: vi.fn() } }));
+vi.mock("@/native/src/creditsStore", () => ({ refreshCredits: vi.fn().mockResolvedValue(undefined) }));
+
+import type { Manifestation } from "@/lib/library/model";
+
+const baseM: Manifestation = {
+  id: "m-ls-1",
+  title: "Morning focus",
+  want: "focused mornings",
+  firstName: "Alex",
+  lines: ["You breathe in.", "The day is yours."],
+  voiceId: "heygen-bram",
+  voiceName: "Bram",
+  hasAudio: true,
+  createdAt: 1000,
+  updatedAt: 1000,
+};
+
+function rerecordReply(opts: { starts?: number[]; lineEnds?: number[] } = {}) {
+  return {
+    audio: new ArrayBuffer(512),
+    mime: "audio/mpeg",
+    lines: baseM.lines,
+    voiceId: "heygen-bram",
+    source: "model",
+    creditsBalance: null,
+    ...(opts.starts !== undefined ? { starts: opts.starts } : {}),
+    ...(opts.lineEnds !== undefined ? { lineEnds: opts.lineEnds } : {}),
+  };
+}
+
+beforeEach(() => {
+  mockRerecord.mockReset();
+  mockLibrarySave.mockReset().mockResolvedValue(undefined);
+});
+
+describe("re-record session persists lineStarts and lineEnds from the server response", () => {
+  it("saves lineStarts when the server returns starts (fails without the fix)", async () => {
+    const starts = [0, 0.52];
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts }));
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    initSession(baseM.id, true);
+    await startRecording(baseM);
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
+    expect(saved.lineStarts).toEqual(starts);
+  });
+
+  it("saves lineEnds when the server returns lineEnds", async () => {
+    const lineEnds = [0.48, 0.95];
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0, 0.52], lineEnds }));
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-2";
+    initSession(id, true);
+    await startRecording({ ...baseM, id });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
+    expect(saved.lineEnds).toEqual(lineEnds);
+  });
+
+  it("omits lineStarts when server does not return starts", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply());
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-3";
+    initSession(id, true);
+    await startRecording({ ...baseM, id });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
+    expect(saved.lineStarts).toBeUndefined();
+  });
+
+  it("omits lineStarts when starts length does not match lines length", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0, 0.3, 0.6] }));
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-4";
+    initSession(id, true);
+    await startRecording({ ...baseM, id });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation];
+    expect(saved.lineStarts).toBeUndefined();
+  });
+});
