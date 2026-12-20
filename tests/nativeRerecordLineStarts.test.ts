@@ -105,17 +105,33 @@ describe("re-record session persists lineStarts and lineEnds from the server res
     expect(saved.lineStarts).toBeUndefined(); // must be cleared, not stale
   });
 
-  it("clears stale lineStarts when server does not return starts", async () => {
-    mockRerecord.mockResolvedValueOnce(rerecordReply()); // no starts
+  it("saves lineEnds when server returns lineEnds but no lineStarts", async () => {
+    const lineEnds = [0.48, 0.95];
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ lineEnds })); // no starts, only lineEnds
 
     const { startRecording, initSession } = await import("@/native/src/rerecordSession");
-    const id = "m-ls-stale";
+    const id = "m-ls-ends-only";
     initSession(id, true);
-    await startRecording({ ...baseM, id, lineStarts: [0, 0.52] }); // pre-existing timing
+    await startRecording({ ...baseM, id });
 
     expect(mockLibrarySave).toHaveBeenCalledTimes(1);
     const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
-    expect(saved.lineStarts).toBeUndefined(); // must be cleared, not stale
+    expect(saved.lineStarts).toBeUndefined();
+    expect(saved.lineEnds).toEqual(lineEnds); // lineEnds saved independently of lineStarts
+  });
+
+  it("clears stale lineEnds when server returns starts but no lineEnds", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0, 0.52] })); // no lineEnds
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-stale-ends";
+    initSession(id, true);
+    await startRecording({ ...baseM, id, lineEnds: [0.48, 0.95] }); // pre-existing lineEnds
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
+    expect(saved.lineStarts).toEqual([0, 0.52]);
+    expect(saved.lineEnds).toBeUndefined(); // stale lineEnds must be cleared
   });
 
   it("omits lineStarts when starts length does not match lines length", async () => {

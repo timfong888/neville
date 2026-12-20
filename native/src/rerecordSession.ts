@@ -97,7 +97,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
       ...(m.tone !== undefined ? { tone: m.tone } : {}),
       ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }),
-      ...(startsOk && endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
+      ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
