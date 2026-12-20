@@ -134,10 +134,10 @@ describe("POST /api/rerecord", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
     expect(paths()).toContain("/chat/completions");
     // The default voice (orpheus-leah) is a PCM voice: one request per line, stitched.
-    const speechCalls2 = calls.filter((c) => c.path.startsWith("/audio/speech"));
-    expect(speechCalls2).toHaveLength(2);
-    expect((speechCalls2[0]?.body as { input: string }).input).toBe("Take a slow breath.");
-    expect((speechCalls2[1]?.body as { input: string }).input).toBe("You are calm and steady.");
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls).toHaveLength(2);
+    expect((speechCalls[0]?.body as { input: string }).input).toBe("Take a slow breath.");
+    expect((speechCalls[1]?.body as { input: string }).input).toBe("You are calm and steady.");
   });
 
   it("records a non-atomic PCM voice (HeyGen) line-by-line so pauses can be stitched", async () => {

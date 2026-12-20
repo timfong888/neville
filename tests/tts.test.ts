@@ -130,6 +130,8 @@ describe("synthesize with pauses", () => {
     expect(seen[0].input).toBe(lines.join("\n\n"));
     // Not normalised: MP3 comes back byte for byte.
     expect(out.ok && Buffer.from(out.audio).toString()).toBe("ID3");
+    // MP3 responses never carry a starts array — clients rely on this contract.
+    expect(out.ok ? out.starts : "skip").toBeUndefined();
   });
 
   it("gives up after a line fails three times", async () => {

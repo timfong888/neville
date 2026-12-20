@@ -329,7 +329,7 @@ export async function synthesize(opts: {
   const speedApplied = speedSent && !speedRefused;
   let chunks = done.map((p) => p.audio);
   // Non-PCM voices keep the provider's own level: there is no MP3 decoder here.
-  // Kokoro and Fish now request PCM via config/voices.json (#40).
+  // kokoro-af-heart and three Fish voices now request PCM via config/voices.json (#40).
   if (!pcm) return { ok: true, audio: chunks[0], mime: "audio/mpeg", requests: parts.length, sentChars, ids, speedApplied };
 
   let rate = pcmRate(model, done[0].contentType);
