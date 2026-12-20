@@ -215,13 +215,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
           await slot?.release();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
-        // no_model: adult models unavailable — fall back to the standard writer (stricter filters, no weakening of child-safety rules).
-        log.event("adult_fallback_to_standard", { route: "manifest", attempt_id: attemptId });
-        // The standard fallback gets only the time remaining from the shared script
-        // budget. A slow adult chain must not create a second full window that
-        // leaves speech competing with writing for the voice reservation.
-        writeScriptTimeoutMs = Math.max(1, scriptDeadline - Date.now());
-        // adultScript stays undefined; falls through to the standard writer path below.
+        // no_model: every adult writer model failed — return error, never a generic script (#337, #323).
+        await charged.refund();
+        await slot?.release();
+        alertFailure("adult_models_unavailable", { route: "manifest", reason: adultResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
+        return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
       } else {
         adultScript = adultResult.script;
       }

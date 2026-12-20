@@ -124,12 +124,11 @@ describe("writeScript", () => {
     expect((await write()).model).toBe(M2);
   });
 
-  it("asks the same model again, for fresh wording, after an unusable reply", async () => {
-    plan = { [M1]: ["thin", "ok"] };
+  it("hands over to the next model after an unusable reply", async () => {
+    plan = { [M1]: ["thin"] };
     const s = await write(0);
-    expect(s).toMatchObject({ source: "model", model: M1 });
+    expect(s).toMatchObject({ source: "model", model: M2 });
     expect(asked).toHaveLength(2);
-    expect(asked[1].user.note).toMatch(/Version 2/);
   });
 
   it("refuses a stock phrase that is not the listener's own, then asks again", async () => {
@@ -157,13 +156,14 @@ describe("writeScript", () => {
     expect((await write()).costUsd).toBeNull();
   });
 
-  it("never lets a neutral wish come back sensual: asks again, then uses the template", async () => {
-    plan = { [M1]: ["sensual", "ok"] };
+  it("never lets a neutral wish come back sensual: hands over, then uses the template if all fail", async () => {
+    plan = { [M1]: ["sensual"] };
     const again = await write(0, "my journey across Japan");
     expect(again.source).toBe("model");
+    expect(again.model).toBe(M2);
     expect(again.lines.join(" ")).not.toMatch(/thighs|lips/);
     expect(asked).toHaveLength(2);
-    plan = { [M1]: ["sensual"] };
+    plan = { [M1]: ["sensual"], [M2]: ["sensual"] };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect((await write(0, "my journey across Japan")).source).toBe("template");
     warn.mockRestore();
@@ -224,8 +224,8 @@ describe("writeScript", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("stops after two tries", async () => {
-    plan = { [M1]: ["thin"] };
+  it("stops after all models are exhausted", async () => {
+    plan = { [M1]: ["thin"], [M2]: ["thin"] };
     expect((await write()).source).toBe("template");
     expect(asked).toHaveLength(2);
   });
@@ -286,10 +286,10 @@ describe("writeScript fallback log (#176)", () => {
     expect(fallback()).toMatchObject({ reason: "timeout", model: M2, attempt: 2 });
   });
 
-  it("logs two unusable replies, with status 200 and the model asked twice", async () => {
-    plan = { [M1]: ["thin"] };
+  it("logs two unusable replies, with status 200 and the last model tried", async () => {
+    plan = { [M1]: ["thin"], [M2]: ["thin"] };
     expect((await write(0, WISH)).source).toBe("template");
-    expect(fallback()).toMatchObject({ reason: "unusable_reply", status: 200, model: M1, attempt: 2 });
+    expect(fallback()).toMatchObject({ reason: "unusable_reply", status: 200, model: M2, attempt: 2 });
   });
 
   it("logs an exception by its name only, never its message or the reply body", async () => {
