@@ -466,11 +466,42 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     spy.mockRestore();
   });
 
+  it("does not flush the metric on a guest start() call; the count is preserved until stop()", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    // Session 1: 2 pauses, then start() is called again without stop() first.
+    // The second start() is a guest call (hasSession already true) and returns 0 —
+    // it does not replace the session or flush the pause metric.
+    mp.start(0);
+    await r.finish(0);
+    mp.pause();
+    mp.resume();
+    mp.pause();
+    const guestTok = mp.start(0); // guest: session already active
+
+    expect(guestTok).toBe(0); // confirms no session replacement occurred
+    const logsBeforeStop = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logsBeforeStop).toHaveLength(0); // metric not flushed; accumulates until stop()
+
+    // The count is preserved and logged when the real owner eventually stops.
+    mp.stop(1);
+    const logsAfterStop = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logsAfterStop).toHaveLength(1);
+    expect(JSON.parse(logsAfterStop[0][1]).pauses).toBe(2);
+
+    spy.mockRestore();
+  });
+
   it("logs the metric when stop() is called with the matching owner token", async () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
     const ownerToken = mp.start(0);
+    expect(typeof ownerToken).toBe("number"); // start() must return a numeric sessionId, not void/undefined
     await r.finish(0);
 
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});

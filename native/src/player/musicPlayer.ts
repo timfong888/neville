@@ -202,6 +202,11 @@ export function makeMusicPlayer(engine: MusicEngine) {
 
       // Off → start a new session. Record intent even when target is undefined so that
       // setTarget() arriving later (user picks a track) will start music immediately.
+      // Defensive: hasSession should always be false here (the block above returns early when
+      // it is true), but guard against future refactors that could silently drop the metric.
+      if (hasSession) {
+        console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
+      }
       release();
       sessionId++;
       pauseCount = 0;
