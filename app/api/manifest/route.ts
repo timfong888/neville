@@ -3,7 +3,8 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
-import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, addNameToExactLines, splitPhraseLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { translateWish } from "@/lib/translate";
 import { neutralScript } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
@@ -202,8 +203,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         log.event("script_withheld", { route: "manifest" });
         adultScript = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN };
       } else {
-        const { lines, refrain } = exactLines(want, name);
-        adultScript = { lines, source: "exact", refrain };
+        const translated = await translateWish(want, { key, timeoutMs: 4000 });
+        const phraseLines = splitPhraseLines(translated.lines);
+        const withName = name ? addNameToExactLines(phraseLines, name) : phraseLines;
+        let refrain = translated.lines[0] ?? "";
+        for (const s of translated.lines) if (s.length >= refrain.length) refrain = s;
+        if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
+        adultScript = { lines: withName, source: "exact", refrain, title: translated.title };
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
@@ -369,8 +375,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const category = wishSexualisesMinorCategory(want);
       script = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN, ...(category ? {} : {}) };
     } else {
-      const { lines, refrain } = exactLines(want, name);
-      script = { lines, source: "exact", refrain };
+      const translated = await translateWish(want, { key, timeoutMs: 4000 });
+      const phraseLines = splitPhraseLines(translated.lines);
+      const withName = name ? addNameToExactLines(phraseLines, name) : phraseLines;
+      let refrain = translated.lines[0] ?? "";
+      for (const s of translated.lines) if (s.length >= refrain.length) refrain = s;
+      if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
+      script = { lines: withName, source: "exact", refrain, title: translated.title };
     }
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
