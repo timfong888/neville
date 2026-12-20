@@ -153,7 +153,15 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
     expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
     const src = readFileSync(filePath, "utf8");
-    expect(src).toMatch(/\{!m\.hasAudio && m\.recordedAt[^?]{0,40}\?[^:]{0,120}not on this device/);
+    expect(src).toMatch(/\{!m\.hasAudio\s*\?[^:]{0,120}not on this device/);
+  });
+
+  it("message is not gated on recordedAt — legacy recordings (pre-N761, recordedAt absent) must also see the message", () => {
+    const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
+    // Guard must NOT include recordedAt: pre-N761 items have hasAudio:false but recordedAt absent.
+    expect(src).not.toMatch(/!m\.hasAudio && m\.recordedAt/);
   });
 
   it("player screen is a redirect shim — hasAudio handling lives in the library screen", () => {
