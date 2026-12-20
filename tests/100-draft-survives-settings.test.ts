@@ -53,14 +53,14 @@ describe("issue 100: form state survives a trip to Settings", () => {
 
   it("without the draft store, wish and name would be lost (the fix is load-bearing)", () => {
     writeDraft({ want: "My saved wish", name: "Tim" });
-    // If someone removes the localStorage write, the draft is empty on re-mount.
+    // If the stored data is absent (e.g. cleared by the OS or a wipe), the draft is empty on re-mount.
     store.delete(DRAFT_STORAGE_KEY);
     const draft = startingDraft("");
     expect(draft.want).toBe("");
     expect(draft.name).toBe("");
   });
 
-  it("repetition and bell with bell off survive the round-trip", () => {
+  it("written repetition minutes and bell-off flag can be read back", () => {
     writeRepeatMinutes(10);
     writeBellOn(false);
 
@@ -87,5 +87,15 @@ describe("issue 100: form state survives a trip to Settings", () => {
     const draft = startingDraft("");
     expect(draft.want).toBe("");
     expect(draft.name).toBe("");
+  });
+
+  it("readRepeatMinutes returns 0 when the storage key is absent", () => {
+    store.delete(REPEAT_STORAGE_KEY);
+    expect(readRepeatMinutes()).toBe(0);
+  });
+
+  it("readBellOn returns true (default on) when the storage key is absent", () => {
+    store.delete(BELL_STORAGE_KEY);
+    expect(readBellOn()).toBe(true);
   });
 });
