@@ -127,6 +127,17 @@ export function checkTranslation(
     return { ok: false, reason: "new_content" };
   }
 
+  // Per-sentence input coverage: each input sentence must have at least one content word in the output
+  if (inputSentences.length > 1) {
+    const allOutWordSet = new Set(contentWords(outputText));
+    for (const sentence of inputSentences) {
+      const sentWords = contentWords(sentence);
+      if (sentWords.length > 0 && !sentWords.some((w) => wordMatches(w, allOutWordSet))) {
+        return { ok: false, reason: "new_content" };
+      }
+    }
+  }
+
   // Length ratio ≤1.3
   const inCount = inputText.split(/\s+/).filter(Boolean).length;
   const outCount = outputText.split(/\s+/).filter(Boolean).length;

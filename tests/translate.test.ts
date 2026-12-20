@@ -133,6 +133,24 @@ describe("checkTranslation", () => {
       checkTranslation(["I want to be heatlhy."], ["You are healthy."]),
     ).toEqual({ ok: true });
   });
+
+  it("fails when multi-sentence input has a sentence completely omitted from output", () => {
+    const r = checkTranslation(
+      ["I want a house.", "I want health."],
+      ["You have a house."],
+    );
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe("new_content");
+  });
+
+  it("passes when multi-sentence input is fully covered across output sentences", () => {
+    expect(
+      checkTranslation(
+        ["I want a house.", "I want health."],
+        ["You have a house.", "You are healthy."],
+      ),
+    ).toEqual({ ok: true });
+  });
 });
 
 // ── regexFallback ─────────────────────────────────────────────────────────────

@@ -200,10 +200,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const translated = await translateWish(w, { key: key ?? "", timeoutMs: 4000 });
       const phraseLines = splitPhraseLines(translated.lines);
       const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
-      let refrain = withName[0] ?? "";
-      for (const s of withName) if (s.length >= refrain.length) refrain = s;
+      // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
+      let refrain = translated.lines[0] ?? "";
+      for (const s of translated.lines) if (s.length >= refrain.length) refrain = s;
       if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
-      return { lines: withName, source: "exact", refrain, title: translated.title };
+      return { lines: withName, source: "exact", refrain, ...(translated.title ? { title: translated.title } : {}) };
     } catch {
       const { lines, refrain } = exactLines(w, n);
       return { lines, source: "exact", refrain };
