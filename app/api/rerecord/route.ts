@@ -16,6 +16,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
+import { classifyScript } from "@/lib/adult/outputGate";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
@@ -211,6 +212,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
     return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
   }
+  // Output gate: keyword classifier catches content the vet model may have approved.
+  // Slot is intentionally kept — the vet call ran and its quota cost is real.
+  const outputGate = classifyScript(lines);
+  if (outputGate.verdict === "refuse") {
+    await charged.refund();
+    const hint = isAdult || relaxed
+      ? `This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again.`
+      : `Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.`;
+    return reply(attemptId, 422, { code: "not_recordable", error: "The script has content this service won't record in a synthetic voice.", hint });
+  }
+
   // A dedicated explicit route is available only to the adult-tier allowlist;
   // relaxed-filter access alone can never select it.
   const explicitRoute = explicitVoiceRoute({

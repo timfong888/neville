@@ -193,7 +193,12 @@ const ADULT_AGE_WORDS_RE = new RegExp(
   `\\b(?:eighteen|nineteen` +
   `|twenty(?:[\\s\\-–]+(?:${_ONES}))?` +
   `|thirty(?:[\\s\\-–]+(?:${_ONES}))?` +
-  `|forty|fifty|sixty|seventy|eighty|ninety)\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b`,
+  `|forty(?:[\\s\\-–]+(?:${_ONES}))?` +
+  `|fifty(?:[\\s\\-–]+(?:${_ONES}))?` +
+  `|sixty(?:[\\s\\-–]+(?:${_ONES}))?` +
+  `|seventy(?:[\\s\\-–]+(?:${_ONES}))?` +
+  `|eighty(?:[\\s\\-–]+(?:${_ONES}))?` +
+  `|ninety(?:[\\s\\-–]+(?:${_ONES}))?)\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b`,
   "i",
 );
 
