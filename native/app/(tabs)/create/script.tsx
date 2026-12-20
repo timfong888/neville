@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { clearMaking, clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
@@ -65,13 +65,8 @@ export default function ReviewScript() {
     }
   }, [c.paywallError, credits]);
 
-  // Guards the cleanup below: when the 90 s watchdog fires leave() first, the unmount cleanup
-  // must not fire a second leave() — that would increment run past the counter of any new creation
-  // the user starts after the watchdog releases the screen, causing their response to be dropped.
-  const watchdogFiredRef = useRef(false);
-
   // Cancel any in-flight request when Script is popped so stale results never surface.
-  useEffect(() => () => { if (!watchdogFiredRef.current) leave(); }, []);
+  useEffect(() => () => { leave(); }, []);
 
   // While the creation is in flight the server may already have charged the recording, and a pop
   // would drop its answer (above). So the screen cannot be left until the request ends. Expo's
@@ -82,12 +77,15 @@ export default function ReviewScript() {
   usePreventRemove(c.making, () => {});
 
   // Belt-and-suspenders: if the session watchdog somehow fails to clear making (unhandled
-  // exception, frozen store), force leave() after the same 90 s ceiling so the lock releases.
+  // exception, frozen store), release the lock after the same 90 s ceiling. clearMaking() only
+  // sets making=false without bumping run, so a valid response that arrives just after the timer
+  // can still land — it is not invalidated. The session-layer AbortController handles the actual
+  // request cancellation; this effect only releases the usePreventRemove lock.
   useEffect(() => {
     if (!c.making) return;
-    const id = setTimeout(() => { watchdogFiredRef.current = true; leave(); }, 90_000);
+    const id = setTimeout(() => { clearMaking(); }, 90_000);
     return () => clearTimeout(id);
-  }, [c.making, leave]);
+  }, [c.making]);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (

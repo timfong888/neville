@@ -371,6 +371,12 @@ export function leave(): void {
   run++;
   set({ making: false, made: null, savedId: "" });
 }
+/** Releases the navigation lock by clearing making without bumping run.
+ * Use only as a belt-and-suspenders escape hatch when the session-layer abort
+ * failed to clear making — a valid in-flight response can still land afterwards. */
+export function clearMaking(): void {
+  set({ making: false });
+}
 /** "Reset demo": the free creations start again. */
 export function reset(): void {
   leave();
