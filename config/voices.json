@@ -294,7 +294,8 @@
       "desc": "Bright American female voice",
       "gender": "female",
       "pitch": "High",
-      "language": "en"
+      "language": "en",
+      "format": "pcm"
     },
     {
       "id": "orpheus-tara",
@@ -454,7 +455,8 @@
       "sample": "/voice-samples/pick/fish-drama-3.mp3",
       "enabled": true,
       "tier": "low",
-      "generate": false
+      "generate": false,
+      "format": "pcm"
     },
     {
       "id": "fish-s2-1-pro-free",
@@ -467,7 +469,8 @@
       "enabled": true,
       "tier": "free",
       "generate": true,
-      "desc": "The model's own voice, free to record"
+      "desc": "The model's own voice, free to record",
+      "format": "pcm"
     },
     {
       "id": "fish-s2-1-pro",
@@ -479,7 +482,8 @@
       "sample": "/voice-samples/pick/fish-s2-1-pro.mp3",
       "enabled": true,
       "tier": "mid",
-      "generate": false
+      "generate": false,
+      "format": "pcm"
     },
     {
       "id": "voxtral-voice-3150",

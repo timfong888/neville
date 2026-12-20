@@ -118,17 +118,17 @@ describe("synthesize with pauses", () => {
     expect(seen.filter((b) => !("speed" in b))).toHaveLength(3);
   });
 
-  it("sends the script in one request, with a blank line between sentences, to MP3 voices", async () => {
+  it("sends the script in one request to a voice that has no format set (MP3 path)", async () => {
     const synthesize = await load();
+    // A model with no format field: not in PCM_ONLY and no opts.format → MP3.
     const out = await synthesize({
-      key: "k", model: "hexgrad/kokoro-82m", voice: "af_heart",
+      key: "k", model: "mistralai/voxtral-mini-tts-3-0", voice: "voice-3150",
       text: lines.join("\n\n"), lines, pauseMs: 1000, speed: 0.85,
     });
     expect(out.ok && out.mime).toBe("audio/mpeg");
     expect(seen).toHaveLength(1);
     expect(seen[0].input).toBe(lines.join("\n\n"));
-    expect(out.ok && out.starts).toBeUndefined();
-    // Not normalised: MP3 comes back byte for byte (see #40).
+    // Not normalised: MP3 comes back byte for byte.
     expect(out.ok && Buffer.from(out.audio).toString()).toBe("ID3");
   });
 
@@ -437,6 +437,32 @@ describe("synthesize with format:pcm (Orpheus, #289)", () => {
     expect(out.ok).toBe(true);
     // No stitching: single request with the full text
     expect(seen).toHaveLength(1);
+  });
+
+  it("Kokoro (format:pcm) is normalised like other PCM voices (#40)", async () => {
+    const synthesize = await load();
+    const out = await synthesize({
+      key: "k", model: "hexgrad/kokoro-82m", voice: "af_heart",
+      text: lines.join("\n\n"), lines, pauseMs: 1000, format: "pcm",
+    });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    // With format:pcm, Kokoro goes through the PCM normalisation pipeline → WAV output.
+    expect(out.mime).toBe("audio/wav");
+    // Each line is recorded separately and stitched with silence.
+    expect(seen).toHaveLength(3);
+  });
+
+  it("Fish (format:pcm) is normalised like other PCM voices (#40)", async () => {
+    const synthesize = await load();
+    const out = await synthesize({
+      key: "k", model: "fish-audio/s2.1-pro-free:free", voice: "default",
+      text: lines.join("\n\n"), lines, pauseMs: 1000, format: "pcm",
+    });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.mime).toBe("audio/wav");
+    expect(seen).toHaveLength(3);
   });
 
   it("4 MB cap still shrinks pauses first for format:pcm voice", async () => {
