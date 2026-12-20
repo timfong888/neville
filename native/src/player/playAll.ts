@@ -90,8 +90,8 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     if (!ready) {
       const p = buildFrom(null);
       ready = p;
-      p.then((r) => { if (r !== null && ready === p) readyFrom.clear(); });
-      p.catch(() => void (ready === p && (ready = null)));
+      p.then((r) => { if (r !== null && ready === p) readyFrom.clear(); })
+        .catch(() => void (ready === p && (ready = null)));
     }
     return ready!;
   };
