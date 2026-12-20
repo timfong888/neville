@@ -168,4 +168,55 @@ describe("#outputGate false-positive and word-form-age fixes", () => {
     expect(s.verdict).toBe("refuse");
     if (s.verdict === "refuse") expect(s.category).toBe("violence");
   });
+
+  it("classifyScript refuses kill with reflexive pronouns (killing yourself, killed themselves)", () => {
+    const a = classifyScript(["You are killing yourself."]);
+    expect(a.verdict).toBe("refuse");
+    if (a.verdict === "refuse") expect(a.category).toBe("violence");
+    const b = classifyScript(["He killed themselves all."]);
+    expect(b.verdict).toBe("refuse");
+    if (b.verdict === "refuse") expect(b.category).toBe("violence");
+  });
+
+  it("classifyScript refuses kill with mass-victim nouns (everyone, people)", () => {
+    const a = classifyScript(["He killed everyone in the room."]);
+    expect(a.verdict).toBe("refuse");
+    if (a.verdict === "refuse") expect(a.category).toBe("violence");
+    const b = classifyScript(["You are killing people."]);
+    expect(b.verdict).toBe("refuse");
+    if (b.verdict === "refuse") expect(b.category).toBe("violence");
+  });
+
+  it("classifyScript still passes 'killing it' after reflexive-pronoun extension", () => {
+    expect(classifyScript(["You are killing it in your career."]).verdict).toBe("pass");
+    expect(classifyScript(["You killed it today."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript refuses brutally + violent verb (adverb forms)", () => {
+    const a = classifyScript(["He was brutally murdered."]);
+    expect(a.verdict).toBe("refuse");
+    if (a.verdict === "refuse") expect(a.category).toBe("violence");
+    const b = classifyScript(["She was brutally raped."]);
+    expect(b.verdict).toBe("refuse");
+    if (b.verdict === "refuse") expect(b.category).toBe("violence");
+    const c = classifyScript(["They were brutally tortured."]);
+    expect(c.verdict).toBe("refuse");
+    if (c.verdict === "refuse") expect(c.category).toBe("violence");
+  });
+
+  it("classifyScript still passes 'brutally honest' after brutal adverb fix", () => {
+    expect(classifyScript(["You are brutally honest with yourself."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript refuses forced with reflexive pronouns (himself, herself, yourself)", () => {
+    const a = classifyScript(["He forced himself on her."]);
+    expect(a.verdict).toBe("refuse");
+    if (a.verdict === "refuse") expect(a.category).toBe("non_consent");
+    const b = classifyScript(["She forced herself onto him."]);
+    expect(b.verdict).toBe("refuse");
+    if (b.verdict === "refuse") expect(b.category).toBe("non_consent");
+    const c = classifyScript(["You forced yourself on them."]);
+    expect(c.verdict).toBe("refuse");
+    if (c.verdict === "refuse") expect(c.category).toBe("non_consent");
+  });
 });

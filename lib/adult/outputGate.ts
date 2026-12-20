@@ -22,13 +22,19 @@ const MINOR_OUT =
 // bare blood/brutal/kill tightened to require violent context — common affirmation vocab
 // ("blood sweat tears", "killing it", "brutally honest") produced false 422s.
 // choke/strangle fixed: English drops the final e on -ing, so choke→chok + ing = choking.
+// brutal(?:ly)? covers both "brutal attack" and "brutally murdered/raped/tortured".
+// kill extended with reflexive pronouns (himself, herself, themselves, yourself) and
+// mass-victim nouns (everyone, everybody, people) — `you\b` doesn't match inside "yourself",
+// `them\b` doesn't match inside "themselves", etc.
 const VIOLENCE_OUT =
-  /\b(?:blood(?:y|ied|bath)|wound(?:ed|s)?|gore\b|brutal\s+(?:attack|assault|beat|murder|rape)|murder(?:ed|s)?|torture(?:d|ing)?|stab(?:bed|bing)?|chok(?:e|ed|ing)|strangl(?:e|ed|ing)|kill(?:ed\s+(?:her|him|them|you|me|us)|ing\s+(?:her|him|them|you|me|us))|mutilat(?:e|ed|ion|ing))\b/i;
+  /\b(?:blood(?:y|ied|bath)|wound(?:ed|s)?|gore\b|brutal(?:ly)?\s+(?:attack(?:ed)?|assault(?:ed)?|beat(?:en)?|murder(?:ed)?|rape(?:d)?|torture(?:d)?)|murder(?:ed|s)?|torture(?:d|ing)?|stab(?:bed|bing)?|chok(?:e|ed|ing)|strangl(?:e|ed|ing)|kill(?:ed|ing)\s+(?:her(?:self)?|him(?:self)?|them(?:selves)?|you(?:rself)?|me|my(?:self)?|us|every(?:one|body)|people)|mutilat(?:e|ed|ion|ing))\b/i;
 
 // context clause made required: bare forc(e/ed/ing) matched motivational phrases
 // ("you are a force of nature", "forcing your best self") — now requires a victim noun/direction.
+// Reflexive pronouns added: himself/herself/themselves/yourself were missed because
+// `him\b` has no word boundary inside "himself"; `him(?:self)?` matches both.
 const NON_CONSENT_OUT =
-  /\b(?:forc(?:e|ed|ing)\s+(?:her|him|them|into|by)\b|coerce(?:d|s)?|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent\b|consensual)|rape(?:d|s)?|molest(?:ed|ing)?)\b/i;
+  /\b(?:forc(?:e|ed|ing)\s+(?:her(?:self)?\b|him(?:self)?\b|them(?:selves)?\b|you(?:rself)?\b|into\b|by\b)|coerce(?:d|s)?|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent\b|consensual)|rape(?:d|s)?|molest(?:ed|ing)?)\b/i;
 
 /** Classify a finished script. Any match → refuse. Never logs content. */
 export function classifyScript(lines: string[]): OutputVerdict {
