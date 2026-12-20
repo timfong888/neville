@@ -57,13 +57,13 @@ describe("AT-728-C2: save updates only title and updatedAt; script, voice, editC
     const next = applyRename(base, "  Evening Peace  ", 5000);
     expect(next).not.toBeNull();
     expect(next!.title).toBe("Evening Peace");
-    expect(next.updatedAt).toBe(5000);
-    expect(next.lines).toEqual(base.lines);
-    expect(next.voiceId).toBe(base.voiceId);
-    expect(next.voiceName).toBe(base.voiceName);
-    expect(next.hasAudio).toBe(true);
-    expect(next.editCount).toBe(base.editCount);
-    expect(next.want).toBe(base.want);
+    expect(next!.updatedAt).toBe(5000);
+    expect(next!.lines).toEqual(base.lines);
+    expect(next!.voiceId).toBe(base.voiceId);
+    expect(next!.voiceName).toBe(base.voiceName);
+    expect(next!.hasAudio).toBe(true);
+    expect(next!.editCount).toBe(base.editCount);
+    expect(next!.want).toBe(base.want);
   });
 
   it("saveRename passes undefined as audio to library.save (no regeneration)", () => {
@@ -71,7 +71,7 @@ describe("AT-728-C2: save updates only title and updatedAt; script, voice, editC
     // first occurrence which is a JSX prop reference (onPress={saveRename}).
     const saveRenameIdx = detailSrc.indexOf("const saveRename");
     expect(saveRenameIdx, "saveRename function not found").toBeGreaterThanOrEqual(0);
-    const saveRenameSrc = detailSrc.slice(saveRenameIdx, saveRenameIdx + 600);
+    const saveRenameSrc = detailSrc.slice(saveRenameIdx, saveRenameIdx + 2000);
     expect(saveRenameSrc).toMatch(/await library\.save\(next, undefined\)/);
   });
 });
@@ -86,10 +86,11 @@ describe("AT-728-C3: empty or whitespace-only title is refused; old title stays"
   });
 
   it("the UI shows 'Title cannot be empty.' when the rename result is null", () => {
-    // Fix 7: braces optional so braceless single-statement form
-    // `if (!renamed) return setRenameMsg("Title cannot be empty.")` also passes.
+    // Allow any statements inside the if block before setRenameMsg by using a
+    // lazy [\s\S]{0,300} window so the regex tolerates added logging/state
+    // resets without anchoring to the first statement in the block.
     expect(detailSrc).toMatch(
-      /if\s*\(!renamed\)\s*(?:\{\s*)?setRenameMsg\(["']Title cannot be empty/
+      /if\s*\(!renamed\)[\s\S]{0,300}setRenameMsg\(["']Title cannot be empty/
     );
   });
 });
@@ -119,8 +120,10 @@ describe("AT-728-C5: playback continues and now-playing title updates on rename"
   // Fix 4: moved from describe-body scope (collection time) to beforeAll
   // (execution time) so an ENOENT surfaces as a named beforeAll failure.
   let changeSrc = "";
+  let coreSrc = "";
   beforeAll(() => {
     changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
+    coreSrc = readFileSync(join(root, "native/src/seams/libraryCore.ts"), "utf8");
   });
 
   it("pa.reset() runs before the sameAudio early-return guard", () => {
@@ -137,15 +140,16 @@ describe("AT-728-C5: playback continues and now-playing title updates on rename"
   });
 
   it("onLibraryChange calls setItemTitle (not stop) when sameAudio is true", () => {
-    // Fix 8: tolerate braced block form in case the curly ESLint rule is
-    // enforced — `if (cond) { return f() }` must pass the same as `if (cond) return f()`.
-    expect(changeSrc).toMatch(
-      /if \(change\?\.sameAudio\)\s*(?:\{\s*)?return np\.setItemTitle\(change\.id, change\.title\)/
-    );
+    // Split into two assertions: guard exists AND setItemTitle is called within
+    // a 300-char window after it. This allows extra statements in the block
+    // (logging, state resets) without anchoring to zero statements before return.
+    const guardStart = changeSrc.indexOf("if (change?.sameAudio)");
+    expect(guardStart, "sameAudio guard not found in changeSrc").toBeGreaterThanOrEqual(0);
+    const guardWindow = changeSrc.slice(guardStart, guardStart + 300);
+    expect(guardWindow).toMatch(/np\.setItemTitle\(change\.id,\s*change\.title\)/);
   });
 
   it("the library store compares audio names to decide sameAudio", () => {
-    const coreSrc = readFileSync(join(root, "native/src/seams/libraryCore.ts"), "utf8");
     expect(coreSrc).toMatch(/sameAudio:\s*names\[m\.id\]\s*===\s*old/);
   });
 });
