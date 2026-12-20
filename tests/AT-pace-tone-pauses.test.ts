@@ -112,6 +112,7 @@ describe("AC-2: Server resolves pace/tone from fixed presets; unknown ids fall b
   it("unknown or missing tone id falls back to default (calm)", () => {
     expect(resolveTone("angry").id).toBe("calm");
     expect(resolveTone(undefined).id).toBe("calm");
+    expect(resolveTone(null).id).toBe("calm");
   });
 });
 
@@ -230,8 +231,9 @@ describe("AC-7: Pauses sit between affirmations with correct hierarchy", () => {
     const long = "You feel the heavy blanket on your legs, and the warm mug in your hands.";
     const segs = segmentLines([long]);
     const { pauseMsPerGap } = segmentsToPausedLines(segs);
+    // segmentsToPausedLines already drops the last segment's pause; every emitted gap is a phrase gap.
     expect(pauseMsPerGap.length).toBeGreaterThanOrEqual(1);
-    expect(pauseMsPerGap.slice(0, -1).every((ms) => ms === PAUSE_DEFAULTS.phraseMs)).toBe(true);
+    expect(pauseMsPerGap.every((ms) => ms === PAUSE_DEFAULTS.phraseMs)).toBe(true);
   });
 
   it("segmentsToPausedLines emits sentenceMs between whole sentences", () => {
@@ -241,6 +243,8 @@ describe("AC-7: Pauses sit between affirmations with correct hierarchy", () => {
   });
 
   it("segmentsToPausedLines emits refrainMs before the refrain", () => {
+    // tailCount=1 → "Thank you." is the refrain (index 2); "It is done." is isLastBeforeRefrain.
+    // pauseAfter for "It is done." is set to "refrain", so pauseMsPerGap[1] = refrainMs.
     const segs = segmentLines(["You are calm.", "It is done.", "Thank you."], 1);
     const { pauseMsPerGap } = segmentsToPausedLines(segs);
     expect(pauseMsPerGap[1]).toBe(PAUSE_DEFAULTS.refrainMs);
@@ -301,6 +305,7 @@ describe("AC-10: Pauses shrink to fit the response size limit", () => {
   });
 
   it("drops pauses to 0 rather than exceed the limit", () => {
+    // 50 bytes < 1 sample (22050 Hz × 2 bytes/sample = 44100 bytes/s), so fitPause must return 0 ms.
     expect(fitPause({ pauseMs: 4000, gaps: 11, speechBytes: MAX_AUDIO_BYTES - 50, rate: 22050 })).toBe(0);
   });
 });
@@ -388,6 +393,8 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
       pcm.fill(p.v, at, at + sec(p.s));
       at += sec(p.s);
     }
+    // 4 starts for 3 scriptLines: starts[0..2] correspond to the 3 script lines;
+    // starts[3] is the closing segment (parts[3], value 400), which buildSession appends after the loop.
     return { pcm, starts, lines: ["Line one.", "Line two.", "It is done."], refrain: "The house is mine." };
   }
 
@@ -414,6 +421,7 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
     expect(s!.lines[s!.lines.length - 1]).toBe("It is done.");
     // closing segment is part 2 (index 2, value 300, 1 s long = 8000 samples at rate 8000)
     const closeStart = Math.round(s!.starts[s!.starts.length - 1] * s!.pcm.length);
+    expect(s!.pcm).toBeInstanceOf(Int16Array);
     expect(s!.pcm[closeStart + 10]).toBe(300);
   });
 });
