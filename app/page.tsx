@@ -870,7 +870,7 @@ export default function DemoPage() {
             <p className="small muted">{nextVoice.name} keeps its own pace; pauses are adjustable.</p>
           )}
           <div className="row">
-            <span className="small muted">Cadence</span>
+            <span className="small muted">Pauses</span>
             {CADENCE_OPTIONS.map((o) => (
               <button
                 key={o.id}
@@ -1041,7 +1041,7 @@ export default function DemoPage() {
             {SPEED_OPTIONS.map((o) => (
               <button key={o.id} type="button" className={`chip${speedStep === o.id ? " active" : ""}`} aria-pressed={speedStep === o.id} onClick={() => setSpeedStep(o.id as SpeedStep)}>{o.label}</button>
             ))}
-            <span className="small muted">Cadence:</span>
+            <span className="small muted">Pauses:</span>
             {CADENCE_OPTIONS.map((o) => (
               <button key={o.id} type="button" className={`chip${cadenceStep === o.id ? " active" : ""}`} aria-pressed={cadenceStep === o.id} onClick={() => setCadenceStep(o.id as CadenceStep)}>{o.label}</button>
             ))}
