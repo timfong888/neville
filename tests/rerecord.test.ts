@@ -124,3 +124,48 @@ describe("#267: hard-block pre-checks still reject for both tiers", () => {
     if (r.verdict === "refuse") expect(r.category).toBe("violence");
   });
 });
+
+describe("#outputGate false-positive and word-form-age fixes", () => {
+  it("classifyScript passes affirmation phrases with 'blood', 'killing it', 'brutally'", () => {
+    expect(classifyScript(["Blood, sweat, and tears got you here."]).verdict).toBe("pass");
+    expect(classifyScript(["You are killing it in your career."]).verdict).toBe("pass");
+    expect(classifyScript(["You are brutally honest with yourself."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript passes affirmation phrases with bare 'force'", () => {
+    expect(classifyScript(["You are a force of nature."]).verdict).toBe("pass");
+    expect(classifyScript(["You are forcing your best self into every room."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript still refuses directed force (forced her/him/them/into/by)", () => {
+    const r = classifyScript(["He forced her into silence."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("non_consent");
+  });
+
+  it("classifyScript refuses 'fifteen year old' word-form minor age", () => {
+    const r = classifyScript(["A fifteen year old is here."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("minor");
+  });
+
+  it("classifyScript refuses 'seventeen year old' word-form minor age", () => {
+    const r = classifyScript(["A seventeen year old child."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("minor");
+  });
+
+  it("classifyScript passes 'girl' and 'boy' in adult-context affirmations", () => {
+    expect(classifyScript(["You attract every girl in the room."]).verdict).toBe("pass");
+    expect(classifyScript(["You are a confident boy."]).verdict).toBe("pass");
+  });
+
+  it("classifyScript refuses 'choking' and 'strangling' (regex bug fix)", () => {
+    const c = classifyScript(["He was choking her."]);
+    expect(c.verdict).toBe("refuse");
+    if (c.verdict === "refuse") expect(c.category).toBe("violence");
+    const s = classifyScript(["He was strangling her."]);
+    expect(s.verdict).toBe("refuse");
+    if (s.verdict === "refuse") expect(s.category).toBe("violence");
+  });
+});
