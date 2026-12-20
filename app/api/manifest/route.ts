@@ -29,6 +29,14 @@ export const maxDuration = 300;
 
 const TIMEOUT_MSG = "The recording took too long. Your recording balance was restored.";
 
+async function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
+  try {
+    return await timeoutRes.json() as Record<string, unknown>;
+  } catch {
+    return { code: "timeout", error: TIMEOUT_MSG, creditReturned: true };
+  }
+}
+
 /** The model chain is deliberately short so speech always gets its own turn. */
 export const SCRIPT_BUDGET_MS = 10_000;
 /** One primary voice and one fallback share this fixed window. */
@@ -303,12 +311,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
         const timeoutRes = await timeoutAnswer(state);
-        let timeoutBody: Record<string, unknown> = {};
-        try {
-          timeoutBody = await timeoutRes.json() as Record<string, unknown>;
-        } catch {
-          timeoutBody = { code: "timeout", error: TIMEOUT_MSG, creditReturned: false };
-        }
+        const timeoutBody = await parseTimeoutBody(timeoutRes);
         return reply(attemptId, 504, { ...timeoutBody, ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
@@ -428,12 +431,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     const timeoutRes = await timeoutAnswer(state);
-    let timeoutBody: Record<string, unknown> = {};
-    try {
-      timeoutBody = await timeoutRes.json() as Record<string, unknown>;
-    } catch {
-      timeoutBody = { code: "timeout", error: TIMEOUT_MSG, creditReturned: false };
-    }
+    const timeoutBody = await parseTimeoutBody(timeoutRes);
     return reply(attemptId, 504, { ...timeoutBody, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
