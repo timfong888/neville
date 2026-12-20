@@ -305,6 +305,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
         if (ms === null) {
           alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+          await slot?.release();
           const timeoutRes = await timeoutAnswer(state);
           const timeoutBody = await parseTimeoutBody(timeoutRes);
           return reply(attemptId, 504, timeoutBody);
@@ -429,6 +430,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const voiceMs = voiceBudget(state, VOICE_CHAIN_BUDGET_MS);
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    await slot?.release();
     const timeoutRes = await timeoutAnswer(state);
     const timeoutBody = await parseTimeoutBody(timeoutRes);
     return reply(attemptId, 504, timeoutBody);

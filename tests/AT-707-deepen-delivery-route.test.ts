@@ -43,7 +43,8 @@ vi.mock("@/lib/server/paywall", () => ({
   charge: async () => ({ left: 10, refund: async () => true, fulfil: async () => {} }),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
-  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
+  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", error: "The recording took too long. Your recording balance was restored.", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
+  parseTimeoutBody: (res: Response) => res.json(),
   voiceBudget: (_: unknown, ms: number) => ms,
   paywallEnabled: () => false,
 }));
