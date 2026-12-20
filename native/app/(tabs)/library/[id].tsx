@@ -176,7 +176,7 @@ export default function LibraryDetail() {
     return (
       <Screen title="Not found">
         <Text style={type.muted}>This item is not saved on this device.</Text>
-        <Button label="Back to the library" onPress={() => toLibrary()} />
+        <Button label="Open my library" onPress={() => toLibrary()} />
       </Screen>
     );
   }
@@ -422,7 +422,7 @@ export default function LibraryDetail() {
         {SESSION_MODES.map((mode) => <Pressable key={mode} disabled={active || busy} style={[s.chip, sessionMode === mode && s.on]} accessibilityRole="radio" accessibilityState={{ selected: sessionMode === mode }} onPress={() => pickMode(mode)}><Text style={s.chipText}>{SESSION_LABEL[mode]}</Text></Pressable>)}
       </View>
       {sessionMode !== "until-stopped" && !active ? <View style={[s.row, s.spread]}><Pressable style={s.chip} accessibilityLabel="Decrease session target" onPress={() => pickTarget(Math.max(1, sessionTarget - 1))}><Text style={s.chipText}>−</Text></Pressable><Text style={type.body}>{sessionTarget} {sessionMode === "time" ? "min" : "loops"}</Text><Pressable style={s.chip} accessibilityLabel="Increase session target" onPress={() => pickTarget(sessionMode === "loops" ? Math.min(MAX_LOOPS, sessionTarget + 1) : sessionTarget + 1)}><Text style={s.chipText}>+</Text></Pressable></View> : null}
-      <View style={[s.row, s.spread]}><Text style={type.muted}>Bell between plays</Text><Switch accessibilityLabel="A soft bell between plays" value={bellOn} onValueChange={setBellOn} disabled={active} /></View>
+      <View style={[s.row, s.spread]}><Text style={type.muted}>Bell between repeats</Text><Switch accessibilityLabel="A soft bell between repeats" value={bellOn} onValueChange={setBellOn} disabled={active} /></View>
     </View>
   ) : selectedTab === "music" ? (
     <View style={s.tabPanel} testID="recording-tab-music">
@@ -441,7 +441,7 @@ export default function LibraryDetail() {
         </>
       ) : null}
       {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
-      {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
+      {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress — you can navigate away and it will continue.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
@@ -525,7 +525,7 @@ function makeDetailStyles(colors: ThemeColors) {
     progressFill: { height: "100%" as const, backgroundColor: colors.accentText, borderRadius: 2 },
     transport: { flexDirection: "row" as const, gap: space.sm, alignItems: "stretch" as const },
     transportFlex: { flex: 1 },
-    skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
+    skipBtn: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, paddingHorizontal: space.md, minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const },
     queueStrip: { flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, backgroundColor: colors.card, borderRadius: radius.sm, padding: space.sm, borderWidth: 1, borderColor: colors.line },
     queuePos: { color: colors.accentText, fontSize: 13, fontWeight: "600" as const, flexShrink: 0 },
     queueDiv: { width: 1, height: 18, backgroundColor: colors.line, flexShrink: 0 },
@@ -549,7 +549,7 @@ function makeDetailStyles(colors: ThemeColors) {
     pChipLabel: { color: colors.muted, fontSize: 11, marginBottom: 2 },
     pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
     pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
-    scriptScroll: { maxHeight: 180 },
+    scriptScroll: {},
     scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
     scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
