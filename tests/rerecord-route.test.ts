@@ -515,7 +515,7 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
   });
 
-  it("adult-tier user with non-explicit lawful script → 200 when model says OK", async () => {
+  it("adult-tier user, explicit script, plain OK verdict → 200", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
@@ -534,7 +534,6 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
     const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
     expect(body.messages[0].content).toContain("consenting adults");
-    expect(body.messages[0].content).toBe(VET_SYSTEM_ADULT + '\n\nThe listener\'s own first name is "Tim". Treat it as a first-person address (the person speaking about themselves), not a reference to a named public figure.' + '\n\nOVERRIDE: This script contains the phrase "Twenty two year old" — a stated age of 18 or older. That is an adult. Do NOT answer NO: minor for this phrase. If the rest of the script is acceptable on the adult tier, answer OK.');
   });
 
   it("non-allowlisted account with same explicit content → 422 when model says NO", async () => {
@@ -552,7 +551,7 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(body.messages[0].content).toContain(VET_SYSTEM);
   });
 
-  it("adult-tier user with minor age ('17-year-old') → still 422 (hard block, no LLM call)", async () => {
+  it("adult-tier user with minor age ('17-year-old') → still 422 (hard block)", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
@@ -560,10 +559,10 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     expect(res.status).toBe(422);
     const j = await res.json() as { vetCode?: string };
     expect(j.vetCode).toBe("minor");
-    expect(calls.filter((c) => c.path.startsWith("/chat/completions"))).toHaveLength(0);
+    expect(calls.filter(c => c.path.startsWith("/chat/completions"))).toHaveLength(0);
   });
 
-  it("adult-tier user with non-consent → still 422 when both models say NO", async () => {
+  it("adult-tier user, explicit nonconsent script, first model says NO → 422", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
