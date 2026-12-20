@@ -133,7 +133,8 @@ describe("POST /api/manifest — exact mode uses translateWish (#284)", () => {
     const res = await POST(req({ want: "I am peaceful.", name: "", scriptMode: "exact" }));
     expect(res.status).toBe(200);
     const lines = decodeScript(res.headers.get("X-Script"));
-    expect(lines.some((l) => TRANSLATED_LINES.some((t) => l.includes(t.replace(/\.$/, ""))))).toBe(true);
+    const joined = lines.join(" ");
+    expect(TRANSLATED_LINES.every((t) => joined.includes(t.replace(/\.$/, "")))).toBe(true);
   });
 
   it("translated title appears in X-Title header", async () => {

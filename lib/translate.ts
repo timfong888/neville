@@ -123,6 +123,8 @@ export function checkTranslation(
     if (matched / outWords.length < 0.8) {
       return { ok: false, reason: "new_content" };
     }
+  } else if (inWords.size > 0) {
+    return { ok: false, reason: "new_content" };
   }
 
   // Length ratio ≤1.3
