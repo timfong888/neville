@@ -37,14 +37,13 @@ vi.mock("@/lib/server/tts", () => ({
 
 // ── Standard mocks (mirror AT-705 pattern) ────────────────────────────────────
 vi.mock("@/lib/server/paywall", () => ({
+  TIMEOUT_MSG: "The recording took too long. Your recording balance was restored.",
   runPaid: (fn: (s: { deadlineAt?: number; charged?: unknown; charging?: boolean; timedOut?: boolean }) => Promise<Response>) =>
     fn({ deadlineAt: Date.now() + 60_000, timedOut: false }),
   charge: async () => ({ left: 10, refund: async () => true, fulfil: async () => {} }),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
-  timeoutResponse: (creditReturned?: boolean) =>
-    new Response(JSON.stringify({ code: "timeout", ...(creditReturned === undefined ? {} : { creditReturned }) }), { status: 504 }),
-  timeoutAnswer: () => new Response("timeout", { status: 503 }),
+  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
   voiceBudget: (_: unknown, ms: number) => ms,
   paywallEnabled: () => false,
 }));
