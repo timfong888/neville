@@ -20,22 +20,23 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const p = (async () => {
       const mine = gen;
       const items = await d.load(() => mine !== gen);
-      if (!items.length) { readyFrom.delete(itemId); return null; }
+      if (!items.length) { if (readyFrom.get(itemId) === p) readyFrom.delete(itemId); return null; }
       const idx = items.findIndex((i) => i.id === itemId);
       const prevId = idx > 0 ? items[idx - 1].id : null;
-      return buildFrom(prevId);
+      return buildFrom(prevId, items);
     })();
     readyFrom.set(itemId, p);
-    p.catch(() => readyFrom.delete(itemId));
+    p.catch(() => { if (readyFrom.get(itemId) === p) readyFrom.delete(itemId); });
     return p;
   };
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
   //   - null → standard build from the first item.
   //   - non-null and found → start from the item after startId (wrapping).
   //   - non-null but deleted → start from items[0].
-  const buildFrom = async (startId: string | null): Promise<Prepared | null> => {
+  const buildFrom = async (startId: string | null, preloadedItems?: LoopItem<string>[]): Promise<Prepared | null> => {
     const mine = gen;
-    const items = await d.load(() => mine !== gen);
+    const items = preloadedItems ?? await d.load(() => mine !== gen);
+    if (mine !== gen) return null;
     if (!items.length) return null;
     const bell = await d.bell();
     const gapFile = await d.save(playlistGapName(bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
