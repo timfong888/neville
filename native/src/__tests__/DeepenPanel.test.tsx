@@ -6,12 +6,22 @@ jest.mock("expo-linear-gradient", () => ({
   LinearGradient: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-jest.mock("@/lib/library/model", () => ({
-  VARIATION_DURATIONS: [3, 5, 10],
-  MAX_FOCUS: 120,
-  defaultFocus: () => "I am at peace",
-  normaliseFocus: (s: string) => s,
-}));
+jest.mock("@/lib/library/model", () => {
+  const MAX_DEEPEN_SOURCE_CHARS = 8000;
+  return {
+    VARIATION_DURATIONS: [3, 5, 10],
+    MAX_FOCUS: 120,
+    MAX_DEEPEN_SOURCE_CHARS,
+    defaultFocus: () => "I am at peace",
+    normaliseFocus: (s: string) => s,
+    deepenSourceText: (m: { lines?: string[]; want?: string }) => {
+      const source = m.lines?.some((l: string) => l.trim().length > 0)
+        ? m.lines.map((l: string) => l.trim()).filter((l: string) => l.length > 0).join(" ")
+        : (m.want ?? "").trim();
+      return source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
+    },
+  };
+});
 
 jest.mock("@/lib/api/client", () => ({
   ApiError: class ApiError extends Error {},
@@ -49,7 +59,7 @@ jest.mock("../appearanceContext", () => ({
 
 jest.mock("../seams/voiceList", () => ({
   resolveVoiceId: () => "v1",
-  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1", ready: true, error: false, stale: false }),
+  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
 }));
 
 jest.mock("../seams/settings", () => ({
