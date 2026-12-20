@@ -108,14 +108,20 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     const preventDefault = vi.fn();
     before[0].cb({ preventDefault });
     expect(preventDefault).toHaveBeenCalledTimes(1);
+
+    // Guard against stale-closure bugs: after making ends the same callback must not block.
+    h.state.making = false;
+    await act(async () => { r.update(React.createElement(ReviewScript)); });
+    before[0].cb({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1); // still 1, not 2
   });
 
   it("once the request has ended (failure shown): back works again and nothing prevents a pop", async () => {
     h.state.making = false;
     const r = await render();
     expect(stackOptions(r)).toMatchObject({ title: "Creation failed" });
-    expect(stackOptions(r).gestureEnabled).not.toBe(false);
-    expect(stackOptions(r).headerBackVisible).not.toBe(false);
+    expect(stackOptions(r).gestureEnabled).toBe(true);
+    expect(stackOptions(r).headerBackVisible).toBe(true);
     expect(h.listeners.filter((l) => l.event === "beforeRemove")).toHaveLength(0);
   });
 
@@ -126,6 +132,6 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     h.state.making = false;
     await act(async () => { r.update(React.createElement(ReviewScript)); });
     expect(h.listeners.filter((l) => l.event === "beforeRemove")).toHaveLength(0);
-    expect(stackOptions(r).gestureEnabled).not.toBe(false);
+    expect(stackOptions(r).gestureEnabled).toBe(true);
   });
 });

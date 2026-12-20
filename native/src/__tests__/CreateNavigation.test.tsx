@@ -23,7 +23,7 @@ jest.mock("expo-router", () => {
     Link: ({ children }: { children: React.ReactNode }) => mockReact.createElement(MockText, null, children),
     useFocusEffect: (...args: unknown[]) => mockUseFocusEffect(...args),
     useRouter: () => ({ push: mockPush, back: mockBack }),
-    useNavigation: () => ({ addListener: () => () => {} }),
+    useNavigation: () => ({ addListener: (_type: string, _cb: unknown) => () => {} }),
     useSegments: () => mockUseSegments(),
   };
 });

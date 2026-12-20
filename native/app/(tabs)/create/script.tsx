@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useNavigation, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
@@ -77,9 +77,13 @@ export default function ReviewScript() {
   const navigation = useNavigation() as unknown as {
     addListener(type: "beforeRemove", cb: (e: { preventDefault(): void }) => void): () => void;
   };
-  useEffect(() => {
+  const makingRef = useRef(c.making);
+  useLayoutEffect(() => { makingRef.current = c.making; });
+  useLayoutEffect(() => {
     if (!c.making) return;
-    return navigation.addListener("beforeRemove", (e) => { e.preventDefault(); });
+    return navigation.addListener("beforeRemove", (e) => {
+      if (makingRef.current) e.preventDefault();
+    });
   }, [navigation, c.making]);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
