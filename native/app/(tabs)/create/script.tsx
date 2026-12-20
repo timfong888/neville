@@ -83,7 +83,7 @@ export default function ReviewScript() {
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
           onEditScript={() => setShowFailed(false)}
-          onUseDeviceVoice={!c.making && c.made && !c.made.recording ? () => setShowFailed(false) : undefined}
+          onUseDeviceVoice={!c.making && c.made && !c.made.recording ? () => router.push("/create/recording") : undefined}
         />
       </>
     );

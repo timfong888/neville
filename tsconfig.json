@@ -43,6 +43,7 @@
     "tests/webAudioSeam.test.ts",
     "tests/AT-384.test.ts",
     "tests/sessionModePersist.test.ts",
+    "tests/253-session-paywall-hint.test.ts",
     "tests/stubs"
   ]
 }
