@@ -232,4 +232,26 @@ describe("#803 playAll.jobStartingAt starts the playlist from a specific recordi
     const p = await pa.jobStartingAt("r2").prepare();
     expect(p!.loop).toBe(true);
   });
+
+  it("evicts stale per-item cache when a second recording is prepared", async () => {
+    const saves: string[] = [];
+    const pa = makePlayAll({
+      save: async (name) => { saves.push(name); return `blob:${name}`; },
+      load: async () => items3,
+      bell: async () => false,
+      duration: async () => 60,
+      music: false,
+    });
+
+    // Prepare r2 — warms the cache for r2.
+    await pa.jobStartingAt("r2").prepare();
+
+    // Prepare r3 — buildFrom overwrites shared blob names; r2's cache must be evicted.
+    await pa.jobStartingAt("r3").prepare();
+
+    // Re-preparing r2 must trigger a fresh d.save (not reuse the now-stale entry).
+    saves.length = 0;
+    await pa.jobStartingAt("r2").prepare();
+    expect(saves.length).toBeGreaterThan(0);
+  });
 });

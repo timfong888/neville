@@ -24,7 +24,13 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       if (!items.length) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       const idx = items.findIndex((i) => i.id === itemId);
       const prevId = idx > 0 ? items[idx - 1].id : null;
-      return buildFrom(prevId, items);
+      const result = await buildFrom(prevId, items);
+      // buildFrom's d.save writes to shared blob names (e.g. player-loop-N), so any other
+      // per-item entry's URLs are now stale. Evict them so the next tap triggers a fresh build.
+      if (result !== null && mine === gen) {
+        for (const k of readyFrom.keys()) { if (k !== itemId) readyFrom.delete(k); }
+      }
+      return result;
     })();
     ref.p = p;
     readyFrom.set(itemId, p);
