@@ -97,7 +97,10 @@ export default function ReviewScript() {
           footer={
             <>
               {c.paywallError.type === "sign_in" ? (
-                <Text style={s.muted}>Sign in to continue recording.</Text>
+                <>
+                  <Text style={s.muted}>Sign in to continue recording. Your wish is kept.</Text>
+                  <Button small label="Sign in" onPress={() => { clearPaywallError(); leave(); router.navigate("/account"); }} />
+                </>
               ) : null}
               {c.paywallError.type === "timeout" ? (
                 <>
