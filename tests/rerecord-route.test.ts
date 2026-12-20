@@ -133,10 +133,11 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
     expect(paths()).toContain("/chat/completions");
-    const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
-    // The default voice (orpheus-leah) is non-atomic: one request, lines joined with a blank line.
-    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(1);
-    expect((speech?.body as { input: string }).input).toBe("Take a slow breath.\n\nYou are calm and steady.");
+    // The default voice (orpheus-leah) is a PCM voice: one request per line, stitched.
+    const speechCalls2 = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls2).toHaveLength(2);
+    expect((speechCalls2[0]?.body as { input: string }).input).toBe("Take a slow breath.");
+    expect((speechCalls2[1]?.body as { input: string }).input).toBe("You are calm and steady.");
   });
 
   it("records a non-atomic PCM voice (HeyGen) line-by-line so pauses can be stitched", async () => {
@@ -255,8 +256,8 @@ describe("POST /api/rerecord", () => {
     const rows = await L.ledger().recent(10);
     expect(rows.map((r) => r.kind)).toEqual(["speech", "vet"]);
     expect(rows[1]).toMatchObject({ route: "rerecord", model: "google/gemini-2.5-flash-lite", estUsd: 0.00002 });
-    // The default voice (orpheus-leah) is non-atomic: chars = lines joined with blank-line separator.
-    expect(rows[0].chars).toBe("Take a slow breath.\n\nYou are calm and steady.".length);
+    // The default voice (orpheus-leah) is a PCM voice: chars = sum of line lengths (no separator).
+    expect(rows[0].chars).toBe("Take a slow breath.".length + "You are calm and steady.".length);
   });
 
   it("records a rejected vet (it was paid for) but no speech", async () => {
@@ -393,8 +394,8 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(502);
     const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
     // No second (fallback) attempt — the requested voice IS the default.
-    // tts.ts retries internally (up to 3 per chunk); the route should not add more.
-    expect(speechCalls.length).toBeLessThanOrEqual(3);
+    // tts.ts retries internally (up to 3 per chunk); orpheus-leah is PCM so 2 lines × 3 retries = 6 max.
+    expect(speechCalls.length).toBeLessThanOrEqual(6);
   }, 15_000);
 
   it("does not fall back to an ordinary voice when the configured dedicated voice fails", async () => {
