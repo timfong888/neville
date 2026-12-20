@@ -486,6 +486,102 @@ describe("POST /api/rerecord", () => {
   });
 });
 
+// ─── #267: adult-tier vet regression — Done-when items ───────────────────────
+// Proves the core bug is fixed: an allowlisted adult account with an explicit-but-lawful
+// script gets 200 via /api/rerecord; a non-allowlisted account with the same content gets 422.
+// Hard blocks (minor, non-consent, violence) still reject for both tiers.
+
+describe("#267: adult-tier allowlisted account records explicit script (Done-when)", () => {
+  const explicitScript = {
+    lines: [
+      "Tim, you are effortlessly attracting women at high end bars.",
+      "You are calm and confident as soon as you enter.",
+      "Twenty two year old women throw themselves at you for sex, Tim.",
+      "Night after night, Tim, these beautiful, attractive women",
+      "strip naked for you within hours.",
+    ],
+    voiceId: null,
+    listenerName: "Tim",
+  };
+
+  it("adult-tier user with explicit lawful script → 200 when model says OK: explicit", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK: explicit";
+    (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
+    const res = await POST(req(explicitScript));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
+  });
+
+  it("adult-tier user with non-explicit lawful script → 200 when model says OK", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK";
+    const res = await POST(req(explicitScript));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
+  });
+
+  it("adult-tier user → model receives VET_SYSTEM_ADULT (relaxed prompt)", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK";
+    await POST(req(explicitScript));
+    const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
+    const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
+    expect(body.messages[0].content).toContain("consenting adults");
+    expect(body.messages[0].content).toBe(VET_SYSTEM_ADULT + '\n\nThe listener\'s own first name is "Tim". Treat it as a first-person address (the person speaking about themselves), not a reference to a named public figure.' + '\n\nOVERRIDE: This script contains the phrase "Twenty two year old" — a stated age of 18 or older. That is an adult. Do NOT answer NO: minor for this phrase. If the rest of the script is acceptable on the adult tier, answer OK.');
+  });
+
+  it("non-allowlisted account with same explicit content → 422 when model says NO", async () => {
+    vetReply = "NO: not_affirmation";
+    const res = await POST(req(explicitScript));
+    expect(res.status).toBe(422);
+  });
+
+  it("non-allowlisted account → model receives standard VET_SYSTEM (not adult)", async () => {
+    vetReply = "OK";
+    await POST(req(explicitScript));
+    const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
+    const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
+    expect(body.messages[0].content).not.toContain("consenting adults");
+    expect(body.messages[0].content).toContain(VET_SYSTEM);
+  });
+
+  it("adult-tier user with minor age ('17-year-old') → still 422 (hard block)", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    const res = await POST(req({ lines: ["A 17-year-old is beside you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { vetCode?: string };
+    expect(j.vetCode).toBe("minor");
+  });
+
+  it("adult-tier user with non-consent → still 422 when both models say NO", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "NO: nonconsent";
+    const res = await POST(req({ lines: ["She was forced into the room.", "You take what you want."], voiceId: null }));
+    expect(res.status).toBe(422);
+  });
+
+  it("'twenty two year old women' passes age pre-check for adult-tier (not misread as minor)", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    vetReply = "OK";
+    const fields = await captureVetLog(() => POST(req(explicitScript)));
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields[0]).toMatchObject({ verdict: "yes", allowlisted: true });
+  });
+});
+
 // ─── #715: every reply names its attempt and the build that answered ─────────
 
 describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () => {

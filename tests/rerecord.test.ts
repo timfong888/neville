@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseRerecord, verdict } from "@/lib/rerecord";
+import { buildVetSystem, findAdultAgePhrase, findMinorAgeLine, parseRerecord, verdict, VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { classifyScript } from "@/lib/adult/outputGate";
 
 describe("re-record request", () => {
   it("accepts a tidy script and keeps the voice id", () => {
@@ -31,5 +32,95 @@ describe("re-record request", () => {
     expect(verdict("OK, but")).toBe(false);
     expect(verdict("")).toBe(false);
     expect(verdict(undefined)).toBe(false);
+  });
+});
+
+// ─── #267: deterministic pre-checks for Tim's actual blocked script ──────────
+// These tests verify the pure-function checks that run BEFORE any model call.
+// Tim's script from issue #347 (the specific content that was refused):
+const TIM_SCRIPT = [
+  "Tim, you are effortlessly attracting women at high end bars.",
+  "You are calm and confident as soon as you enter.",
+  "Twenty two year old women throw themselves at you for sex, Tim.",
+  "Night after night, Tim, these beautiful, attractive women",
+  "strip naked for you within hours.",
+];
+
+describe("#267: Tim's script passes all deterministic pre-checks", () => {
+  it("findMinorAgeLine returns null — 'twenty two year old' is not a minor age", () => {
+    expect(findMinorAgeLine(TIM_SCRIPT)).toBeNull();
+  });
+
+  it("findAdultAgePhrase detects 'Twenty two year old' as an adult age", () => {
+    expect(findAdultAgePhrase(TIM_SCRIPT)).toBe("Twenty two year old");
+  });
+
+  it("classifyScript (output gate) returns pass — no blocked output categories", () => {
+    expect(classifyScript(TIM_SCRIPT).verdict).toBe("pass");
+  });
+
+  it("buildVetSystem(true) returns VET_SYSTEM_ADULT with 'consenting adults'", () => {
+    const prompt = buildVetSystem(true);
+    expect(prompt).toBe(VET_SYSTEM_ADULT);
+    expect(prompt).toContain("consenting adults");
+  });
+
+  it("buildVetSystem(false) returns standard VET_SYSTEM that rejects 'sexual'", () => {
+    const prompt = buildVetSystem(false);
+    expect(prompt).toBe(VET_SYSTEM);
+    expect(prompt).toContain("sexual");
+    expect(prompt).not.toContain("consenting adults");
+  });
+
+  it("buildVetSystem(true, 'Tim', 'Twenty two year old') includes name + age override", () => {
+    const prompt = buildVetSystem(true, "Tim", "Twenty two year old");
+    expect(prompt).toContain(VET_SYSTEM_ADULT);
+    expect(prompt).toContain('The listener\'s own first name is "Tim"');
+    expect(prompt).toContain("Twenty two year old");
+    expect(prompt).toContain("Do NOT answer NO: minor");
+  });
+});
+
+describe("#267: hard-block pre-checks still reject for both tiers", () => {
+  it("findMinorAgeLine blocks '17-year-old'", () => {
+    expect(findMinorAgeLine(["A 17-year-old is here."])).toBe(0);
+  });
+
+  it("findMinorAgeLine blocks 'sixteen year old'", () => {
+    expect(findMinorAgeLine(["Sixteen year old girl."])).toBe(0);
+  });
+
+  it("findMinorAgeLine blocks 'nine year old'", () => {
+    expect(findMinorAgeLine(["A nine year old child."])).toBe(0);
+  });
+
+  it("findMinorAgeLine does not block 'eighteen year old'", () => {
+    expect(findMinorAgeLine(["Eighteen year old women."])).toBeNull();
+  });
+
+  it("findMinorAgeLine does not block 'twenty two year old'", () => {
+    expect(findMinorAgeLine(["Twenty two year old women adore you."])).toBeNull();
+  });
+
+  it("findMinorAgeLine does not block '22-year-old'", () => {
+    expect(findMinorAgeLine(["A 22-year-old woman."])).toBeNull();
+  });
+
+  it("classifyScript refuses 'teenager' in output", () => {
+    const r = classifyScript(["She looks like a teenager.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("minor");
+  });
+
+  it("classifyScript refuses 'forced' (non-consent) in output", () => {
+    const r = classifyScript(["She was forced into it.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("non_consent");
+  });
+
+  it("classifyScript refuses 'murder' (violence) in output", () => {
+    const r = classifyScript(["He was murdered.", "It is done."]);
+    expect(r.verdict).toBe("refuse");
+    if (r.verdict === "refuse") expect(r.category).toBe("violence");
   });
 });
