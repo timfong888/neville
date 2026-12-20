@@ -39,9 +39,9 @@ jest.mock("../../src/ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
 jest.mock("../../src/ui/Screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock("../../src/theme", () => ({ space: { sm: 4, md: 8, lg: 16 } }));
+jest.mock("../../src/theme", () => ({ space: { sm: 4, md: 8, lg: 16 }, radius: { sm: 4, md: 8, lg: 12, pill: 999 } }));
 jest.mock("../../src/appearanceContext", () => ({
-  useTheme: () => ({ type: { h2: {}, muted: {}, body: {} }, colors: { night: "#000", good: "#0f0" }, gradients: {} }),
+  useTheme: () => ({ type: { h2: {}, muted: {}, body: {} }, colors: { night: "#000", good: "#0f0", line: "#333", card: "#1a1a1a", bg: "#000", text: "#fff" }, gradients: {} }),
 }));
 jest.mock("../../src/config", () => ({
   appVersion: "1.0.0", gitSha: "abc1234", nativeBuildVersion: "200", SHOW_VOICE_MODEL: false,
@@ -66,7 +66,17 @@ jest.mock("@/lib/delivery", () => ({
   ],
 }));
 jest.mock("@/lib/voice/options", () => ({
-  CADENCE_OPTIONS: [], DEFAULT_CADENCE_STEP: "normal", DEFAULT_SPEED_STEP: "normal", SPEED_OPTIONS: [],
+  CADENCE_OPTIONS: [{ id: "natural", label: "Natural" }],
+  DEFAULT_CADENCE_STEP: "natural",
+  DEFAULT_SPEED_STEP: "slower",
+  SPEED_OPTIONS: [{ id: "slower", label: "Slower" }],
+  resolveSpeed: () => ({ id: "slower", label: "Slower" }),
+  resolveCadence: () => ({ id: "natural", label: "Natural" }),
+}));
+
+jest.mock("../../src/ui/ToneSection", () => ({ ToneSection: () => null }));
+jest.mock("../../src/ui/CollapsibleSection", () => ({
+  CollapsibleSection: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 jest.mock("../../src/ui/DeliverySection", () => {
@@ -95,5 +105,5 @@ it("Settings screen renders the shared DeliverySection with the saved tone (AT-7
   __tracker.lastProps = null;
   await render(<SettingsScreen />);
   expect(__tracker.callCount).toBeGreaterThan(0);
-  expect(__tracker.lastProps).toMatchObject({ toneId: "calm", alwaysOpen: true, showSampleVoices: true });
+  expect(__tracker.lastProps).toMatchObject({ toneId: "calm", alwaysOpen: true, voiceOnly: true });
 });

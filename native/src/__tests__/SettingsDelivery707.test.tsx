@@ -1,7 +1,6 @@
 /**
- * AT-707-6: Settings screen uses DeliverySection (alwaysOpen, showSampleVoices).
- *
- * Fails without the fix (Settings had separate speed/cadence/tone/voice groups).
+ * AT-707-6 (updated for #764): Settings screen uses collapsible sections
+ * with DeliverySection voiceOnly (no showSampleVoices).
  */
 import React from "react";
 import { render } from "@testing-library/react-native";
@@ -38,9 +37,9 @@ jest.mock("../../src/ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
 jest.mock("../../src/ui/Screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock("../../src/theme", () => ({ space: { sm: 4, md: 8, lg: 16 } }));
+jest.mock("../../src/theme", () => ({ space: { sm: 4, md: 8, lg: 16 }, radius: { md: 8 } }));
 jest.mock("../../src/appearanceContext", () => ({
-  useTheme: () => ({ type: { h2: {}, muted: {}, body: {} }, colors: { night: "#000", good: "#0f0" }, gradients: {} }),
+  useTheme: () => ({ type: { h2: {}, muted: {}, body: {} }, colors: { night: "#000", good: "#0f0", line: "#333", card: "#1a1a1a", bg: "#000", text: "#fff" }, gradients: {} }),
 }));
 jest.mock("../../src/config", () => ({
   appVersion: "1.0.0", gitSha: "abc1234", nativeBuildVersion: "200",
@@ -53,14 +52,30 @@ jest.mock("../../src/watchSyncCore", () => ({ describeSummary: () => "" }));
 jest.mock("@/lib/delivery", () => ({
   DEFAULT_TONE_ID: "calm",
   TONES: [
-    { id: "calm", label: "Calm" },
-    { id: "soft", label: "Soft" },
+    { id: "calm", label: "Calm", note: "Default" },
+    { id: "soft", label: "Soft", note: "Gentle" },
   ],
 }));
 
 jest.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Sample Voice" }),
 }));
+
+jest.mock("@/lib/voice/options", () => ({
+  SPEED_OPTIONS: [{ id: "slower", label: "Slower" }, { id: "normal", label: "Normal" }],
+  CADENCE_OPTIONS: [{ id: "natural", label: "Natural" }, { id: "slow", label: "Slow" }],
+  resolveSpeed: () => ({ id: "slower", label: "Slower" }),
+  resolveCadence: () => ({ id: "natural", label: "Natural" }),
+}));
+
+jest.mock("../../src/ui/ToneSection", () => ({ ToneSection: () => null }));
+jest.mock("../../src/ui/CollapsibleSection", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { View } = require("react-native");
+  return {
+    CollapsibleSection: ({ children, testID }: { children: React.ReactNode; testID?: string }) => <View testID={testID}>{children}</View>,
+  };
+});
 
 // ── DeliverySection tracker ───────────────────────────────────────────────────
 
@@ -80,14 +95,15 @@ beforeEach(() => {
   deliveryTracker.lastProps = null;
 });
 
-it("AT-707-6: Settings renders DeliverySection with alwaysOpen, showSampleVoices, and correct defaults", async () => {
+it("AT-707-6: Settings renders DeliverySection voiceOnly inside a collapsible Voice section", async () => {
   await render(<SettingsScreen />);
   expect(deliveryTracker.callCount).toBeGreaterThan(0);
   expect(deliveryTracker.lastProps).toMatchObject({
     toneId: "calm",
+    alwaysOpen: true,
+    voiceOnly: true,
     speedStep: "slower",
     cadenceStep: "natural",
-    alwaysOpen: true,
-    showSampleVoices: true,
   });
+  expect(deliveryTracker.lastProps).not.toHaveProperty("showSampleVoices", true);
 });
