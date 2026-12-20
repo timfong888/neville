@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
@@ -105,6 +105,7 @@ export default function LibraryDetail() {
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const np = useNowPlaying();
   const prevNpStatusRef = useRef<string>(np.status);
+  const prevMineRef = useRef<boolean | null>(null);
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
@@ -193,21 +194,28 @@ export default function LibraryDetail() {
 
   useEffect(() => {
     if (scrollViewHeight > 0 && currentLine != null) {
-      const offset = Math.max(0, currentLine * SCRIPT_ITEM_HEIGHT - scrollViewHeight / 2);
+      const offset = Math.max(0, currentLine * SCRIPT_ITEM_HEIGHT + SCRIPT_ITEM_HEIGHT / 2 - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
   }, [currentLine, scrollViewHeight]);
 
-  // Reset scroll anchor only for a fresh-play start — not for resume from stopped-mid.
-  // A stopped-mid → playing transition is a Resume; resetting to 0 would flash line 0
-  // until lineForProgress catches up, which is especially visible during inter-clip gaps.
-  useEffect(() => {
+  // Reset scroll anchor for a fresh-play start or playlist auto-advance.
+  // Runs as useLayoutEffect (before paint) to avoid a one-frame flash of the wrong line.
+  // - Skips stopped-mid → playing (Resume): resetting would flash line 0 during inter-clip gaps.
+  // - Detects mine false → true while already playing (playlist auto-advance to this track).
+  useLayoutEffect(() => {
     const prev = prevNpStatusRef.current;
+    const prevMine = prevMineRef.current;
     prevNpStatusRef.current = np.status;
-    if (np.status === "playing" && prev !== "playing" && prev !== "stopped-mid") {
-      if (mine || playlistActive) {
-        lastLineRef.current = 0;
-      }
+    prevMineRef.current = mine;
+    const freshPlay =
+      np.status === "playing" &&
+      prev !== "playing" &&
+      prev !== "stopped-mid" &&
+      (mine || playlistActive);
+    const playlistAutoAdvance = mine && prevMine === false && np.status === "playing";
+    if (freshPlay || playlistAutoAdvance) {
+      lastLineRef.current = 0;
     }
   }, [mine, playlistActive, np.status]);
 
