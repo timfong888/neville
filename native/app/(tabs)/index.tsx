@@ -225,7 +225,7 @@ export default function HomeScreen() {
   // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
   // "one" from an older build reads as "all", and a library with one recording is not a special
   // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
+  const [loopMode, setLoopMode] = useState<"off" | "all" | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -265,7 +265,7 @@ export default function HomeScreen() {
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
 
   const cycleLoop = useCallback(() => {
-    const next: LoopMode = loopMode === "all" ? "off" : "all";
+    const next: "off" | "all" = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
     void loopStore.write(next);
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
@@ -328,7 +328,7 @@ export default function HomeScreen() {
   }, [isPlaying, reduceMotion]);
 
   // ── transport handlers ─────────────────────────────────────────────────────
-  const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode) => {
+  const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode ?? "all") => {
     const heroIdx = itemsWithAudio.findIndex((m) => m.id === item.id);
     const queueJob = selectHomeJob(mode, heroIdx, itemsWithAudio, playAll.job, (prevId) => playAll.jobFrom(prevId));
     if (queueJob) {
@@ -648,14 +648,14 @@ export default function HomeScreen() {
                 <View style={s.transport}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Repeat: ${loopMode}`}
+                    accessibilityLabel={`Repeat: ${loopMode ?? "…"}`}
                     onPress={cycleLoop}
                     style={s.loopBtn}
                     hitSlop={12}
                   >
-                    <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
-                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "off" ? tc.muted : tc.accent }]}>
-                      {loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                    <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
+                      {loopMode == null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
                     </Text>
                   </Pressable>
 

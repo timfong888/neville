@@ -106,7 +106,7 @@ test.describe("3 · N645 · pre-built library plays free", () => {
     // After N645: the Play button in the library transport is enabled at zero credits.
     // Scoped to data-testid="library-play-transport"; exact match avoids "Play list from here".
     const transport = page.getByTestId("library-play-transport");
-    const playBtn = transport.getByRole("button", { name: "Play", exact: true });
+    const playBtn = transport.getByRole("button", { name: /^Play$/i });
     await expect(playBtn).toBeEnabled({ timeout: 15_000 });
     await playBtn.click();
     await page.screenshot({ path: `${SCREENSHOTS}/04-library-plays-free.png`, fullPage: false });
