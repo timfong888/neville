@@ -513,6 +513,9 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     const res = await POST(req(explicitScript));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    // provider is derived from the model prefix (canopylabs/orpheus-3b-0.1-ft → "canopylabs")
+    expect(res.headers.get("X-Voice-Provider")).toBe("canopylabs");
   });
 
   it("adult-tier user, explicit script, plain OK verdict → 200", async () => {
@@ -569,6 +572,8 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     vetReply = "NO: nonconsent";
     const res = await POST(req({ lines: ["She was forced into the room.", "You take what you want."], voiceId: null }));
     expect(res.status).toBe(422);
+    // Both the primary and second-opinion models must reject; assert both LLM calls ran.
+    expect(calls.filter(c => c.path.startsWith("/chat/completions"))).toHaveLength(2);
   });
 
   it("adult-tier user, violent script, vet says OK → 422 (output gate blocks regardless of model)", async () => {
@@ -591,6 +596,11 @@ describe("#267: adult-tier allowlisted account records explicit script (Done-whe
     const fields = await captureVetLog(() => POST(req(explicitScript)));
     expect(fields.length).toBeGreaterThan(0);
     expect(fields[0]).toMatchObject({ verdict: "yes", allowlisted: true });
+    // Verify the age OVERRIDE clause was actually sent to the model.
+    const vetCall = calls.find((c) => c.path.startsWith("/chat/completions"));
+    const body = vetCall?.body as { messages: Array<{ role: string; content: string }> };
+    expect(body.messages[0].content).toContain("Twenty two year old");
+    expect(body.messages[0].content).toContain("Do NOT answer NO: minor");
   });
 });
 

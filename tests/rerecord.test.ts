@@ -37,7 +37,7 @@ describe("re-record request", () => {
 
 // ─── #267: deterministic pre-checks for Tim's actual blocked script ──────────
 // These tests verify the pure-function checks that run BEFORE any model call.
-// Tim's script from issue #347 (the specific content that was refused):
+// Tim's script from issue #267 (the specific content that was refused):
 const TIM_SCRIPT = [
   "Tim, you are effortlessly attracting women at high end bars.",
   "You are calm and confident as soon as you enter.",
