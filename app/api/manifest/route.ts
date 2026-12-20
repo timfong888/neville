@@ -227,6 +227,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     }
     if (adultScript !== undefined) {
+    // Set scriptLines before the first await so the outer runPaid deadline carries the
+    // script even if it fires during vetScript or a subsequent record() call.
+    if (adultScript.source === "model") state.scriptLines = adultScript.lines;
     // X-Adult marks this response as adult-tier. No client reads it yet to suppress
     // share/gallery — the server-side share vet is the enforcement path. A client-side
     // hide of share/gallery controls is a later change once the adult tier opens wider.
@@ -266,8 +269,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
-    if (adultScript.source === "model") state.scriptLines = adultScript.lines;
     if (state.timedOut) {
+      // The outer runPaid deadline already responded; this return is unreachable by the client but
+      // stops unnecessary TTS work from continuing in the background.
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
       return reply(attemptId, 504, {
         code: "timeout",
@@ -404,14 +408,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // Characters actually spoken, for the ledger: the blank lines between lines
   // are not sent when a voice is recorded line by line.
   const spoken = pausedLines.join(" ").length;
+  // Set scriptLines before the first await so the outer runPaid deadline carries the
+  // script even if it fires during record() (#281 F4).
+  if (script.source === "model") state.scriptLines = script.lines;
   // A template script after paid tries is recorded too: those tries were billed. Exact mode is free (no model).
   if (script.source === "model" || script.source === "template" && (script.costUsd ?? 0) > 0) {
     // The writer returns what OpenRouter billed for the script, tries that gave nothing included (#170).
     await record({ route: "manifest", kind: "script", source: script.source, model: script.model ?? null, chars: spoken, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
-  // Return the written script so the client can show it instead of the generic template (#281 F4).
-  if (script.source === "model") state.scriptLines = script.lines;
+  // The outer runPaid deadline already responded; this return is unreachable by the client but stops unnecessary
+  // TTS work from continuing in the background.
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, 504, {
