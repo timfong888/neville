@@ -110,9 +110,11 @@ describe("AT-728-C6: pencil icon has 'Rename recording' label and ≥44pt touch 
   });
 
   it("renameBtn style has minWidth and minHeight of at least 44", () => {
-    const m = /renameBtn:\s*\{[^}]*minWidth:\s*(\d+)[^}]*minHeight:\s*(\d+)/.exec(detailSrc);
-    expect(m).not.toBeNull();
-    expect(Number(m![1])).toBeGreaterThanOrEqual(44);
-    expect(Number(m![2])).toBeGreaterThanOrEqual(44);
+    const widthM  = /renameBtn:[^}]*minWidth:\s*(\d+)/.exec(detailSrc);
+    const heightM = /renameBtn:[^}]*minHeight:\s*(\d+)/.exec(detailSrc);
+    expect(widthM).not.toBeNull();
+    expect(heightM).not.toBeNull();
+    expect(Number(widthM![1])).toBeGreaterThanOrEqual(44);
+    expect(Number(heightM![1])).toBeGreaterThanOrEqual(44);
   });
 });
