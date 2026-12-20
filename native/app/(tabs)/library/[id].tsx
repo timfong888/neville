@@ -59,7 +59,9 @@ const SESSION_LABEL: Record<SessionMode, string> = {
   time: "Time",
 };
 
-const SCRIPT_ITEM_HEIGHT = 32; // lineHeight 26 + paddingVertical 3*2
+const SCRIPT_LINE_HEIGHT = 26;
+const SCRIPT_LINE_PADDING_VERTICAL = 3;
+const SCRIPT_ITEM_HEIGHT = SCRIPT_LINE_HEIGHT + SCRIPT_LINE_PADDING_VERTICAL * 2;
 
 const sessionStore = makeSessionStore(kv);
 
@@ -98,9 +100,11 @@ export default function LibraryDetail() {
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
+  const [scrollViewHeight, setScrollViewHeight] = useState(180);
   const lastLineRef = useRef(0);
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const np = useNowPlaying();
+  const prevNpStatusRef = useRef<string>(np.status);
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
@@ -189,15 +193,21 @@ export default function LibraryDetail() {
 
   useEffect(() => {
     if (currentLine != null) {
-      scriptScrollRef.current?.scrollTo({ y: currentLine * SCRIPT_ITEM_HEIGHT, animated: true });
+      const offset = Math.max(0, currentLine * SCRIPT_ITEM_HEIGHT - scrollViewHeight / 2);
+      scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
-  }, [currentLine]);
+  }, [currentLine, scrollViewHeight]);
 
-  // Reset scroll anchor at the start of each new play session so stale progress
-  // from a previous session isn't shown for a frame before lineForProgress catches up.
+  // Reset scroll anchor only for a fresh-play start — not for resume from stopped-mid.
+  // A stopped-mid → playing transition is a Resume; resetting to 0 would flash line 0
+  // until lineForProgress catches up, which is especially visible during inter-clip gaps.
   useEffect(() => {
-    if ((mine && np.status === "playing") || (playlistActive && np.status === "playing")) {
-      lastLineRef.current = 0;
+    const prev = prevNpStatusRef.current;
+    prevNpStatusRef.current = np.status;
+    if (np.status === "playing" && prev !== "playing" && prev !== "stopped-mid") {
+      if (mine || playlistActive) {
+        lastLineRef.current = 0;
+      }
     }
   }, [mine, playlistActive, np.status]);
 
@@ -395,7 +405,7 @@ export default function LibraryDetail() {
         reducedMotion={reducedMotion}
       />
       {(active || playlistActive) && m.lines.length > 1 ? (
-        <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list">
+        <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
             <Text key={`${i}-${line}`} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
@@ -576,7 +586,7 @@ function makeDetailStyles(colors: ThemeColors) {
     pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
     pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
     scriptScroll: { maxHeight: 180 },
-    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: SCRIPT_LINE_HEIGHT, paddingVertical: SCRIPT_LINE_PADDING_VERTICAL, paddingHorizontal: space.sm, borderRadius: 6 },
     scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
     renameBtn: { minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: space.sm },
