@@ -656,6 +656,8 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
+                    {/* Intentional: visible text uses "…" (ellipsis glyph) for loading state; accessibilityLabel
+                        above uses "loading" so VoiceOver/TalkBack announces a word rather than "ellipsis". */}
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
                       {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
                     </Text>

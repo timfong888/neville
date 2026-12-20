@@ -21,6 +21,8 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const p = (async () => {
       const mine = gen;
       const items = await d.load(() => mine !== gen);
+      // Guard after the async load: reset() may have bumped gen while we were waiting.
+      if (mine !== gen) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       if (!items.length) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       const idx = items.findIndex((i) => i.id === itemId);
       const prevId = idx > 0 ? items[idx - 1].id : null;
@@ -28,9 +30,11 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       // buildFrom's d.save writes to shared blob names (e.g. player-loop-N), so any other
       // per-item entry's URLs are now stale. Evict them so the next tap triggers a fresh build.
       // Also null out ready: the Home cache points to the same shared blobs and is now stale.
+      // Notify subscribers so sibling detail screens can re-arm fromHereReady.
       if (result !== null && mine === gen) {
         for (const k of readyFrom.keys()) { if (k !== itemId) readyFrom.delete(k); }
         ready = null;
+        listeners.forEach((fn) => fn());
       }
       return result;
     })();
@@ -46,6 +50,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   const buildFrom = async (startId: string | null, preloadedItems?: LoopItem<string>[]): Promise<Prepared | null> => {
     const mine = gen;
     const items = preloadedItems ?? await d.load(() => mine !== gen);
+    // staleness guard: only meaningful for the async d.load path above (preloadedItems has no await before this)
     if (mine !== gen) return null;
     if (!items.length) return null;
     const bell = await d.bell();
@@ -138,7 +143,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       };
     },
     jobStartingAt(itemId: string): PlayJob {
-      return { ...job, prepare: () => prepareFrom(itemId) };
+      return { ...job, id: `all:${itemId}`, prepare: () => prepareFrom(itemId) };
     },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {
