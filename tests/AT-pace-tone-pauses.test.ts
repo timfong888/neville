@@ -139,6 +139,8 @@ describe("AC-3: Speed is clamped so the voice never rushes", () => {
         }
       }
     }
+    // Positive check: brisk actually delivers a speed > 1.0 for at least one tone.
+    expect(speedFor(resolvePace("brisk"), resolveTone("energetic"))).toBeGreaterThan(1.0);
   });
 });
 
@@ -305,7 +307,7 @@ describe("AC-10: Pauses shrink to fit the response size limit", () => {
   });
 
   it("drops pauses to 0 rather than exceed the limit", () => {
-    // 50 bytes < 1 sample (22050 Hz × 2 bytes/sample = 44100 bytes/s), so fitPause must return 0 ms.
+    // 50-byte budget across 11 gaps ≈ 4.5 bytes/gap → ~0.1 ms per gap, which rounds to 0.
     expect(fitPause({ pauseMs: 4000, gaps: 11, speechBytes: MAX_AUDIO_BYTES - 50, rate: 22050 })).toBe(0);
   });
 });
@@ -393,8 +395,8 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
       pcm.fill(p.v, at, at + sec(p.s));
       at += sec(p.s);
     }
-    // 4 starts for 3 scriptLines: starts[0..2] correspond to the 3 script lines;
-    // starts[3] is the closing segment (parts[3], value 400), which buildSession appends after the loop.
+    // 4 starts for 3 scriptLines: starts[0..1] = script body, starts[2] = closing line (parts[2], value 300).
+    // starts[3] = refrain position (parts[3], value 400); buildSession extracts that as `clip` and loops it.
     return { pcm, starts, lines: ["Line one.", "Line two.", "It is done."], refrain: "The house is mine." };
   }
 
