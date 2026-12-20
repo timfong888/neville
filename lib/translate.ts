@@ -133,7 +133,7 @@ export function checkTranslation(
   if (inputSentences.length > 1) {
     const allOutWordSet = new Set(contentWords(outputText));
     for (const sentence of inputSentences) {
-      if (/\bthank\b/i.test(sentence)) continue;
+      if (/\bthank/i.test(sentence)) continue;
       const sentWords = contentWords(sentence);
       if (sentWords.length > 0 && !sentWords.some((w) => wordMatches(w, allOutWordSet))) {
         return { ok: false, reason: "new_content" };

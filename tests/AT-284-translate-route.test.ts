@@ -40,7 +40,11 @@ vi.mock("@/lib/server/writer", () => ({
 }));
 
 vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
-vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
+const recordCalls: Parameters<typeof import("@/lib/server/ledger").record>[0][] = [];
+vi.mock("@/lib/server/ledger", () => ({
+  record: async (e: Parameters<typeof import("@/lib/server/ledger").record>[0]) => { recordCalls.push(e); },
+  estimateSpeech: async () => 0,
+}));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 
@@ -109,6 +113,7 @@ afterAll(() => {
 beforeEach(() => {
   translateWishCalled = false;
   translateWishArgs = null;
+  recordCalls.length = 0;
 });
 
 const req = (body: object) =>
@@ -154,6 +159,14 @@ describe("POST /api/manifest — exact mode uses translateWish (#284)", () => {
     const res = await POST(req({ want: "I am calm.", name: "Tim" }));
     expect(res.status).toBe(200);
     expect(translateWishCalled).toBe(false);
+  });
+
+  it("exact mode records translateWish model call in the usage ledger", async () => {
+    const res = await POST(req({ want: "I am peaceful and calm.", name: "Tim", scriptMode: "exact" }));
+    expect(res.status).toBe(200);
+    const entry = recordCalls.find((e) => e.kind === "script" && e.source === "exact" && e.model !== null);
+    expect(entry).toBeDefined();
+    expect(entry?.model).toBeTruthy();
   });
 });
 

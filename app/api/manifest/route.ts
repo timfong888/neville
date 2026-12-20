@@ -4,7 +4,7 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
 import { DEFAULT_REFRAIN, addNameToExactLines, exactLines, splitPhraseLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
-import { translateWish } from "@/lib/translate";
+import { translateWish, TRANSLATE_MODEL } from "@/lib/translate";
 import { neutralScript } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
@@ -197,15 +197,24 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   async function buildExactScript(w: string, n: string): Promise<Script> {
     try {
-      const translated = await translateWish(w, { key: key ?? "", timeoutMs: 4000 });
+      const translated = await translateWish(w, { key: key ?? "", timeoutMs: writeScriptTimeoutMs });
+      if (translated.lines.length === 0) {
+        const { lines, refrain } = exactLines(w, n);
+        return { lines, source: "exact", refrain };
+      }
       const phraseLines = splitPhraseLines(translated.lines);
       const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
       // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
       let refrain = translated.lines[0] ?? "";
       for (const s of translated.lines) if (s.length > refrain.length) refrain = s;
       if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
+      if (translated.source === "model") {
+        const translateChars = translated.lines.join(" ").length;
+        await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
+      }
       return { lines: withName, source: "exact", refrain, ...(translated.title ? { title: translated.title } : {}) };
-    } catch {
+    } catch (err) {
+      log.event("translate_wish_fallback", { error: String(err) });
       const { lines, refrain } = exactLines(w, n);
       return { lines, source: "exact", refrain };
     }
