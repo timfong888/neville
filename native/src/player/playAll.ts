@@ -17,16 +17,18 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   const prepareFrom = (itemId: string): Promise<Prepared | null> => {
     const existing = readyFrom.get(itemId);
     if (existing) return existing;
+    const ref = { p: null as Promise<Prepared | null> | null };
     const p = (async () => {
       const mine = gen;
       const items = await d.load(() => mine !== gen);
-      if (!items.length) { if (readyFrom.get(itemId) === p) readyFrom.delete(itemId); return null; }
+      if (!items.length) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       const idx = items.findIndex((i) => i.id === itemId);
       const prevId = idx > 0 ? items[idx - 1].id : null;
       return buildFrom(prevId, items);
     })();
+    ref.p = p;
     readyFrom.set(itemId, p);
-    p.catch(() => { if (readyFrom.get(itemId) === p) readyFrom.delete(itemId); });
+    p.catch(() => { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); });
     return p;
   };
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
