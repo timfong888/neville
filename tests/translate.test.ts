@@ -179,6 +179,15 @@ describe("checkTranslation", () => {
     ).toMatchObject({ ok: false });
   });
 
+  it("passes when sentence starts with 'Thank you for X' (whole-sentence gratitude skip)", () => {
+    expect(
+      checkTranslation(
+        ["I want calm.", "Thank you for healing me."],
+        ["You are calm."],
+      ),
+    ).toEqual({ ok: true });
+  });
+
   it("passes when a sentence using 'thank' in a non-gratitude context has its content covered", () => {
     expect(
       checkTranslation(

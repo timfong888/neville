@@ -133,12 +133,13 @@ export function checkTranslation(
   if (inputSentences.length > 1) {
     const allOutWordSet = new Set(outWords);
     for (const sentence of inputSentences) {
-      const stripped = sentence
-        .replace(/\b(?:thanks|thank(?:\s+you)?)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?\s*/gi, "")
-        .replace(/^[,!.?\s]+|[,!.?\s]+$/g, "")
-        .trim();
-      if (!stripped || contentWords(stripped).length === 0) continue;
-      const sentWords = contentWords(stripped);
+      // Skip sentences that begin with a gratitude phrase — the model drops the
+      // whole sentence (rule 6), so there is nothing to represent in the output.
+      // Using a start-of-string anchor correctly handles "Thank you for healing me."
+      // (not just pure "Thank you so much." variants).
+      if (/^\s*(?:thanks|thank(?:\s+you)?)\b/i.test(sentence)) continue;
+      const sentWords = contentWords(sentence);
+      if (sentWords.length === 0) continue;
       if (!sentWords.some((w) => wordMatches(w, allOutWordSet))) {
         return { ok: false, reason: "sentence_dropped" };
       }
