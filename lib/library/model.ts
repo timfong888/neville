@@ -164,8 +164,8 @@ export const MAX_DEEPEN_SOURCE_CHARS = 8000;
 /** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Sliced to MAX_DEEPEN_SOURCE_CHARS. */
 export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {
   const source = m.lines?.some(l => l.trim().length > 0)
-    ? m.lines.filter(l => l.trim().length > 0).map(l => l.trim()).join(" ")
-    : (m.want ?? "");
+    ? m.lines.map(l => l.trim()).filter(l => l.length > 0).join(" ")
+    : (m.want ?? "").trim();
   return source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
 }
 

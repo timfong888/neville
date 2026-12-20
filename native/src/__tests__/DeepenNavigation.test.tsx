@@ -99,8 +99,13 @@ jest.mock("expo-clipboard", () => ({
 jest.mock("@/lib/library/model", () => ({
   VARIATION_DURATIONS: [3, 5, 10],
   MAX_FOCUS: 120,
+  MAX_DEEPEN_SOURCE_CHARS: 8000,
   defaultFocus: (title: string) => title,
   normaliseFocus: (s: string) => s,
+  deepenSourceText: (m: { lines?: string[]; want?: string }) =>
+    m.lines?.some((l: string) => l.trim().length > 0)
+      ? m.lines.map((l: string) => l.trim()).filter((l: string) => l.length > 0).join(" ")
+      : (m.want ?? ""),
 }));
 jest.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Voice One" }),
@@ -160,7 +165,7 @@ it("pressing Create in DeepenPanel calls startDeepen and navigates to deepen-gen
 
   expect(mockStartDeepen).toHaveBeenCalledWith(expect.objectContaining({
     parentId: "m1",
-    want: "I want peace",
+    want: "I am calm",
   }));
   expect(mockPush).toHaveBeenCalledWith("/library/deepen-generating");
 });
