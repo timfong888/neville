@@ -229,7 +229,11 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!ready) return;
-    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw))).catch(() => setLoopMode("all"));
+    const timer = setTimeout(() => setLoopMode((m) => m ?? "all"), 3000);
+    void kv.get(LOOP_KEY)
+      .then((raw) => setLoopMode(homeLoop(raw)))
+      .catch(() => setLoopMode("all"))
+      .finally(() => clearTimeout(timer));
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────

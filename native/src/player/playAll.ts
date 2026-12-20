@@ -14,6 +14,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   // Per-itemId cache: populated eagerly (by the detail screen on mount) so the browser
   // user-activation token is not consumed by the async d.load in jobStartingAt.prepare().
   const readyFrom = new Map<string, Promise<Prepared | null>>();
+  // Track items whose prepareFrom resolved to non-null so we only evict resolved (not in-flight)
+  // entries when a new build overwrites the shared blob names.
+  const resolvedFrom = new Set<string>();
   const prepareFrom = (itemId: string): Promise<Prepared | null> => {
     const existing = readyFrom.get(itemId);
     if (existing) return existing;
@@ -21,18 +24,21 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const p = (async () => {
       const mine = gen;
       const items = await d.load(() => mine !== gen);
-      // Guard after the async load: reset() may have bumped gen while we were waiting.
+      // Guard after the async load: reset() may have bumped gen while we were waiting (gone()
+      // returns true mid-copy but already-copied items are still included in the result).
       if (mine !== gen) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       if (!items.length) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
       const idx = items.findIndex((i) => i.id === itemId);
       const prevId = idx > 0 ? items[idx - 1].id : null;
       const result = await buildFrom(prevId, items);
       // buildFrom's d.save writes to shared blob names (e.g. player-loop-N), so any other
-      // per-item entry's URLs are now stale. Evict them so the next tap triggers a fresh build.
-      // Also null out ready: the Home cache points to the same shared blobs and is now stale.
+      // per-item entry's URLs are now stale. Evict only already-resolved entries (not in-flight
+      // ones — evicting a pending entry would force a fresh d.load on the next tap for that item,
+      // losing the user-activation token on web). Also null out ready: the Home cache is stale.
       // Notify subscribers so sibling detail screens can re-arm fromHereReady.
       if (result !== null && mine === gen) {
-        for (const k of readyFrom.keys()) { if (k !== itemId) readyFrom.delete(k); }
+        resolvedFrom.add(itemId);
+        for (const k of resolvedFrom) { if (k !== itemId) { readyFrom.delete(k); resolvedFrom.delete(k); } }
         ready = null;
         listeners.forEach((fn) => fn());
       }
@@ -50,7 +56,8 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   const buildFrom = async (startId: string | null, preloadedItems?: LoopItem<string>[]): Promise<Prepared | null> => {
     const mine = gen;
     const items = preloadedItems ?? await d.load(() => mine !== gen);
-    // staleness guard: only meaningful for the async d.load path above (preloadedItems has no await before this)
+    // staleness guard: only meaningful for the async d.load path above (preloadedItems have no await
+    // before this check; the caller's mine !== gen guard in prepareFrom covers that path).
     if (mine !== gen) return null;
     if (!items.length) return null;
     const bell = await d.bell();
@@ -150,6 +157,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       gen++;
       ready = null;
       readyFrom.clear();
+      resolvedFrom.clear();
       listeners.forEach((fn) => fn());
     },
     subscribe(fn: () => void): () => void {

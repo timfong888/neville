@@ -98,6 +98,10 @@ export default function LibraryDetail() {
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
   const [fromHereReady, setFromHereReady] = useState(false);
+  // Ref mirrors fromHereReady but is reset synchronously by the playAll subscription, before
+  // React re-renders. Guards the onPress handler against the brief window where the button is
+  // still enabled in the DOM but readyFrom has already been cleared by reset().
+  const fromHereReadyRef = useRef(false);
   const [playAllGen, setPlayAllGen] = useState(0);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
@@ -144,19 +148,21 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   // Re-arm fromHereReady whenever playAll.reset() fires (library change clears readyFrom cache).
-  useEffect(() => playAll.subscribe(() => setPlayAllGen((n) => n + 1)), []);
+  // Also reset the ref synchronously so the onPress guard fires before React re-renders.
+  useEffect(() => playAll.subscribe(() => { fromHereReadyRef.current = false; setPlayAllGen((n) => n + 1); }), []);
 
   useEffect(() => {
-    if (!m?.hasAudio) { setFromHereReady(false); return; }
+    if (!m?.hasAudio) { setFromHereReady(false); fromHereReadyRef.current = false; return; }
     let live = true;
     setFromHereReady(false);
+    fromHereReadyRef.current = false;
     // Track completion so the button is only enabled when prepare() has resolved — browsers reject
     // audio.play() called after an async await outside the user-activation window.
     void playAll.jobStartingAt(m.id).prepare().then(
-      (p) => { if (live) setFromHereReady(p !== null); },
-      () => { if (live) setFromHereReady(false); },
+      (p) => { const ready = live && p !== null; if (live) { setFromHereReady(ready); fromHereReadyRef.current = ready; } },
+      () => { if (live) { setFromHereReady(false); fromHereReadyRef.current = false; } },
     );
-    return () => void (live = false);
+    return () => void (live = false, fromHereReadyRef.current = false);
   }, [m?.id, m?.hasAudio, playAllGen]);
 
   useEffect(() => {
@@ -432,7 +438,7 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
-            <View><Button testID="play-list-from-here" label="Play list from here" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits) || !fromHereReady} onPress={() => { void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
+            <View><Button testID="play-list-from-here" label="Play list from here" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits) || !fromHereReady} onPress={() => { if (!fromHereReadyRef.current) return; void nowPlaying.play(playAll.jobStartingAt(m.id)); }} /></View>
             {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
             {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted} testID="audio-load-failed-message">This recording could not be loaded.</Text> : null}
           </View>

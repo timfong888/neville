@@ -298,4 +298,63 @@ describe("#803 playAll.jobStartingAt starts the playlist from a specific recordi
     await pa.jobStartingAt("r2").prepare();
     expect(saves.length).toBeGreaterThan(0);
   });
+
+  it("preserves an in-flight prepareFrom entry when a concurrent entry resolves first", async () => {
+    const saves: string[] = [];
+    let loadCount = 0;
+    let resolveR2: ((items: typeof items3) => void) | null = null;
+    const pa = makePlayAll({
+      save: async (name) => { saves.push(name); return `blob:${name}`; },
+      load: async () => {
+        loadCount++;
+        if (loadCount === 1) {
+          // First call (r2) — block until released.
+          return new Promise<typeof items3>((resolve) => { resolveR2 = resolve; });
+        }
+        return items3;
+      },
+      bell: async () => false,
+      duration: async () => 60,
+      music: false,
+    });
+
+    // Start r2 preparation (blocks on d.load).
+    const r2Promise = pa.jobStartingAt("r2").prepare();
+
+    // Start r3 preparation (d.load resolves immediately) and let it complete.
+    await pa.jobStartingAt("r3").prepare();
+
+    // r3 is done; r2 is still in-flight. The in-flight r2 entry must not have been evicted.
+    // Release r2's d.load.
+    resolveR2!(items3);
+    const r2Result = await r2Promise;
+    expect(r2Result).not.toBeNull();
+
+    // r2 resolved and its cache entry is still in readyFrom (not evicted by r3).
+    // Re-preparing r2 must use the cache — no new d.save calls.
+    saves.length = 0;
+    await pa.jobStartingAt("r2").prepare();
+    expect(saves.length).toBe(0);
+  });
+
+  it("returns null when reset fires while d.load is in flight", async () => {
+    let resolveLoad: ((items: typeof items3) => void) | null = null;
+    const pa = makePlayAll({
+      save: async (name) => `blob:${name}`,
+      load: async () => new Promise<typeof items3>((resolve) => { resolveLoad = resolve; }),
+      bell: async () => false,
+      duration: async () => 60,
+      music: false,
+    });
+
+    // Start prepare (blocks on d.load).
+    const p = pa.jobStartingAt("r2").prepare();
+
+    // Reset while d.load is in flight — simulates a library change mid-load.
+    pa.reset();
+
+    // Resolve d.load with valid items (mine !== gen after reset, so result must be null).
+    resolveLoad!(items3);
+    expect(await p).toBeNull();
+  });
 });
