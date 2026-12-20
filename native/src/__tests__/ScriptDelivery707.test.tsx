@@ -29,6 +29,7 @@ jest.mock("expo-router", () => ({
   Redirect: () => null,
   Stack: { Screen: () => null },
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() }),
+  useNavigation: () => ({ addListener: () => () => {} }),
 }));
 
 jest.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true }));
