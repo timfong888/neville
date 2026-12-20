@@ -96,6 +96,7 @@ export default function LibraryDetail() {
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
+  const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
   const credits = useCredits();
@@ -141,9 +142,10 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   useEffect(() => {
-    if (!m?.hasAudio) { setVoice(null); return; }
+    if (!m?.hasAudio) { setVoice(null); setVoiceLoadFailed(false); return; }
     let live = true;
     setVoice(null);
+    setVoiceLoadFailed(false);
     lastLineRef.current = 0;
     void audio.configure().catch(() => {});
     picked.current = false;
@@ -158,6 +160,7 @@ export default function LibraryDetail() {
     void (async () => {
       const src = await (demo ? demoAudioUri() : library.audioUri(m.id).then(own)).catch(() => null);
       if (src) { const seconds = await audio.duration(src); if (live) setVoice({ src, seconds }); }
+      else if (live) setVoiceLoadFailed(true);
     })();
     return () => void (live = false);
   }, [m?.id, m?.hasAudio]);
@@ -408,7 +411,8 @@ export default function LibraryDetail() {
         ) : (
           <View style={s.transport} testID="library-play-transport">
             <View style={s.transportFlex}><Button kind="primary" label="Play" disabled={!voice || !m.hasAudio || !isLibraryPlayAllowed(credits)} onPress={play} /></View>
-            {!m.hasAudio ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
+            {!m.hasAudio && m.recordedAt != null ? <Text style={type.muted} testID="no-audio-message">This recording is not on this device.</Text> : null}
+            {m.hasAudio && !voice && voiceLoadFailed ? <Text style={type.muted}>This recording could not be loaded.</Text> : null}
           </View>
         )
       ) : null}

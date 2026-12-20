@@ -14,6 +14,8 @@
 //
 // These tests fail on main for AT-3 (no [play_failed] log existed before this PR).
 // AT-1, AT-2, AT-4 also pass on main, confirming the play path was already offline-safe.
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newId, type Manifestation } from "@/lib/library/model";
 import { makeNowPlaying } from "@/native/src/player/nowPlaying";
@@ -148,22 +150,18 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
   });
 
   it("library detail screen shows 'not on this device' when hasAudio is false", () => {
-    const { readFileSync, existsSync } = require("node:fs");
-    const { join } = require("node:path");
     const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
     expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
     const src = readFileSync(filePath, "utf8");
-    expect(src).toMatch(/!m\.hasAudio[\s\S]{0,100}not on this device/);
+    expect(src).toMatch(/\{!m\.hasAudio && m\.recordedAt[^?]{0,40}\?[^:]{0,120}not on this device/);
   });
 
   it("player screen is a redirect shim — hasAudio handling lives in the library screen", () => {
-    const { readFileSync, existsSync } = require("node:fs");
-    const { join } = require("node:path");
     const filePath = join(__dirname, "..", "native/app/player/[id].tsx");
     expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
     const src = readFileSync(filePath, "utf8");
     expect(src).toMatch(/Redirect/);
-    expect(src).toMatch(/\/library\//);
+    expect(src).toMatch(/<Redirect[^>]*href=.*\/library\//);
   });
 });
 
