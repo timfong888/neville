@@ -106,7 +106,7 @@ export default function LibraryDetail() {
   const itemHeightsRef = useRef<number[]>([]);
   const np = useNowPlaying();
   const prevNpStatusRef = useRef<string>(np.status);
-  const prevMineRef = useRef<boolean | null>(null);
+  const prevPlaylistActiveRef = useRef(false);
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
@@ -194,13 +194,16 @@ export default function LibraryDetail() {
   const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   useEffect(() => {
+    // Read from ref after useLayoutEffect has run so a freshPlay/playlist-advance reset
+    // is not missed by the closure capturing the pre-reset currentLine value.
+    const line = lastLineRef.current;
     if (scrollViewHeight > 0 && currentLine != null) {
       const heights = itemHeightsRef.current;
       const measured = heights.length > 0;
       const topOffset = measured
-        ? heights.slice(0, currentLine).reduce((s, h) => s + h, 0)
-        : currentLine * SCRIPT_ITEM_HEIGHT;
-      const rowHeight = measured ? (heights[currentLine] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
+        ? heights.slice(0, line).reduce((s, h) => s + (h ?? SCRIPT_ITEM_HEIGHT), 0)
+        : line * SCRIPT_ITEM_HEIGHT;
+      const rowHeight = measured ? (heights[line] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
       const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
@@ -209,22 +212,24 @@ export default function LibraryDetail() {
   // Reset scroll anchor for a fresh-play start or playlist auto-advance.
   // Runs as useLayoutEffect (before paint) to avoid a one-frame flash of the wrong line.
   // - Skips stopped-mid → playing (Resume): resetting would flash line 0 during inter-clip gaps.
-  // - Detects mine false → true while already playing (playlist auto-advance to this track).
+  // - Uses playlistActive transition (not mine) for playlist advance because mine is always
+  //   false in playlist mode (np.id === "all"), so mine false→true never fires for playlist.
   useLayoutEffect(() => {
     const prev = prevNpStatusRef.current;
-    const prevMine = prevMineRef.current;
+    const prevPlaylistActive = prevPlaylistActiveRef.current;
     prevNpStatusRef.current = np.status;
-    prevMineRef.current = mine;
+    prevPlaylistActiveRef.current = playlistActive;
     const freshPlay =
       np.status === "playing" &&
       prev !== "playing" &&
       prev !== "stopped-mid" &&
       (mine || playlistActive);
-    const playlistAutoAdvance = mine && prevMine === false && np.status === "playing";
-    if (freshPlay || playlistAutoAdvance) {
+    // Playlist auto-advance: this track just became active while np.status was already "playing".
+    const playlistJustStarted = inPlaylist && playlistActive && !prevPlaylistActive;
+    if (freshPlay || playlistJustStarted) {
       lastLineRef.current = 0;
     }
-  }, [mine, playlistActive, np.status]);
+  }, [mine, inPlaylist, playlistActive, np.status]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
@@ -421,7 +426,7 @@ export default function LibraryDetail() {
       {(active || playlistActive) && m.lines.length > 1 ? (
         <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
-            <Text key={`${i}-${line}`} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={String(i)} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
@@ -600,8 +605,8 @@ function makeDetailStyles(colors: ThemeColors) {
     pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
     pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
     scriptScroll: { maxHeight: 180 },
-    scriptLine: { color: colors.text, fontSize: 15, lineHeight: SCRIPT_LINE_HEIGHT, paddingVertical: SCRIPT_LINE_PADDING_VERTICAL, paddingHorizontal: space.sm, borderRadius: 6 },
-    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet, paddingLeft: 3 },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: SCRIPT_LINE_HEIGHT, paddingVertical: SCRIPT_LINE_PADDING_VERTICAL, paddingHorizontal: space.sm, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: "transparent" },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
     renameBtn: { minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: space.sm },
     renameBtnText: { color: colors.muted, fontSize: 16 },

@@ -25,8 +25,8 @@ const src = readFileSync(
 
 function lineOf(source: string, pattern: RegExp | string): number {
   const lines = source.split("\n");
+  const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
   for (let i = 0; i < lines.length; i++) {
-    const re = typeof pattern === "string" ? new RegExp(pattern) : pattern;
     if (re.test(lines[i])) return i + 1;
   }
   return -1;
