@@ -1,0 +1,118 @@
+// AT-728: acceptance tests for "rename a recording from its screen."
+//
+// One test per acceptance criterion. All criteria are shipped (PR 730, merged 2026-12-14).
+// Each test must pass on current main.
+//
+// C1: Tapping the pencil icon opens a rename dialog with the current title.
+// C2: Save updates only title + updatedAt; script, voice, audio, editCount unchanged.
+// C3: Empty / whitespace title is refused with a message; old title kept.
+// C4: The input stops at MAX_TITLE characters.
+// C5: Playback continues and the now-playing title updates on rename.
+// C6: Pencil icon has accessibilityLabel "Rename recording" and ≥44pt touch target.
+//
+// Native player runtime tests live in native728-rename.test.ts (native project).
+// These acceptance tests use pure-function and source-code assertions only.
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { MAX_TITLE, type Manifestation, applyRename } from "@/lib/library/model";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const detailSrc = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
+const changeSrc = readFileSync(join(root, "native/src/player/libraryChange.ts"), "utf8");
+
+const base: Manifestation = {
+  id: "00000000-0000-0000-0000-00000000000a",
+  title: "Morning Gratitude", want: "gratitude", firstName: "Tim",
+  lines: ["I am grateful", "I am joyful"], voiceId: "v1", voiceName: "Ash",
+  hasAudio: true, createdAt: 1000, updatedAt: 2000, editCount: 2,
+};
+
+// ── C1: pencil icon opens rename dialog ──────────────────────────────────────
+
+describe("AT-728-C1: tapping pencil opens rename dialog with current title", () => {
+  it("the recording screen has a Rename button that sets renameText to the current title and opens a Modal", () => {
+    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[^\n]*onPress=/);
+    expect(detailSrc).toMatch(/setRenameText\(m\.title\)/);
+    expect(detailSrc).toMatch(/setRenaming\(true\)/);
+    expect(detailSrc).toMatch(/\{renaming \? \(\s*<Modal/);
+  });
+});
+
+// ── C2: save updates only title + updatedAt ──────────────────────────────────
+
+describe("AT-728-C2: save updates only title and updatedAt; script, voice, editCount unchanged", () => {
+  it("applyRename produces a new manifestation with only title and updatedAt changed", () => {
+    const next = applyRename(base, "  Evening Peace  ", 5000)!;
+    expect(next.title).toBe("Evening Peace");
+    expect(next.updatedAt).toBe(5000);
+    expect(next.lines).toEqual(base.lines);
+    expect(next.voiceId).toBe(base.voiceId);
+    expect(next.voiceName).toBe(base.voiceName);
+    expect(next.hasAudio).toBe(true);
+    expect(next.editCount).toBe(base.editCount);
+    expect(next.want).toBe(base.want);
+  });
+
+  it("saveRename passes undefined as audio to library.save (no regeneration)", () => {
+    expect(detailSrc).toMatch(/await library\.save\(next, undefined\)/);
+  });
+});
+
+// ── C3: empty / whitespace title is refused ──────────────────────────────────
+
+describe("AT-728-C3: empty or whitespace-only title is refused; old title stays", () => {
+  it("applyRename returns null for empty string and whitespace-only input", () => {
+    expect(applyRename(base, "", 3000)).toBeNull();
+    expect(applyRename(base, "   ", 3000)).toBeNull();
+    expect(applyRename(base, "\t\n", 3000)).toBeNull();
+  });
+
+  it("the UI shows 'Title cannot be empty.' when the rename result is null", () => {
+    expect(detailSrc).toMatch(/if \(!renamed\) \{ setRenameMsg\("Title cannot be empty\."\); return; \}/);
+  });
+});
+
+// ── C4: title capped at MAX_TITLE ────────────────────────────────────────────
+
+describe("AT-728-C4: title input stops at MAX_TITLE characters", () => {
+  it("applyRename clips titles longer than MAX_TITLE", () => {
+    const long = "a".repeat(MAX_TITLE + 50);
+    const next = applyRename(base, long, 3000)!;
+    expect(next.title).toHaveLength(MAX_TITLE);
+  });
+
+  it("the rename TextInput has maxLength={MAX_TITLE}", () => {
+    expect(detailSrc).toMatch(/maxLength=\{MAX_TITLE\}/);
+  });
+});
+
+// ── C5: playback continues and now-playing title updates ─────────────────────
+
+describe("AT-728-C5: playback continues and now-playing title updates on rename", () => {
+  it("onLibraryChange calls setItemTitle (not stop) when sameAudio is true", () => {
+    expect(changeSrc).toMatch(/if \(change\?\.sameAudio\) return np\.setItemTitle\(change\.id, change\.title\)/);
+  });
+
+  it("the library store compares audio names to decide sameAudio", () => {
+    const coreSrc = readFileSync(join(root, "native/src/seams/libraryCore.ts"), "utf8");
+    expect(coreSrc).toMatch(/sameAudio:\s*names\[m\.id\]\s*===\s*old/);
+  });
+});
+
+// ── C6: accessibility label and 44pt touch target ────────────────────────────
+
+describe("AT-728-C6: pencil icon has 'Rename recording' label and ≥44pt touch target", () => {
+  it("the pencil button has accessibilityLabel 'Rename recording'", () => {
+    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"/);
+  });
+
+  it("renameBtn style has minWidth and minHeight of at least 44", () => {
+    const m = /renameBtn:\s*\{[^}]*minWidth:\s*(\d+)[^}]*minHeight:\s*(\d+)/.exec(detailSrc);
+    expect(m).not.toBeNull();
+    expect(Number(m![1])).toBeGreaterThanOrEqual(44);
+    expect(Number(m![2])).toBeGreaterThanOrEqual(44);
+  });
+});
