@@ -28,7 +28,11 @@ export function useVoices(): VoiceState {
         if (fresh && live) setState({ voices: fresh.voices as ServerVoice[], defaultId: fresh.default, ready: true, error: false });
         else if (!cached && live) setState((s) => ({ ...s, ready: false, error: true }));
       } catch {
-        if (live) setState((s) => ({ ...s, ready: false, error: true }));
+        if (live) setState((s) => ({
+          ...s,
+          ready: s.voices.length > 0 ? s.ready : false,
+          error: s.voices.length === 0,
+        }));
       }
     })();
     return () => { live = false; };
