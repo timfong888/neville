@@ -12,6 +12,14 @@ const POLL_MS = 500;
 
 type Player = ReturnType<typeof createAudioPlayer>;
 
+// Dev-only active-player counter (#543 guard). Incremented on createAudioPlayer,
+// decremented on kill(). CI Maestro flows read this via a testID element in PlayOptions.
+// P0 fix from 543 arch review: CI must build with -configuration Debug (not Release)
+// so __DEV__ is true and the counter + testID element survive dead-code elimination.
+let _devActivePlayers = 0;
+const _isDev = typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined";
+export const __devMusicPlayerCount = _isDev ? () => _devActivePlayers : undefined;
+
 /**
  * Stops a player, then lets it go. Always use this, never `remove()` alone.
  * On iOS, expo-audio's `remove()` only drops the player from its registry: it does not pause.
@@ -22,6 +30,7 @@ function kill(p: Player | null | undefined) {
   if (!p) return;
   try { p.pause(); } catch {}
   try { p.remove(); } catch {}
+  _devActivePlayers = Math.max(0, _devActivePlayers - 1);
 }
 
 /** Returns a cancel function that prevents any pending step or done callback from firing. */
@@ -46,6 +55,7 @@ function rampSteps(
 const engine: MusicEngine = {
   async load(src, volume) {
     let cur = createAudioPlayer(src);
+    _devActivePlayers++;
     cur.volume = volume;
 
     let removed = false;
@@ -115,6 +125,7 @@ const engine: MusicEngine = {
     function doCrossfade(fadeSec: number) {
       if (removed || paused) return;
       next = createAudioPlayer(src);
+      _devActivePlayers++;
       next.loop = true; // safety floor: never ends silently if the swap is interrupted
       next.volume = 0;
       next.play();
