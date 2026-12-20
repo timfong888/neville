@@ -18,6 +18,7 @@ let opened = 0;
 
 export const audio: AudioSeam = {
   opened: () => opened,
+  release() {},
   // Once per launch; a failure is not remembered, so the next call tries again.
   configure() {
     configured ??= setAudioModeAsync(AUDIO_MODE).catch((e) => {

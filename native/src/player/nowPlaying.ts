@@ -3,6 +3,10 @@
 // screen changes nothing. Framework-free; the audio seam is passed in.
 import type { MusicController } from "./musicPlayer";
 import type { AudioSeam, PlaySession } from "../seams/types";
+import { PLAYER_LOOP_PREFIX } from "./copies";
+
+/** Canonical job ID for the Library Loop All session. Used to decide whether to free player-loop-* blobs on stop. */
+export const LIBRARY_LOOP_JOB_ID = "all";
 
 export type NowPlayingState = {
   status: "idle" | "preparing" | "playing" | "stopped-mid";
@@ -34,7 +38,7 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">, mc?: MusicController) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened" | "release">, mc?: MusicController) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
@@ -46,6 +50,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   let currentPrepared: Prepared | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
+    // Only release when an active Library loop is ending. If state is already idle
+    // (e.g. a natural-finish patch left id="all" in the idle state), skip the release:
+    // the previous end() already freed the blobs, and release() on an empty set is a no-op
+    // but could fire side-effects if the method ever gains logging or callbacks.
+    const wasAll = state.id === LIBRARY_LOOP_JOB_ID && state.status !== "idle";
     run++;
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
@@ -53,6 +62,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     currentPrepared = null;
     state = IDLE;
     set(patch);
+    if (wasAll) audio.release(PLAYER_LOOP_PREFIX);
   };
   return {
     state: () => state,

@@ -51,5 +51,8 @@ export interface AudioSeam {
   open(srcs: string[], o: { title: string; loop?: boolean; onState(s: PlayState): void }): PlaySession;
   /** How many sessions have opened so far. A caller that sees it change while it waits knows another session took over. */
   opened(): number;
-
+  /** Frees every kept clip whose name starts with `prefix`. On the web this revokes the blob URLs;
+   *  on a phone it is a no-op because `keep` returns the owner's file. A clip in use by an open
+   *  session is not revoked until that session stops. */
+  release(prefix: string): void;
 }

@@ -26,6 +26,20 @@ let opened = 0;
 export const audio: AudioSeam = {
   opened: () => opened,
   async configure() {},
+  release(prefix) {
+    for (const [name, url] of saved) {
+      if (!name.startsWith(prefix)) continue;
+      saved.delete(name);
+      if (inUse.has(url)) stale.add(url);
+      else URL.revokeObjectURL(url);
+    }
+    // Drain stale entries that no open session will ever stop (e.g. a keep() that completed
+    // after its session was cancelled and never reached open()). Snapshot before iterating
+    // so entries added to stale in the loop above are not visited here.
+    for (const url of [...stale]) {
+      if (!inUse.has(url)) { stale.delete(url); URL.revokeObjectURL(url); }
+    }
+  },
   async save(name, bytes, mime) {
     return put(name, new Blob([bytes as BlobPart], { type: mime }));
   },

@@ -220,6 +220,7 @@ describe("GUARD 4: music survives voice events (#596)", () => {
     return {
       configure: vi.fn(async () => {}),
       opened: vi.fn(() => openCount),
+      release() {},
       open: vi.fn((_clips: string[], opts: { onState: (st: OnStateArg) => void }) => {
         openCount++;
         onState = opts.onState;

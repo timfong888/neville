@@ -99,9 +99,10 @@ async function buildRig(job: PlayJob) {
   let onState: ((s: PlayState) => void) | null = null;
   let sessionCount = 0;
   const audioSession = { play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
-  const seam: Pick<AudioSeam, "configure" | "open" | "opened"> = {
+  const seam: Pick<AudioSeam, "configure" | "open" | "opened" | "release"> = {
     configure: async () => {},
     opened: () => sessionCount,
+    release() {},
     open(_srcs, o) { sessionCount++; onState = o.onState; return audioSession; },
   };
   const emit = (s: Partial<PlayState> & { playing: boolean }) =>

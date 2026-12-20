@@ -35,6 +35,7 @@ function fake(mc?: FakeMC) {
   const audio = {
     configure: async () => undefined,
     opened: () => count,
+    release() {},
     open: (srcs: string[], o: Opts) => {
       count++;
       const s = { srcs, o, play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
@@ -317,7 +318,7 @@ describe("the Library's recordings", () => {
     const got = await libraryRecordings(() => false);
     expect(got.map((i) => i.id)).toEqual(["new", "old"]);
     expect(got.map((i) => i.src)).toEqual(["kept:u-new", "kept:u-old"]);
-    expect(h.kept).toEqual(["player-loop-0", "player-loop-1"]);
+    expect(h.kept).toEqual(["player-loop-0-", "player-loop-1-"]);
   });
 });
 

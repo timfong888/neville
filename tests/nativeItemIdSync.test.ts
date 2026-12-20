@@ -36,6 +36,7 @@ function fakeAudio() {
     audio: {
       configure: async () => undefined,
       opened: () => count,
+      release() {},
       open: (srcs: string[], o: typeof opens[0]["o"]) => {
         count++;
         const s = { srcs, o, play: vi.fn(), stop: vi.fn() };
