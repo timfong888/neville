@@ -101,7 +101,7 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     expect(armed()).toBe(true);
   });
 
-  it("once the request has ended (failure shown): back works again and removal is allowed", async () => {
+  it("when creation has already ended in failure: back works and removal is not prevented", async () => {
     h.state.making = false;
     const r = await render();
     expect(stackOptions(r)).toMatchObject({ title: "Creation failed" });

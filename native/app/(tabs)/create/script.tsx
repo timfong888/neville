@@ -68,16 +68,16 @@ export default function ReviewScript() {
   // Cancel any in-flight request when Script is popped so stale results never surface.
   useEffect(() => () => { leave(); }, []);
 
-  // While the creation is in flight the server may already have charged the recording, and a pop
-  // would drop its answer (above). So the screen cannot be left until the request ends. Expo's
-  // Stack is a native stack, so the removal is refused with React Navigation's usePreventRemove
+  // While a creation or re-record is in flight the server may already have charged the recording,
+  // and a pop would drop its answer (above). So the screen cannot be left until the request ends.
+  // Expo's Stack is a native stack, so the removal is refused with React Navigation's usePreventRemove
   // (re-exported by expo-router), which Native Stack honours for the back arrow, the swipe, a
   // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
   const noop = useCallback(() => {
     if (__DEV__) console.warn("ReviewScript: navigation blocked while creation is in flight");
   }, []);
-  usePreventRemove(c.making, noop);
+  usePreventRemove(c.making || rerecording, noop);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
@@ -213,7 +213,7 @@ export default function ReviewScript() {
   if (rerecording) {
     return (
       <Screen title="Recording your edits…">
-        <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
+        <Stack.Screen options={{ title: "Re-recording…", gestureEnabled: false, headerBackVisible: false }} />
         <Text style={s.muted}>This takes up to half a minute. Keep this screen open.</Text>
         <WaitingPhrases />
       </Screen>
