@@ -27,7 +27,7 @@ import { selectHomeJob } from "../../src/player/homePlayback";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
-import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, parseLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
+import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, homeLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
 import { radius, space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
@@ -222,19 +222,14 @@ export default function HomeScreen() {
   }, [hero?.id, lib]);
 
   // ── loop mode ──────────────────────────────────────────────────────────────
-  const [loopMode, setLoopMode] = useState<LoopMode>("off");
+  // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
+  // "one" from an older build reads as "all", and a library with one recording is not a special
+  // case, so a second recording saved in the same session plays too.
+  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
 
   useEffect(() => {
     if (!ready) return;
-    void kv.get(LOOP_KEY).then((raw) => {
-      if (raw !== null) {
-        setLoopMode(parseLoop(raw));
-      } else {
-        const n = itemsWithAudio.length;
-        setLoopMode(n > 1 ? "all" : "one");
-      }
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw)));
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────
@@ -270,7 +265,7 @@ export default function HomeScreen() {
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
 
   const cycleLoop = useCallback(() => {
-    const next: LoopMode = loopMode === "off" ? "all" : loopMode === "all" ? "one" : "off";
+    const next = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
     void loopStore.write(next);
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
@@ -658,14 +653,7 @@ export default function HomeScreen() {
                     style={s.transportBtn}
                     hitSlop={12}
                   >
-                    <View>
-                      <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
-                      {loopMode === "one" && (
-                        <View style={[s.loopBadge, { backgroundColor: tc.accent }]}>
-                          <Text style={[s.loopBadgeText, { color: tc.accentInk }]}>1</Text>
-                        </View>
-                      )}
-                    </View>
+                    <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
                   </Pressable>
 
                   <Pressable
@@ -856,8 +844,6 @@ const s = StyleSheet.create({
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
-  loopBadge: { position: "absolute", top: -4, right: -6, width: 14, height: 14, borderRadius: 7, alignItems: "center", justifyContent: "center" },
-  loopBadgeText: { fontSize: 9, fontWeight: "700", lineHeight: 14 },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
