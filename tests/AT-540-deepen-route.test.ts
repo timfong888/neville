@@ -83,7 +83,11 @@ vi.mock("@/lib/server/paywall", () => ({
   charge: async () => mockCharged(),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
-  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
+  timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
+    JSON.stringify({ code: "timeout", creditReturned: true, ...(state?.scriptLines ? { lines: state.scriptLines } : {}) }),
+    { status: 504, headers: { "Content-Type": "application/json" } },
+  ),
+  parseTimeoutBody: (res: Response) => res.json(),
   voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));

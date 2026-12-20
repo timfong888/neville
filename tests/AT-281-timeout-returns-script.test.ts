@@ -55,6 +55,7 @@ vi.mock("@/lib/server/paywall", () => ({
     JSON.stringify({ code: "timeout", error: "timeout", creditReturned: true, ...(state?.scriptLines ? { lines: state.scriptLines } : {}) }),
     { status: 504, headers: { "Content-Type": "application/json" } },
   ),
+  parseTimeoutBody: (res: Response) => res.json(),
   voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));

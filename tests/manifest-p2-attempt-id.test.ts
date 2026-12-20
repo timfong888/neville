@@ -16,11 +16,15 @@ vi.mock("@/lib/server/accounts", () => ({
 }));
 
 vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
+  TIMEOUT_MSG: "The recording took too long. Your recording balance was restored.",
+  runPaid: (fn: (s: { deadlineAt?: number; scriptLines?: string[] }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
   charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
   whoIsAsking: async () => ({ email: "user@test.com" }),
-  timeoutResponse: () => new Response(JSON.stringify({ code: "timeout" }), { status: 503, headers: { "Content-Type": "application/json" } }),
-  timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout" }), { status: 503, headers: { "Content-Type": "application/json" } }),
+  timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
+    JSON.stringify({ code: "timeout", creditReturned: true, ...(state?.scriptLines ? { lines: state.scriptLines } : {}) }),
+    { status: 504, headers: { "Content-Type": "application/json" } },
+  ),
+  parseTimeoutBody: (res: Response) => res.json(),
   voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));
