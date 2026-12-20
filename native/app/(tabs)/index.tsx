@@ -587,6 +587,7 @@ export default function HomeScreen() {
                 {/* Title + Playback options */}
                 <View style={s.heroTitleRow}>
                   <Text
+                    testID="home-current-recording-title"
                     style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
                     numberOfLines={2}
                   >
