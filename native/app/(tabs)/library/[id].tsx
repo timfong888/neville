@@ -142,6 +142,12 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   useEffect(() => {
+    if (!m?.hasAudio) return;
+    // Pre-build the from-here job so the browser user-activation token survives the press handler's await.
+    void playAll.jobStartingAt(m.id).prepare();
+  }, [m?.id, m?.hasAudio]);
+
+  useEffect(() => {
     if (!m?.hasAudio) { setVoice(null); setVoiceLoadFailed(false); return; }
     let live = true;
     setVoice(null);

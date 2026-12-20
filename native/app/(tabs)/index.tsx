@@ -229,7 +229,7 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!ready) return;
-    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw)));
+    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw))).catch(() => setLoopMode("all"));
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────
@@ -657,7 +657,7 @@ export default function HomeScreen() {
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
-                      {loopMode == null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                      {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
                     </Text>
                   </Pressable>
 

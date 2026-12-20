@@ -11,6 +11,24 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   // Bumped by `reset`, so a build the Library has outdated stops copying and cannot replace the new build's names.
   let gen = 0;
   const listeners = new Set<() => void>();
+  // Per-itemId cache: populated eagerly (by the detail screen on mount) so the browser
+  // user-activation token is not consumed by the async d.load in jobStartingAt.prepare().
+  const readyFrom = new Map<string, Promise<Prepared | null>>();
+  const prepareFrom = (itemId: string): Promise<Prepared | null> => {
+    const existing = readyFrom.get(itemId);
+    if (existing) return existing;
+    const p = (async () => {
+      const mine = gen;
+      const items = await d.load(() => mine !== gen);
+      if (!items.length) { readyFrom.delete(itemId); return null; }
+      const idx = items.findIndex((i) => i.id === itemId);
+      const prevId = idx > 0 ? items[idx - 1].id : null;
+      return buildFrom(prevId);
+    })();
+    readyFrom.set(itemId, p);
+    p.catch(() => readyFrom.delete(itemId));
+    return p;
+  };
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
   //   - null → standard build from the first item.
   //   - non-null and found → start from the item after startId (wrapping).
@@ -104,22 +122,13 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       };
     },
     jobStartingAt(itemId: string): PlayJob {
-      return {
-        ...job,
-        prepare: async () => {
-          const mine = gen;
-          const items = await d.load(() => mine !== gen);
-          if (!items.length) return null;
-          const idx = items.findIndex((i) => i.id === itemId);
-          const prevId = idx > 0 ? items[idx - 1].id : null;
-          return buildFrom(prevId);
-        },
-      };
+      return { ...job, prepare: () => prepareFrom(itemId) };
     },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {
       gen++;
       ready = null;
+      readyFrom.clear();
       listeners.forEach((fn) => fn());
     },
     subscribe(fn: () => void): () => void {
