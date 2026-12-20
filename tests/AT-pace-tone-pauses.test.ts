@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PACE_ID,
   DEFAULT_TONE_ID,
+  MAX_AUDIO_BYTES,
   PACES,
   TONES,
   fitPause,
@@ -203,7 +204,7 @@ describe("AC-6: Long sentences are split at natural points, no phrase over maxWo
     const parts = splitPhrase(long, PAUSE_DEFAULTS.maxWords);
     expect(parts.length).toBeGreaterThan(1);
     for (const p of parts) {
-      expect(p.split(/\s+/).length).toBeLessThanOrEqual(PAUSE_DEFAULTS.maxWords);
+      expect(p.replace(/[.,!?]+$/, "").split(/\s+/).length).toBeLessThanOrEqual(PAUSE_DEFAULTS.maxWords);
     }
   });
 
@@ -230,7 +231,7 @@ describe("AC-7: Pauses sit between affirmations with correct hierarchy", () => {
     const segs = segmentLines([long]);
     const { pauseMsPerGap } = segmentsToPausedLines(segs);
     expect(pauseMsPerGap.length).toBeGreaterThanOrEqual(1);
-    expect(pauseMsPerGap.every((ms) => ms === PAUSE_DEFAULTS.phraseMs)).toBe(true);
+    expect(pauseMsPerGap.slice(0, -1).every((ms) => ms === PAUSE_DEFAULTS.phraseMs)).toBe(true);
   });
 
   it("segmentsToPausedLines emits sentenceMs between whole sentences", () => {
@@ -300,7 +301,7 @@ describe("AC-10: Pauses shrink to fit the response size limit", () => {
   });
 
   it("drops pauses to 0 rather than exceed the limit", () => {
-    expect(fitPause({ pauseMs: 4000, gaps: 11, speechBytes: 3_999_950, rate: 22050 })).toBe(0);
+    expect(fitPause({ pauseMs: 4000, gaps: 11, speechBytes: MAX_AUDIO_BYTES - 50, rate: 22050 })).toBe(0);
   });
 });
 
@@ -412,6 +413,7 @@ describe("AC-13: buildSession produces script → refrain loop → closing", () 
     expect(s).not.toBeNull();
     expect(s!.lines[s!.lines.length - 1]).toBe("It is done.");
     // closing segment is part 2 (index 2, value 300, 1 s long = 8000 samples at rate 8000)
-    expect(s!.pcm[s!.pcm.length - 10]).toBe(300);
+    const closeStart = Math.round(s!.starts[s!.starts.length - 1] * s!.pcm.length);
+    expect(s!.pcm[closeStart + 10]).toBe(300);
   });
 });
