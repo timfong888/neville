@@ -52,7 +52,7 @@ jest.mock("../appearanceContext", () => ({
 
 jest.mock("../seams/voiceList", () => ({
   resolveVoiceId: () => "v1",
-  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
+  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1", ready: true, error: false }),
 }));
 
 jest.mock("../seams/settings", () => ({
