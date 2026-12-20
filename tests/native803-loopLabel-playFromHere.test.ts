@@ -199,6 +199,8 @@ function makePA(items: typeof items3) {
     save: async (name) => `gap:${name}`,
     load: async () => items,
     bell: async () => false,
+    duration: async () => 60,
+    music: false,
   });
 }
 
