@@ -143,14 +143,8 @@ function Controls({
 
   const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
 
-  return (
-    <ScrollView
-      testID={contained ? "contained-delivery-controls" : undefined}
-      scrollEnabled={contained}
-      nestedScrollEnabled
-      style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]}
-      contentContainerStyle={s.panelBody}
-    >
+  const children = (
+    <>
       {voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : (
         <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
       )}
@@ -199,7 +193,23 @@ function Controls({
 
       <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
       <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
-    </ScrollView>
+    </>
+  );
+
+  // A ScrollView with scrollEnabled=false still clips content to its frame,
+  // hiding voices below the fold. Use a plain View when the outer page scrolls.
+  if (contained) {
+    return (
+      <ScrollView testID="contained-delivery-controls" scrollEnabled nestedScrollEnabled style={[s.panel, s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
+        {children}
+      </ScrollView>
+    );
+  }
+
+  return (
+    <View testID="delivery-controls" style={[s.panel, s.panelBody, { backgroundColor: colors.bg }]}>
+      {children}
+    </View>
   );
 }
 
