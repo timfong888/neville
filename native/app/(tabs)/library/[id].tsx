@@ -103,6 +103,7 @@ export default function LibraryDetail() {
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const lastLineRef = useRef(0);
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
+  const itemHeightsRef = useRef<number[]>([]);
   const np = useNowPlaying();
   const prevNpStatusRef = useRef<string>(np.status);
   const prevMineRef = useRef<boolean | null>(null);
@@ -194,7 +195,13 @@ export default function LibraryDetail() {
 
   useEffect(() => {
     if (scrollViewHeight > 0 && currentLine != null) {
-      const offset = Math.max(0, currentLine * SCRIPT_ITEM_HEIGHT + SCRIPT_ITEM_HEIGHT / 2 - scrollViewHeight / 2);
+      const heights = itemHeightsRef.current;
+      const measured = heights.length > 0;
+      const topOffset = measured
+        ? heights.slice(0, currentLine).reduce((s, h) => s + h, 0)
+        : currentLine * SCRIPT_ITEM_HEIGHT;
+      const rowHeight = measured ? (heights[currentLine] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
+      const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
   }, [currentLine, scrollViewHeight]);
@@ -414,7 +421,7 @@ export default function LibraryDetail() {
       {(active || playlistActive) && m.lines.length > 1 ? (
         <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
-            <Text key={`${i}-${line}`} numberOfLines={1} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={`${i}-${line}`} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
