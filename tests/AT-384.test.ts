@@ -160,8 +160,8 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     const filePath = join(__dirname, "..", "native/app/player/[id].tsx");
     expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
     const src = readFileSync(filePath, "utf8");
-    expect(src).toMatch(/Redirect/);
-    expect(src).toMatch(/<Redirect[^>]*href=.*\/library\//);
+    const code = src.split("\n").filter(l => !l.trimStart().startsWith("//")).join("\n");
+    expect(code).toMatch(/<Redirect[^>]*href=.*\/library\//);
   });
 });
 
