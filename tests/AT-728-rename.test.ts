@@ -39,13 +39,18 @@ const base: Manifestation = {
 
 describe("AT-728-C1: tapping pencil opens rename dialog with current title", () => {
   it("the recording screen has a Rename button that sets renameText to the current title and opens a Modal", () => {
-    // Split into two independent assertions: [^>]* stops at any > character
-    // in an attribute value (ternary, hitSlop), so we avoid a combined regex.
-    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"/);
-    expect(detailSrc).toMatch(/onPress=/);
-    expect(detailSrc).toMatch(/setRenameText\(m\.title\)/);
-    expect(detailSrc).toMatch(/setRenameMsg\(""\)/);
-    expect(detailSrc).toMatch(/setRenaming\(true\)/);
+    // Anchor handler assertions to the same JSX element that carries the label
+    // so a detached or lost onPress is caught as a regression (P2 fix).
+    const labelIdx = detailSrc.indexOf('accessibilityLabel="Rename recording"');
+    expect(labelIdx, 'accessibilityLabel="Rename recording" not found').toBeGreaterThanOrEqual(0);
+    const elementIdx = detailSrc.lastIndexOf("<Pressable", labelIdx);
+    expect(elementIdx, '<Pressable before label not found').toBeGreaterThanOrEqual(0);
+    // 300 chars from element start covers the full opening tag (~247 chars in current impl).
+    const elementSrc = detailSrc.slice(elementIdx, elementIdx + 300);
+    expect(elementSrc).toMatch(/onPress=/);
+    expect(elementSrc).toMatch(/setRenameText\(m\.title\)/);
+    expect(elementSrc).toMatch(/setRenameMsg\(""\)/);
+    expect(elementSrc).toMatch(/setRenaming\(true\)/);
     expect(detailSrc).toMatch(/\{renaming \? \(\s*<Modal/);
   });
 });
