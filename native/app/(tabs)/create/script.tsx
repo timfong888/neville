@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
@@ -65,8 +65,13 @@ export default function ReviewScript() {
     }
   }, [c.paywallError, credits]);
 
+  // Guards the cleanup below: when the 90 s watchdog fires leave() first, the unmount cleanup
+  // must not fire a second leave() — that would increment run past the counter of any new creation
+  // the user starts after the watchdog releases the screen, causing their response to be dropped.
+  const watchdogFiredRef = useRef(false);
+
   // Cancel any in-flight request when Script is popped so stale results never surface.
-  useEffect(() => () => { leave(); }, []);
+  useEffect(() => () => { if (!watchdogFiredRef.current) leave(); }, []);
 
   // While the creation is in flight the server may already have charged the recording, and a pop
   // would drop its answer (above). So the screen cannot be left until the request ends. Expo's
@@ -80,9 +85,9 @@ export default function ReviewScript() {
   // exception, frozen store), force leave() after the same 90 s ceiling so the lock releases.
   useEffect(() => {
     if (!c.making) return;
-    const id = setTimeout(() => { leave(); }, 90_000);
+    const id = setTimeout(() => { watchdogFiredRef.current = true; leave(); }, 90_000);
     return () => clearTimeout(id);
-  }, [c.making]);
+  }, [c.making, leave]);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (

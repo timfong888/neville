@@ -25,7 +25,7 @@ vi.mock("expo-router", () => ({
   Redirect: "Redirect",
   Link: "Link",
   useRouter: () => ({ navigate: vi.fn(), back: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }),
-  usePreventRemove: (prevent: boolean) => { h.prevent.push(prevent); return () => {}; },
+  usePreventRemove: (prevent: boolean): void => { h.prevent.push(prevent); },
 }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 vi.mock("@/native/src/appearanceContext", async () => (await import("./helpers/native-screen-mocks")).createScriptAppearanceContextMock);
@@ -112,5 +112,18 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     await act(async () => { r.update(React.createElement(ReviewScript)); });
     expect(armed()).toBe(false);
     expect(stackOptions(r).gestureEnabled).toBe(true);
+  });
+
+  it("the 90 s watchdog calls leave() when stuck making", async () => {
+    vi.useFakeTimers();
+    try {
+      h.state.making = true;
+      await render();
+      expect(h.leave).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(90_000); });
+      expect(h.leave).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
