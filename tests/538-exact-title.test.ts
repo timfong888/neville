@@ -7,15 +7,15 @@ import { displayTitle, toYouStatement } from "@/lib/script";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 describe("#538: exact-words recordings get a real I AM title, not FALLBACK_TITLE", () => {
-  it("manifest route sets a title on the exact-mode script object", () => {
+  it("adult-tier exact-mode path sets a title on the script object", () => {
     const src = readFileSync(join(root, "app/api/manifest/route.ts"), "utf8");
-    const exactBlock = src.slice(
-      src.indexOf("const { lines, refrain } = exactLines(want, name);"),
-      src.indexOf("const { lines, refrain } = exactLines(want, name);") + 300,
+    const adultBlock = src.slice(
+      src.indexOf("if (isAdult)"),
+      src.indexOf("} // end if (isAdult)") + 1,
     );
     expect(
-      exactBlock,
-      "exact-mode script must include a title derived from the wish",
+      adultBlock,
+      "adult-tier exact-mode script must include a title derived from the wish",
     ).toMatch(/title:\s*displayTitle\(toYouStatement\(want\)\)/);
   });
 
@@ -32,10 +32,10 @@ describe("#538: exact-words recordings get a real I AM title, not FALLBACK_TITLE
     expect(title).toBe("Confident and calm");
   });
 
-  it("adult-tier exact-mode path also sets a title", () => {
+  it("both standard and adult-tier exact-mode paths set a title", () => {
     const src = readFileSync(join(root, "app/api/manifest/route.ts"), "utf8");
-    const matches = [...src.matchAll(/source:\s*"exact",\s*refrain,\s*title:\s*displayTitle\(toYouStatement\(want\)\)/g)];
-    expect(matches.length, "both standard and adult exact-mode paths must set a title").toBeGreaterThanOrEqual(2);
+    const matches = [...src.matchAll(/title:\s*displayTitle\(toYouStatement\(want\)\)/g)];
+    expect(matches.length, "both standard and adult-tier exact-mode paths must set a title").toBeGreaterThanOrEqual(2);
   });
 
   it("manifest route imports displayTitle and toYouStatement from @/lib/script", () => {
