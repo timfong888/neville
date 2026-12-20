@@ -233,6 +233,50 @@ describe("#803 playAll.jobStartingAt starts the playlist from a specific recordi
     expect(p!.loop).toBe(true);
   });
 
+  it("evicts stale Home cache when a per-item build completes", async () => {
+    const saves: string[] = [];
+    const pa = makePlayAll({
+      save: async (name) => { saves.push(name); return `blob:${name}`; },
+      load: async () => items3,
+      bell: async () => false,
+      duration: async () => 60,
+      music: false,
+    });
+
+    // Warm the Home cache.
+    await pa.prepare();
+
+    // Per-item build rewrites shared blobs; Home cache must be evicted.
+    await pa.jobStartingAt("r2").prepare();
+
+    // Re-preparing Home must trigger a fresh d.save (stale blob URLs must not be reused).
+    saves.length = 0;
+    await pa.prepare();
+    expect(saves.length).toBeGreaterThan(0);
+  });
+
+  it("evicts per-item cache when Home rebuild completes", async () => {
+    const saves: string[] = [];
+    const pa = makePlayAll({
+      save: async (name) => { saves.push(name); return `blob:${name}`; },
+      load: async () => items3,
+      bell: async () => false,
+      duration: async () => 60,
+      music: false,
+    });
+
+    // Warm the per-item cache.
+    await pa.jobStartingAt("r2").prepare();
+
+    // Home rebuild rewrites shared blobs; per-item cache must be evicted.
+    await pa.prepare();
+
+    // Re-preparing r2 must trigger a fresh d.save (stale blob URLs must not be reused).
+    saves.length = 0;
+    await pa.jobStartingAt("r2").prepare();
+    expect(saves.length).toBeGreaterThan(0);
+  });
+
   it("evicts stale per-item cache when a second recording is prepared", async () => {
     const saves: string[] = [];
     const pa = makePlayAll({

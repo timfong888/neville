@@ -27,8 +27,10 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       const result = await buildFrom(prevId, items);
       // buildFrom's d.save writes to shared blob names (e.g. player-loop-N), so any other
       // per-item entry's URLs are now stale. Evict them so the next tap triggers a fresh build.
+      // Also null out ready: the Home cache points to the same shared blobs and is now stale.
       if (result !== null && mine === gen) {
         for (const k of readyFrom.keys()) { if (k !== itemId) readyFrom.delete(k); }
+        ready = null;
       }
       return result;
     })();
@@ -71,10 +73,15 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
+  // On success, evict all per-item entries: they reference the same shared blob names and are now stale.
   const prepare = () => {
-    const p = (ready ??= buildFrom(null));
-    p.catch(() => void (ready === p && (ready = null)));
-    return p;
+    if (!ready) {
+      const p = buildFrom(null);
+      ready = p;
+      p.then((r) => { if (r !== null && ready === p) readyFrom.clear(); });
+      p.catch(() => void (ready === p && (ready = null)));
+    }
+    return ready!;
   };
   // What a start waits for is never an outdated build.
   const current = async (): Promise<Prepared | null> => {
