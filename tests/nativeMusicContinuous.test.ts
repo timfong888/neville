@@ -406,15 +406,20 @@ describe("AT-3: crossfade scheduler", () => {
 
 // ── AT-6: music_pauses_per_session logged once at stop (#373) ──────────────
 describe("AT-6: music_pauses_per_session metric (#373)", () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  let spy: ReturnType<typeof vi.spyOn<typeof console, "info">>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    spy = vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    spy.mockRestore();
+    vi.useRealTimers();
+  });
 
   it("logs the pause count once at stop, and the count matches actual pause() calls", async () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
-
-    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
 
     mp.start(0);
     await r.finish(0);
@@ -427,8 +432,6 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     expect(logs).toHaveLength(1);
     const metric = JSON.parse(logs[0][1]);
     expect(metric.pauses).toBe(2);
-
-    spy.mockRestore();
   });
 
   it("resets the counter for each new session", async () => {
@@ -436,15 +439,13 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
 
-    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
-
     // Session 1: 1 pause
     mp.start(0);
     await r.finish(0);
     mp.pause();
     mp.stop(1);
 
-    // Session 2: start() begins a fresh session (stop() on a paused track sets no fade handle), 0 pauses
+    // Session 2: start() re-enters via the fadingOut→cancel path (musicPlayer.ts line 158), which resets pauseCount
     mp.start(0);
     mp.stop(1);
 
@@ -452,26 +453,20 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     expect(logs).toHaveLength(2);
     expect(JSON.parse(logs[0][1]).pauses).toBe(1);
     expect(JSON.parse(logs[1][1]).pauses).toBe(0);
-
-    spy.mockRestore();
   });
 
   it("does not log when stop() is a no-op (not in session)", () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
-    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     mp.stop(1);
     const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
     expect(logs).toHaveLength(0);
-    spy.mockRestore();
   });
 
   it("does not flush the metric on a guest start() call; the count is preserved until stop()", async () => {
     const r = rigMusic();
     const mp = makeMusicPlayer(r.engine);
     mp.setTarget(track());
-
-    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
 
     // Session 1: 2 pauses, then start() is called again without stop() first.
     // The second start() is a guest call (hasSession already true) and returns 0 —
@@ -492,8 +487,6 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     const logsAfterStop = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
     expect(logsAfterStop).toHaveLength(1);
     expect(JSON.parse(logsAfterStop[0][1]).pauses).toBe(2);
-
-    spy.mockRestore();
   });
 
   it("logs the metric when stop() is called with the matching owner token", async () => {
@@ -504,11 +497,22 @@ describe("AT-6: music_pauses_per_session metric (#373)", () => {
     expect(ownerToken).toBeGreaterThan(0); // start() must return a positive sessionId, not 0 (guest) or undefined
     await r.finish(0);
 
-    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     mp.stop(1, ownerToken);
 
     const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
     expect(logs).toHaveLength(1);
-    spy.mockRestore();
+  });
+
+  it("does not log when stop() is called with a non-matching owner token", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+    const ownerToken = mp.start(0);
+    await r.finish(0);
+
+    mp.stop(1, ownerToken + 1); // wrong token: guard should block the log
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(0);
   });
 });

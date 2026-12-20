@@ -158,8 +158,6 @@ export function makeMusicPlayer(engine: MusicEngine) {
       if (!hasSession && fading) {
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
-          // Reset here only; the !target fallthrough reaches the main pauseCount reset in the Off→new-session block below.
-          pauseCount = 0;
           sessionId++;
           const mine = ++token; // invalidate the cleanup timer from stop()
           const h = fading;
@@ -216,9 +214,9 @@ export function makeMusicPlayer(engine: MusicEngine) {
     pause() {
       if (!hasSession || !shouldPlay) return;
       shouldPlay = false;
+      pauseCount++; // counts all pause intents (including during loading), so voice-event leaks that pause before the track finishes loading are captured
       if (!loaded) return;
       if (!loaded.playing) return;
-      pauseCount++; // counts playing→paused transitions only; intent-only calls before the track loads are not counted
       loaded.playing = false;
       const h = loaded.h;
       if (h.fadePause) { try { h.fadePause(0.4); } catch {} }
