@@ -13,7 +13,7 @@ type VoiceState = { voices: ServerVoice[]; defaultId: string; ready: boolean };
 /**
  * React hook: returns the voice list, the server default id, and whether the list
  * has loaded. On first mount it loads from cache (fast), then refreshes from the server.
- * With no cache and no network: ready=false, voices=[], defaultId=FALLBACK_VOICE_ID.
+ * With no cache and no network: ready=true, voices=[], defaultId=FALLBACK_VOICE_ID.
  */
 export function useVoices(): VoiceState {
   const [state, setState] = useState<VoiceState>({ voices: [], defaultId: FALLBACK_VOICE_ID, ready: false });
@@ -24,7 +24,7 @@ export function useVoices(): VoiceState {
       if (cached && live) setState({ voices: cached.voices as ServerVoice[], defaultId: cached.default, ready: true });
       const fresh = await fetchFresh(api, kv);
       if (fresh && live) setState({ voices: fresh.voices as ServerVoice[], defaultId: fresh.default, ready: true });
-      else if (!cached && live) setState((s) => ({ ...s, ready: false }));
+      else if (!cached && live) setState((s) => ({ ...s, ready: true }));
     })();
     return () => { live = false; };
   }, []);
