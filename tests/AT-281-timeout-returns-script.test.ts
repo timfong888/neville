@@ -304,7 +304,7 @@ describe("#281 — vet stage logging on adult path", () => {
       expect(vetLogs.length).toBeGreaterThanOrEqual(1);
       const v = vetLogs[0];
       expect(v.stage).toBe("vet");
-      expect(v.model).toBeDefined();
+      expect(v.model).toBeTruthy();
       expect(typeof v.ok).toBe("boolean");
       expect(typeof v.ms).toBe("number");
       expect(v.attempt_id).toBeDefined();
