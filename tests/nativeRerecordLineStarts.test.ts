@@ -147,6 +147,21 @@ describe("re-record session persists lineStarts and lineEnds from the server res
     expect(saved.lineStarts).toBeUndefined();
   });
 
+  it("saves lineStarts when server returns more lines than the original manifest", async () => {
+    const newLines = [...baseM.lines, "And you are free."];
+    const starts = [0, 0.52, 0.91];
+    mockRerecord.mockResolvedValueOnce({ ...rerecordReply({ starts }), lines: newLines });
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-more-lines";
+    initSession(id, true);
+    await startRecording({ ...baseM, id });
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
+    expect(saved.lineStarts).toEqual(starts); // passes only when guard uses r.lines.length
+  });
+
   it("omits lineEnds when length does not match transcript lines", async () => {
     mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0.1, 0.5], lineEnds: [0.48] })); // lineEnds has 1 element, transcript has 2
 
