@@ -25,6 +25,7 @@ vi.mock("expo-router", () => ({
   Redirect: "Redirect",
   Link: "Link",
   useRouter: () => ({ navigate: vi.fn(), back: vi.fn(), push: vi.fn(), dismissTo: vi.fn() }),
+  useNavigation: () => ({ addListener: (_type: string, _cb: unknown) => () => {} }),
   usePreventRemove: (prevent: boolean): void => { h.prevent.push(prevent); },
 }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
@@ -82,6 +83,7 @@ const render = async () => {
 };
 const stackOptions = (r: ReturnType<typeof create>) => {
   const screens = r.root.findAll((n) => n.type === "StackScreen");
+  if (!screens.length) throw new Error("no StackScreen rendered — component may have taken a Redirect branch");
   return screens[0].props.options as Record<string, unknown>;
 };
 
@@ -111,10 +113,12 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     h.state.making = true;
     const r = await render();
     expect(armed()).toBe(true);
+    expect(h.leave).not.toHaveBeenCalled();
     h.state.making = false;
     await act(async () => { r.update(React.createElement(ReviewScript)); });
     expect(armed()).toBe(false);
     expect(stackOptions(r).gestureEnabled).toBe(true);
+    expect(h.leave).not.toHaveBeenCalled();
   });
 
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
@@ -74,7 +74,8 @@ export default function ReviewScript() {
   // (re-exported by expo-router), which Native Stack honours for the back arrow, the swipe, a
   // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
-  usePreventRemove(c.making, () => {});
+  const noop = useCallback(() => {}, []);
+  usePreventRemove(c.making, noop);
 
   if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
     return (
