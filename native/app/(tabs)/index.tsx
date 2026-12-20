@@ -176,13 +176,17 @@ export default function HomeScreen() {
 
   // ── line tracking for CurrentLinePanel ────────────────────────────────────
   const heroLines = hero?.lines ?? [];
-  const heroStarts = useMemo(() => resolveLineStarts(hero?.lineStarts, heroLines), [hero?.lineStarts, heroLines]);
+  const heroStarts = useMemo(
+    () => resolveLineStarts(hero?.lineStarts, hero?.lines ?? []),
+    [hero?.lineStarts, hero?.lines],
+  );
   const lastHeroLineRef = useRef(0);
   const heroActive = (isPlaying || isStopped) && hero != null && np.itemId === hero.id;
-  if (heroActive) {
+  useEffect(() => {
+    if (!heroActive) return;
     const l = lineForProgress(np.index, np.progress, heroStarts);
     if (l !== null) lastHeroLineRef.current = l;
-  }
+  }, [heroActive, np.index, np.progress, heroStarts]);
   const heroCurrentLine: number | null = heroActive ? lastHeroLineRef.current : null;
   const heroLineText = heroCurrentLine !== null
     ? (heroLines[heroCurrentLine] ?? heroLines[0] ?? "Ready when you are.")
@@ -630,7 +634,7 @@ export default function HomeScreen() {
                 <CurrentLinePanel
                   line={heroLineText}
                   railFill={progress}
-                  phase={heroActive ? "speaking" : "next"}
+                  phase={isPlaying ? "speaking" : "next"}
                   reducedMotion={reduceMotion}
                 />
 

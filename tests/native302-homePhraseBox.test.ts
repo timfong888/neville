@@ -170,12 +170,20 @@ beforeEach(() => {
   h.state.sessionTarget = 10;
 });
 
-afterEach(() => {
-  act(() => { nowPlaying.stop(); });
+afterEach(async () => {
+  await act(async () => { nowPlaying.stop(); });
   tree?.unmount();
 });
 
 describe("Issue #302: CurrentLinePanel in Home hero", () => {
+  function findByLabel(node: unknown, label: string): { props: { onPress: () => void } } | null {
+    if (!node || typeof node !== "object") return null;
+    const n = node as { props?: { accessibilityLabel?: string; onPress?: () => void }; children?: unknown[] };
+    if (n.props?.accessibilityLabel === label && n.props.onPress) return n as { props: { onPress: () => void } };
+    for (const c of n.children ?? []) { const f = findByLabel(c, label); if (f) return f; }
+    return null;
+  }
+
   it("renders script-line-box when playback is active", async () => {
     seedLibrary();
 
@@ -184,13 +192,6 @@ describe("Issue #302: CurrentLinePanel in Home hero", () => {
 
     // Press play — find the main play button via accessibilityLabel
     const json = tree.toJSON();
-    function findByLabel(node: unknown, label: string): { props: { onPress: () => void } } | null {
-      if (!node || typeof node !== "object") return null;
-      const n = node as { props?: { accessibilityLabel?: string; onPress?: () => void }; children?: unknown[] };
-      if (n.props?.accessibilityLabel === label && n.props.onPress) return n as { props: { onPress: () => void } };
-      for (const c of n.children ?? []) { const f = findByLabel(c, label); if (f) return f; }
-      return null;
-    }
     const playBtn = Array.isArray(json) ? json.reduce<ReturnType<typeof findByLabel>>((f, j) => f ?? findByLabel(j, "Play"), null) : findByLabel(json, "Play");
     expect(playBtn).not.toBeNull();
 
@@ -214,13 +215,6 @@ describe("Issue #302: CurrentLinePanel in Home hero", () => {
     await settle();
 
     const json = tree.toJSON();
-    function findByLabel(node: unknown, label: string): { props: { onPress: () => void } } | null {
-      if (!node || typeof node !== "object") return null;
-      const n = node as { props?: { accessibilityLabel?: string; onPress?: () => void }; children?: unknown[] };
-      if (n.props?.accessibilityLabel === label && n.props.onPress) return n as { props: { onPress: () => void } };
-      for (const c of n.children ?? []) { const f = findByLabel(c, label); if (f) return f; }
-      return null;
-    }
     const playBtn = Array.isArray(json) ? json.reduce<ReturnType<typeof findByLabel>>((f, j) => f ?? findByLabel(j, "Play"), null) : findByLabel(json, "Play");
     expect(playBtn).not.toBeNull();
 
