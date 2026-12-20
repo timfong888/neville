@@ -28,14 +28,7 @@ vi.mock("expo-router", () => ({
   usePreventRemove: (prevent: boolean) => { h.prevent.push(prevent); return () => {}; },
 }));
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
-vi.mock("@/native/src/appearanceContext", () => ({
-  useTheme: () => ({
-    scheme: "dark",
-    colors: new Proxy({}, { get: () => "#000" }),
-    type: new Proxy({}, { get: () => ({}) }),
-    gradients: new Proxy({}, { get: () => ["#000", "#000"] }),
-  }),
-}));
+vi.mock("@/native/src/appearanceContext", async () => (await import("./helpers/native-screen-mocks")).createScriptAppearanceContextMock);
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: true, SHOW_VOICE_MODEL: false, gitSha: "dev" }));
 vi.mock("@/native/src/create/session", () => ({
   useCreate: () => ({
@@ -66,20 +59,18 @@ vi.mock("@/native/src/create/session", () => ({
   updateMade: vi.fn(),
 }));
 vi.mock("@/native/src/accountStore", () => ({ useAccount: () => ({ enabled: true, user: { id: "u1" } }) }));
-vi.mock("@/native/src/player/nowPlayingStore", () => ({
-  useNowPlaying: () => ({ status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" }),
-}));
-vi.mock("@/native/src/creditsStore", () => ({ useCredits: () => null, fetchCredits: vi.fn().mockResolvedValue(null), settleCreditsAfterPurchase: vi.fn() }));
-vi.mock("@/native/src/paywall/purchaseClient", () => ({ purchaseClient: {} }));
-vi.mock("@/native/src/paywall/PaywallSheet", () => ({ PaywallSheet: "PaywallSheet" }));
-vi.mock("@/native/src/api", () => ({ api: {} }));
-vi.mock("@/native/src/reference", () => ({ referenceText: () => "" }));
-vi.mock("@/native/src/create/ui", () => ({ Button: "Button", Gate: "Gate", useCreateStyles: () => new Proxy({}, { get: () => ({}) }) }));
-vi.mock("@/native/src/ui/DeliverySection", () => ({ DeliverySection: "DeliverySection" }));
-vi.mock("@/native/src/ui/PlaybackBar", () => ({ PlaybackBar: "PlaybackBar" }));
-vi.mock("@/native/src/create/WaitingPhrases", () => ({ WaitingPhrases: "WaitingPhrases" }));
-vi.mock("@/native/src/create/GeneratingScreen", () => ({ GeneratingScreen: "GeneratingScreen" }));
-vi.mock("@/native/src/ui/CopyCode", () => ({ CopyCode: "CopyCode" }));
+vi.mock("@/native/src/player/nowPlayingStore", async () => (await import("./helpers/native-screen-mocks")).createScriptNowPlayingStoreMock);
+vi.mock("@/native/src/creditsStore", async () => (await import("./helpers/native-screen-mocks")).createScriptCreditsStoreMock);
+vi.mock("@/native/src/paywall/purchaseClient", async () => (await import("./helpers/native-screen-mocks")).createScriptPurchaseClientMock);
+vi.mock("@/native/src/paywall/PaywallSheet", async () => (await import("./helpers/native-screen-mocks")).createScriptPaywallSheetMock);
+vi.mock("@/native/src/api", async () => (await import("./helpers/native-screen-mocks")).createScriptApiMock);
+vi.mock("@/native/src/reference", async () => (await import("./helpers/native-screen-mocks")).createScriptReferenceMock);
+vi.mock("@/native/src/create/ui", async () => (await import("./helpers/native-screen-mocks")).createScriptUIMock);
+vi.mock("@/native/src/ui/DeliverySection", async () => (await import("./helpers/native-screen-mocks")).createScriptDeliverySectionMock);
+vi.mock("@/native/src/ui/PlaybackBar", async () => (await import("./helpers/native-screen-mocks")).createScriptPlaybackBarMock);
+vi.mock("@/native/src/create/WaitingPhrases", async () => (await import("./helpers/native-screen-mocks")).createScriptWaitingPhrasesMock);
+vi.mock("@/native/src/create/GeneratingScreen", async () => (await import("./helpers/native-screen-mocks")).createScriptGeneratingScreenMock);
+vi.mock("@/native/src/ui/CopyCode", async () => (await import("./helpers/native-screen-mocks")).createScriptCopyCodeMock);
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
 
 import ReviewScript from "@/native/app/(tabs)/create/script";
