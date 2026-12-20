@@ -245,9 +245,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     stop(fadeSec: number, ownerToken?: number) {
       if (!hasSession) return;
       if (ownerToken !== undefined && ownerToken !== sessionId) return;
-      // __DEV__ is undefined in Vitest (no `define` in vitest.config.ts), so the typeof guard
-      // keeps this log active in tests without requiring a config define override.
-      if (typeof __DEV__ === "undefined" || __DEV__) console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
+      console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
       hasSession = false;
       shouldPlay = false;
       const h = loaded?.h ?? null;
