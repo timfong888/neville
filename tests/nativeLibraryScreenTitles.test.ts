@@ -39,6 +39,14 @@ describe("#536: library stack screen titles are unique and descriptive", () => {
     const unique = new Set(titles);
     expect(unique.size).toBe(titles.length);
   });
+
+  it("the [id].tsx component dynamically sets title to m.title, falling back to 'Recording'", () => {
+    const match = /Stack\.Screen\s+options=\{\{[^}]*title:\s*([^}]+)\}\}/.exec(libraryDetail);
+    expect(match).not.toBeNull();
+    expect(match![1]).toContain('m.title');
+    expect(match![1]).toContain('"Recording"');
+    expect(match![1]).not.toContain('"Library"');
+  });
 });
 
 // ── #533: CurrentLinePanel fixed height ───────────────────────────────────────
