@@ -75,7 +75,7 @@ jest.mock("../seams/kv", () => ({
 }));
 jest.mock("../player/nowPlayingStore", () => ({
   nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn(), atIndex: jest.fn() },
-  playAll: { jobFrom: jest.fn() },
+  playAll: { jobFrom: jest.fn(), jobStartingAt: jest.fn(() => ({ prepare: jest.fn(() => Promise.resolve(null)) })), subscribe: jest.fn(() => () => {}) },
   useNowPlaying: () => ({ id: null, status: "idle", progress: 0, index: 0, loop: false, total: 0 }),
 }));
 jest.mock("../player/copies", () => ({ inOrder: jest.fn() }));
