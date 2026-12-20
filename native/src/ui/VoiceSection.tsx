@@ -145,7 +145,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
             {visibleVoices.length === 0 && !voicesReady && !voicesError ? (
               <Text style={ty.muted} testID="voices-loading">Loading voices…</Text>
             ) : visibleVoices.length === 0 && voicesError ? (
-              <Text style={ty.muted} testID="voices-error">Voices unavailable — check your connection.</Text>
+              <Text style={ty.muted} testID="voices-error">No voices available right now.</Text>
             ) : visibleVoices.length === 0 ? (
               <Text style={ty.muted} testID="voices-empty">No voices match — try All.</Text>
             ) : (
