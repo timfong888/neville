@@ -96,7 +96,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(m.speedStep !== undefined ? { speedStep: m.speedStep } : {}),
       ...(m.cadenceStep !== undefined ? { cadenceStep: m.cadenceStep } : {}),
       ...(m.tone !== undefined ? { tone: m.tone } : {}),
-      ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }),
+      ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }), // server field 'starts' maps to manifest field 'lineStarts'
       ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });

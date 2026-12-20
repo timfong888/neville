@@ -10,8 +10,8 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const mockLibrarySave = vi.fn().mockResolvedValue(undefined);
-const mockRerecord = vi.fn();
+const mockLibrarySave = vi.hoisted(() => vi.fn());
+const mockRerecord = vi.hoisted(() => vi.fn());
 
 vi.mock("@/native/src/api", () => ({ api: { rerecord: mockRerecord } }));
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: false }));
@@ -59,9 +59,9 @@ function rerecordReply(opts: { starts?: number[]; lineEnds?: number[] } = {}) {
 }
 
 beforeEach(() => {
-  vi.resetModules();
   mockRerecord.mockReset();
   mockLibrarySave.mockReset().mockResolvedValue(undefined);
+  vi.resetModules();
 });
 
 describe("re-record session persists lineStarts and lineEnds from the server response", () => {
@@ -145,5 +145,18 @@ describe("re-record session persists lineStarts and lineEnds from the server res
     expect(mockLibrarySave).toHaveBeenCalledTimes(1);
     const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
     expect(saved.lineStarts).toBeUndefined();
+  });
+
+  it("omits lineEnds when length does not match transcript lines", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply({ starts: [0.1, 0.5], lineEnds: [0.48] })); // lineEnds has 1 element, transcript has 2
+
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const id = "m-ls-ends-mismatch";
+    initSession(id, true);
+    await startRecording({ ...baseM, id, lineEnds: [0.48, 0.95] }); // pre-existing lineEnds
+
+    expect(mockLibrarySave).toHaveBeenCalledTimes(1);
+    const [saved] = mockLibrarySave.mock.calls[0] as [Manifestation, unknown];
+    expect(saved.lineEnds).toBeUndefined();
   });
 });
