@@ -184,17 +184,20 @@ describe("#281 — vet stage logging on adult path", () => {
 
   it("logs [vet_stage] with model, ok and ms on the adult path", async () => {
     const infoSpy = vi.spyOn(console, "info");
-    await POST(stdReq());
-    const vetLogs = infoSpy.mock.calls
-      .filter((c) => c[0] === "[vet_stage]")
-      .map((c) => JSON.parse(c[1] as string) as Record<string, unknown>);
-    expect(vetLogs.length).toBeGreaterThanOrEqual(1);
-    const v = vetLogs[0];
-    expect(v.stage).toBe("vet");
-    expect(v.model).toBeDefined();
-    expect(typeof v.ok).toBe("boolean");
-    expect(typeof v.ms).toBe("number");
-    expect(v.attempt_id).toBeDefined();
-    infoSpy.mockRestore();
+    try {
+      await POST(stdReq());
+      const vetLogs = infoSpy.mock.calls
+        .filter((c) => c[0] === "[vet_stage]")
+        .map((c) => JSON.parse(c[1] as string) as Record<string, unknown>);
+      expect(vetLogs.length).toBeGreaterThanOrEqual(1);
+      const v = vetLogs[0];
+      expect(v.stage).toBe("vet");
+      expect(v.model).toBeDefined();
+      expect(typeof v.ok).toBe("boolean");
+      expect(typeof v.ms).toBe("number");
+      expect(v.attempt_id).toBeDefined();
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });
