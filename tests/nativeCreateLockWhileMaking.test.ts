@@ -80,7 +80,10 @@ const render = async () => {
   await act(async () => { r = create(React.createElement(ReviewScript)); });
   return r;
 };
-const stackOptions = (r: ReturnType<typeof create>) => r.root.find((n) => n.type === "StackScreen").props.options as Record<string, unknown>;
+const stackOptions = (r: ReturnType<typeof create>) => {
+  const screens = r.root.findAll((n) => n.type === "StackScreen");
+  return screens[0].props.options as Record<string, unknown>;
+};
 
 const armed = () => h.prevent[h.prevent.length - 1];
 
