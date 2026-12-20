@@ -49,6 +49,8 @@ export function makeMusicPlayer(engine: MusicEngine) {
   let fading: MusicHandle | null = null;
   /** Fade-in duration (s) requested via start(fadeSec) before the track finished loading. */
   let pendingFadeSec: number | null = null;
+  /** Pause calls in the current session, logged once at stop() (AT-6 #373). */
+  let pauseCount = 0;
   let snap: MusicView = { choice: "none", active: false };
   const subs = new Set<() => void>();
   const stateEvents: MusicStateEvent[] = [];
@@ -138,7 +140,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     view: () => snap,
     subscribe(fn: () => void) { subs.add(fn); return () => void subs.delete(fn); },
     /** Dev diagnostics: last 20 state events and current internal state. */
-    diagnostics: () => ({ hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, loading: loading?.id ?? null, events: [...stateEvents] }),
+    diagnostics: () => ({ hasSession, shouldPlay, loadedPlaying: loaded?.playing ?? null, loading: loading?.id ?? null, pauseCount, events: [...stateEvents] }),
 
     /** What the stored choice says should play, or nothing.  A track change mid-session loads the
      *  new track immediately (keeping the playing/paused intent). */
@@ -157,6 +159,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
         if (target) {
           // fadingOut → cancel the fade and ramp back up.  No reload; position is kept.
           sessionId++;
+          pauseCount = 0;
           const mine = ++token; // invalidate the cleanup timer from stop()
           const h = fading;
           fading = null;
@@ -200,6 +203,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
       // setTarget() arriving later (user picks a track) will start music immediately.
       release();
       sessionId++;
+      pauseCount = 0;
       pendingFadeSec = fadeSec;
       hasSession = true;
       shouldPlay = true;
@@ -211,6 +215,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     pause() {
       if (!hasSession || !shouldPlay) return;
       shouldPlay = false;
+      pauseCount++;
       if (!loaded) return;
       if (!loaded.playing) return;
       loaded.playing = false;
@@ -239,6 +244,7 @@ export function makeMusicPlayer(engine: MusicEngine) {
     stop(fadeSec: number, ownerToken?: number) {
       if (!hasSession) return;
       if (ownerToken !== undefined && ownerToken !== sessionId) return;
+      console.info("[music_pauses_per_session]", JSON.stringify({ sessionId, pauses: pauseCount }));
       hasSession = false;
       shouldPlay = false;
       const h = loaded?.h ?? null;
