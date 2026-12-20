@@ -235,7 +235,7 @@ describe("#281 — timedOut after script write: in-route timedOut branch returns
   it("standard path: deadline fires during writeScript; timedOut branch returns lines", async () => {
     const paywallMock = await import("@/lib/server/paywall");
     const writerMock = await import("@/lib/server/writer");
-    let stateRef: { timedOut?: boolean } = {};
+    let stateRef: { timedOut?: boolean; deadlineAt?: number } = {};
 
     vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
       const state = { deadlineAt: Date.now() + 60_000 };
@@ -263,7 +263,7 @@ describe("#281 — timedOut after script write: in-route timedOut branch returns
 
     const paywallMock = await import("@/lib/server/paywall");
     const writerMock = await import("@/lib/server/writer");
-    let stateRef: { timedOut?: boolean } = {};
+    let stateRef: { timedOut?: boolean; deadlineAt?: number } = {};
 
     vi.mocked(paywallMock.runPaid).mockImplementationOnce(async (fn: (s: any) => Promise<Response>) => {
       const state = { deadlineAt: Date.now() + 60_000 };

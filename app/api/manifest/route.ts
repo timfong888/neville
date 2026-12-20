@@ -27,8 +27,8 @@ export const dynamic = "force-dynamic";
 // its own short paid-work deadline below; this protects a late platform kill.
 export const maxDuration = 300;
 
-async function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
-  return await timeoutRes.json() as Record<string, unknown>;
+function parseTimeoutBody(timeoutRes: Response): Promise<Record<string, unknown>> {
+  return timeoutRes.json() as Promise<Record<string, unknown>>;
 }
 
 /** The model chain is deliberately short so speech always gets its own turn. */
