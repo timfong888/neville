@@ -198,10 +198,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   async function buildExactScript(w: string, n: string): Promise<Script> {
     try {
       const translated = await translateWish(w, { key: key ?? "", timeoutMs: writeScriptTimeoutMs });
-      if (translated.lines.length === 0) {
-        const { lines, refrain } = exactLines(w, n);
-        return { lines, source: "exact", refrain };
-      }
       const phraseLines = splitPhraseLines(translated.lines);
       const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
       // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
@@ -210,7 +206,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
       if (translated.source === "model") {
         const translateChars = translated.lines.join(" ").length;
-        await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
+        try {
+          await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
+        } catch (ledgerErr) {
+          log.event("translate_ledger_failed", { error: String(ledgerErr) });
+        }
       }
       return { lines: withName, source: "exact", refrain, ...(translated.title ? { title: translated.title } : {}) };
     } catch (err) {

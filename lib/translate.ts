@@ -124,14 +124,14 @@ export function checkTranslation(
       return { ok: false, reason: "new_content" };
     }
   } else if (inWords.size > 0) {
-    return { ok: false, reason: "new_content" };
+    return { ok: false, reason: "empty_output" };
   }
 
   // Per-sentence input coverage: each input sentence must have at least one content word in the output.
   // Skip sentences that are entirely a thank-you phrase — the model is told to drop them and they
   // have no translatable content. Strip common thank-you phrases first; if nothing remains, skip.
   if (inputSentences.length > 1) {
-    const allOutWordSet = new Set(contentWords(outputText));
+    const allOutWordSet = new Set(outWords);
     for (const sentence of inputSentences) {
       const stripped = sentence
         .replace(/\b(?:thanks|thank(?:\s+you)?)(?:\s+(?:so|very)\s+much|\s+a\s+lot)?\s*/gi, "")
@@ -139,8 +139,8 @@ export function checkTranslation(
         .trim();
       if (!stripped || contentWords(stripped).length === 0) continue;
       const sentWords = contentWords(stripped);
-      if (sentWords.length > 0 && !sentWords.some((w) => wordMatches(w, allOutWordSet))) {
-        return { ok: false, reason: "new_content" };
+      if (!sentWords.some((w) => wordMatches(w, allOutWordSet))) {
+        return { ok: false, reason: "sentence_dropped" };
       }
     }
   }

@@ -140,7 +140,7 @@ describe("checkTranslation", () => {
       ["You have a house."],
     );
     expect(r.ok).toBe(false);
-    expect(r.reason).toBe("new_content");
+    expect(r.reason).toBe("sentence_dropped");
   });
 
   it("passes when multi-sentence input is fully covered across output sentences", () => {
