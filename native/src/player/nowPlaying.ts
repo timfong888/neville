@@ -34,7 +34,7 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">, mc?: MusicController) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened" | "release">, mc?: MusicController) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
@@ -46,6 +46,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   let currentPrepared: Prepared | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
+    const wasAll = state.id === "all";
     run++;
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
@@ -53,6 +54,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     currentPrepared = null;
     state = IDLE;
     set(patch);
+    if (wasAll) audio.release("player-loop-");
   };
   return {
     state: () => state,

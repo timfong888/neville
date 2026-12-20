@@ -143,9 +143,10 @@ function fakeAudioSeam() {
   let onState: ((s: PlayState) => void) | null = null;
   let opened = 0;
   const session = { play: vi.fn(), pause: vi.fn(), stop: vi.fn() };
-  const seam: Pick<AudioSeam, "configure" | "open" | "opened"> = {
+  const seam: Pick<AudioSeam, "configure" | "open" | "opened" | "release"> = {
     configure: async () => {},
     opened: () => opened,
+    release() {},
     open(_srcs, o) { opened++; onState = o.onState; return session; },
   };
   const emit = (s: Partial<PlayState> & { playing: boolean }) =>

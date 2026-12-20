@@ -17,6 +17,7 @@ function fakeAudio() {
   const audio = {
     configure: async () => undefined,
     opened: () => count,
+    release() {},
     open(_srcs: string[], o: FakeOpts) {
       count++;
       onStates.push(o.onState);

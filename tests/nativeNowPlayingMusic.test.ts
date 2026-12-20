@@ -18,6 +18,7 @@ function makeAudio() {
   return {
     configure: vi.fn(async () => {}),
     opened: vi.fn(() => openCount),
+    release() {},
     open: vi.fn(((_clips: string[], opts: { onState: (st: OnStateArg) => void }) => {
       openCount++;
       onState = opts.onState;

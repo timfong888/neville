@@ -26,6 +26,14 @@ let opened = 0;
 export const audio: AudioSeam = {
   opened: () => opened,
   async configure() {},
+  release(prefix) {
+    for (const [name, url] of saved) {
+      if (!name.startsWith(prefix)) continue;
+      saved.delete(name);
+      if (inUse.has(url)) stale.add(url);
+      else URL.revokeObjectURL(url);
+    }
+  },
   async save(name, bytes, mime) {
     return put(name, new Blob([bytes as BlobPart], { type: mime }));
   },

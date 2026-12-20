@@ -30,6 +30,7 @@ const h = vi.hoisted(() => {
   const audio = {
     configure: async () => undefined,
     opened: () => count,
+    release() {},
     open: (srcs: string[], o: { title: string; loop?: boolean; onState(s: unknown): void }) => {
       count++;
       const s = { srcs, o, play: () => {}, pause: () => {}, stop: () => {} };
