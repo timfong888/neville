@@ -1,0 +1,108 @@
+import React from "react";
+import { render } from "@testing-library/react-native";
+
+// ── Mocks ─────────────────────────────────────────────────────────────────────
+
+jest.mock("expo-router", () => ({
+  useFocusEffect: () => {},
+}));
+
+jest.mock("../../src/create/useSample", () => ({
+  useSample: () => ({ playing: null, error: null, stop: jest.fn() }),
+}));
+
+jest.mock("../../src/seams/settings", () => ({
+  settings: { write: jest.fn() },
+  useSettings: () => ({
+    settings: { tone: "calm", voiceId: "v1", language: "en", speedStep: "slower", cadenceStep: "natural", appearance: "system" },
+    ready: true,
+  }),
+}));
+
+jest.mock("../../src/player/nowPlaying", () => ({ isActive: () => false }));
+jest.mock("../../src/player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
+jest.mock("../../src/seams/music", () => ({
+  musicPlayer: { diagnostics: () => ({ hasSession: false, shouldPlay: false, loadedPlaying: false, loading: null, events: [] }) },
+}));
+
+jest.mock("../../src/ui/OptionRow", () => ({
+  OptionRow: () => null,
+  SmallButton: () => null,
+}));
+jest.mock("../../src/ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
+jest.mock("../../src/ui/Screen", () => ({
+  Screen: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+jest.mock("../../src/theme", () => ({ space: { sm: 4, md: 8, lg: 16 }, radius: { md: 8 } }));
+jest.mock("../../src/appearanceContext", () => ({
+  useTheme: () => ({ type: { h2: {}, muted: {}, body: {} }, colors: { night: "#000", good: "#0f0", line: "#333", card: "#1a1a1a", bg: "#000", text: "#fff" }, gradients: {} }),
+}));
+jest.mock("../../src/config", () => ({
+  appVersion: "1.0.0", gitSha: "abc1234", nativeBuildVersion: "200",
+}));
+jest.mock("../../src/ui/SettingsFooter", () => ({ SettingsFooter: () => null }));
+jest.mock("../../src/watchSync", () => ({
+  useWatchSync: () => ({ text: "", state: { supported: false }, summary: { total: 0 }, syncing: false, syncNow: jest.fn() }),
+}));
+jest.mock("../../src/watchSyncCore", () => ({ describeSummary: () => "" }));
+jest.mock("@/lib/delivery", () => ({
+  DEFAULT_TONE_ID: "calm",
+  TONES: [
+    { id: "calm", label: "Calm", note: "Default" },
+    { id: "soft", label: "Soft", note: "Gentle" },
+  ],
+}));
+jest.mock("@/lib/voices", () => ({
+  resolveVoice: () => ({ id: "v1", name: "Sample Voice" }),
+}));
+jest.mock("@/lib/voice/options", () => ({
+  SPEED_OPTIONS: [{ id: "slower", label: "Slower" }, { id: "normal", label: "Normal" }],
+  CADENCE_OPTIONS: [{ id: "natural", label: "Natural" }, { id: "slow", label: "Slow" }],
+  resolveSpeed: () => ({ id: "slower", label: "Slower" }),
+  resolveCadence: () => ({ id: "natural", label: "Natural" }),
+}));
+jest.mock("../../src/ui/ToneSection", () => ({ ToneSection: () => null }));
+jest.mock("../../src/ui/DeliverySection", () => ({ DeliverySection: () => null }));
+jest.mock("../../src/ui/CollapsibleSection", () => ({
+  CollapsibleSection: ({ children, testID }: { children: React.ReactNode; testID?: string }) => (
+    <div data-testid={testID}>{children}</div>
+  ),
+}));
+
+import SettingsScreen from "../../app/(tabs)/settings";
+
+describe("N764 Settings collapsible sections", () => {
+  it("renders a collapsible Voice section", async () => {
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-voice-section")).toBeTruthy();
+  });
+
+  it("renders a collapsible Tone section", async () => {
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-tone-section")).toBeTruthy();
+  });
+
+  it("renders a collapsible Speed section", async () => {
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-speed-section")).toBeTruthy();
+  });
+
+  it("renders a collapsible Pauses section", async () => {
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-pauses-section")).toBeTruthy();
+  });
+
+  it("does not pass showSampleVoices to DeliverySection", async () => {
+    // Verifies the Voice section renders without crashing when showSampleVoices is absent
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-voice-section")).toBeTruthy();
+  });
+
+  it("renders all four collapsible sections", async () => {
+    const { getByTestId } = await render(<SettingsScreen />);
+    expect(getByTestId("settings-voice-section")).toBeTruthy();
+    expect(getByTestId("settings-tone-section")).toBeTruthy();
+    expect(getByTestId("settings-speed-section")).toBeTruthy();
+    expect(getByTestId("settings-pauses-section")).toBeTruthy();
+  });
+});

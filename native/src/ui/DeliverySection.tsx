@@ -41,9 +41,9 @@ type Props = {
   /** Render only the voice list, omitting tone/speed/pauses (use when those have their own sections). */
   voiceOnly?: boolean;
   onPickVoice: (id: string) => void;
-  onPickTone: (id: ToneId) => void;
-  onPickSpeed: (id: SpeedStep) => void;
-  onPickCadence: (id: CadenceStep) => void;
+  onPickTone?: (id: ToneId) => void;
+  onPickSpeed?: (id: SpeedStep) => void;
+  onPickCadence?: (id: CadenceStep) => void;
 };
 
 type GenderFilter = "all" | "female" | "male";
@@ -118,7 +118,7 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 function Controls({
   voiceId, voiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
   voiceNote, voiceFallbackNotice, voiceOnly,
-  onPickVoice, onPickTone, onPickSpeed, onPickCadence,
+  onPickVoice, onPickTone = () => {}, onPickSpeed = () => {}, onPickCadence = () => {},
 }: Omit<Props, "onOpenChange" | "initiallyOpen" | "alwaysOpen"> & { contained?: boolean }) {
   const { colors, type: ty } = useTheme();
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
@@ -224,7 +224,7 @@ export function DeliverySection({
   disabled = false, onOpenChange, contained = false,
   initiallyOpen = false, alwaysOpen = false,
   showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
-  onPickVoice, onPickTone, onPickSpeed, onPickCadence,
+  onPickVoice, onPickTone = () => {}, onPickSpeed = () => {}, onPickCadence = () => {},
 }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(initiallyOpen);

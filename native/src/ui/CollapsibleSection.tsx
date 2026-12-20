@@ -28,7 +28,7 @@ export function CollapsibleSection({ title, summary, children, initiallyOpen = f
         <Text style={[ty.muted, s.summary]} numberOfLines={1}>{summary}</Text>
         <Text style={ty.muted}>{open ? "▲" : "▼"}</Text>
       </TouchableOpacity>
-      {open ? <View style={[s.body, { backgroundColor: colors.bg }]}>{children}</View> : null}
+      <View style={[s.body, { backgroundColor: colors.bg }, !open && { display: "none" }]}>{children}</View>
     </View>
   );
 }

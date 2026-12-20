@@ -52,9 +52,6 @@ export default function SettingsScreen() {
           cadenceStep={chosen.cadenceStep}
           alwaysOpen
           onPickVoice={(id) => void save({ voiceId: id }, `${resolveVoice(id).name} is your voice`)}
-          onPickTone={(id) => void save({ tone: id }, `${TONES.find((t) => t.id === id)?.label ?? id} tone is set`)}
-          onPickSpeed={(id) => void save({ speedStep: id }, `${id} speed is set`)}
-          onPickCadence={(id) => void save({ cadenceStep: id }, `${id} pauses set`)}
           voiceOnly
         />
       </CollapsibleSection>
@@ -64,14 +61,14 @@ export default function SettingsScreen() {
       <CollapsibleSection testID="settings-speed-section" title="Speed" summary={resolveSpeed(chosen.speedStep).label}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Speed" style={s.list}>
           {SPEED_OPTIONS.map((o) => (
-            <OptionRow key={o.id} label={o.label} selected={chosen.speedStep === o.id} onPress={() => save({ speedStep: o.id }, `${o.id} speed is set`)} />
+            <OptionRow key={o.id} label={o.label} selected={chosen.speedStep === o.id} onPress={() => void save({ speedStep: o.id }, `${o.id} speed is set`)} />
           ))}
         </View>
       </CollapsibleSection>
       <CollapsibleSection testID="settings-pauses-section" title="Pauses" summary={resolveCadence(chosen.cadenceStep).label}>
         <View accessibilityRole="radiogroup" accessibilityLabel="Pauses" style={s.list}>
           {CADENCE_OPTIONS.map((o) => (
-            <OptionRow key={o.id} label={o.label} selected={chosen.cadenceStep === o.id} onPress={() => save({ cadenceStep: o.id }, `${o.id} pauses set`)} />
+            <OptionRow key={o.id} label={o.label} selected={chosen.cadenceStep === o.id} onPress={() => void save({ cadenceStep: o.id }, `${o.id} pauses set`)} />
           ))}
         </View>
       </CollapsibleSection>
@@ -95,15 +92,6 @@ export default function SettingsScreen() {
 
       {Platform.OS === "ios" ? <WatchSection /> : null}
 
-      <SettingsFooter
-        version={appVersion}
-        buildNumber={nativeBuildVersion}
-        sha={gitSha}
-        style={[type.muted, s.version]}
-        onLongPress={() => setShowMusicDiag((v) => !v)}
-      />
-      {showMusicDiag ? <MusicDiag /> : null}
-
       <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
         {APPEARANCE_OPTIONS.map((o) => (
@@ -117,6 +105,15 @@ export default function SettingsScreen() {
           />
         ))}
       </View>
+
+      <SettingsFooter
+        version={appVersion}
+        buildNumber={nativeBuildVersion}
+        sha={gitSha}
+        style={[type.muted, s.version]}
+        onLongPress={() => setShowMusicDiag((v) => !v)}
+      />
+      {showMusicDiag ? <MusicDiag /> : null}
     </Screen>
   );
 }
