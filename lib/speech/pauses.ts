@@ -106,6 +106,9 @@ export function phraseStartsToLineStarts(values: number[], segments: Segment[]):
       `phraseStartsToLineStarts: values.length (${values.length}) !== segments.length (${segments.length})`,
     );
   }
+  if (segments.length > 0 && segments[segments.length - 1].pauseAfter === "phrase") {
+    throw new Error("phraseStartsToLineStarts: last segment must not be a phrase boundary");
+  }
   const out: number[] = [];
   let si = 0;
   while (si < segments.length) {
@@ -125,6 +128,9 @@ export function phraseEndsToLineEnds(values: number[], segments: Segment[]): num
     throw new Error(
       `phraseEndsToLineEnds: values.length (${values.length}) !== segments.length (${segments.length})`,
     );
+  }
+  if (segments.length > 0 && segments[segments.length - 1].pauseAfter === "phrase") {
+    throw new Error("phraseEndsToLineEnds: last segment must not be a phrase boundary");
   }
   const out: number[] = [];
   let si = 0;
