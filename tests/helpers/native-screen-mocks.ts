@@ -144,3 +144,44 @@ export const playerQueueMock = { gapClip: vi.fn(() => new Uint8Array()) };
 export const playingItemIdMock = { playingItemId: () => null };
 
 export const currentLinePanelMock = { CurrentLinePanel: "CurrentLinePanel" };
+
+// Create / Review-screen seam mocks — shared by tests that render script.tsx.
+// Use as: vi.mock("...", async () => (await import("./helpers/native-screen-mocks")).xxxMock)
+
+export const createScriptAppearanceContextMock = {
+  useTheme: () => ({
+    scheme: "dark",
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    colors: new Proxy({} as any, { get: () => "#000" }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type: new Proxy({} as any, { get: () => ({}) }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    gradients: new Proxy({} as any, { get: () => ["#000", "#000"] }),
+  }),
+};
+
+export const createScriptNowPlayingStoreMock = {
+  useNowPlaying: () => ({ status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" }),
+};
+
+export const createScriptCreditsStoreMock = {
+  useCredits: () => null,
+  fetchCredits: () => Promise.resolve(null),
+  settleCreditsAfterPurchase: () => {},
+};
+
+export const createScriptPurchaseClientMock = { purchaseClient: {} };
+export const createScriptPaywallSheetMock = { PaywallSheet: "PaywallSheet" };
+export const createScriptApiMock = { api: {} };
+export const createScriptReferenceMock = { referenceText: () => "" };
+export const createScriptUIMock = {
+  Button: "Button",
+  Gate: "Gate",
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  useCreateStyles: () => new Proxy({} as any, { get: () => ({}) }),
+};
+export const createScriptDeliverySectionMock = { DeliverySection: "DeliverySection" };
+export const createScriptPlaybackBarMock = { PlaybackBar: "PlaybackBar" };
+export const createScriptWaitingPhrasesMock = { WaitingPhrases: "WaitingPhrases" };
+export const createScriptGeneratingScreenMock = { GeneratingScreen: "GeneratingScreen" };
+export const createScriptCopyCodeMock = { CopyCode: "CopyCode" };

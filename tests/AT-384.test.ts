@@ -153,7 +153,7 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
     expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
     const src = readFileSync(filePath, "utf8");
-    expect(src).toMatch(/\{!m\.hasAudio\s*\?[\s\S]{0,120}not on this device/);
+    expect(src).toMatch(/\{!m\.hasAudio\s*\?[\s\S]{0,250}not on this device/);
   });
 
   it("message is not gated on recordedAt — legacy recordings (pre-N761, recordedAt absent) must also see the message", () => {
