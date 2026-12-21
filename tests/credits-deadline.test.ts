@@ -8,11 +8,12 @@ describe("credit deadline", () => {
     let refunds = 0;
     const state = {
       charged: {
-        left: 1,
+        left: "1",
         refund: async () => {
           refunds++;
           return true;
         },
+        fulfil: async () => undefined,
       },
     };
 
