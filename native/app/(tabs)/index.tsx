@@ -137,6 +137,7 @@ function buildRepeatOneJob(
   target: number,
   bell: boolean,
 ) {
+  let alerted = false;
   return {
     id: item.id,
     title: item.title || "Neville",
@@ -154,7 +155,7 @@ function buildRepeatOneJob(
           clips,
           loop: false,
           music: MUSIC_ENABLED,
-          at: (i: number) => ({ title: item.title, position: Math.floor(i / 2) + 1, total: loops, itemId: item.id }),
+          at: (i: number) => ({ title: item.title || "Neville", position: Math.floor(i / 2) + 1, total: loops, itemId: item.id }),
         };
       }
       // mode === "time"
@@ -162,12 +163,20 @@ function buildRepeatOneJob(
       const gapSec = LOOP_GAP_MS / 1000;
       const itemDuration = await audio.duration(uri).catch(() => 0);
       if (!itemDuration || !isFinite(itemDuration)) {
-        // Duration unavailable: fall back to indefinite single-item loop.
+        // Duration unavailable: notify and fall back to indefinite single-item loop.
+        if (!alerted) {
+          alerted = true;
+          Alert.alert(
+            "Duration unavailable",
+            "Could not read the recording length. Playing until stopped instead of your time limit.",
+          );
+        }
         const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
-        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title || "Neville", position: 1, total: 1, itemId: item.id }) };
       }
       const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
-      if (warn) {
+      if (warn && !alerted) {
+        alerted = true;
         Alert.alert(
           "Recording longer than your time limit",
           "Your recording is longer than your chosen time, so it will play in full.",
@@ -180,7 +189,7 @@ function buildRepeatOneJob(
         loop: false,
         ...(warn && { warn }),
         music: MUSIC_ENABLED,
-        at: (i: number) => ({ title: item.title, position: Math.floor(i / 2) + 1, total: count, itemId: item.id }),
+        at: (i: number) => ({ title: item.title || "Neville", position: Math.floor(i / 2) + 1, total: count, itemId: item.id }),
       };
     },
   };
@@ -331,6 +340,9 @@ export default function HomeScreen() {
     if (isPlaying && hero) {
       if (next === "one" && sessionMode !== "until-stopped") {
         void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      } else if (next !== "one" && sessionMode !== "until-stopped") {
+        // Cycling off/all with session limits: restart with the bounded playlist job.
+        void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
       } else {
         void playItemWithModeRef.current?.(hero, next);
       }
@@ -429,7 +441,7 @@ export default function HomeScreen() {
       return;
     }
 
-    if (sessionMode === "until-stopped" || loopMode === "one") {
+    if (sessionMode === "until-stopped") {
       void playItemWithMode(hero);
       return;
     }
@@ -475,15 +487,23 @@ export default function HomeScreen() {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const next = itemsWithAudio[(baseIdx + 1) % itemsWithAudio.length];
-    void playItemWithMode(next);
-  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      void nowPlaying.play(buildRepeatOneJob(next, sessionMode, sessionLoops, sessionTarget, bell));
+    } else {
+      void playItemWithMode(next);
+    }
+  }, [heroIdx, itemsWithAudio, playItemWithMode, loopMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   const handlePrev = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const prev = itemsWithAudio[(baseIdx - 1 + itemsWithAudio.length) % itemsWithAudio.length];
-    void playItemWithMode(prev);
-  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      void nowPlaying.play(buildRepeatOneJob(prev, sessionMode, sessionLoops, sessionTarget, bell));
+    } else {
+      void playItemWithMode(prev);
+    }
+  }, [heroIdx, itemsWithAudio, playItemWithMode, loopMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── drag-to-reorder ────────────────────────────────────────────────────────
   const allItemsRef = useRef(allItems);
