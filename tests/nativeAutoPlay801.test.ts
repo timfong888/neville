@@ -44,6 +44,9 @@ const mockState = {
 };
 
 let mockCanSpeak = false;
+const { mockPlatform } = vi.hoisted(() => ({
+  mockPlatform: { OS: "ios" as string, select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
+}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({ navigate: vi.fn(), push: vi.fn(), back: vi.fn(), dismissTo: vi.fn() }),
@@ -72,7 +75,7 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => false,
     addEventListener: () => ({ remove: () => {} }),
   },
-  Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
+  Platform: mockPlatform,
   ScrollView: "ScrollView",
   Alert: { alert: () => {} },
   Switch: "Switch",
@@ -192,6 +195,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
   beforeEach(() => {
     mockPlay.mockClear();
     mockCanSpeak = false;
+    mockPlatform.OS = "ios";
     mockState.making = false;
     mockState.made = {
       lines: ["I am calm", "I am at peace"],
@@ -232,6 +236,12 @@ describe("#801: auto-play on arrival at Your Recording", () => {
 
   it("does not auto-play when c.making is true (still generating)", () => {
     mockState.making = true;
+    act(() => { create(React.createElement(Recording)); });
+    expect(mockPlay).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-play on web (browser autoplay policy)", () => {
+    mockPlatform.OS = "web";
     act(() => { create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
   });
