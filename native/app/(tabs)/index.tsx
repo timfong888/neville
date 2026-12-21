@@ -225,11 +225,15 @@ export default function HomeScreen() {
   // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
   // "one" from an older build reads as "all", and a library with one recording is not a special
   // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all">("all");
+  const [loopMode, setLoopMode] = useState<"off" | "all" | null>(null);
 
   useEffect(() => {
     if (!ready) return;
-    void kv.get(LOOP_KEY).then((raw) => setLoopMode(homeLoop(raw)));
+    let cancelled = false;
+    void kv.get(LOOP_KEY)
+      .then((raw) => { if (!cancelled) setLoopMode(homeLoop(raw)); })
+      .catch(() => { if (!cancelled) setLoopMode("all"); });
+    return () => { cancelled = true; };
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────
@@ -265,9 +269,10 @@ export default function HomeScreen() {
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
 
   const cycleLoop = useCallback(() => {
-    const next = loopMode === "all" ? "off" : "all";
+    if (loopMode === null) return;
+    const next: "off" | "all" = loopMode === "all" ? "off" : "all";
     setLoopMode(next);
-    void loopStore.write(next);
+    void loopStore.write(next).catch(() => setLoopMode(loopMode));
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
   }, [loopMode, isPlaying, hero]);
 
@@ -328,7 +333,7 @@ export default function HomeScreen() {
   }, [isPlaying, reduceMotion]);
 
   // ── transport handlers ─────────────────────────────────────────────────────
-  const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode) => {
+  const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode ?? "all") => {
     const heroIdx = itemsWithAudio.findIndex((m) => m.id === item.id);
     const queueJob = selectHomeJob(mode, heroIdx, itemsWithAudio, playAll.job, (prevId) => playAll.jobFrom(prevId));
     if (queueJob) {
@@ -355,7 +360,7 @@ export default function HomeScreen() {
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
     if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
-    if (!hero) return;
+    if (!hero || loopMode === null) return;
 
     if (sessionMode === "until-stopped") {
       void playItemWithMode(hero);
@@ -364,7 +369,7 @@ export default function HomeScreen() {
 
     // Session-length modes (loops / time): use the full playlist job like Library.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
+  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
   const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
@@ -648,12 +653,18 @@ export default function HomeScreen() {
                 <View style={s.transport}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Loop: ${loopMode}`}
+                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode === "all" ? "all" : "off"}`}
                     onPress={cycleLoop}
-                    style={s.transportBtn}
+                    style={s.loopBtn}
                     hitSlop={12}
+                    disabled={loopMode === null}
                   >
-                    <Text style={[s.transportGlyph, { color: loopMode === "off" ? tc.muted : tc.accent }]}>↺</Text>
+                    <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
+                    {/* Intentional: visible text uses "…" (ellipsis glyph) for loading state; accessibilityLabel
+                        above uses "loading" so VoiceOver/TalkBack announces a word rather than "ellipsis". */}
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
+                      {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -678,9 +689,9 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={isPlaying ? "Pause" : isStopped ? "Resume" : "Play"}
-                      style={[s.playBtn, { backgroundColor: tc.accent }, !heroReady && !isPlaying && s.playBtnDisabled]}
+                      style={[s.playBtn, { backgroundColor: tc.accent }, (!heroReady || loopMode === null) && !isPlaying && s.playBtnDisabled]}
                       onPress={handlePlayPause}
-                      disabled={!heroReady && !isPlaying && !isStopped}
+                      disabled={(!heroReady || loopMode === null) && !isPlaying && !isStopped}
                     >
                       <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isPlaying ? "⏸" : "▶"}</Text>
                     </Pressable>
@@ -844,6 +855,8 @@ const s = StyleSheet.create({
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
+  loopBtn: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 2 },
+  loopLabel: { fontSize: 11, fontWeight: "600" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },

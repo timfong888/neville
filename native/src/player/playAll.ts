@@ -11,13 +11,54 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   // Bumped by `reset`, so a build the Library has outdated stops copying and cannot replace the new build's names.
   let gen = 0;
   const listeners = new Set<() => void>();
+  // Per-itemId cache: populated eagerly (by the detail screen on mount) so the browser
+  // user-activation token is not consumed by the async d.load in jobStartingAt.prepare().
+  const readyFrom = new Map<string, Promise<Prepared | null>>();
+  // Track items whose prepareFrom resolved to non-null so we only evict resolved (not in-flight)
+  // entries when a new build overwrites the shared blob names.
+  const resolvedFrom = new Set<string>();
+  const prepareFrom = (itemId: string): Promise<Prepared | null> => {
+    const existing = readyFrom.get(itemId);
+    if (existing) return existing;
+    const ref = { p: null as Promise<Prepared | null> | null };
+    const p = (async () => {
+      const mine = gen;
+      const items = await d.load(() => mine !== gen);
+      // Guard after the async load: reset() may have bumped gen while we were waiting (gone()
+      // returns true mid-copy but already-copied items are still included in the result).
+      if (mine !== gen) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
+      if (!items.length) { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); return null; }
+      const idx = items.findIndex((i) => i.id === itemId);
+      const prevId = idx > 0 ? items[idx - 1].id : null;
+      const result = await buildFrom(prevId, items);
+      // buildFrom's d.save writes to shared blob names (e.g. player-loop-N), so any other
+      // per-item entry's URLs are now stale. Evict only already-resolved entries (not in-flight
+      // ones — evicting a pending entry would force a fresh d.load on the next tap for that item,
+      // losing the user-activation token on web). Also null out ready: the Home cache is stale.
+      // Notify subscribers so sibling detail screens can re-arm fromHereReady.
+      if (result !== null && mine === gen) {
+        resolvedFrom.add(itemId);
+        for (const k of resolvedFrom) { if (k !== itemId) { readyFrom.delete(k); resolvedFrom.delete(k); } }
+        ready = null;
+        listeners.forEach((fn) => fn());
+      }
+      return result;
+    })();
+    ref.p = p;
+    readyFrom.set(itemId, p);
+    p.catch(() => { if (readyFrom.get(itemId) === ref.p) readyFrom.delete(itemId); });
+    return p;
+  };
   // `startId`: the item whose successor begins the new queue (null = start from items[0]).
   //   - null → standard build from the first item.
   //   - non-null and found → start from the item after startId (wrapping).
   //   - non-null but deleted → start from items[0].
-  const buildFrom = async (startId: string | null): Promise<Prepared | null> => {
+  const buildFrom = async (startId: string | null, preloadedItems?: LoopItem<string>[]): Promise<Prepared | null> => {
     const mine = gen;
-    const items = await d.load(() => mine !== gen);
+    const items = preloadedItems ?? await d.load(() => mine !== gen);
+    // staleness guard: only meaningful for the async d.load path above (preloadedItems have no await
+    // before this check; the caller's mine !== gen guard in prepareFrom covers that path).
+    if (mine !== gen) return null;
     if (!items.length) return null;
     const bell = await d.bell();
     const gapFile = await d.save(playlistGapName(bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
@@ -44,10 +85,16 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
+  // On success, evict all per-item entries: they reference the same shared blob names and are now stale.
+  // Fire listeners so detail screens know their per-item cache is gone and must re-arm fromHereReady.
   const prepare = () => {
-    const p = (ready ??= buildFrom(null));
-    p.catch(() => void (ready === p && (ready = null)));
-    return p;
+    if (!ready) {
+      const p = buildFrom(null);
+      ready = p;
+      p.then((r) => { if (r !== null && ready === p) { readyFrom.clear(); listeners.forEach((fn) => fn()); } })
+        .catch(() => void (ready === p && (ready = null)));
+    }
+    return ready!;
   };
   // What a start waits for is never an outdated build.
   const current = async (): Promise<Prepared | null> => {
@@ -103,10 +150,15 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         },
       };
     },
+    jobStartingAt(itemId: string): PlayJob {
+      return { ...job, id: `all:${itemId}`, prepare: () => prepareFrom(itemId) };
+    },
     /** The Library changed: copy again at the next start, and tell whoever made the copies ahead. */
     reset() {
       gen++;
       ready = null;
+      readyFrom.clear();
+      resolvedFrom.clear();
       listeners.forEach((fn) => fn());
     },
     subscribe(fn: () => void): () => void {
