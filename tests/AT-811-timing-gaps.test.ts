@@ -38,7 +38,7 @@ describe("AT-811: phraseStartsToLineStarts / phraseEndsToLineEnds", () => {
     const longLine = "one two three four five six seven eight nine ten";
     const shortLine = "Short.";
     const scriptLines = [longLine, shortLine];
-    const segments = segmentLines(scriptLines, 0);
+    const segments = segmentLines(scriptLines, 0, 9);
     // segments: [phrase0a, phrase0b, phrase1] where phrase0a/0b come from longLine
     expect(segments.length).toBe(3);
     const phraseStarts = [0, 0.3, 0.7];

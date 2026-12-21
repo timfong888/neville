@@ -101,6 +101,11 @@ export function segmentLines(
  * of each line's first phrase. Assumes `values.length === segments.length`.
  */
 export function phraseStartsToLineStarts(values: number[], segments: Segment[]): number[] {
+  if (values.length !== segments.length) {
+    throw new Error(
+      `phraseStartsToLineStarts: values.length (${values.length}) !== segments.length (${segments.length})`,
+    );
+  }
   const out: number[] = [];
   let si = 0;
   while (si < segments.length) {
@@ -116,6 +121,11 @@ export function phraseStartsToLineStarts(values: number[], segments: Segment[]):
  * each line's last phrase. Assumes `values.length === segments.length`.
  */
 export function phraseEndsToLineEnds(values: number[], segments: Segment[]): number[] {
+  if (values.length !== segments.length) {
+    throw new Error(
+      `phraseEndsToLineEnds: values.length (${values.length}) !== segments.length (${segments.length})`,
+    );
+  }
   const out: number[] = [];
   let si = 0;
   while (si < segments.length) {
