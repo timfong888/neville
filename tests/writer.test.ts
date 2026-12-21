@@ -557,13 +557,12 @@ async function writeViz(modelReply: Reply) {
   });
 }
 
-describe("writeVisualizationScript failure reason (P3 fix)", () => {
-  it("reports writer_error (not no_model) when all models return 503", async () => {
+describe("writeVisualizationScript fallback", () => {
+  it("reuses the source script when all models return 503", async () => {
     const result = await writeViz("503");
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    // Before the fix this was always "no_model"; now it must reflect the real failure.
-    expect(result.reason).toBe("writer_error");
-    expect(result.reason).not.toBe("no_model");
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    expect(result.script.source).toBe("fallback");
+    expect(result.script.lines.join(" ")).toContain("my journey across Japan");
   });
 });
