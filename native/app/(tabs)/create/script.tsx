@@ -3,7 +3,7 @@ import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { canSpeak, clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
@@ -83,7 +83,7 @@ export default function ReviewScript() {
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
           onEditScript={() => setShowFailed(false)}
-          onUseDeviceVoice={!c.making && c.made && !c.made.recording ? () => router.push("/create/recording") : undefined}
+          onUseDeviceVoice={!c.making && c.made && !c.made.recording && canSpeak() ? () => router.push("/create/recording") : undefined}
         />
       </>
     );
