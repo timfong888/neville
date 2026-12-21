@@ -418,6 +418,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Variation-Duration": String(durationMinutes),
     ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
     ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+    ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its

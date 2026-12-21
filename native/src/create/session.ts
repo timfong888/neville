@@ -200,7 +200,7 @@ async function generate(variant: number): Promise<void> {
             title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
             lines: r.lines,
             note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
             ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
             attemptId: r.attemptId ?? attemptId,
             ...(r.build ? { build: r.build } : {}),
@@ -382,7 +382,7 @@ export function reset(): void {
  * Replaces the recording in `made` after a re-record on the recording screen.
  * Also updates the saved library item when `savedId` is set.
  */
-export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[]): Promise<void> {
+export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[]): Promise<void> {
   const made = state.made;
   if (!made) return;
   const used = resolveVoice(voiceId);
@@ -394,7 +394,9 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       mime,
       voiceId: used.id,
       voiceName: used.name,
-      starts: made.recording?.starts ?? [],
+      starts: starts ?? lineStarts(lines),
+      ...(starts ? { audioStarts: starts } : {}),
+      ...(lineEnds ? { audioEnds: lineEnds } : {}),
     },
     tone: state.tone,
     speedStep: state.speedStep,
