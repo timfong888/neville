@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -544,6 +545,7 @@ export default function HomeScreen() {
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
   const canNav = itemsWithAudio.length > 1;
+  const { height: windowHeight } = useWindowDimensions();
 
   return (
     <View style={s.root}>
@@ -552,7 +554,7 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
-        <View style={s.pinnedSection}>
+        <View style={[s.pinnedSection, { maxHeight: Math.round(windowHeight * 0.5) }]}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -723,21 +725,7 @@ export default function HomeScreen() {
                 </View>
               </View>
             </View>
-          ) : (
-            <View style={s.heroWrap}>
-              <Image
-                source={require("../../assets/icon.png")}
-                style={[s.watermark, scheme === "light" && s.watermarkLight]}
-                resizeMode="contain"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
-                <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
-              </View>
-            </View>
-          )}
+          ) : null}
         </View>
 
         {/* ── Scrollable playlist area ────────────────────────────────── */}
@@ -760,6 +748,14 @@ export default function HomeScreen() {
                 onDragStart={() => { isDraggingRef.current = true; }}
                 onDragEnd={handleDragEnd}
               />
+            </View>
+          )}
+
+          {/* Empty state — rendered here (not pinned) so it doesn't consume viewport on small screens */}
+          {ready && !error && allItems.length === 0 && (
+            <View style={s.emptyState} accessibilityLabel="No recordings yet">
+              <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
+              <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
             </View>
           )}
 
@@ -865,7 +861,7 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, overflow: "hidden" },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -882,6 +878,7 @@ const s = StyleSheet.create({
   slidersGlyph: { fontSize: 20 },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
+  emptyState: { paddingVertical: space.xl, alignItems: "center", gap: space.sm },
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 3, borderRadius: 2 },
   transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
