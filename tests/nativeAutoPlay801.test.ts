@@ -3,7 +3,7 @@
 // without a manual tap. Guards: skip when gateBlock, skip when silent
 // (no recording AND canSpeak=false), skip when c.making (still generating),
 // skip on web (browser autoplay policy).
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
@@ -192,6 +192,8 @@ vi.mock("@/native/src/seams/music", () => ({ musicPlayer: undefined }));
 import Recording from "@/native/app/(tabs)/create/recording";
 
 describe("#801: auto-play on arrival at Your Recording", () => {
+  let renderer: ReturnType<typeof create> | null = null;
+
   beforeEach(() => {
     mockPlay.mockClear();
     mockCanSpeak = false;
@@ -205,8 +207,13 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     };
   });
 
+  afterEach(() => {
+    act(() => { renderer?.unmount(); });
+    renderer = null;
+  });
+
   it("calls play() on mount when a recording exists", () => {
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).toHaveBeenCalledTimes(1);
   });
 
@@ -218,7 +225,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
       recording: { audio: new ArrayBuffer(8), mime: "audio/mpeg", voiceId: "v1", voiceName: "Voice", starts: [0, 0.5] },
       gateBlock: true,
     };
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
@@ -230,19 +237,19 @@ describe("#801: auto-play on arrival at Your Recording", () => {
       recording: null,
     };
     mockCanSpeak = false;
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
   it("does not auto-play when c.making is true (still generating)", () => {
     mockState.making = true;
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
   it("does not auto-play on web (browser autoplay policy)", () => {
     mockPlatform.OS = "web";
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
@@ -254,7 +261,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
       recording: null,
     };
     mockCanSpeak = true;
-    act(() => { create(React.createElement(Recording)); });
+    act(() => { renderer = create(React.createElement(Recording)); });
     expect(mockPlay).toHaveBeenCalledTimes(1);
   });
 });

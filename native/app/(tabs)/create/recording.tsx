@@ -193,7 +193,7 @@ export default function Recording() {
     if (!made.recording && !canSpeak()) return;
     start();
     autoPlayed.current = true;
-    return () => { stopper.current?.stop(); autoPlayed.current = false; };
+    return () => { stopper.current?.stop(); stopper.current = null; };
   }, []); // safe: runs once on mount; initial `made` is the recording to auto-play; loop/bell/music captured at mount — intentional for cold-start auto-play // eslint-disable-line react-hooks/exhaustive-deps
 
   if (c.making) return <Redirect href="/create/script" />;
