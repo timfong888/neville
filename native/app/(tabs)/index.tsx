@@ -28,6 +28,7 @@ import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/pla
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, homeLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
+import { fixedTimeStop } from "@/lib/session/fixedTimeStop";
 import { radius, space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
@@ -125,6 +126,62 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
       }
       const p = await playAll.job.prepare();
       return p ? { ...p, music: MUSIC_ENABLED } : null;
+    },
+  };
+}
+
+function buildRepeatOneJob(
+  item: Manifestation,
+  mode: Exclude<SessionMode, "until-stopped">,
+  loops: number,
+  target: number,
+  bell: boolean,
+) {
+  return {
+    id: item.id,
+    title: item.title || "Neville",
+    route: `/library/${item.id}`,
+    empty: "No audio for this recording.",
+    prepare: async () => {
+      await audio.configure().catch(() => {});
+      const uri = await library.audioUri(item.id).catch(() => null);
+      if (!uri) return null;
+      const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
+      if (mode === "loops") {
+        const repeatClips = Array.from({ length: loops }, () => [uri, gap]).flat();
+        const clips = repeatClips.slice(0, 2 * loops - 1);
+        return {
+          clips,
+          loop: false,
+          music: MUSIC_ENABLED,
+          at: (i: number) => ({ title: item.title, position: Math.floor(i / 2) + 1, total: loops, itemId: item.id }),
+        };
+      }
+      // mode === "time"
+      const limitSec = target * 60;
+      const gapSec = LOOP_GAP_MS / 1000;
+      const itemDuration = await audio.duration(uri).catch(() => 0);
+      if (!itemDuration || !isFinite(itemDuration)) {
+        // Duration unavailable: fall back to indefinite single-item loop.
+        const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
+        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+      }
+      const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
+      if (warn) {
+        Alert.alert(
+          "Recording longer than your time limit",
+          "Your recording is longer than your chosen time, so it will play in full.",
+        );
+      }
+      const repeatClips = Array.from({ length: count }, () => [uri, gap]).flat();
+      const clips = repeatClips.slice(0, 2 * count - 1);
+      return {
+        clips,
+        loop: false,
+        ...(warn && { warn }),
+        music: MUSIC_ENABLED,
+        at: (i: number) => ({ title: item.title, position: Math.floor(i / 2) + 1, total: count, itemId: item.id }),
+      };
     },
   };
 }
@@ -271,8 +328,14 @@ export default function HomeScreen() {
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
-  }, [loopMode, isPlaying, hero]);
+    if (isPlaying && hero) {
+      if (next === "one" && sessionMode !== "until-stopped") {
+        void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      } else {
+        void playItemWithModeRef.current?.(hero, next);
+      }
+    }
+  }, [loopMode, isPlaying, hero, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -360,6 +423,12 @@ export default function HomeScreen() {
     if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
 
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      // Repeat-one with session limits: repeat this item within the chosen loops/time bound.
+      void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      return;
+    }
+
     if (sessionMode === "until-stopped" || loopMode === "one") {
       void playItemWithMode(hero);
       return;
@@ -367,7 +436,7 @@ export default function HomeScreen() {
 
     // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
+  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
   const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
