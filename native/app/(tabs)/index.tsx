@@ -222,10 +222,7 @@ export default function HomeScreen() {
   }, [hero?.id, lib]);
 
   // ── loop mode ──────────────────────────────────────────────────────────────
-  // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
-  // "one" from an older build reads as "all", and a library with one recording is not a special
-  // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all" | null>(null);
+  const [loopMode, setLoopMode] = useState<LoopMode | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -270,7 +267,8 @@ export default function HomeScreen() {
 
   const cycleLoop = useCallback(() => {
     if (loopMode === null) return;
-    const next: "off" | "all" = loopMode === "all" ? "off" : "all";
+    const order: LoopMode[] = ["off", "all", "one"];
+    const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
     if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
@@ -653,17 +651,20 @@ export default function HomeScreen() {
                 <View style={s.transport}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode === "all" ? "all" : "off"}`}
+                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode}`}
                     onPress={cycleLoop}
                     style={s.loopBtn}
                     hitSlop={12}
                     disabled={loopMode === null}
                   >
-                    <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
-                    {/* Intentional: visible text uses "…" (ellipsis glyph) for loading state; accessibilityLabel
-                        above uses "loading" so VoiceOver/TalkBack announces a word rather than "ellipsis". */}
-                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
-                      {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                    <View>
+                      <Text style={[s.transportGlyph, { color: loopMode !== "off" ? tc.accent : tc.muted }]}>↺</Text>
+                      {loopMode === "one" && (
+                        <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
+                      )}
+                    </View>
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode !== "off" ? tc.accent : tc.muted }]}>
+                      {loopMode === null ? "Repeat: …" : `Repeat: ${loopMode}`}
                     </Text>
                   </Pressable>
 
@@ -857,6 +858,7 @@ const s = StyleSheet.create({
   transportGlyph: { fontSize: 20 },
   loopBtn: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 2 },
   loopLabel: { fontSize: 11, fontWeight: "600" },
+  loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
