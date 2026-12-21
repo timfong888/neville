@@ -229,11 +229,11 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!ready) return;
-    const timer = setTimeout(() => setLoopMode((m) => m ?? "all"), 3000);
+    let cancelled = false;
     void kv.get(LOOP_KEY)
-      .then((raw) => setLoopMode(homeLoop(raw)))
-      .catch(() => setLoopMode("all"))
-      .finally(() => clearTimeout(timer));
+      .then((raw) => { if (!cancelled) setLoopMode(homeLoop(raw)); })
+      .catch(() => { if (!cancelled) setLoopMode("all"); });
+    return () => { cancelled = true; };
   }, [ready]);
 
   // ── session mode (from playback options sheet) ─────────────────────────────
@@ -360,7 +360,7 @@ export default function HomeScreen() {
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
     if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
-    if (!hero) return;
+    if (!hero || loopMode === null) return;
 
     if (sessionMode === "until-stopped") {
       void playItemWithMode(hero);
@@ -369,7 +369,7 @@ export default function HomeScreen() {
 
     // Session-length modes (loops / time): use the full playlist job like Library.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, hero, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
+  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
   const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
