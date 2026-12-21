@@ -78,3 +78,11 @@ export function findMinorAgeLine(lines: string[]): number | null {
   return null;
 }
 
+export function minorAgeResponse(lineIndex: number) {
+  return {
+    code: "not_recordable",
+    error: "This script mentions someone under 18.",
+    hint: `Line ${lineIndex + 1} has a stated age under 18. Remove it and try again.`,
+  };
+}
+

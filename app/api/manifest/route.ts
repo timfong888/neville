@@ -3,7 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
-import { findMinorAgeLine } from "@/lib/rerecord";
+import { findMinorAgeLine, minorAgeResponse } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
@@ -96,13 +96,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
   }
   const minorAgeLine = findMinorAgeLine([want]);
-  if (minorAgeLine !== null) {
-    return reply(attemptId, 422, {
-      code: "not_recordable",
-      error: "This script mentions someone under 18.",
-      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
-    });
-  }
+  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   // The browser sends only an id. The model and voice come from the config.
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);

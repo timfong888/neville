@@ -11,7 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { findMinorAgeLine } from "@/lib/rerecord";
+import { findMinorAgeLine, minorAgeResponse } from "@/lib/rerecord";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -135,13 +135,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
   }
   const minorAgeLine = findMinorAgeLine([want, focus]);
-  if (minorAgeLine !== null) {
-    return reply(attemptId, 422, {
-      code: "not_recordable",
-      error: "This script mentions someone under 18.",
-      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
-    });
-  }
+  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);

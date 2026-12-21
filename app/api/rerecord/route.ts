@@ -3,7 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { estimateSpeech, record } from "@/lib/server/ledger";
-import { findMinorAgeLine, parseRerecord } from "@/lib/rerecord";
+import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
@@ -78,13 +78,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines } = parsed.value;
   const minorAgeLine = findMinorAgeLine(lines);
-  if (minorAgeLine !== null) {
-    return reply(attemptId, 422, {
-      code: "not_recordable",
-      error: "This script mentions someone under 18.",
-      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
-    });
-  }
+  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   let voice = resolveVoice(parsed.value.voiceId);
   const requestedVoice = voice;
