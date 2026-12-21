@@ -86,7 +86,7 @@ describe("buildRepeatOneJob clip logic (#812 session-limited repeat-one)", () =>
 
   it("time mode: fixedTimeStop determines how many reps fit in the limit", () => {
     const gapSec = LOOP_GAP_MS / 1000; // 4 s
-    // 30 s item: fits at 30, 68, 106 → 3 reps within 110 s
+    // 30 s item: fits at 30, 64, 98 → 3 reps within 110 s
     const { count } = fixedTimeStop([30], gapSec, 110);
     expect(count).toBe(3);
     expect(repeatOneClips(count)).toHaveLength(2 * count - 1);

@@ -94,6 +94,8 @@ const ps = StyleSheet.create({
 
 const loopStore = makeLoopStore(kv);
 const sessionStore = makeSessionStore(kv);
+// Prevents "Duration unavailable" alert from firing on every Next/Prev press for the same item.
+const _durationAlertShown = new Set<string>();
 
 function buildSessionJob(mode: SessionMode, loops: number, target: number) {
   return {
@@ -164,8 +166,8 @@ function buildRepeatOneJob(
       const itemDuration = await audio.duration(uri).catch(() => 0);
       if (!itemDuration || !isFinite(itemDuration)) {
         // Duration unavailable: notify and fall back to indefinite single-item loop.
-        if (!alerted) {
-          alerted = true;
+        if (!_durationAlertShown.has(item.id)) {
+          _durationAlertShown.add(item.id);
           Alert.alert(
             "Duration unavailable",
             "Could not read the recording length. Playing until stopped instead of your time limit.",
@@ -337,7 +339,7 @@ export default function HomeScreen() {
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    if (isPlaying && hero) {
+    if ((isPlaying || isStopped) && hero) {
       if (next === "one" && sessionMode !== "until-stopped") {
         void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
       } else if (next !== "one" && sessionMode !== "until-stopped") {
@@ -347,7 +349,7 @@ export default function HomeScreen() {
         void playItemWithModeRef.current?.(hero, next);
       }
     }
-  }, [loopMode, isPlaying, hero, sessionMode, sessionLoops, sessionTarget, bell]);
+  }, [loopMode, isPlaying, isStopped, hero, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -432,7 +434,8 @@ export default function HomeScreen() {
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
+    // Don't resume a playlist job when repeat-one is active — fall through to build a fresh repeat-one job.
+    if (isStopped && np.itemId === hero?.id && !(loopMode === "one" && np.id === "all")) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
 
     if (loopMode === "one" && sessionMode !== "until-stopped") {
@@ -464,6 +467,12 @@ export default function HomeScreen() {
   stRef.current = np.status;
   const npIdRef = useRef(np.id);
   npIdRef.current = np.id;
+  const loopModeRef = useRef(loopMode);
+  loopModeRef.current = loopMode;
+  const heroManifRef = useRef<Manifestation | null>(hero);
+  heroManifRef.current = hero;
+  const bellRef = useRef(bell);
+  bellRef.current = bell;
   // Set to true only by the three UI handlers (chip press, loops stepper, time option).
   // Prevents useFocusEffect storage restores from triggering a restart.
   const userChangedSessionRef = useRef(false);
@@ -475,9 +484,15 @@ export default function HomeScreen() {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
       } else {
-        // Single-item job (loop toggle = "one") — the replan watcher resets on id≠"all",
-        // so switch immediately (including switching back to until-stopped).
-        void nowPlaying.play(playJobRef.current);
+        // Single-item job: if bounded repeat-one is active, rebuild it with the new session config.
+        const lm = loopModeRef.current;
+        const h = heroManifRef.current;
+        if (lm === "one" && sessionMode !== "until-stopped" && h) {
+          void nowPlaying.play(buildRepeatOneJob(h, sessionMode, sessionLoops, sessionTarget, bellRef.current));
+        } else {
+          // Otherwise (until-stopped single-item, or loop toggle) switch immediately.
+          void nowPlaying.play(playJobRef.current);
+        }
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
