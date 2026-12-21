@@ -3,6 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
+import { findMinorAgeLine } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
@@ -94,6 +95,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!want || want.length > LIMITS.maxWantChars) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
   }
+  const minorAgeLine = findMinorAgeLine([want]);
+  if (minorAgeLine !== null) {
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
+    });
+  }
+
   // The browser sends only an id. The model and voice come from the config.
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   // Pace and tone are preset ids too. Speed, pause and instruction come from lib/delivery.ts.
@@ -161,6 +171,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (state.timedOut) {
     // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
+    await slot?.release();
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return timeoutResponse(true);
   }
@@ -234,6 +245,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
       await charged.refund();
+      await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
         error: "The adult voice provider is not set up yet.",
@@ -307,6 +319,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
+      await slot?.release();
       const refused = speech?.refused === true;
       return reply(attemptId, refused ? 422 : 502, {
         code: refused ? "not_recordable" : "voice_failed",
@@ -323,6 +336,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
     log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
     if (!state.timedOut) await charged.fulfil();
+    await slot?.release();
     return new NextResponse(speech.audio, {
       headers: {
         "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -462,6 +476,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
     await charged.refund();
+    await slot?.release();
     return reply(attemptId, 502, {
       code: "voice_failed",
       error: "The voice could not be recorded just now.",
@@ -479,6 +494,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
+  await slot?.release();
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
   const usedVoice = resolveVoice(usedVoiceId);
   return new NextResponse(speech.audio, {

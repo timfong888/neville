@@ -128,6 +128,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 400, { code: "bad_request", error: "parentId is required." });
   }
 
+  const minorAgeLine = findMinorAgeLine([want, focus]);
+  if (minorAgeLine !== null) {
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
+    });
+  }
+
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(typeof body.tone === "string" ? body.tone : undefined);
@@ -242,17 +251,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
-  const minorAgeLine = findMinorAgeLine(script.lines);
-  if (minorAgeLine !== null) {
-    const creditReturned = await charged.refund();
-    await slot?.release();
-    return reply(attemptId, 422, {
-      code: "not_recordable",
-      error: "This script mentions someone under 18.",
-      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
-      creditReturned,
-    });
-  }
 
   let routedVoice = voice;
   let voiceRoute: "standard" | "adult" = "standard";

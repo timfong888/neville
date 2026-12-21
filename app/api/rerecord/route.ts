@@ -77,6 +77,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines } = parsed.value;
+  const minorAgeLine = findMinorAgeLine(lines);
+  if (minorAgeLine !== null) {
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
+    });
+  }
+
   let voice = resolveVoice(parsed.value.voiceId);
   const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
@@ -139,17 +148,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   state.charged = charged;
   if (state.timedOut) {
     await charged.refund();
+    await slot?.release();
     return timeoutResponse(true);
-  }
-
-  const minorAgeLine = findMinorAgeLine(lines);
-  if (minorAgeLine !== null) {
-    await charged.refund();
-    return reply(attemptId, 422, {
-      code: "not_recordable",
-      error: "This script mentions someone under 18.",
-      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
-    });
   }
 
   const explicitRoute = explicitVoiceRoute({
@@ -160,6 +160,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (isAdult && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
+    await slot?.release();
     return reply(attemptId, 422, {
       code: "adult_voice_provider_unavailable",
       error: "The adult voice provider is not set up yet.",
@@ -181,10 +182,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // PCM voices that stitch ignore `text` and use `lines` + `pauseMs` directly.
   const text = lines.join("\n\n");
   // The deadline passed during the check: do not start the voice, the credit is already refunded.
-  if (state.timedOut) return timeoutResponse(true);
+  if (state.timedOut) {
+    await slot?.release();
+    return timeoutResponse(true);
+  }
   // With the paywall on, the voice call also ends before the paywall's deadline (50 s); with it off the budget is the same 42 s as before.
   const voiceMs = voiceBudget(state, 42_000);
-  if (voiceMs === null) return timeoutAnswer(state);
+  if (voiceMs === null) {
+    await slot?.release();
+    return timeoutAnswer(state);
+  }
 
   const tryVoice = (v: typeof voice, ms: number, format?: "pcm" | "mp3") =>
     synthesize({
@@ -233,6 +240,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
     alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
     await charged.refund();
+    await slot?.release();
     const wasCharged = charged.left !== null && charged.left !== "unlimited";
     const balanceAfterRefund =
       charged.left === "unlimited" ? "unlimited"
@@ -270,6 +278,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
+  await slot?.release();
   // Derive route attribution from the voice that actually produced the audio.
   // If the configured adult voice failed and the default fallback succeeded,
   // report "standard" so telemetry and the client agree with the actual provider.
