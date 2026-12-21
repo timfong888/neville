@@ -128,6 +128,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 400, { code: "bad_request", error: "parentId is required." });
   }
 
+  // Content and stated-age input checks run before a slot, credit, writer, or TTS call.
+  const gate = adultGate(`${want}\n${focus}`, name);
+  if (!gate.allowed) {
+    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
+    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
+  }
   const minorAgeLine = findMinorAgeLine([want, focus]);
   if (minorAgeLine !== null) {
     return reply(attemptId, 422, {
@@ -208,17 +214,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return timeoutResponse(creditReturned);
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
-  if (!gate.allowed) {
-    const creditReturned = await charged.refund();
-    await slot?.release();
-    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
-    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
-  }
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
