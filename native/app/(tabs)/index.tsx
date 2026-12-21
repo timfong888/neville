@@ -551,13 +551,8 @@ export default function HomeScreen() {
       <View style={[s.tintLayer, { backgroundColor: bgTint }]} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={s.scroll}
-          showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
-          onScrollEndDrag={() => { isDraggingRef.current = false; }}
-        >
+        {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
+        <View style={s.pinnedSection}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -589,25 +584,43 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
-          {/* Hero card */}
-          <View style={s.heroWrap}>
-            <Image
-              source={require("../../assets/icon.png")}
-              style={[s.watermark, scheme === "light" && s.watermarkLight]}
-              resizeMode="contain"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            {!ready ? (
+          {/* Hero card — pinned at top so it stays visible while playlist scrolls */}
+          {!ready ? (
+            <View style={s.heroWrap}>
+              <Image
+                source={require("../../assets/icon.png")}
+                style={[s.watermark, scheme === "light" && s.watermarkLight]}
+                resizeMode="contain"
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
-            ) : error ? (
+            </View>
+          ) : error ? (
+            <View style={s.heroWrap}>
+              <Image
+                source={require("../../assets/icon.png")}
+                style={[s.watermark, scheme === "light" && s.watermarkLight]}
+                resizeMode="contain"
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
                 <Button label="Try again" onPress={reload} />
               </View>
-            ) : hero ? (
+            </View>
+          ) : hero ? (
+            <View testID="pinned-player" style={s.heroWrap}>
+              <Image
+                source={require("../../assets/icon.png")}
+                style={[s.watermark, scheme === "light" && s.watermarkLight]}
+                resizeMode="contain"
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
               <View
                 style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
@@ -660,8 +673,6 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
-                    {/* Intentional: visible text uses "…" (ellipsis glyph) for loading state; accessibilityLabel
-                        above uses "loading" so VoiceOver/TalkBack announces a word rather than "ellipsis". */}
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
                       {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
                     </Text>
@@ -711,14 +722,34 @@ export default function HomeScreen() {
                   <View style={s.transportBtn} />
                 </View>
               </View>
-            ) : (
+            </View>
+          ) : (
+            <View style={s.heroWrap}>
+              <Image
+                source={require("../../assets/icon.png")}
+                style={[s.watermark, scheme === "light" && s.watermarkLight]}
+                resizeMode="contain"
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
                 <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
               </View>
-            )}
-          </View>
+            </View>
+          )}
+        </View>
 
+        {/* ── Scrollable playlist area ────────────────────────────────── */}
+        <ScrollView
+          ref={scrollRef}
+          testID="playlist-scroll"
+          style={s.playlistScroll}
+          contentContainerStyle={s.playlistContent}
+          showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
+          onScrollEndDrag={() => { isDraggingRef.current = false; }}
+        >
           {/* Playlist — full Library rows with drag-to-reorder and tap-to-open */}
           {allItems.length > 0 && (
             <View accessibilityRole="list">
@@ -834,7 +865,9 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  playlistScroll: { flex: 1 },
+  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
