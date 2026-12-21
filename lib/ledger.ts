@@ -11,7 +11,7 @@ export type LedgerEntry = {
   /** OpenRouter model id; null when the call fell back without a model. */
   model: string | null;
   /** Script step only: who wrote it. A template script is not a paid call and is not ledgered; see [script_fallback]. */
-  source?: "model" | "template" | "exact";
+  source?: "model" | "template" | "fallback" | "exact";
   voiceId?: string;
   /** The voice id the client originally requested (before server fallback). */
   requested_voice_id?: string;

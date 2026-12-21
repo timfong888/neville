@@ -159,7 +159,7 @@ describe("AT-2: generating state — form disabled while loading (PR #547)", () 
     act(() => { root = create(React.createElement(DeepenPanel, { m: MANIFEST })); });
     act(() => { findButtonByLabel(root, "Deepen")?.props.onClick?.(); });
     act(() => { findButtonByLabel(root, "Create")?.props.onClick?.(); });
-    expect(mockStartDeepen).toHaveBeenCalledWith(expect.objectContaining({ parentId: "m1", want: "wake up refreshed" }));
+    expect(mockStartDeepen).toHaveBeenCalledWith(expect.objectContaining({ parentId: "m1", want: "You rise with the morning." }));
     expect(mockRouterPush).toHaveBeenCalledWith("/library/deepen-generating");
   });
 });

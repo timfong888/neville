@@ -140,14 +140,14 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-async function writeViz(opts?: { allShort?: boolean }) {
+async function writeViz(opts?: { allShort?: boolean; want?: string }) {
   allModelsShort = opts?.allShort ?? false;
   requestLog.length = 0;
   vi.resetModules();
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
     key: "test-key-at743",
-    want: "my journey across Japan",
+    want: opts?.want ?? "my journey across Japan",
     focus: "I am calm and present",
     name: "Alex",
     durationMinutes: 3,
@@ -174,7 +174,19 @@ describe("AT-743: per-try time slice — third model is reached when second mode
     expect(shortTries[1].hasLengthInstruction).toBe(true);
   });
 
-  it("failure result carries per-try info and no script text in logs", async () => {
+  it("uses the current script, not a generic template, when every writer response misses budget", async () => {
+    const source = "You wake with calm certainty in your chest. The morning light confirms your peaceful rhythm.";
+    const result = await writeViz({ allShort: true, want: source });
+
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) {
+      expect(result.script.source).toBe("fallback");
+      expect(result.script.lines.join(" ")).toContain("You wake with calm certainty");
+      expect(result.script.lines.join(" ")).not.toContain("Take a slow breath");
+    }
+  });
+
+  it("fallback result logs per-try info without source text", async () => {
     const infoCalls: string[] = [];
     const warnCalls: string[] = [];
     const infoSpy = vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
@@ -184,22 +196,14 @@ describe("AT-743: per-try time slice — third model is reached when second mode
       warnCalls.push(args.map(String).join(" "));
     });
 
-    // All models return short replies → request fails → tries array must be populated.
+    // All models return short replies, so the source-derived fallback is returned.
     const result = await writeViz({ allShort: true });
 
     infoSpy.mockRestore();
     warnSpy.mockRestore();
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(Array.isArray(result.tries)).toBe(true);
-      expect((result.tries ?? []).length).toBeGreaterThan(0);
-      for (const t of result.tries ?? []) {
-        expect(typeof t.model).toBe("string");
-        expect(typeof t.ms).toBe("number");
-        expect(typeof t.outcome).toBe("string");
-      }
-    }
+    expect(result).toMatchObject({ ok: true });
+    if (result.ok) expect(result.script.source).toBe("fallback");
 
     // No script text, wish text, name, or key in any log line.
     const everything = [...infoCalls, ...warnCalls].join("\n");

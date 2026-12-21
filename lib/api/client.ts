@@ -167,6 +167,8 @@ export type VariationRecording = Recording & {
   focus?: string;
   /** Duration that was used. */
   durationMinutes?: 3 | 5 | 10;
+  /** True when the writer reused the source script after all model attempts failed. */
+  fallbackUsed?: boolean;
 };
 
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */
@@ -342,7 +344,7 @@ export function createApi(opts: ApiOptions) {
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
       const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;
       const base = await recording(res, lines);
-      return { ...base, title: titleHeader, focus, durationMinutes };
+      return { ...base, title: titleHeader, focus, durationMinutes, fallbackUsed: res.headers.get("X-Script-Source") === "fallback" };
     },
 
     async credits(): Promise<CreditsResponse> {

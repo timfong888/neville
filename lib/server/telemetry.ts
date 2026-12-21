@@ -28,6 +28,8 @@ export type SafeProps = {
   lines?: number;
   /** Whether audio was stored out-of-band rather than inlined in the response. */
   stored?: boolean;
+  /** Whether the writer reused the source script after model attempts failed. */
+  fallback?: boolean;
 };
 
 // Dedup: skip if the same attempt+step+try+event was already sent in this process instance.

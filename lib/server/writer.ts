@@ -62,7 +62,7 @@ function safeRefrain(refrain: string | null, wish: string): string {
 
 export type Script = {
   lines: string[];
-  source: "model" | "template" | "exact";
+  source: "model" | "template" | "fallback" | "exact";
   model?: string;
   /** What OpenRouter charged for the reply, when it said. */
   costUsd?: number | null;
@@ -463,6 +463,25 @@ export type VisualizationScriptResult =
   | { ok: true; script: Script }
   | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
+/** Reuses complete source sentences until the requested duration's minimum length is met. */
+function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
+  const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+    ?.map((sentence) => sentence.trim())
+    .filter(Boolean) ?? [];
+  if (!sentences.length) return null;
+
+  const lines: string[] = [];
+  let words = 0;
+  for (let i = 0; words < minWords; i++) {
+    const sentence = sentences[i % sentences.length];
+    const count = sentence.split(/\s+/).filter(Boolean).length;
+    if (words + count > maxWords) break;
+    lines.push(sentence);
+    words += count;
+  }
+  return words >= minWords ? lines : null;
+}
+
 /**
  * Write a guided-visualization script.
  * Uses VISUALIZATION_SYSTEM prompt; word-budget checked within ±15%.
@@ -514,6 +533,12 @@ export async function writeVisualizationScript(opts: {
     if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
+  const fallback = (): VisualizationScriptResult => {
+    const lines = sourceFallback(opts.want, minWords, maxWords);
+    if (!lines) return fail();
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    return { ok: true, script: { lines, source: "fallback", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
+  };
 
   try {
     const models = await (opts.isAdult ? adultScriptModels() : scriptModels());
@@ -555,7 +580,7 @@ export async function writeVisualizationScript(opts: {
                   wordBudget,
                   variant,
                   toneNote: opts.toneNote,
-                  ...(wordBudgetRetryPending ? { lengthNote: `Write at least ${minWords} words to reach the full ${wordBudget}-word target.` } : {}),
+                  ...(wordBudgetRetryPending ? { lengthNote: `Write between ${minWords} and ${maxWords} words for the ${wordBudget}-word target.` } : {}),
                 }),
               },
             ],
@@ -653,7 +678,7 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
-          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}`, tries };
+          return fallback();
         }
         if (opts.isAdult) {
           // These lines can differ from the ones checked above: on the last model the pronoun
@@ -701,9 +726,9 @@ export async function writeVisualizationScript(opts: {
       m++;
       variant++;
     }
-    return fail();
+    return fallback();
   } catch (e) {
     failure = classify(e);
-    return fail();
+    return fallback();
   }
 }

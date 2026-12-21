@@ -5,6 +5,7 @@
 // paid result arrives it is kept on the device and saved to the library from there
 // (saveRecovery.keepAndSave), whichever screen is showing. Nothing here cancels or refunds:
 // once the server has started the paid step the spend is real.
+import { Alert } from "react-native";
 import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { describeVoice } from "@/lib/voices";
@@ -134,6 +135,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime });
   if (run !== mine) return; // the user left or started another Deepen; the Library banner covers a failure
   if (saved.ok) {
+    if (r.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
     set({ making: false, savedId: variation.id });
     return;
   }

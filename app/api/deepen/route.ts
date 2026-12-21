@@ -435,7 +435,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
-  log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
+  log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, fallback: script.source === "fallback", stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
   captureEvent("deepen_done", {
     route: "deepen",
     attempt_id: attemptId,
@@ -444,6 +444,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     model: routedVoice.model,
     ...(voiceProvider ? { provider: voiceProvider } : {}),
     lines: script.lines.length,
+    fallback: script.source === "fallback",
     stored: !!stored,
     audioBytes: speech.audio.byteLength,
     chars: speech.sentChars,

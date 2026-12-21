@@ -24,7 +24,7 @@ vi.mock("server-only", () => ({}));
 
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
-  | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
+  | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model" | "fallback"; model?: string; costUsd: number } }
   | { ok: false; reason: "no_model" | "withheld" | "word_budget" };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
@@ -237,6 +237,19 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
     const res = await POST(deepenRequest("attempt-3b-d"));
     expect(res.status).toBe(422);
     expect(refundCalls).toBe(1);
+  });
+
+  it("fulfils a fallback once without refunding a second credit", async () => {
+    writeVizResult = {
+      ok: true,
+      script: { ...SCRIPT.script, source: "fallback" },
+    };
+    const res = await POST(deepenRequest("attempt-3b-fallback"));
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Script-Source")).toBe("fallback");
+    expect(refundCalls).toBe(0);
+    expect(fulfilCalls).toBe(1);
   });
 });
 
