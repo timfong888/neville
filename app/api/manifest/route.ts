@@ -67,10 +67,20 @@ function visitor(req: Request): string {
 // sign-in and one credit per recording (lib/server/paywall.ts, #168); a credit is given back if
 // the recording fails after it was taken.
 export async function POST(req: Request) {
-  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
+  return attemptReply(req, async (attemptId) => {
+    const ctx: { lines?: string[] } = {};
+    const res = await runPaid((state) => handle(req, state, attemptId, ctx));
+    if (res.status === 504 && ctx.lines?.length && !res.headers.has("X-Script")) {
+      try {
+        const body = await res.clone().json() as Record<string, unknown>;
+        if (!body.lines) return reply(attemptId, 504, { ...body, lines: ctx.lines });
+      } catch { /* body not JSON — return as-is */ }
+    }
+    return res;
+  });
 }
 
-async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string, ctx?: { lines?: string[] }): Promise<Response> {
   // The platform allows longer work, but this route intentionally gives writing
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
@@ -220,6 +230,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
       } else {
         adultScript = adultResult.script;
+        if (ctx && adultScript.source === "model") ctx.lines = adultScript.lines;
       }
     }
     if (adultScript !== undefined) {
@@ -386,6 +397,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
   if (script.source === "model") {
+    if (ctx) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
   }
   log.info("[script_stage]", { stage: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, elapsedMs: Date.now() - started });
