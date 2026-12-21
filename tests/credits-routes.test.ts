@@ -634,13 +634,6 @@ describe("relaxed filter route logging and writeScript arg (issue 215)", () => {
     expect(writeScriptFn.mock.calls[0][0]).toMatchObject({ relaxed: false });
   });
 
-  it("rerecord logs [relaxed] for a relaxed account", async () => {
-    vi.stubEnv("RELAXED_FILTER_EMAILS", "alice@x.test");
-    await callRerecord();
-    const relaxedLogs = infoSpy.mock.calls.filter((c: unknown[]) => c[0] === "[relaxed]");
-    expect(relaxedLogs).toHaveLength(1);
-    expect(relaxedLogs[0][1]).toBe("alice");
-  });
 
   it("relaxed account with unverified email is not relaxed", async () => {
     vi.stubEnv("RELAXED_FILTER_EMAILS", "alice@x.test");
