@@ -207,8 +207,9 @@ describe("Acceptance: #810 — Home player stays visible while playlist scrolls"
     }, 15000);
 
     it("pinned-player is NOT rendered when library is empty", async () => {
-      const { queryByTestId } = await renderHome();
+      const { queryByTestId, getByText } = await renderHome();
       expect(queryByTestId("pinned-player")).toBeNull();
+      expect(getByText("No recordings yet.")).toBeTruthy();
     }, 15000);
   });
 

@@ -14,7 +14,6 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -545,8 +544,6 @@ export default function HomeScreen() {
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
   const canNav = itemsWithAudio.length > 1;
-  const { height: windowHeight } = useWindowDimensions();
-
   return (
     <View style={s.root}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: bgBase }]} />
@@ -554,7 +551,7 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
-        <View style={[s.pinnedSection, { maxHeight: Math.round(windowHeight * 0.5) }]}>
+        <View style={s.pinnedSection}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -675,6 +672,7 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
+                    {/* "Repeat: …" is intentionally different from accessibilityLabel "Repeat: loading": VoiceOver reads the label, not the visible glyph, so screen-reader users hear a word rather than "ellipsis". */}
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
                       {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
                     </Text>
@@ -861,7 +859,7 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, overflow: "hidden" },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
