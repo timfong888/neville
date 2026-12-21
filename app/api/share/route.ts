@@ -4,8 +4,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { accountsEnabled, currentUser, type SignedIn } from "@/lib/server/accounts";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import { createShare, listShares, MAX_LINKS_PER_DAY, releaseShareAttempt, reserveShareAttempt } from "@/lib/server/shareDb";
-import { vetScript } from "@/lib/server/vet";
-import { record } from "@/lib/server/ledger";
+import { findMinorAgeLine } from "@/lib/rerecord";
 import { parseShare, type ShareInput, UUID } from "@/lib/share";
 import { sameSiteRequest } from "@/lib/server/origin";
 
@@ -13,10 +12,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * Managing links (listing and revoking your own) needs the database and
- * sign-in. Making a new one also needs the text model for the content check,
- * and stops with the generation kill switch (SPEECH_ENABLED=false), which
- * halts every paid model call. The switch never hides existing links or the
- * means to revoke them.
+ * sign-in. Making a new one stops with the generation kill switch
+ * (SPEECH_ENABLED=false). The switch never hides existing links or the means
+ * to revoke them.
  */
 const linksOn = () => dbConfigured() && accountsEnabled();
 const canCreate = () => linksOn() && generationEnabled() && !!apiKey();
@@ -52,9 +50,7 @@ export async function GET(req: Request) {
 }
 
 // Makes a public, read-only copy of one of the signed-in account's saved
-// manifestations, frozen from the copy saved in the account. The text model checks it first (the same check as
-// re-recording): a public page on this domain must not carry text the model
-// has not seen.
+// manifestations, frozen from the copy saved in the account.
 export async function POST(req: Request) {
   if (!sameSiteRequest(req)) return NextResponse.json({ error: "Wrong origin." }, { status: 403 });
   const key = apiKey();
@@ -101,21 +97,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ code: "db_failed", error: "The link could not be made just now." }, { status: 503 });
   }
 
-  const vetted = [copy.title, ...copy.lines];
-  const vet = await vetScript(key, vetted);
-  // Every paid check goes in the spend ledger, as for re-recording; one entry per model call.
-  for (const call of vet.modelCalls) {
-    await record({ route: "share", kind: "vet", model: call.model, chars: vetted.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
-  }
-  if (!vet.ok && vet.reason === "unavailable") {
-    // Nothing was spent, so the attempt is given back. If that fails, the
-    // attempt simply counts; the caller still gets the same answer.
-    await withTx((db) => releaseShareAttempt(db, user.id, attemptId)).catch(() => {});
-  }
-  if (!vet.ok) {
-    return vet.reason === "rejected"
-      ? NextResponse.json({ code: "not_shareable", error: "This one can't be shared publicly." }, { status: 422 })
-      : NextResponse.json({ code: "vet_unavailable", error: "Sharing is paused for a moment." }, { status: 503 });
+  const minorAgeLine = findMinorAgeLine([copy.title, ...copy.lines]);
+  if (minorAgeLine !== null) {
+    return NextResponse.json({
+      code: "not_shareable",
+      error: "This one cannot be shared because it mentions someone under 18.",
+    }, { status: 422 });
   }
 
   try {

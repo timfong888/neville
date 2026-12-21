@@ -18,7 +18,6 @@ import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } fr
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
-import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -223,19 +222,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     }
     if (adultScript !== undefined) {
-    // X-Adult marks this response as adult-tier. No client reads it yet to suppress
-    // share/gallery — the server-side share vet is the enforcement path. A client-side
-    // hide of share/gallery controls is a later change once the adult tier opens wider.
-    // The adult writer has already applied its hard output gate. This vet call
-    // only obtains the explicit marker for voice routing; an unavailable or
-    // conservative classification must not change a generated script's path.
-    const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
-    for (const call of scriptVet.modelCalls) {
-      await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
-    }
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
-      explicit: scriptVet.ok && scriptVet.explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });
@@ -243,18 +231,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
       await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
     }
-    if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
-      // Do not send flagged material to the normal voice chain while no
-      // approved adult provider is configured. The vet call is refundable.
+    if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
       await charged.refund();
-      // Do not release the slot: the vet call already ran and the quota cost is real.
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
-        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+        error: "The adult voice provider is not set up yet.",
       });
     }
-    const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
+    const routedVoice = { ...voice, ...explicitRoute.voice };
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
     const text = recorded.join("\n\n");
@@ -315,14 +300,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       speech = s;
       usedId = c.id;
       usedModel = c.model;
-      if (s.ok) break;
+      if (s.ok || s.refused) break;
     }
 
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
-      return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
+      const refused = speech?.refused === true;
+      return reply(attemptId, refused ? 422 : 502, {
+        code: refused ? "not_recordable" : "voice_failed",
+        error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now.",
+        ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
+      });
     }
     const usedVoice = resolveVoice(usedId);
     // Derive route attribution from the voice that actually produced the audio.
@@ -462,7 +452,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
     speech = s;
     usedVoiceId = vc.id;
-    if (s.ok) break;
+    if (s.ok || s.refused) break;
   }
 
   if (!speech?.ok) {

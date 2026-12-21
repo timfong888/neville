@@ -11,7 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { vetScript } from "@/lib/server/vet";
+import { findMinorAgeLine } from "@/lib/rerecord";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -242,53 +242,40 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
-  // Explicit-content voice isolation, as in Create (app/api/manifest/route.ts) and rerecord.
-  // The adult writer has already applied its hard output gate. The vet call obtains the explicit
-  // marker for voice routing. An explicit script goes only to the dedicated adult provider; while
-  // none is configured the request fails closed rather than sending flagged material to an
-  // ordinary voice. A vet that did not answer leaves the content unknown, and unknown is treated
-  // as explicit: never an ordinary provider. A vet that rejected the script stops the request.
-  // Standard callers never reach this.
+  const minorAgeLine = findMinorAgeLine(script.lines);
+  if (minorAgeLine !== null) {
+    const creditReturned = await charged.refund();
+    await slot?.release();
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: `Line ${minorAgeLine + 1} has a stated age under 18. Remove it and try again.`,
+      creditReturned,
+    });
+  }
+
   let routedVoice = voice;
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
-    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
-      await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
-    }
-    if (!scriptVet.ok && scriptVet.reason === "rejected") {
-      // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
-      // Reason code only; never the line or the matched term.
-      log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
-      const creditReturned = await charged.refund();
-      // Do not release the slot: the vet call already ran and the quota cost is real.
-      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
-    }
-    // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.
-    const explicit = scriptVet.ok ? scriptVet.explicit : true;
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
-      explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });
-    if (explicit && !explicitRoute.voice) {
-      log.info("[voice_route]", { route: "blocked_no_provider", vet: scriptVet.ok ? "explicit" : scriptVet.reason });
+    if (!explicitRoute.voice) {
+      log.info("[voice_route]", { route: "blocked_no_provider" });
       const creditReturned = await charged.refund();
-      // A check that never answered gives the slot back; one that ran keeps it, as the quota cost is real.
-      if (!scriptVet.ok && scriptVet.reason === "unavailable") await slot?.release();
+      await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
-        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+        error: "The adult voice provider is not set up yet.",
         creditReturned,
       });
     }
-    if (explicitRoute.voice) {
-      routedVoice = { ...voice, ...explicitRoute.voice };
-      voiceRoute = "adult";
-      voiceProvider = explicitRoute.provider;
-    }
+    routedVoice = { ...voice, ...explicitRoute.voice };
+    voiceRoute = "adult";
+    voiceProvider = explicitRoute.provider;
     log.info("[voice_route]", { route: "deepen", voice_route: voiceRoute, provider: voiceProvider });
   }
 
@@ -356,8 +343,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!speech.ok) {
     const creditReturned = await charged.refund();
     await slot?.release();
+    const refused = speech.refused === true;
     alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
+    return reply(attemptId, refused ? 422 : 502, {
+      code: refused ? "not_recordable" : "voice_failed",
+      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now.",
+      creditReturned,
+      ...(script.source === "model" ? { lines: script.lines } : {}),
+    });
   }
 
   // Audio over the response cap goes into the private store the library already uses,

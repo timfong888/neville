@@ -122,6 +122,8 @@ export type Speech =
       ok: false;
       status: number;
       message: string;
+      /** True when the platform rejected the script rather than timing out or failing. */
+      refused?: boolean;
       /**
        * As on success: characters in every request sent before the failure,
        * retries included, as an upper bound; 0 when none was sent. synthesize
@@ -158,7 +160,9 @@ async function mapLimit<T, R>(
   return out;
 }
 
-type Piece = { ok: true; audio: ArrayBuffer; contentType: string | null; id: string | null } | { ok: false; status: number; message: string };
+type Piece =
+  | { ok: true; audio: ArrayBuffer; contentType: string | null; id: string | null }
+  | { ok: false; status: number; message: string; refused?: boolean };
 
 /**
  * One piece of speech. An empty voice means the model's own default.
@@ -297,7 +301,12 @@ export async function synthesize(opts: {
         } catch {
           /* keep the generic message */
         }
-        return { ok: false, status: res.status === 402 ? 402 : 502, message };
+        return {
+          ok: false,
+          status: res.status === 402 ? 402 : 502,
+          message,
+          refused: res.status !== 402 && res.status >= 400 && res.status < 500,
+        };
       }
       if (withSpeed) speedSent = true;
       return {

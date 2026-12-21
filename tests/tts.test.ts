@@ -163,7 +163,7 @@ describe("synthesize with pauses", () => {
     expect(seen.filter((b) => b.input === "You are calm.")).toHaveLength(2);
   });
 
-  it("does not retry a refusal (4xx)", async () => {
+  it("does not retry a platform refusal and marks it as final", async () => {
     failOn = "You are calm.";
     failStatus = 403;
     const synthesize = await load();
@@ -174,6 +174,7 @@ describe("synthesize with pauses", () => {
     failOn = null;
     failStatus = 500;
     expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.refused).toBe(true);
     expect(seen.filter((b) => b.input === "You are calm.")).toHaveLength(1);
   });
 

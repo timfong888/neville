@@ -1,0 +1,15 @@
+# Content safety: what we rely on
+
+Neville does not send scripts to a separate model vet. A script reaches a voice platform when audio is requested. We keep one local check: stated ages below 18 in `N year old` or `N-year-old` form are blocked before audio. Adult content and the adult voice require the account allowlist. An allowlisted adult request fails closed when the dedicated adult voice is not configured. A platform refusal stops voice fallback, returns a clear message, and refunds the credit.
+
+| Scenario | Today | Platform covers | What we keep |
+| --- | --- | --- | --- |
+| Standard script; platform refuses or returns no audio | The route reports the refusal and refunds. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) prohibits sexual content and child exploitation; [HeyGen moderation policy](https://www.heygen.com/moderation-policy) applies to generated speech. | No model vet. Stop fallback on a refusal; refund and show an edit-the-script message. |
+| Standard script mentions a minor | A stated age below 18 is blocked before audio. | Google says child-safety harm is always blocked in [its safety settings](https://aistudio.google.com/docs/safety-settings). HeyGen prohibits content with an underage person in its [moderation policy](https://www.heygen.com/moderation-policy). | Deterministic stated-age check on every route. |
+| Allowlisted adult script between adults | The dedicated adult voice is used only for an allowlisted account. | [xAI AUP](https://x.ai/legal/acceptable-use-policy) prohibits sexualizing or exploiting children. Orpheus/DeepInfra filtering is unverified. | Account allowlist and configured dedicated voice; fail closed if it is absent. |
+| Adult script mentions a minor | A stated age below 18 is blocked before audio. | Adult-route provider filtering is not a sufficient child-safety floor: [xAI TTS moderation is fail-open](https://docs.grok.com/developers/model-capabilities/audio/text-to-speech.md); [Orpheus model card](https://huggingface.co/canopylabs/orpheus-3b-0.1-ft) does not describe an input filter. | Deterministic stated-age check. |
+| Platform outage or timeout | The voice route reports a temporary failure and refunds. | No policy guarantee applies to availability. | Existing timeout and refund handling. |
+| Non-consent or real-person wording | The script is sent to the selected voice platform. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) bars NCII and child exploitation; [xAI AUP](https://x.ai/legal/acceptable-use-policy) bars deceptive impersonation and sexualized likenesses. Voice-step enforcement is provider-specific. | Platform enforcement; no semantic model vet. |
+| Voice platform refuses | The route stops fallback, reports the refusal, and refunds. | The provider receives the final script and applies its own policy. | Clear `not_recordable` response, no second model, no fallback after refusal, credit refund. |
+
+Provider policy is an external control, not a promise that every policy is enforced before speech is produced. The deterministic minor-age check and adult allowlist are Neville controls.

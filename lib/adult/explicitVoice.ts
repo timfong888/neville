@@ -1,6 +1,6 @@
-// Chooses a dedicated voice only for explicit content on an allowlisted adult
-// account. The provider id is deliberately configuration-gated: an empty value
-// keeps the normal voice path unchanged.
+// Chooses the dedicated voice only for accounts on the adult-tier allowlist.
+// The provider id is deliberately configuration-gated: an empty value fails
+// closed instead of selecting an ordinary voice.
 
 export type ExplicitVoiceCandidate = {
   id: string;
@@ -15,11 +15,10 @@ export type ExplicitVoiceRoute =
 
 export function explicitVoiceRoute(opts: {
   allowlistedAdult: boolean;
-  explicit: boolean;
   providerId: string | null | undefined;
   candidates: readonly ExplicitVoiceCandidate[];
 }): ExplicitVoiceRoute {
-  if (!opts.allowlistedAdult || !opts.explicit || !opts.providerId) {
+  if (!opts.allowlistedAdult || !opts.providerId) {
     return { voiceRoute: "standard", provider: null, voice: null };
   }
   const voice = opts.candidates.find((candidate) => candidate.id === opts.providerId);

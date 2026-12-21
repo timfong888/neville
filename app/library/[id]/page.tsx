@@ -12,7 +12,6 @@ import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
-import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
 import { ApiError } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
@@ -195,10 +194,7 @@ export default function ManifestationPage() {
         : rrState.balance !== null ? `1 credit used. ${rrState.balance} left.` : "1 credit used.";
       case "done": return doneMessage(m.editCount);
       case "failed": {
-        const vetMsg = rrState.failCode === "not_recordable" && rrState.failVetCode
-          ? (VET_REASON_MESSAGES[rrState.failVetCode as VetReasonCode] ?? null)
-          : null;
-        const msg = vetMsg ?? rrState.failReason ?? "";
+        const msg = rrState.failReason ?? "";
         return msg && rrState.creditReturned ? `${msg} Your credit was returned.` : msg;
       }
       case "no_credits": return "You have no recordings left. Get more to keep going.";
