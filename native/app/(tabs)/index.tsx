@@ -94,15 +94,26 @@ const ps = StyleSheet.create({
 
 const loopStore = makeLoopStore(kv);
 const sessionStore = makeSessionStore(kv);
+// All full-playlist jobs (buildSessionJob) carry this id; used to distinguish them from
+// single-item repeat-one jobs in handlePlayPause and the session-change effect.
+const SESSION_JOB_ID = playAll.job.id; // "all"
 // Prevents "Duration unavailable" alert from firing on every Next/Prev press for the same item.
+// Capped at 200 entries: covers any realistic library without leaking memory across a session.
 const _durationAlertShown = new Set<string>();
+// Prevents "Recording longer than your time limit" alert from firing on every Next/Prev press.
+const _warnAlertShown = new Set<string>();
 
-function buildSessionJob(mode: SessionMode, loops: number, target: number) {
+/** Build a session-limited playlist job.
+ *  Pass `fromPrevId` to start the playlist from the item after that id (keeps the current
+ *  recording when cycling from repeat-one while playing with loops mode). */
+function buildSessionJob(mode: SessionMode, loops: number, target: number, fromPrevId?: string | null) {
+  // jobFrom keeps id:"all" so SESSION_JOB_ID checks remain valid.
+  const base = fromPrevId != null ? playAll.jobFrom(fromPrevId) : playAll.job;
   return {
-    ...playAll.job,
+    ...base,
     prepare: async () => {
       if (mode === "loops") {
-        const p = await playAll.job.prepare();
+        const p = await base.prepare();
         if (!p) return null;
         const allClips = Array.from({ length: loops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
@@ -116,6 +127,8 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
       if (mode === "time") {
+        // jobFixed uses the full library for itemDurations; using jobFrom for time mode
+        // would rotate clips but not durations, causing fixedTimeStop miscounts.
         const p = await playAll.jobFixed(target * 60).prepare();
         if (!p) return null;
         if (p.warn) {
@@ -126,7 +139,7 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
         }
         return { ...p, music: MUSIC_ENABLED };
       }
-      const p = await playAll.job.prepare();
+      const p = await base.prepare();
       return p ? { ...p, music: MUSIC_ENABLED } : null;
     },
   };
@@ -139,7 +152,6 @@ function buildRepeatOneJob(
   target: number,
   bell: boolean,
 ) {
-  let alerted = false;
   return {
     id: item.id,
     title: item.title || "Neville",
@@ -167,6 +179,7 @@ function buildRepeatOneJob(
       if (!itemDuration || !isFinite(itemDuration)) {
         // Duration unavailable: notify and fall back to indefinite single-item loop.
         if (!_durationAlertShown.has(item.id)) {
+          if (_durationAlertShown.size >= 200) _durationAlertShown.clear();
           _durationAlertShown.add(item.id);
           Alert.alert(
             "Duration unavailable",
@@ -177,8 +190,8 @@ function buildRepeatOneJob(
         return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title || "Neville", position: 1, total: 1, itemId: item.id }) };
       }
       const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
-      if (warn && !alerted) {
-        alerted = true;
+      if (warn && !_warnAlertShown.has(item.id)) {
+        _warnAlertShown.add(item.id);
         Alert.alert(
           "Recording longer than your time limit",
           "Your recording is longer than your chosen time, so it will play in full.",
@@ -339,17 +352,20 @@ export default function HomeScreen() {
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    if ((isPlaying || isStopped) && hero) {
+    // Only replace the active job when audio is playing; cycling while paused (isStopped)
+    // must NOT auto-resume — handlePlayPause rebuilds the right job on the next Play press.
+    if (isPlaying && hero) {
       if (next === "one" && sessionMode !== "until-stopped") {
         void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
       } else if (next !== "one" && sessionMode !== "until-stopped") {
-        // Cycling off/all with session limits: restart with the bounded playlist job.
-        void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
+        // Cycling off/all with session limits: restart from the current recording, not the beginning.
+        const prevHeroId = heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
+        void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevHeroId));
       } else {
         void playItemWithModeRef.current?.(hero, next);
       }
     }
-  }, [loopMode, isPlaying, isStopped, hero, sessionMode, sessionLoops, sessionTarget, bell]);
+  }, [loopMode, isPlaying, hero, heroIdx, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -435,7 +451,15 @@ export default function HomeScreen() {
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
     // Don't resume a playlist job when repeat-one is active — fall through to build a fresh repeat-one job.
-    if (isStopped && np.itemId === hero?.id && !(loopMode === "one" && np.id === "all")) { nowPlaying.resume(); return; }
+    // Resume only when the stopped job still matches the current repeat mode.
+    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job, or
+    //            (b) repeat-one was active but the user cycled away while paused (single-item job
+    //                with session limits, now mode is off/all) — build a fresh job instead.
+    if (
+      isStopped && np.itemId === hero?.id &&
+      !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+      !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+    ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
 
     if (loopMode === "one" && sessionMode !== "until-stopped") {
@@ -480,7 +504,7 @@ export default function HomeScreen() {
     if (!userChangedSessionRef.current) return;
     userChangedSessionRef.current = false;
     if (stRef.current === "playing" || stRef.current === "stopped-mid") {
-      if (npIdRef.current === "all") {
+      if (npIdRef.current === SESSION_JOB_ID) {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
       } else {
@@ -761,7 +785,7 @@ export default function HomeScreen() {
                     hitSlop={12}
                     disabled={loopMode === null}
                   >
-                    <View>
+                    <View style={{ overflow: "visible" }}>
                       <Text style={[s.transportGlyph, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
