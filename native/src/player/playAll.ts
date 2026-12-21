@@ -86,11 +86,12 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
   // On success, evict all per-item entries: they reference the same shared blob names and are now stale.
+  // Fire listeners so detail screens know their per-item cache is gone and must re-arm fromHereReady.
   const prepare = () => {
     if (!ready) {
       const p = buildFrom(null);
       ready = p;
-      p.then((r) => { if (r !== null && ready === p) readyFrom.clear(); })
+      p.then((r) => { if (r !== null && ready === p) { readyFrom.clear(); listeners.forEach((fn) => fn()); } })
         .catch(() => void (ready === p && (ready = null)));
     }
     return ready!;

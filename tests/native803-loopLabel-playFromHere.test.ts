@@ -357,4 +357,19 @@ describe("#803 playAll.jobStartingAt starts the playlist from a specific recordi
     resolveLoad!(items3);
     expect(await p).toBeNull();
   });
+
+  it("prepare() fires subscribers after clearing the per-item cache", async () => {
+    const pa = makePA(items3);
+
+    // Warm the per-item cache for r2.
+    await pa.jobStartingAt("r2").prepare();
+
+    let notified = 0;
+    pa.subscribe(() => { notified++; });
+
+    // Home rebuild clears readyFrom and must notify subscribers so detail screens re-arm.
+    await pa.prepare();
+
+    expect(notified).toBeGreaterThan(0);
+  });
 });
