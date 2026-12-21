@@ -78,6 +78,7 @@ export default function Recording() {
   const music = useMusic();
   const stopper = useRef<Playback | null>(null);
   const pausedRef = useRef(false);
+  const autoPlayed = useRef(false);
 
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
@@ -168,23 +169,37 @@ export default function Recording() {
     return () => sub.remove();
   }, [stop, watch]);
 
-  if (c.making) return <Redirect href="/create/script" />;
-  if (!made) return <Redirect href="/create" />;
-
-  const done = idx >= made.lines.length;
   const start = () => {
+    const m = made;
+    if (!m) return;
     stop();
     setToast("");
     setIdx(0);
     setPlaying(true);
-    stopper.current = play(made, {
+    stopper.current = play(m, {
       onLine: setIdx,
-      onEnd: () => (setPlaying(false), setPaused(false), setIdx(made.lines.length)),
-      onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
+      onEnd: () => (setPlaying(false), setPaused(false), setIdx(m.lines.length)),
+      onError: (e) => (setPlaying(false), setPaused(false), setToast(e)),
       onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
       onWarn: setToast,
     }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
   };
+  useEffect(() => {
+    if (c.making) return;
+    if (Platform.OS === "web") return;
+    if (autoPlayed.current || !made) return;
+    if (stopper.current?.active()) return;
+    if (made.gateBlock) return;
+    if (!made.recording && !canSpeak()) return;
+    start();
+    autoPlayed.current = true;
+    return () => { stopper.current?.stop(); stopper.current = null; };
+  }, []); // safe: runs once on mount; initial `made` is the recording to auto-play; loop/bell/music captured at mount — intentional for cold-start auto-play // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (c.making) return <Redirect href="/create/script" />;
+  if (!made) return <Redirect href="/create" />;
+
+  const done = idx >= made.lines.length;
   const again = () => { stop(); if (newVariation()) router.back(); };
   const keep = async () => {
     if (saving) return;
