@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -130,6 +131,9 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
 }
 
 export default function HomeScreen() {
+  const { height: windowHeight } = useWindowDimensions();
+  // On iPhone SE 1st gen (568pt) the active hero card leaves fewer than 2 playlist rows; hide the current-line panel to reclaim ~72pt.
+  const isCompactScreen = windowHeight <= 568;
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready, error, reload } = useLibrary();
@@ -652,7 +656,7 @@ export default function HomeScreen() {
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
 
-                {heroActive && (
+                {heroActive && !isCompactScreen && (
                   <CurrentLinePanel
                     line={heroLineText}
                     railFill={progress}
