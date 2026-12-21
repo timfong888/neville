@@ -248,6 +248,7 @@ export default function HomeScreen() {
 
   // ── playlist drag / scroll ─────────────────────────────────────────────────
   const isDraggingRef = useRef(false);
+  // scrollRef scopes to the playlist sub-ScrollView only, not the full page
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
 
@@ -548,6 +549,15 @@ export default function HomeScreen() {
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
   const canNav = itemsWithAudio.length > 1;
+  const heroWatermark = (
+    <Image
+      source={require("../../assets/icon.png")}
+      style={[s.watermark, scheme === "light" && s.watermarkLight]}
+      resizeMode="contain"
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
   return (
     <View style={s.root}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: bgBase }]} />
@@ -590,26 +600,14 @@ export default function HomeScreen() {
           {/* Hero card — pinned at top so it stays visible while playlist scrolls */}
           {!ready ? (
             <View style={s.heroWrap}>
-              <Image
-                source={require("../../assets/icon.png")}
-                style={[s.watermark, scheme === "light" && s.watermarkLight]}
-                resizeMode="contain"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
+              {heroWatermark}
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
             </View>
           ) : error ? (
             <View style={s.heroWrap}>
-              <Image
-                source={require("../../assets/icon.png")}
-                style={[s.watermark, scheme === "light" && s.watermarkLight]}
-                resizeMode="contain"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
+              {heroWatermark}
               <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
                 <Button label="Try again" onPress={reload} />
@@ -617,13 +615,7 @@ export default function HomeScreen() {
             </View>
           ) : hero ? (
             <View testID="pinned-player" style={s.heroWrap}>
-              <Image
-                source={require("../../assets/icon.png")}
-                style={[s.watermark, scheme === "light" && s.watermarkLight]}
-                resizeMode="contain"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
+              {heroWatermark}
               <View
                 style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
@@ -755,10 +747,16 @@ export default function HomeScreen() {
 
           {/* Empty state — rendered here (not pinned) so it doesn't consume viewport on small screens */}
           {ready && !error && allItems.length === 0 && (
-            <View style={s.emptyState} accessibilityLabel="No recordings yet">
-              <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
+            <View style={s.emptyState} accessibilityLabel="No recordings yet. Create your first manifestation below.">
+              <Text style={[s.heroEmpty, { color: tc.text, marginTop: 0 }]}>No recordings yet.</Text>
               <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
             </View>
+          )}
+          {/* Processing state — items exist but none have audio yet; hero is null */}
+          {ready && !error && !hero && allItems.length > 0 && (
+            <Text style={[s.heroSub, { color: tc.muted, textAlign: "center", paddingVertical: space.xl }]}>
+              Your recordings are still processing…
+            </Text>
           )}
 
           {/* Neville quote — always below the list */}
@@ -865,7 +863,7 @@ const s = StyleSheet.create({
   safe: { flex: 1 },
   pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
   pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
-  heroCardCompact: { padding: space.lg },
+  heroCardCompact: { padding: space.lg, gap: space.sm },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

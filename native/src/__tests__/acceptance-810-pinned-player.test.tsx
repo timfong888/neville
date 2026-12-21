@@ -62,7 +62,9 @@ jest.mock("../appearanceContext", () => ({
     type: {},
   }),
 }));
-jest.mock("../homeHero", () => ({ selectHeroItem: (ms: any[]) => ms[0] ?? null }));
+// All test items share updatedAt: 0; real logic picks max-updatedAt with hasAudio: true.
+// Mock mirrors the hasAudio filter so hasAudio: false items are never promoted to hero.
+jest.mock("../homeHero", () => ({ selectHeroItem: (ms: any[]) => ms.find((m: any) => m.hasAudio) ?? null }));
 jest.mock("@/lib/waitingQuotes", () => ({
   QUOTES: [{ text: "Test quote", durationMs: 5000 }],
   nextQuote: (s: unknown) => ({ quote: { text: "Next", durationMs: 5000 }, nextState: s }),
@@ -137,9 +139,10 @@ jest.mock("../ui/CurrentLinePanel", () => ({ CurrentLinePanel: "View" }));
 
 import HomeScreen from "../../app/(tabs)/index";
 
-const mk = (id: string, title: string) => ({
+const mk = (id: string, title: string, overrides: Partial<{ hasAudio: boolean }> = {}) => ({
   id, title, want: "", firstName: "", lines: ["Line one"], voiceId: "", voiceName: "",
   hasAudio: true, createdAt: 0, updatedAt: 0,
+  ...overrides,
 });
 
 // Flush all microtask queues so effects settle after render.
@@ -211,6 +214,13 @@ describe("Acceptance: #810 — Home player stays visible while playlist scrolls"
       expect(queryByTestId("pinned-player")).toBeNull();
       expect(getByText("No recordings yet.")).toBeTruthy();
     }, 15000);
+
+    it("AC-4b: shows processing message when items exist but none have audio", async () => {
+      mockManifestations.push(mk("r1", "Alpha", { hasAudio: false }));
+      const { getByText, queryByTestId } = await renderHome();
+      expect(queryByTestId("pinned-player")).toBeNull();
+      expect(getByText(/processing/i)).toBeTruthy();
+    }, 15000);
   });
 
   // ── AC-6: TRANSPORT CONTROLS on pinned card ──────────────────────────────
@@ -250,6 +260,28 @@ describe("Acceptance: #810 — Home player stays visible while playlist scrolls"
         await flushEffects();
       });
       expect(utils.queryByText("Playback options")).not.toBeNull();
+    }, 15000);
+  });
+
+  // ── AC-5: COMPACT SCREEN ─────────────────────────────────────────────────
+  describe("AC-5: compact screen (≤568pt) renders pinned player without errors", () => {
+    beforeEach(() => {
+      jest.spyOn(require("react-native"), "useWindowDimensions").mockReturnValue({ width: 320, height: 568 });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("renders pinned-player on iPhone SE-sized screen", async () => {
+      mockManifestations.push(mk("r1", "Alpha"), mk("r2", "Beta"));
+      const { queryByTestId } = await renderHome();
+      expect(queryByTestId("pinned-player")).not.toBeNull();
+    }, 15000);
+
+    it("playlist-scroll is still present on compact screen", async () => {
+      mockManifestations.push(mk("r1", "Alpha"));
+      const { queryByTestId } = await renderHome();
+      expect(queryByTestId("playlist-scroll")).not.toBeNull();
     }, 15000);
   });
 });
