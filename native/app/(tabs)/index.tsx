@@ -132,7 +132,7 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
 
 export default function HomeScreen() {
   const { height: windowHeight } = useWindowDimensions();
-  // On iPhone SE 1st gen (568pt) the active hero card leaves fewer than 2 playlist rows; hide the current-line panel to reclaim ~72pt.
+  // On iPhone SE 1st gen (568pt) reduce padding instead of hiding content, so CurrentLinePanel stays visible (AC-1, AC-7).
   const isCompactScreen = windowHeight <= 568;
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
@@ -555,7 +555,7 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
-        <View style={s.pinnedSection}>
+        <View style={[s.pinnedSection, isCompactScreen && s.pinnedSectionCompact]}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -625,7 +625,7 @@ export default function HomeScreen() {
                 importantForAccessibility="no"
               />
               <View
-                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
+                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
                 {...swipePanDynamic.panHandlers}
               >
@@ -656,7 +656,7 @@ export default function HomeScreen() {
                   <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
                 </View>
 
-                {heroActive && !isCompactScreen && (
+                {heroActive && (
                   <CurrentLinePanel
                     line={heroLineText}
                     railFill={progress}
@@ -864,6 +864,8 @@ const s = StyleSheet.create({
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
   pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
+  heroCardCompact: { padding: space.lg },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
