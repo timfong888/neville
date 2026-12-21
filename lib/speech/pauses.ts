@@ -97,6 +97,36 @@ export function segmentLines(
 }
 
 /**
+ * Map per-phrase timing values to per-script-line starts by selecting the start
+ * of each line's first phrase. Assumes `values.length === segments.length`.
+ */
+export function phraseStartsToLineStarts(values: number[], segments: Segment[]): number[] {
+  const out: number[] = [];
+  let si = 0;
+  while (si < segments.length) {
+    out.push(values[si]);
+    while (si < segments.length - 1 && segments[si].pauseAfter === "phrase") si++;
+    si++;
+  }
+  return out;
+}
+
+/**
+ * Map per-phrase timing values to per-script-line ends by selecting the end of
+ * each line's last phrase. Assumes `values.length === segments.length`.
+ */
+export function phraseEndsToLineEnds(values: number[], segments: Segment[]): number[] {
+  const out: number[] = [];
+  let si = 0;
+  while (si < segments.length) {
+    while (si < segments.length - 1 && segments[si].pauseAfter === "phrase") si++;
+    out.push(values[si]);
+    si++;
+  }
+  return out;
+}
+
+/**
  * Flatten segments into lines and per-gap pause values (ms).
  * `pauseMsPerGap[i]` is the pause after `lines[i]`; the array has
  * `lines.length - 1` entries.

@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
 import { resolveLineStarts } from "@/lib/create";
+import { segmentLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 
 describe("AT-811: read-along timing gap fixes", () => {
   const measured = [0, 0.3, 0.65];
@@ -19,4 +20,40 @@ describe("AT-811: read-along timing gap fixes", () => {
     expect(starts[1]).toBeCloseTo(lines[0].length / total, 5);
   });
 
+});
+
+describe("AT-811: phraseStartsToLineStarts / phraseEndsToLineEnds", () => {
+  test("single-phrase lines map 1:1", () => {
+    const scriptLines = ["Short one.", "Short two.", "Short three."];
+    const segments = segmentLines(scriptLines, 0);
+    // Each line is one phrase, so mapping is identity
+    const phraseStarts = [0, 0.4, 0.75];
+    const phraseEnds = [0.38, 0.73, 1.0];
+    expect(phraseStartsToLineStarts(phraseStarts, segments)).toEqual([0, 0.4, 0.75]);
+    expect(phraseEndsToLineEnds(phraseEnds, segments)).toEqual([0.38, 0.73, 1.0]);
+  });
+
+  test("split lines: start is first phrase start, end is last phrase end", () => {
+    // maxWords=9; a 10-word sentence splits into two phrases
+    const longLine = "one two three four five six seven eight nine ten";
+    const shortLine = "Short.";
+    const scriptLines = [longLine, shortLine];
+    const segments = segmentLines(scriptLines, 0);
+    // segments: [phrase0a, phrase0b, phrase1] where phrase0a/0b come from longLine
+    expect(segments.length).toBe(3);
+    const phraseStarts = [0, 0.3, 0.7];
+    const phraseEnds = [0.28, 0.68, 1.0];
+    // lineStarts: start of longLine = phraseStarts[0], start of shortLine = phraseStarts[2]
+    expect(phraseStartsToLineStarts(phraseStarts, segments)).toEqual([0, 0.7]);
+    // lineEnds: end of longLine = phraseEnds[1], end of shortLine = phraseEnds[2]
+    expect(phraseEndsToLineEnds(phraseEnds, segments)).toEqual([0.68, 1.0]);
+  });
+
+  test("output length equals number of original script lines", () => {
+    const scriptLines = ["First line is long enough to split at some natural point here.", "Short.", "Also short."];
+    const segments = segmentLines(scriptLines, 0);
+    const phraseValues = new Array(segments.length).fill(0).map((_, i) => i / segments.length);
+    expect(phraseStartsToLineStarts(phraseValues, segments).length).toBe(scriptLines.length);
+    expect(phraseEndsToLineEnds(phraseValues, segments).length).toBe(scriptLines.length);
+  });
 });

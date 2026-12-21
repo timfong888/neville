@@ -15,8 +15,8 @@ import { resolveLineStarts, toManifestation, type Made, type Wish } from "@/lib/
 
 const lines = ["First line.", "Second longer line.", "Third line."];
 
-function makeMade(overrides: Partial<Made["recording"] & {}> = {}): Made {
-  const { audioStarts, audioEnds, ...rest } = overrides;
+function makeMade(overrides: { audioStarts?: number[]; audioEnds?: number[] } = {}): Made {
+  const { audioStarts, audioEnds } = overrides;
   return {
     lines,
     title: "Test recording",
@@ -27,9 +27,8 @@ function makeMade(overrides: Partial<Made["recording"] & {}> = {}): Made {
       voiceId: "v1",
       voiceName: "Test voice",
       starts: [0, 0.33, 0.66],
-      ...(audioStarts !== undefined ? { audioStarts: audioStarts as number[] } : {}),
-      ...(audioEnds !== undefined ? { audioEnds: audioEnds as number[] } : {}),
-      ...rest,
+      ...(audioStarts !== undefined ? { audioStarts } : {}),
+      ...(audioEnds !== undefined ? { audioEnds } : {}),
     },
   };
 }
