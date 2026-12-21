@@ -16,7 +16,7 @@ import { resolveLineStarts, toManifestation, type Made, type Wish } from "@/lib/
 const lines = ["First line.", "Second longer line.", "Third line."];
 
 function makeMade(overrides: Partial<Made["recording"] & {}> = {}): Made {
-  const { audioStarts, audioEnds, ...rest } = overrides as Record<string, unknown>;
+  const { audioStarts, audioEnds, ...rest } = overrides;
   return {
     lines,
     title: "Test recording",

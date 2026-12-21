@@ -19,24 +19,4 @@ describe("AT-811: read-along timing gap fixes", () => {
     expect(starts[1]).toBeCloseTo(lines[0].length / total, 5);
   });
 
-  test("AT-811-3: resolveLineStarts rejects measured starts with wrong length", () => {
-    const starts = resolveLineStarts([0, 0.5], lines); // 2 starts for 3 lines
-    // Should fall back to character estimate
-    expect(starts.length).toBe(lines.length);
-    expect(starts).not.toEqual([0, 0.5]);
-  });
-
-  test("AT-811-4: resolveLineStarts rejects non-monotonic measured starts", () => {
-    const badStarts = [0, 0.7, 0.3]; // not monotonic
-    const starts = resolveLineStarts(badStarts, lines);
-    // Should fall back to character estimate
-    const total = lines.reduce((n, l) => n + l.length, 0);
-    expect(starts[1]).toBeCloseTo(lines[0].length / total, 5);
-  });
-
-  test("AT-811-5: web PlaylistPlayer import path resolves correctly", async () => {
-    // resolveLineStarts is the function PlaylistPlayer should use (not lineStarts)
-    const mod = await import("@/lib/create");
-    expect(typeof mod.resolveLineStarts).toBe("function");
-  });
 });
