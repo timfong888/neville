@@ -196,7 +196,7 @@ export default function ReviewScript() {
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines);
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
       router.push("/create/recording");
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
