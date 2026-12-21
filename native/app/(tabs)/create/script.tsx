@@ -76,7 +76,7 @@ export default function ReviewScript() {
           wish={c.want}
           making={c.making}
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
-          failHint={!c.making && c.made ? (c.made.hint ?? undefined) : undefined}
+          failHint={!c.making && c.made && !c.made.recording && canSpeak() ? (c.made.hint ?? undefined) : undefined}
           supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
           attemptId={!c.making && c.made ? (c.made.attemptId ?? undefined) : undefined}
           build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
