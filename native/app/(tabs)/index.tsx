@@ -347,12 +347,12 @@ export default function HomeScreen() {
       empty: "No audio for this recording.",
       prepare: async () => {
         await audio.configure().catch(() => {});
-        const gap = await audio.save(playerGapName(true, true), gapClip(true, LOOP_GAP_MS), "audio/wav");
+        const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
         const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
         return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
       },
     });
-  }, [loopMode, itemsWithAudio]);
+  }, [loopMode, itemsWithAudio, bell]);
   playItemWithModeRef.current = playItemWithMode;
 
   const handlePlayPause = useCallback(() => {
@@ -360,12 +360,12 @@ export default function HomeScreen() {
     if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
 
-    if (sessionMode === "until-stopped") {
+    if (sessionMode === "until-stopped" || loopMode === "one") {
       void playItemWithMode(hero);
       return;
     }
 
-    // Session-length modes (loops / time): use the full playlist job like Library.
+    // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
   }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
 
@@ -658,12 +658,14 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <View>
-                      <Text style={[s.transportGlyph, { color: loopMode !== "off" ? tc.accent : tc.muted }]}>↺</Text>
+                      <Text style={[s.transportGlyph, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
                     </View>
-                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode !== "off" ? tc.accent : tc.muted }]}>
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>
+                      {/* "…" glyph for the visible label; accessibilityLabel above says "loading"
+                          so VoiceOver announces the word rather than reading the ellipsis character. */}
                       {loopMode === null ? "Repeat: …" : `Repeat: ${loopMode}`}
                     </Text>
                   </Pressable>
