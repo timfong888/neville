@@ -239,6 +239,7 @@ async function generate(variant: number): Promise<void> {
           const ref = caughtErr instanceof ApiError ? failureRef(caughtErr) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
           const gateBlock = caughtErr instanceof ApiError && caughtErr.code === "content_policy";
+          const hintText = caughtErr instanceof ApiError ? caughtErr.data?.hint : undefined;
           const made: Made = {
             title: FALLBACK_TITLE,
             lines: written ?? neutralScript(wish.name.trim()),
@@ -249,6 +250,7 @@ async function generate(variant: number): Promise<void> {
             ...(ref?.build ? { build: ref.build } : {}),
             ...(gateBlock ? { gateBlock: true as const } : {}),
             ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+            ...(hintText ? { hint: hintText } : {}),
           };
           asked = { ...wish, speedStep, cadenceStep, tone };
           set({ making: false, made });

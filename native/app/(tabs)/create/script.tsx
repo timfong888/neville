@@ -3,7 +3,7 @@ import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { canSpeak, clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
@@ -87,12 +87,14 @@ export default function ReviewScript() {
           wish={c.want}
           making={c.making}
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
+          failHint={!c.making && c.made && !c.made.recording && canSpeak() ? (c.made.hint ?? undefined) : undefined}
           supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
           attemptId={!c.making && c.made ? (c.made.attemptId ?? undefined) : undefined}
           build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
           onEditScript={() => setShowFailed(false)}
+          onUseDeviceVoice={!c.making && c.made && !c.made.recording && canSpeak() ? () => router.push("/create/recording") : undefined}
         />
       </>
     );

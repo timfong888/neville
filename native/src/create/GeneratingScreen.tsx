@@ -18,6 +18,8 @@ export type GeneratingScreenProps = {
   making: boolean;
   /** Note from the failed Made result — present when making is false and recording is null. */
   failedNote?: string;
+  /** Actionable suggestions from the server, shown below the error message. */
+  failHint?: string;
   /** Short display code from the server (≤ 8 chars). Shown in the UI but not what gets copied. */
   supportCode?: string;
   /** Full attempt ID written to the clipboard when the user taps Copy. */
@@ -30,6 +32,8 @@ export type GeneratingScreenProps = {
   /** Omit to hide the Edit script button (e.g. when creditReturned is false and the
    *  original attempt may still be recoverable). */
   onEditScript?: () => void;
+  /** Navigate to the result screen to hear the script in the device's own voice. */
+  onUseDeviceVoice?: () => void;
   /**
    * Navigate away while the request keeps running and its result is saved to Library on
    * completion. Pass it only from a flow that keeps the result after leaving (Deepen): the
@@ -68,12 +72,14 @@ export function GeneratingScreen({
   wish,
   making,
   failedNote,
+  failHint,
   supportCode,
   attemptId,
   build,
   creditReturned,
   onRetry,
   onEditScript,
+  onUseDeviceVoice,
   onLeave,
 }: GeneratingScreenProps) {
   const { colors, scheme } = useTheme();
@@ -222,6 +228,7 @@ export function GeneratingScreen({
         {failed && errorMsg ? (
           <View style={s.errorCard}>
             <Text accessibilityRole="alert" style={s.errorText}>{errorMsg}</Text>
+            {failHint ? <Text style={s.hintText}>{failHint}</Text> : null}
             {creditReturned ? <Text style={s.creditNote}>Your recording balance was restored.</Text> : null}
             {(shortCode || attemptId) ? (
               <CopyCode
@@ -250,6 +257,16 @@ export function GeneratingScreen({
                 onPress={onEditScript}
               >
                 <Text style={s.btnSecondaryText}>Edit script</Text>
+              </Pressable>
+            )}
+            {onUseDeviceVoice && (
+              <Pressable
+                accessibilityRole="button"
+                testID="btn-device-voice"
+                style={[s.btn, s.btnSecondary]}
+                onPress={onUseDeviceVoice}
+              >
+                <Text style={s.btnSecondaryText}>Use device voice</Text>
               </Pressable>
             )}
           </View>
@@ -366,6 +383,7 @@ function makeStyles(c: ThemeColors) {
       borderWidth: 1, borderColor: c.danger + '44',
     },
     errorText: { color: c.text, fontSize: 15, lineHeight: 22 },
+    hintText: { color: c.muted, fontSize: 14, lineHeight: 20 },
     creditNote: { color: c.muted, fontSize: 13 },
     actions: { width: '100%', gap: 12 },
     btn: { borderRadius: 999, paddingVertical: 14, paddingHorizontal: 20, alignItems: 'center' },
