@@ -101,6 +101,7 @@ const SESSION_JOB_ID = playAll.job.id; // "all"
 // Capped at 200 entries: covers any realistic library without leaking memory across a session.
 const _durationAlertShown = new Set<string>();
 // Prevents "Recording longer than your time limit" alert from firing on every Next/Prev press.
+// Capped at 200 entries: covers any realistic library without leaking memory across a session.
 const _warnAlertShown = new Set<string>();
 
 /** Build a session-limited playlist job.
@@ -191,6 +192,7 @@ function buildRepeatOneJob(
       }
       const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
       if (warn && !_warnAlertShown.has(item.id)) {
+        if (_warnAlertShown.size >= 200) _warnAlertShown.clear();
         _warnAlertShown.add(item.id);
         Alert.alert(
           "Recording longer than your time limit",
