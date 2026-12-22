@@ -51,16 +51,16 @@ export function parseRerecord(body: unknown, maxChars: number): Parsed {
 }
 
 
-// Digits 1–17 or word equivalents followed by "year old" / "year-old" in any spacing.
+// Digits 0–17 or word equivalents followed by "year old" / "year-old" in any spacing.
 // Words one–nine require a negative lookbehind so "twenty two year old" (age 22) is not matched.
 const _DECADE = "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\s*[-–]?\\s*";
 const MINOR_AGE_RE = new RegExp(
-  // digits 1–17
-  "\\b(?:[1-9]|1[0-7])\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b" +
+  // digits 0–17
+  "\\b(?:[0-9]|1[0-7])\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b" +
   // word numbers 10–17 (can never be a compound like "twenty-ten")
   "|\\b(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b" +
-  // word numbers 1–9 only when NOT preceded by a decade word ("twenty two" = 22, not 2)
-  `|(?<!${_DECADE})\\b(?:one|two|three|four|five|six|seven|eight|nine)\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b`,
+  // word numbers 0–9 only when NOT preceded by a decade word ("twenty two" = 22, not 2)
+  `|(?<!${_DECADE})\\b(?:zero|one|two|three|four|five|six|seven|eight|nine)\\s*[-–]?\\s*year\\s*[-–]?\\s*old\\b`,
   "i",
 );
 
@@ -68,12 +68,28 @@ const MINOR_AGE_RE = new RegExp(
 /**
  * Returns the 0-based index of the first line with a stated minor age (< 18) in
  * "N year old" / "N-year-old" form (words or digits). Only runs for ≤ 60-line scripts.
+ * Also checks the space-joined text so a phrase split across adjacent lines is caught.
  * Returns null when no minor-age phrase is found.
  */
 export function findMinorAgeLine(lines: string[]): number | null {
   if (lines.length > 60) return null;
   for (let i = 0; i < lines.length; i++) {
     if (MINOR_AGE_RE.test(lines[i]!)) return i;
+  }
+  if (lines.length > 1) {
+    const joined = lines.join(" ");
+    if (MINOR_AGE_RE.test(joined)) {
+      let pos = 0;
+      const match = MINOR_AGE_RE.exec(joined);
+      if (match) {
+        const matchStart = match.index;
+        for (let i = 0; i < lines.length; i++) {
+          pos += lines[i]!.length + 1;
+          if (pos > matchStart) return i;
+        }
+      }
+      return 0;
+    }
   }
   return null;
 }

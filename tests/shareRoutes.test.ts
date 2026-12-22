@@ -1,24 +1,167 @@
-import { describe, expect, it } from "vitest";
-import { frozenCopy } from "@/lib/share";
+// The share API's sign-in rules, with accounts, the database and the text
+// model stubbed: signed out, no link is made and nothing can be revoked.
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-describe("share routes", () => {
-  it("uses the saved account copy rather than request text", () => {
-    expect(frozenCopy({
-      title: "  Quiet evening  ",
-      lines: ["  Breathe slowly.  "],
-      voiceName: "Warm voice",
-    }, 1_000)).toEqual({
-      ok: true,
-      title: "Quiet evening",
-      lines: ["Breathe slowly."],
-      voiceName: "Warm voice",
-    });
+vi.mock("server-only", () => ({}));
+const user = vi.fn();
+const create = vi.fn();
+const reserve = vi.fn();
+let generation = true;
+const listed = vi.fn();
+const released = vi.fn();
+let budgetOk = true;
+vi.mock("@/lib/server/accounts", () => ({
+  accountsEnabled: () => true,
+  currentUser: () => user(),
+  PRIMARY_ORIGIN: "https://getneville.vercel.app",
+  LEGACY_ORIGINS: [],
+}));
+vi.mock("@/lib/server/db", () => ({ dbConfigured: () => true, getPool: () => ({}), withTx: (fn: (db: object) => unknown) => fn({}) }));
+vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k" }));
+vi.mock("@/lib/server/limits", () => ({
+  LIMITS: { maxScriptChars: 1000 },
+  generationEnabled: () => generation,
+  underCeiling: async () =>
+    budgetOk ? { ok: true, usage: 0 } : { ok: false, refusal: { code: "budget", error: "Paused.", status: 503 } },
+}));
+vi.mock("@/lib/server/shareDb", () => ({
+  MAX_LINKS_PER_DAY: 20,
+  createShare: (...a: unknown[]) => create(...a),
+  reserveShareAttempt: (...a: unknown[]) => reserve(...a),
+  releaseShareAttempt: async (...a: unknown[]) => released(...a),
+  listShares: (...a: unknown[]) => listed(...a),
+  revokeShare: async () => true,
+}));
+
+const MID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const SAVED = { manifestationId: MID, title: "Saved", lines: ["Saved line."], voiceName: "" };
+const post = () =>
+  new Request("https://neville.test/api/share", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://neville.test" },
+    body: JSON.stringify({ title: "Calm", lines: ["Breathe."], manifestationId: MID }),
   });
 
-  it("rejects a saved copy with no shareable lines", () => {
-    expect(frozenCopy({ title: "Quiet evening", lines: [], voiceName: "" }, 1_000)).toEqual({
-      ok: false,
-      error: "Shared scripts need 1 to 40 lines.",
-    });
+beforeEach(() => {
+  user.mockReset();
+  create.mockReset();
+  reserve.mockReset().mockResolvedValue({ ok: true, copy: SAVED, attemptId: "7" });
+  released.mockReset();
+  budgetOk = true;
+  generation = true;
+  listed.mockReset().mockResolvedValue([]);
+});
+
+describe("POST /api/share", () => {
+  it("spend ceiling reached: refused before an attempt is used", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    budgetOk = false;
+    const { POST } = await import("@/app/api/share/route");
+    expect((await POST(post())).status).toBe(503);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it("signed out: 401 sign_in, and no link is made", async () => {
+    user.mockResolvedValue(null);
+    const { POST } = await import("@/app/api/share/route");
+    const res = await POST(post());
+    expect(res.status).toBe(401);
+    expect((await res.json()).code).toBe("sign_in");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("a failed sign-in check is 503, not treated as signed out", async () => {
+    user.mockRejectedValue(new Error("db down"));
+    const { POST } = await import("@/app/api/share/route");
+    expect((await POST(post())).status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("signed in: makes the link under the account", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    create.mockResolvedValue({ ok: true, id: "s".repeat(22) });
+    const { POST } = await import("@/app/api/share/route");
+    const res = await POST(post());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: "s".repeat(22) });
+    expect(create.mock.calls[0][1]).toBe("u-a");
+    // The request's own title and lines are ignored: the saved copy is shared.
+    expect(create.mock.calls[0][2]).toEqual(SAVED);
+  });
+
+  it("over the daily cap: 429, before any content check", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    reserve.mockResolvedValue({ ok: false, reason: "daily_limit" });
+    const { POST } = await import("@/app/api/share/route");
+    expect((await POST(post())).status).toBe(429);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("not the account's manifestation: 404, before any content check", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    reserve.mockResolvedValue({ ok: false, reason: "not_found" });
+    const { POST } = await import("@/app/api/share/route");
+    expect((await POST(post())).status).toBe(404);
+  });
+
+  it("kill switch off: 503 before sign-in, quota or any check", async () => {
+    generation = false;
+    user.mockResolvedValue({ id: "u-a" });
+    const { POST, GET } = await import("@/app/api/share/route");
+    const res = await POST(post());
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("off");
+    expect(reserve).not.toHaveBeenCalled();
+    expect(await (await GET(new Request("https://neville.test/api/share"))).json()).toMatchObject({ enabled: true, canCreate: false });
+  });
+
+  it("kill switch off: the maker still sees their existing links, so they can revoke them", async () => {
+    generation = false;
+    user.mockResolvedValue({ id: "u-a" });
+    listed.mockResolvedValue([{ id: "s".repeat(22), createdAt: 1 }]);
+    const { GET } = await import("@/app/api/share/route");
+    const res = await GET(new Request(`https://neville.test/api/share?manifestation=${MID}`));
+    expect(await res.json()).toMatchObject({ enabled: true, canCreate: false, links: [{ id: "s".repeat(22) }] });
+  });
+
+  it("refuses another site's origin", async () => {
+    const { POST } = await import("@/app/api/share/route");
+    const r = new Request("https://neville.test/api/share", { method: "POST", headers: { Origin: "https://evil.test" }, body: "{}" });
+    expect((await POST(r)).status).toBe(403);
+  });
+
+  it("refuses a request with no Origin, as the other account routes do", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    const { POST } = await import("@/app/api/share/route");
+    const r = new Request("https://neville.test/api/share", { method: "POST", body: JSON.stringify({ manifestationId: MID }) });
+    expect((await POST(r)).status).toBe(403);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/share/<id>", () => {
+  const del = (origin?: string) =>
+    new Request("https://neville.test/api/share/x", { method: "DELETE", headers: origin ? { Origin: origin } : {} });
+  const params = { params: Promise.resolve({ id: "s".repeat(22) }) };
+
+  it("signed out: 401, nothing revoked", async () => {
+    user.mockResolvedValue(null);
+    const { DELETE } = await import("@/app/api/share/[id]/route");
+    expect((await DELETE(del("https://neville.test"), params)).status).toBe(401);
+  });
+
+  it("signed in from the site or the native app: revoked", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    const { DELETE } = await import("@/app/api/share/[id]/route");
+    expect((await DELETE(del("https://neville.test"), params)).status).toBe(200);
+    expect((await DELETE(del("neville://"), params)).status).toBe(200);
+  });
+
+  it("refuses another site's origin and a missing Origin before checking sign-in", async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    const { DELETE } = await import("@/app/api/share/[id]/route");
+    expect((await DELETE(del("https://evil.test"), params)).status).toBe(403);
+    expect((await DELETE(del(), params)).status).toBe(403);
+    expect(user).not.toHaveBeenCalled();
   });
 });

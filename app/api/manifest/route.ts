@@ -95,7 +95,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!want || want.length > LIMITS.maxWantChars) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
   }
-  const minorAgeLine = findMinorAgeLine([want]);
+  const minorAgeLine = findMinorAgeLine([want, name].filter(Boolean));
   if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   // The browser sends only an id. The model and voice come from the config.
@@ -330,7 +330,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
     log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
     if (!state.timedOut) await charged.fulfil();
-    await slot?.release();
     return new NextResponse(speech.audio, {
       headers: {
         "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -488,7 +487,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  await slot?.release();
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
   const usedVoice = resolveVoice(usedVoiceId);
   return new NextResponse(speech.audio, {

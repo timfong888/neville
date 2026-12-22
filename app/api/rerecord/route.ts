@@ -76,8 +76,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
-  const { lines } = parsed.value;
-  const minorAgeLine = findMinorAgeLine(lines);
+  const { lines, listenerName } = parsed.value;
+  const ageCheckLines = listenerName ? [...lines, listenerName] : lines;
+  const minorAgeLine = findMinorAgeLine(ageCheckLines);
   if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   let voice = resolveVoice(parsed.value.voiceId);
@@ -272,7 +273,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
-  await slot?.release();
   // Derive route attribution from the voice that actually produced the audio.
   // If the configured adult voice failed and the default fallback succeeded,
   // report "standard" so telemetry and the client agree with the actual provider.

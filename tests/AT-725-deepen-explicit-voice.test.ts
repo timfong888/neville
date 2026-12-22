@@ -1,4 +1,22 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+/**
+ * AT-725 route-level explicit-content voice isolation for Deepen.
+ * https://github.com/timfong888/neville/issues/725
+ *
+ * With the vet removed, all allowlisted adult content is sent to the dedicated provider chosen by
+ * explicitVoiceRoute from LIMITS.adultExplicitTtsProvider, failing closed when none is configured.
+ * These tests use the real explicitVoiceRoute and the real config/limits.json; only the writer
+ * (script text) and the speech boundary are replaced.
+ *
+ * AT-12: adult script + standard requested voice → speech goes to the dedicated provider.
+ * AT-13: adult script always routes to the dedicated provider (no vet classification).
+ * AT-14: adult script while the dedicated provider is disabled → 422, no speech, refund.
+ * AT-15: non-allowlisted caller never reaches the explicit route.
+ * AT-17: a stored (over-cap) answer and its replay carry the voice headers; stale fields are dropped.
+ * AT-18: an adult Deepen answer carries X-Adult: 1 like Create, inline, stored and replayed; a
+ *        standard caller's answer never does.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_AUDIO_BYTES } from "@/lib/delivery";
 
 vi.mock("server-only", () => ({}));
 
@@ -23,71 +41,243 @@ vi.mock("@/lib/server/telemetry", async () => (await H()).telemetryMock());
 vi.mock("@/lib/server/logger", async () => (await H()).loggerMock());
 
 let POST: (req: Request) => Promise<Response>;
-let deepenRequest: (overrides?: Record<string, unknown>) => Request;
+let deepenReq: (overrides?: Record<string, unknown>) => Request;
 let reset: () => void;
-const SCRIPT = {
-  ok: true as const,
-  script: {
-    lines: ["You breathe out and let the day go.", "Warmth settles into you.", "Rest is yours now."],
-    refrain: "Rest is yours now.",
-    source: "model" as const,
-    model: "script-model",
-    costUsd: 0,
-  },
-};
+let okSpeech: (bytes?: number) => typeof state.speech;
+
+const SCRIPT_LINES = ["You breathe out and let the day go.", "Warmth settles into you.", "Rest is yours now."];
+const SCRIPT = { ok: true as const, script: { lines: SCRIPT_LINES, refrain: "Rest is yours now.", source: "model" as const, model: "script-model", costUsd: 0 } };
+
+// The shipped dedicated explicit provider (config/limits.json adultTtsCandidates).
+const EXPLICIT_PROVIDER_ID = "orpheus-tara";
+const EXPLICIT_MODEL = "canopylabs/orpheus-3b-0.1-ft";
+const EXPLICIT_VOICE = "tara";
+// A normal selectable voice the caller asks for (config/voices.json; the deepenRequest default).
+const REQUESTED_VOICE_ID = "heygen-bram";
+const REQUESTED_MODEL = "heygen/heygen-voice-1-turbo";
+
 
 beforeAll(async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
-  const helpers = await H();
-  deepenRequest = helpers.deepenRequest;
-  reset = () => helpers.resetDeepenState(state);
+  const h = await H();
+  deepenReq = h.deepenRequest;
+  okSpeech = h.okSpeech;
+  reset = () => h.resetDeepenState(state);
   vi.resetModules();
   ({ POST } = await import("@/app/api/deepen/route"));
 });
 
+afterAll(() => {
+  delete process.env.OPENROUTER_API_KEY;
+});
+
 beforeEach(() => {
-  reset();
   state.user = { id: "u1", email: "test@test.com" };
   state.writer = SCRIPT;
 });
 
 afterEach(() => {
-  if (state.limits) state.limits.adultExplicitTtsProvider = "orpheus-tara";
+  reset();
+  if (state.limits) state.limits.adultExplicitTtsProvider = EXPLICIT_PROVIDER_ID;
 });
 
-describe("AT-725 adult Deepen voice route", () => {
-  it("uses the dedicated adult voice and marks the response", async () => {
+describe("AT-725-12: adult script routes speech to the dedicated provider (fails on previous head)", () => {
+  beforeEach(() => {
     state.allowlisted = true;
+  });
 
-    const res = await POST(deepenRequest());
-
+  it("AT-12a: speech is synthesized with the explicit provider, not the requested standard voice", async () => {
+    const res = await POST(deepenReq());
     expect(res.status).toBe(200);
-    expect(state.synthCalls).toHaveLength(1);
-    expect(state.synthCalls[0]).toMatchObject({
-      model: "canopylabs/orpheus-3b-0.1-ft",
-      voice: "tara",
-    });
-    expect(res.headers.get("X-Adult")).toBe("1");
+    expect(state.writerArgs[0]?.isAdult).toBe(true);
+    expect(state.synthCalls.length).toBe(1);
+    expect(state.synthCalls[0].model).toBe(EXPLICIT_MODEL);
+    expect(state.synthCalls[0].voice).toBe(EXPLICIT_VOICE);
+    expect(state.synthCalls[0].model).not.toBe(REQUESTED_MODEL);
+  });
+
+  it("AT-12b: the response reports the adult voice route, the used voice and the requested voice", async () => {
+    const res = await POST(deepenReq());
     expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Voice-Id")).toBe(EXPLICIT_PROVIDER_ID);
+    expect(res.headers.get("X-Requested-Voice-Id")).toBe(REQUESTED_VOICE_ID);
+    expect(res.headers.get("X-Voice-Provider")).toBe(EXPLICIT_MODEL.split("/")[0]);
+  });
+});
+
+describe("AT-725-13: adult script always routes to the dedicated provider (vet removed)", () => {
+  beforeEach(() => {
+    state.allowlisted = true;
   });
 
-  it("uses the requested voice for a caller outside the allowlist", async () => {
-    const res = await POST(deepenRequest());
-
+  it("AT-13a: speech is synthesized with the dedicated provider", async () => {
+    const res = await POST(deepenReq());
     expect(res.status).toBe(200);
-    expect(state.synthCalls[0]).toMatchObject({ model: "heygen/heygen-voice-1-turbo" });
-    expect(res.headers.get("X-Adult")).toBeNull();
+    expect(state.synthCalls.length).toBe(1);
+    expect(state.synthCalls[0].model).toBe(EXPLICIT_MODEL);
   });
 
-  it("refunds the credit when the adult voice provider is unavailable", async () => {
+  it("AT-13b: the response reports the adult voice route", async () => {
+    const res = await POST(deepenReq());
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Voice-Id")).toBe(EXPLICIT_PROVIDER_ID);
+    expect(res.headers.get("X-Voice-Provider")).toBe(EXPLICIT_MODEL.split("/")[0]);
+  });
+});
+
+describe("AT-725-14: adult script fails closed while the dedicated provider is disabled (fails on previous head)", () => {
+  beforeEach(() => {
     state.allowlisted = true;
     if (state.limits) state.limits.adultExplicitTtsProvider = null;
+  });
 
-    const res = await POST(deepenRequest());
-
+  it("AT-14a: 422 adult_voice_provider_unavailable, the same refusal Create uses", async () => {
+    const res = await POST(deepenReq());
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ code: "adult_voice_provider_unavailable", creditReturned: true });
-    expect(state.synthCalls).toHaveLength(0);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe("adult_voice_provider_unavailable");
+    expect(body.creditReturned).toBe(true);
+  });
+
+  it("AT-14b: no speech is synthesized and the credit is refunded", async () => {
+    await POST(deepenReq());
+    expect(state.synthCalls.length).toBe(0);
     expect(state.refunds).toBe(1);
+  });
+});
+
+describe("AT-725-15: non-allowlisted caller never reaches the explicit route", () => {
+  beforeEach(() => {
+    state.allowlisted = false;
+  });
+
+  it("AT-15a: speech uses the requested voice and no voice-route header is set", async () => {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    expect(state.writerArgs[0]?.isAdult).toBe(false);
+    expect(state.synthCalls.length).toBe(1);
+    expect(state.synthCalls[0].model).toBe(REQUESTED_MODEL);
+    expect(res.headers.get("X-Voice-Route")).toBeNull();
+    expect(res.headers.get("X-Voice-Provider")).toBeNull();
+  });
+
+  it("AT-15b: a disabled dedicated provider does not affect a standard caller", async () => {
+    if (state.limits) state.limits.adultExplicitTtsProvider = null;
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    expect(state.synthCalls[0].model).toBe(REQUESTED_MODEL);
+  });
+});
+
+
+// ── AT-725-17: a stored answer and its replay keep the voice headers ─────────
+//
+// Audio over MAX_AUDIO_BYTES is stored and answered with JSON naming the file; that answer is
+// kept with the spend and served again for a retry of the attempt (priorAttempt). Both must
+// carry the same playback headers as the inline answer, including the used voice, the requested
+// voice and the provider. Only fields that describe the moment of generation are dropped.
+
+describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-Voice-Provider (fails on previous head)", () => {
+  const VOICE_HEADERS = {
+    "X-Voice-Route": "adult",
+    "X-Voice-Id": EXPLICIT_PROVIDER_ID,
+    "X-Requested-Voice-Id": REQUESTED_VOICE_ID,
+    "X-Voice-Provider": EXPLICIT_MODEL.split("/")[0],
+  };
+
+  beforeEach(() => {
+    state.allowlisted = true;
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+  });
+
+  function expectVoiceHeaders(res: Response) {
+    for (const [k, v] of Object.entries(VOICE_HEADERS)) expect(res.headers.get(k), k).toBe(v);
+    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toEqual(SCRIPT_LINES);
+    expect(res.headers.get("X-Variation-Duration")).toBe("3");
+  }
+
+  it("AT-17a: the stored answer is JSON naming the file and carries every voice header", async () => {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    const body = await res.json() as Record<string, unknown>;
+    expect(typeof body.audioUrl).toBe("string");
+    expectVoiceHeaders(res);
+  });
+
+  it("AT-17b: what is kept for a retry drops only the stale fields", async () => {
+    await POST(deepenReq());
+    const kept = state.fulfilled[0] as { headers: Record<string, string> };
+    expect(kept).toBeTruthy();
+    for (const [k, v] of Object.entries(VOICE_HEADERS)) expect(kept.headers[k], k).toBe(v);
+    expect(kept.headers["X-Credits-Left"]).toBeUndefined();
+    expect(kept.headers["X-Build"]).toBeUndefined();
+    expect(kept.headers["X-Attempt-Id"]).toBeUndefined();
+    expect(kept.headers["Content-Type"]).toBe("application/json");
+  });
+
+  it("AT-17c: a replay of the stored answer carries the same voice headers", async () => {
+    await POST(deepenReq());
+    const kept = state.fulfilled[0] as { body: Record<string, unknown>; headers: Record<string, string> };
+    state.prior = kept;
+    state.pendingUpload = true;
+    state.synthCalls = [];
+    const replay = await POST(deepenReq());
+    expect(replay.status).toBe(200);
+    expect(state.synthCalls.length).toBe(0); // answered from the stored reply, nothing regenerated
+    expectVoiceHeaders(replay);
+    expect(replay.headers.get("X-Attempt-Id")).toBeTruthy(); // re-applied for this request
+    expect(replay.headers.get("X-Credits-Left")).toBeNull();
+  });
+});
+
+// ── AT-725-18: adult Deepen answers carry X-Adult: 1, as Create's do ─────────
+//
+// Create marks an adult-tier item with X-Adult: 1 so clients give it no share link and no
+// gallery entry. Deepen mirrors it on every form of the answer: inline audio, the stored JSON
+// answer for an over-cap recording, and the replay of that answer for a retry. A caller who is
+// not allowlisted never gets the mark.
+
+describe("AT-725-18: adult Deepen answers carry X-Adult: 1 like Create (fails on previous head)", () => {
+  beforeEach(() => {
+    state.allowlisted = true;
+  });
+
+  it("AT-18a: the inline audio answer carries X-Adult: 1", async () => {
+    const res = await POST(deepenReq());
+    expect(res.status).toBe(200);
+    // Adult routes always go to the dedicated provider now, so Content-Type depends on the provider's format
+    expect(res.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18b: an answer on the dedicated voice carries it too", async () => {
+    const res = await POST(deepenReq());
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18c: the stored answer, what is kept for a retry, and the replay all carry it", async () => {
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+    const res = await POST(deepenReq());
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(res.headers.get("X-Adult")).toBe("1");
+    const kept = state.fulfilled[0] as { body: Record<string, unknown>; headers: Record<string, string> };
+    expect(kept.headers["X-Adult"]).toBe("1");
+    state.prior = kept;
+    state.pendingUpload = true;
+    const replay = await POST(deepenReq());
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("X-Adult")).toBe("1");
+  });
+
+  it("AT-18d: a caller who is not allowlisted never gets the mark, inline or stored", async () => {
+    state.allowlisted = false;
+    expect((await POST(deepenReq())).headers.get("X-Adult")).toBeNull();
+    state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
+    const stored = await POST(deepenReq());
+    expect(stored.headers.get("Content-Type")).toBe("application/json");
+    expect(stored.headers.get("X-Adult")).toBeNull();
+    const kept = state.fulfilled[1] as { headers: Record<string, string> };
+    expect(kept.headers["X-Adult"]).toBeUndefined();
   });
 });

@@ -134,7 +134,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
   }
-  const minorAgeLine = findMinorAgeLine([want, focus]);
+  const minorAgeLine = findMinorAgeLine([want, focus, name].filter(Boolean));
   if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
@@ -412,7 +412,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   };
 
   if (!state.timedOut) await charged.fulfil(storedReply);
-  await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
   captureEvent("deepen_done", {

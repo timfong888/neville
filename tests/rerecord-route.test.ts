@@ -1,15 +1,415 @@
-import { describe, expect, it } from "vitest";
-import { findMinorAgeLine, parseRerecord } from "@/lib/rerecord";
+// Runs POST /api/rerecord against a stand-in for OpenRouter on localhost.
+// No real key, no network.
+import { createServer, type Server } from "node:http";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import limits from "@/config/limits.json";
 
-describe("POST /api/rerecord input policy", () => {
-  it("finds a stated minor age before recording", () => {
-    expect(findMinorAgeLine(["A 17-year-old is here."])).toBe(0);
+vi.mock("server-only", () => ({}));
+
+/** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
+let budgetNull = false;
+vi.mock("@/lib/server/paywall", async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import("@/lib/server/paywall");
+  return { ...actual, voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)) };
+});
+
+const { session } = vi.hoisted(() => ({ session: { value: null as { id: string; email: string } | null } }));
+vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => session.value }));
+
+type Call = { path: string; body: unknown };
+let calls: Call[] = [];
+let usage = 0;
+let speechFails = false;
+/** When set, only speech requests whose `voice` matches this string return 500. */
+let speechFailsForVoice = "";
+let server: Server;
+let POST: (req: Request) => Promise<Response>;
+let L: typeof import("@/lib/server/ledger");
+let webhookHits: unknown[] = [];
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const path = req.url ?? "";
+      if (path.startsWith("/hook")) {
+        webhookHits.push(JSON.parse(raw));
+        return res.end("{}");
+      }
+      calls.push({ path, body: raw ? JSON.parse(raw) : null });
+      res.setHeader("Content-Type", "application/json");
+      if (path.startsWith("/key")) return res.end(JSON.stringify({ data: { usage, limit_remaining: null } }));
+      if (path.startsWith("/models")) return res.end(JSON.stringify({ data: [{ id: "google/gemini-2.5-flash-lite" }] }));
+      const speechBody = path.startsWith("/audio/speech") && raw ? JSON.parse(raw) as { voice?: string } : null;
+      const thisVoiceFails = speechFails || (speechFailsForVoice !== "" && speechBody?.voice === speechFailsForVoice);
+      if (path.startsWith("/audio/speech") && thisVoiceFails) {
+        res.statusCode = 500;
+        return res.end("{}");
+      }
+      if (path.startsWith("/audio/speech")) {
+        res.setHeader("Content-Type", "audio/pcm;rate=24000");
+        return res.end(Buffer.alloc(480));
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("no port");
+  process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${addr.port}`;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  process.env.ALERT_WEBHOOK_URL = `http://127.0.0.1:${addr.port}/hook`;
+  process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
+  ({ POST } = await import("@/app/api/rerecord/route"));
+  L = await import("@/lib/server/ledger");
+});
+
+afterAll(() => {
+  server.close();
+  delete process.env.OPENROUTER_BASE_URL;
+  delete process.env.OPENROUTER_API_KEY;
+  delete process.env.ALERT_WEBHOOK_URL;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
+});
+
+beforeEach(() => {
+  calls = [];
+  usage = 0;
+  webhookHits = [];
+  speechFails = false;
+  speechFailsForVoice = "";
+  budgetNull = false;
+  session.value = null;
+  (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
+  (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
+    { id: "orpheus-tara", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", atomic: false },
+  ];
+  delete process.env.SPEECH_ENABLED;
+  delete process.env.ADULT_TIER_ENABLED;
+  delete process.env.ADULT_TIER_EMAILS;
+  L.setLedger(new L.MemoryLedger());
+  L.resetAlerts();
+});
+
+let ipN = 0;
+const req = (body: unknown) =>
+  new Request("http://localhost/api/rerecord", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": `10.0.0.${++ipN}` },
+    body: JSON.stringify(body),
+  });
+const script = { lines: ["Take a slow breath.", "You are calm and steady."], voiceId: null };
+const paths = () => calls.map((c) => c.path.split("?")[0]);
+
+describe("POST /api/rerecord", () => {
+  it("records the script and returns audio", async () => {
+    const res = await POST(req(script));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^audio\//);
+    const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(1);
+    expect((speech?.body as { input: string }).input).toBe("Take a slow breath.\n\nYou are calm and steady.");
   });
 
-  it("does not block ordinary friendship wording", () => {
-    const parsed = parseRerecord({ lines: ["Tim, she gave you confidence to make friends with anyone."] }, 700);
-
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(findMinorAgeLine(parsed.value.lines)).toBeNull();
+  it("records a non-atomic PCM voice (HeyGen) line-by-line so pauses can be stitched", async () => {
+    const res = await POST(req({ ...script, voiceId: "heygen-nadine" }));
+    expect(res.status).toBe(200);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls).toHaveLength(2);
+    expect((speechCalls[0]?.body as { input: string }).input).toBe("Take a slow breath.");
+    expect((speechCalls[1]?.body as { input: string }).input).toBe("You are calm and steady.");
   });
+
+  it("applies the speedStep to a non-atomic voice re-record (web library fix)", async () => {
+    const res = await POST(req({ ...script, voiceId: "heygen-nadine", speedStep: "faster" }));
+    expect(res.status).toBe(200);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    const V = await import("@/lib/voice/options");
+    const faster = V.SPEED_OPTIONS.find((o) => o.id === "faster")!;
+    expect((speechCalls[0]?.body as { speed: number }).speed).toBe(faster.speed);
+  });
+
+  it("applies cadenceStep to a non-atomic PCM voice re-record so silence gaps use the right pauseMs", async () => {
+    const res = await POST(req({ ...script, voiceId: "heygen-nadine", cadenceStep: "long" }));
+    expect(res.status).toBe(200);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls).toHaveLength(2);
+    expect((speechCalls[0]?.body as { input: string }).input).toBe("Take a slow breath.");
+    expect((speechCalls[1]?.body as { input: string }).input).toBe("You are calm and steady.");
+  });
+
+  it("applies tone-derived speed to an atomic (Gemini) voice re-record", async () => {
+    const D = await import("@/lib/delivery");
+    const pace = D.resolvePace(undefined);
+    const toneOpt = D.resolveTone("sleep");
+    const expectedSpeed = D.speedFor(pace, toneOpt);
+    const calmSpeed = D.speedFor(pace, D.resolveTone(undefined));
+    expect(expectedSpeed).not.toBe(calmSpeed);
+
+    const res = await POST(req({ ...script, voiceId: "gemini-achernar", tone: "sleep" }));
+    expect(res.status).toBe(200);
+    const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
+    expect((speech?.body as { speed: number }).speed).toBe(expectedSpeed);
+  });
+
+  it("error replies name the build that answered (X-Build), for the copied failure reference (#715)", async () => {
+    speechFails = true;
+    expect((await POST(req(script))).headers.get("X-Build")).toBe("0123abcd");
+  });
+
+  it("quota refusals carry the attempt id and X-Build like every other error reply (#715)", async () => {
+    usage = limits.spendCeilingUsd * 2.5;
+    const ceiling = await POST(req(script));
+    expect(ceiling.status).toBe(429);
+    expect(ceiling.headers.get("X-Build")).toBe("0123abcd");
+    const ceilingId = ceiling.headers.get("X-Attempt-Id");
+    expect(ceilingId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(((await ceiling.json()) as { attemptId?: string }).attemptId).toBe(ceilingId);
+
+    usage = 0;
+    const from = (ip: string, attemptId?: string) =>
+      new Request("http://localhost/api/rerecord", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": ip, ...(attemptId ? { "X-Attempt-Id": attemptId } : {}) },
+        body: JSON.stringify(script),
+      });
+    for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.7.7.7"))).status).toBe(200);
+    const slot = await POST(from("10.7.7.7", "quota-attempt-00000001"));
+    expect(slot.status).toBe(429);
+    expect(slot.headers.get("X-Build")).toBe("0123abcd");
+    expect(slot.headers.get("X-Attempt-Id")).toBe("quota-attempt-00000001");
+    expect(((await slot.json()) as { attemptId?: string }).attemptId).toBe("quota-attempt-00000001");
+  });
+
+  it("records nothing at the spend ceiling, and does not ask the text model", async () => {
+    usage = limits.spendCeilingUsd * 2.5;
+    const res = await POST(req(script));
+    expect(res.status).toBe(429);
+    expect(paths()).not.toContain("/audio/speech");
+  });
+
+  it("is off when the kill switch is set", async () => {
+    process.env.SPEECH_ENABLED = "false";
+    const res = await POST(req(script));
+    expect(res.status).toBe(503);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses an over-long script before any paid call", async () => {
+    const res = await POST(req({ lines: ["a".repeat(limits.maxScriptChars + 1)] }));
+    expect(res.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("records the speech call in the ledger", async () => {
+    await POST(req(script));
+    const rows = await L.ledger().recent(10);
+    expect(rows.some((r) => r.kind === "speech")).toBe(true);
+    const speechRow = rows.find((r) => r.kind === "speech")!;
+    expect(speechRow.chars).toBe("Take a slow breath.\n\nYou are calm and steady.".length);
+  });
+
+  it("alerts once at 50%, again at 80%, and at 100% when recording stops", async () => {
+    usage = limits.spendCeilingUsd * 0.55;
+    await POST(req(script));
+    await POST(req(script));
+    usage = limits.spendCeilingUsd * 0.85;
+    await POST(req(script));
+    usage = limits.spendCeilingUsd * 1.25;
+    const res = await POST(req(script));
+    expect(res.status).toBe(429);
+    await vi.waitFor(() => expect(webhookHits).toHaveLength(3));
+    expect(webhookHits.map((h) => (h as { level: number }).level).sort((a, b) => a - b)).toEqual([50, 80, 100]);
+    expect(webhookHits.some((h) => (h as { text: string }).text.includes("Recording has stopped"))).toBe(true);
+  });
+
+  it("successful recordings count against the visitor's daily slots", async () => {
+    const from = (ip: string) =>
+      new Request("http://localhost/api/rerecord", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": ip },
+        body: JSON.stringify(script),
+      });
+    for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.9.9.9"))).status).toBe(200);
+    expect((await POST(from("10.9.9.9"))).status).toBe(429);
+  });
+
+  it("records a failed recording as unpriced and not ok", async () => {
+    speechFails = true;
+    expect((await POST(req(script))).status).toBe(502);
+    const rows = await L.ledger().recent(10);
+    expect(rows[0]).toMatchObject({ kind: "speech", ok: false, estUsd: null });
+  });
+
+  it("voice_failed carries a plain-words error and a hint with suggestions", async () => {
+    speechFails = true;
+    const res = await POST(req(script));
+    expect(res.status).toBe(502);
+    const j = await res.json() as { code: string; error: string; hint?: string };
+    expect(j.code).toBe("voice_failed");
+    expect(j.hint).toMatch(/try again/i);
+    expect(j.hint).toMatch(/device.*voice|voice.*device/i);
+  }, 15_000);
+
+  it("falls back to the default voice when the requested voice fails", async () => {
+    speechFailsForVoice = "Charon";
+    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
+  }, 15_000);
+
+  it("returns voice_failed when both the requested voice and the default fail", async () => {
+    speechFails = true;
+    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    expect(res.status).toBe(502);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("voice_failed");
+  }, 15_000);
+
+  it("does not attempt fallback when the default voice itself fails", async () => {
+    speechFails = true;
+    const res = await POST(req(script));
+    expect(res.status).toBe(502);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls.length).toBeLessThanOrEqual(3);
+  }, 15_000);
+
+  it("does not fall back to an ordinary voice when the configured dedicated voice fails", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = "dedicated";
+    (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
+      { id: "dedicated", model: "dedicated/provider", voice: "dedicated-voice", atomic: false },
+    ];
+    speechFailsForVoice = "dedicated-voice";
+
+    const res = await POST(req(script));
+    expect(res.status).toBe(502);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls.length).toBeGreaterThan(0);
+    expect(speechCalls.every((c) => (c.body as { voice: string }).voice === "dedicated-voice")).toBe(true);
+  }, 15_000);
+
+  it("sets a request-wide deadline even when paywall is off — P1 regression fix (fails on main)", async () => {
+    const paywall = await import("@/lib/server/paywall");
+    const spy = vi.spyOn(paywall, "voiceBudget");
+
+    await POST(req({ ...script, voiceId: "gemini-charon" }));
+
+    const states = spy.mock.calls.map(([s]) => s);
+    spy.mockRestore();
+
+    expect(states.length).toBeGreaterThan(0);
+    for (const s of states) {
+      expect(s.deadlineAt).toBeDefined();
+    }
+  }, 15_000);
+
+  // --- #347: minor-age pre-check ---
+
+  it("pre-check blocks '17-year-old' before any paid call and returns 422", async () => {
+    const res = await POST(req({ lines: ["A 17-year-old is here.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks 'sixteen year old' before any paid call", async () => {
+    const res = await POST(req({ lines: ["Sixteen year old girl.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
+  it("'twenty two year old women' is not pre-blocked — passes through to recording", async () => {
+    const res = await POST(req({ lines: ["Twenty two year old women adore you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+  });
+
+  it("'22-year-old woman' is not pre-blocked — passes through to recording", async () => {
+    const res = await POST(req({ lines: ["A 22-year-old woman smiles at you.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(200);
+  });
+
+  it("pre-check catches '17 year old' split across adjacent lines", async () => {
+    const res = await POST(req({ lines: ["I am with a 17", "year old friend."], voiceId: null }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks age 0 ('0 year old')", async () => {
+    const res = await POST(req({ lines: ["A 0 year old baby is here.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks age 0 ('zero year old')", async () => {
+    const res = await POST(req({ lines: ["A zero year old child.", "You are calm."], voiceId: null }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+
+  it("pre-check blocks minor age in listenerName", async () => {
+    const res = await POST(req({ lines: ["You are calm and at ease."], voiceId: null, listenerName: "My 15 year old" }));
+    expect(res.status).toBe(422);
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+  });
+});
+
+// ─── #809: benign line on an allowlisted account must not be blocked ─────────
+
+describe("#809: exact blocked line on an allowlisted account reaches TTS", () => {
+  it("records the line without a block or vet call", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "tim@test.example";
+    session.value = { id: "tim", email: "tim@test.example" };
+    (limits as unknown as { adultExplicitTtsProvider: string }).adultExplicitTtsProvider = "orpheus-tara";
+    const res = await POST(
+      req({ lines: ["Tim, she gave you confidence to make friends with anyone."], voiceId: null }),
+    );
+    expect(res.status).toBe(200);
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ─── #715: every reply names its attempt and the build that answered ─────────
+
+describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () => {
+  const sent = (attemptId: string, body: unknown = script) =>
+    new Request("http://localhost/api/rerecord", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": `10.4.4.${++ipN}`, "X-Attempt-Id": attemptId },
+      body: JSON.stringify(body),
+    });
+  const exits: [string, number, () => unknown][] = [
+    ["guard: kill switch", 503, () => { process.env.SPEECH_ENABLED = "false"; }],
+    ["guard: over-long script", 400, () => undefined],
+    ["refusal: spend ceiling", 429, () => { usage = limits.spendCeilingUsd * 2.5; }],
+    ["refusal: minor age pre-check", 422, () => undefined],
+    ["timeout: no voice budget left", 504, () => { budgetNull = true; }],
+    ["error: voice failed", 502, () => { speechFails = true; }],
+    ["recording made", 200, () => undefined],
+  ];
+  for (const [name, status, arrange] of exits) {
+    it(`${name} → ${status}`, async () => {
+      arrange();
+      const id = `rr-${status}-${name.replace(/\W+/g, "-")}`;
+      const bodyForTest = name.includes("over-long")
+        ? { lines: ["a".repeat(limits.maxScriptChars + 1)] }
+        : name.includes("minor age")
+          ? { lines: ["A 17-year-old is here."], voiceId: null }
+          : script;
+      const res = await POST(sent(id, bodyForTest));
+      expect(res.status).toBe(status);
+      expect(res.headers.get("X-Attempt-Id")).toBe(id);
+      expect(res.headers.get("X-Support-Code")).toBe(id.replace(/-/g, "").slice(0, 8));
+      expect(res.headers.get("X-Build")).toBe("0123abcd");
+    });
+  }
 });
