@@ -9,6 +9,7 @@ import {
   defaultFocus,
   deepenSourceText,
   deepenHasScript,
+  deepenTooLongNote,
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
@@ -53,6 +54,7 @@ export function DeepenPanel({
   const deepenState = useDeepen();
   const submittingRef = useRef(false);
   const [open, setOpen] = useState(initiallyOpen);
+  const [tooLong, setTooLong] = useState<string | null>(null);
   const { settings, ready } = useSettings();
 
   // Reset the in-flight guard whenever the deepen session settles (success, error, or cancel),
@@ -98,11 +100,15 @@ export function DeepenPanel({
 
   const handleCreate = () => {
     if (submittingRef.current) return;
+    const source = deepenSourceText(m);
+    const note = deepenTooLongNote(source);
+    setTooLong(note);
+    if (note) return;
     submittingRef.current = true;
     const normFocus = normaliseFocus(focus);
     startDeepen({
       parentId: m.id,
-      want: deepenSourceText(m),
+      want: source,
       isScript: deepenHasScript(m),
       originalWant: m.want,
       sourceTitle: m.title,
@@ -166,6 +172,11 @@ export function DeepenPanel({
         placeholderTextColor={colors.muted}
       />
       <Text style={[ty.muted, { fontSize: 12 }]}>Must start with "I am". Max 120 characters.</Text>
+      {tooLong ? (
+        <View accessibilityRole="alert">
+          <Text style={{ color: colors.text }}>{tooLong}</Text>
+        </View>
+      ) : null}
       {deepenState.failedNote && deepenState.parentId === m.id ? (
         <View accessibilityRole="alert">
           <Text style={{ color: colors.text }}>{deepenState.failedNote}</Text>

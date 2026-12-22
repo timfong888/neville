@@ -170,18 +170,17 @@ export function deepenHasScript(m: Pick<Manifestation, "lines">): boolean {
   return m.lines?.some(l => l.trim().length > 0) ?? false;
 }
 
-/** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Sliced to MAX_DEEPEN_SOURCE_CHARS. */
+/** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Never cut: see deepenTooLongNote. */
 export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {
-  const source = m.lines?.some(l => l.trim().length > 0)
+  return m.lines?.some(l => l.trim().length > 0)
     ? m.lines.map(l => l.trim()).filter(l => l.length > 0).join(" ")
     : (m.want ?? "").trim();
-  // Slice to MAX_DEEPEN_SOURCE_CHARS UTF-16 code units (matching the server's want.length
-  // check), then back up one if the cut falls inside a surrogate pair (high surrogate at
-  // the last position) to avoid emitting a lone surrogate.
-  let result = source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
-  const last = result.charCodeAt(result.length - 1);
-  if (last >= 0xd800 && last <= 0xdbff) result = result.slice(0, -1);
-  return result;
+}
+
+/** Why Deepen cannot send this source, or null when it can. Clients show it instead of making the request, so nothing is charged. */
+export function deepenTooLongNote(source: string): string | null {
+  if (source.length <= MAX_DEEPEN_SOURCE_CHARS) return null;
+  return `This script is too long to Deepen (${source.length} characters; the limit is ${MAX_DEEPEN_SOURCE_CHARS}). Shorten it, then try again. You have not been charged.`;
 }
 
 /**

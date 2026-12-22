@@ -1,9 +1,9 @@
 /**
  * Unit tests for deepenSourceText (issue #726).
- * Verifies the helper correctly picks lines over want and slices long scripts.
+ * Verifies the helper correctly picks lines over want and never cuts long scripts.
  */
 import { describe, expect, it } from "vitest";
-import { deepenSourceText, MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/model";
+import { deepenSourceText, deepenTooLongNote, MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/model";
 
 describe("deepenSourceText", () => {
   it("returns joined lines when lines exist", () => {
@@ -21,10 +21,12 @@ describe("deepenSourceText", () => {
     expect(deepenSourceText(m)).toBe("original wish");
   });
 
-  it("slices to MAX_DEEPEN_SOURCE_CHARS when script exceeds limit", () => {
-    const longLine = "W".repeat(MAX_DEEPEN_SOURCE_CHARS + 1000);
-    const m = { lines: [longLine], want: "short wish" };
-    expect(deepenSourceText(m).length).toBe(MAX_DEEPEN_SOURCE_CHARS);
+  it("never cuts an over-limit script, and says why it cannot be sent", () => {
+    const script = "W".repeat(MAX_DEEPEN_SOURCE_CHARS + 1000) + " the ending";
+    const source = deepenSourceText({ lines: [script], want: "short wish" });
+    expect(source).toBe(script);
+    expect(deepenTooLongNote(source)).toContain("You have not been charged");
+    expect(deepenTooLongNote("W".repeat(MAX_DEEPEN_SOURCE_CHARS))).toBeNull();
   });
 
   it("does not slice when script is within limit", () => {

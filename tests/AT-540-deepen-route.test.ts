@@ -92,11 +92,12 @@ vi.mock("@/lib/server/paywall", () => ({
 }));
 /** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
 let budgetNull = false;
+let releaseCalls = 0;
 
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
   generationEnabled: () => true,
-  takeSlot: async () => null,
+  takeSlot: async () => ({ refusal: null, release: async () => { releaseCalls++; } }),
   underCeiling: async () => ({ ok: true, usage: 0 }),
 }));
 
@@ -553,5 +554,22 @@ describe("PR 814 P1: only an explicit isScript marks `want` as the current scrip
     expect(writerArgs?.isScript).toBe(false);
     expect(res.status).toBe(422);
     expect(refundCalls).toBe(1);
+  });
+});
+
+describe("PR 814 P1: a storage failure after speech keeps the daily slot", () => {
+  it.each([
+    ["storage full", () => { refusal = "Storage is full."; }],
+    ["storage write failure", () => { storeFails = true; }],
+  ])("%s: one refund, no release", async (_name, arrange) => {
+    currentUserResult = { id: "u1", email: "user@example.com" };
+    writeVizResult = SCRIPT;
+    speechResult = speechOf(8_600_000);
+    arrange();
+    releaseCalls = 0;
+    const before = refundCalls;
+    await POST(deepenRequest("attempt-814-slot"));
+    expect(refundCalls - before).toBe(1);
+    expect(releaseCalls).toBe(0);
   });
 });

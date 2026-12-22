@@ -9,15 +9,12 @@ export function makeLibraryModelMock(overrides: { defaultFocus?: (title: string)
     defaultFocus: overrides.defaultFocus ?? (() => "I am at peace"),
     normaliseFocus: (s: string) => s,
     deepenHasScript: (m: { lines?: string[] }) => m.lines?.some((l: string) => l.trim().length > 0) ?? false,
+    deepenTooLongNote: (source: string) => source.length > MAX_DEEPEN_SOURCE_CHARS ? "This script is too long to Deepen." : null,
     deepenSourceText: (m: { lines?: string[]; want?: string }) => {
       const source = m.lines?.some((l: string) => l.trim().length > 0)
         ? m.lines.map((l: string) => l.trim()).filter((l: string) => l.length > 0).join(" ")
         : (m.want ?? "").trim();
-      let result = source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
-      // Back up one code unit when the slice boundary falls inside a surrogate pair.
-      const last = result.charCodeAt(result.length - 1);
-      if (last >= 0xD800 && last <= 0xDBFF) result = result.slice(0, -1);
-      return result;
+      return source;
     },
   };
 }

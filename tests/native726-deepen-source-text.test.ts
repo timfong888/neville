@@ -5,7 +5,7 @@
  * 1. want = m.lines.join(" "), not m.want, when lines differ from want.
  * 2. DeepenState.wish holds the recording's title, not the want text.
  * 3. When lines = [], fall back to m.want.
- * 4. When joined lines > MAX_DEEPEN_SOURCE_CHARS, slice to that limit.
+ * 4. When joined lines > MAX_DEEPEN_SOURCE_CHARS, block Deepen (never cut).
  *
  * These tests fail without the fix (DeepenPanel sent m.want and displayed want on the wait screen).
  */
@@ -160,17 +160,18 @@ describe("AT-726-3: empty lines fall back to m.want", () => {
   });
 });
 
-// ── Criterion 4: long scripts are sliced ────────────────────────────────────
+// ── Criterion 4: long scripts are never cut ─────────────────────────────────
 
-describe("AT-726-4: long scripts are sliced to MAX_DEEPEN_SOURCE_CHARS", () => {
-  it("startDeepen receives want sliced to exactly MAX_DEEPEN_SOURCE_CHARS", () => {
+describe("AT-726-4: a script over MAX_DEEPEN_SOURCE_CHARS blocks Deepen", () => {
+  it("starts nothing and shows why", () => {
     const longLine = "A".repeat(MAX_DEEPEN_SOURCE_CHARS + 500);
     const longRecording = { ...EDITED_RECORDING, id: "m3", lines: [longLine] };
     let root!: ReturnType<typeof create>;
     act(() => { root = create(React.createElement(DeepenPanel, { m: longRecording })); });
     openAndCreate(root);
 
-    const params = mockStartDeepen.mock.calls[0][0];
-    expect(params.want.length).toBe(MAX_DEEPEN_SOURCE_CHARS);
+    expect(mockStartDeepen).not.toHaveBeenCalled();
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(JSON.stringify(root.toJSON())).toContain("You have not been charged");
   });
 });

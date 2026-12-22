@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, deepenHasScript, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, deepenHasScript, deepenTooLongNote, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 
 import { describeVoice, resolveVoice } from "@/lib/voices";
@@ -76,6 +76,10 @@ export function DeepenPanel({
 
   const submit = async () => {
     if (loading) return;
+    const source = deepenSourceText(m);
+    // A paid result waiting to be saved is retried whatever the script's length now.
+    const tooLong = pendingRef.current ? null : deepenTooLongNote(source);
+    if (tooLong) { setError(tooLong); return; }
     setLoading(true);
     setError("");
 
@@ -113,7 +117,7 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
         body: JSON.stringify({
           parentId: m.id,
-          want: deepenSourceText(m),
+          want: source,
           isScript: deepenHasScript(m),
           focus: normFocus,
           name: m.firstName,

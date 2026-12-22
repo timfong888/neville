@@ -109,3 +109,28 @@ describe("web Deepen fallback notice", () => {
     expect(ssStore["neville_deepen_fallback"]).toBeUndefined();
   });
 });
+
+describe("PR 814: what web Deepen sends", () => {
+  async function create_(m: Manifestation) {
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m, store: fakeStore().store, onDone: vi.fn() })); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    await act(async () => { button(root, "Create").props.onClick(); });
+    await flush();
+    return root;
+  }
+
+  it("makes no request for a script over the limit, and says so", async () => {
+    const root = await create_({ ...M, lines: ["W".repeat(17_000)] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(root.toJSON())).toContain("too long to Deepen");
+  });
+
+  it("does not mark the original wish as a script when there are no lines", async () => {
+    vi.stubGlobal("sessionStorage", makeSessionStorageMock().mock);
+    fetchMock.mockResolvedValueOnce(audioReply("model"));
+    await create_({ ...M, lines: [] });
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { want: string; isScript: boolean };
+    expect(sent).toMatchObject({ want: "a calm evening", isScript: false });
+  });
+});
