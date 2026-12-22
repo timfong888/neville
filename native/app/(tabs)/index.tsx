@@ -129,9 +129,8 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number, fromP
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
       if (mode === "time") {
-        // jobFixed uses the full library for itemDurations; using jobFrom for time mode
-        // would rotate clips but not durations, causing fixedTimeStop miscounts.
-        const p = await playAll.jobFixed(target * 60).prepare();
+        // jobFixed now rotates itemDurations to match clip order when startId is provided.
+        const p = await playAll.jobFixed(target * 60, fromPrevId).prepare();
         if (!p) return null;
         if (p.warn) {
           Alert.alert(
@@ -372,10 +371,9 @@ export default function HomeScreen() {
       if (next === "one" && sessionMode !== "until-stopped") {
         void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
       } else if (next !== "one" && sessionMode !== "until-stopped") {
-        // Cycling off/all with session limits: for loops mode, restart from the current recording;
-        // for time mode, buildSessionJob always starts from track 1 (uses the full library for
-        // duration counting and cannot rotate the starting point).
-        const prevHeroId = sessionMode !== "time" && heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
+        // Cycling off/all with session limits: restart from the current recording.
+        // Both loops and time modes now support rotation (time mode rotates itemDurations too).
+        const prevHeroId = heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
         void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevHeroId));
       } else {
         void playItemWithModeRef.current?.(hero, next);

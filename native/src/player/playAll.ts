@@ -79,7 +79,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       // Only publish durations when every measurement is valid; a zero from a failed read
       // (AudioSeam.duration returns 0 rather than rejecting) must not reach fixedTimeStop.
       if (durs.every((v) => v > 0 && isFinite(v))) {
-        itemDurations = durs;
+        // Rotate durations to match the clip order (which starts from effectiveStart).
+        const startIdx = prevIdx >= 0 ? (prevIdx + 1) % items.length : 0;
+        itemDurations = startIdx > 0 ? [...durs.slice(startIdx), ...durs.slice(0, startIdx)] : durs;
       }
     }
     return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
@@ -123,11 +125,11 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
      *
      * Falls back to the continuous loop job when item durations are unavailable.
      */
-    jobFixed(limitSec: number): PlayJob {
+    jobFixed(limitSec: number, startId?: string | null): PlayJob {
       return {
         ...job,
         prepare: async () => {
-          const p = await current();
+          const p = startId != null ? await buildFrom(startId) : await current();
           if (!p) return null;
           if (!p.itemDurations || p.itemDurations.length === 0) {
             // No durations available (device error, file not measured): fall back to loop.
