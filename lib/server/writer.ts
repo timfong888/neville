@@ -465,10 +465,23 @@ export type VisualizationScriptResult =
 
 /** Reuses complete source sentences until the requested duration's minimum length is met. */
 function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
-  const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+  const raw = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
     ?.map((sentence) => sentence.trim())
     .filter(Boolean) ?? [];
-  if (!sentences.length) return null;
+  if (!raw.length) return null;
+
+  // Split any sentence whose word count alone exceeds maxWords at word boundaries.
+  const sentences: string[] = [];
+  for (const s of raw) {
+    const wordList = s.split(/\s+/).filter(Boolean);
+    if (wordList.length <= maxWords) {
+      sentences.push(s);
+    } else {
+      for (let i = 0; i < wordList.length; i += maxWords) {
+        sentences.push(wordList.slice(i, i + maxWords).join(" "));
+      }
+    }
+  }
 
   const lines: string[] = [];
   let words = 0;
@@ -536,6 +549,7 @@ export async function writeVisualizationScript(opts: {
   const fallback = (): VisualizationScriptResult => {
     const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return fail();
+    if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     return { ok: true, script: { lines, source: "fallback", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
   };

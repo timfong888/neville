@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
+import { readScript } from "@/lib/api/client";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
@@ -42,11 +43,17 @@ export function DeepenPanel({
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
   const [dupeUsed, setDupeUsed] = useState(false);
-  const [fallbackNotice, setFallbackNotice] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem("neville_deepen_fallback");
+      if (stored === m.id) { sessionStorage.removeItem("neville_deepen_fallback"); return true; }
+    } catch { /* SSR or private browsing */ }
+    return false;
+  });
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
-  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
+  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio; fallbackUsed: boolean } | null>(null);
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; cleared on success or cancel.
   const attemptIdRef = useRef<string | null>(null);
@@ -69,12 +76,14 @@ export function DeepenPanel({
     // If a previous API call already returned audio but the local save failed,
     // retry the save only — do not hit the API again.
     if (pendingRef.current) {
-      const { variation, audio } = pendingRef.current;
+      const { variation, audio, fallbackUsed } = pendingRef.current;
       try {
         setMsg("Saving…");
         await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         attemptIdRef.current = null;
+        if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+        setFallbackNotice(fallbackUsed);
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
@@ -123,7 +132,8 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
+      const linesEncoded = res.headers.get("X-Script-Lines");
+      const lines = linesEncoded ? readScript(linesEncoded) : [];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
@@ -169,13 +179,15 @@ export function DeepenPanel({
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
-      pendingRef.current = { variation, audio };
+      const fallbackUsed = scriptSource === "fallback";
+      pendingRef.current = { variation, audio, fallbackUsed };
       setPendingState(true);
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
-      setFallbackNotice(scriptSource === "fallback");
+      if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+      setFallbackNotice(fallbackUsed);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);

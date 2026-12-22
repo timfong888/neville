@@ -402,7 +402,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(script.lines),
+    "X-Script-Lines": Buffer.from(JSON.stringify(script.lines), "utf8").toString("base64"),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
