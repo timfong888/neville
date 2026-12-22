@@ -350,8 +350,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-        ...(adultSegments.length > 0 && speech.starts?.length === adultSegments.length && adultSegments[adultSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, adultSegments)) } : {}),
-        ...(adultSegments.length > 0 && speech.lineEnds?.length === adultSegments.length && adultSegments[adultSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, adultSegments)) } : {}),
+        // Adult path: synthesize receives lines: recorded (line-level text, not phrase-segmented),
+        // so speech.starts is already one entry per script line. When tailDropped the refrain
+        // was dropped and timing covers body lines only.
+        ...(speech.starts?.length === (speech.tailDropped ? adultScript.lines.length : recorded.length) ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+        ...(speech.lineEnds?.length === (speech.tailDropped ? adultScript.lines.length : recorded.length) ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
       },
     });
     } // end if (adultScript)
