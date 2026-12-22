@@ -82,6 +82,8 @@ export default function Recording() {
 
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
   const [rrError, setRrError] = useState("");
   /** The failed re-record's reference (attempt id, support code, build), copied by the row under the error. */
   const [rrRef, setRrRef] = useState<FailureRef>({});
@@ -222,9 +224,10 @@ export default function Recording() {
   const back = () => { stop(); leave(); router.dismissTo("/create"); };
 
   const rerecord = async () => {
-    if (rerecording) return;
+    if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length) return;
+    rrLock.current = true;
     stop();
     setRerecording(true);
     setRrError("");
@@ -245,6 +248,7 @@ export default function Recording() {
       setRrCode(code);
       setRrRef(failureRef(e, { attemptId }));
     } finally {
+      rrLock.current = false;
       setRerecording(false);
     }
   };
