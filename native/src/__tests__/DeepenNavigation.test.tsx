@@ -96,9 +96,12 @@ jest.mock("expo-clipboard", () => ({
 }));
 
 // Mock @/lib/... modules that live outside native/ and can't load @babel/runtime.
-jest.mock("@/lib/library/model", () =>
-  require("./helpers/model-mock").makeLibraryModelMock({ defaultFocus: (title: string) => title }),
-);
+jest.mock("@/lib/library/model", () => ({
+  VARIATION_DURATIONS: [3, 5, 10],
+  MAX_FOCUS: 120,
+  defaultFocus: (title: string) => title,
+  normaliseFocus: (s: string) => s,
+}));
 jest.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Voice One" }),
 }));

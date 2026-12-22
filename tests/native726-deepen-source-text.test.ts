@@ -5,7 +5,6 @@
  * 1. want = m.lines.join(" "), not m.want, when lines differ from want.
  * 2. DeepenState.wish holds the recording's title, not the want text.
  * 3. When lines = [], fall back to m.want.
- * 4. When joined lines > MAX_DEEPEN_SOURCE_CHARS, block Deepen (never cut).
  *
  * These tests fail without the fix (DeepenPanel sent m.want and displayed want on the wait screen).
  */
@@ -103,7 +102,6 @@ const EMPTY_LINES_RECORDING = {
 };
 
 import { DeepenPanel } from "@/native/src/components/DeepenPanel";
-import { MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/model";
 
 function findButtonByLabel(root: ReturnType<typeof create>, label: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -157,21 +155,5 @@ describe("AT-726-3: empty lines fall back to m.want", () => {
 
     const params = mockStartDeepen.mock.calls[0][0];
     expect(params.want).toBe("wake up refreshed");
-  });
-});
-
-// ── Criterion 4: long scripts are never cut ─────────────────────────────────
-
-describe("AT-726-4: a script over MAX_DEEPEN_SOURCE_CHARS blocks Deepen", () => {
-  it("starts nothing and shows why", () => {
-    const longLine = "A".repeat(MAX_DEEPEN_SOURCE_CHARS + 500);
-    const longRecording = { ...EDITED_RECORDING, id: "m3", lines: [longLine] };
-    let root!: ReturnType<typeof create>;
-    act(() => { root = create(React.createElement(DeepenPanel, { m: longRecording })); });
-    openAndCreate(root);
-
-    expect(mockStartDeepen).not.toHaveBeenCalled();
-    expect(mockRouterPush).not.toHaveBeenCalled();
-    expect(JSON.stringify(root.toJSON())).toContain("You have not been charged");
   });
 });

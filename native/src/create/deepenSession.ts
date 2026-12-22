@@ -5,7 +5,6 @@
 // paid result arrives it is kept on the device and saved to the library from there
 // (saveRecovery.keepAndSave), whichever screen is showing. Nothing here cancels or refunds:
 // once the server has started the paid step the spend is real.
-import { Alert } from "react-native";
 import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { describeVoice } from "@/lib/voices";
@@ -14,18 +13,15 @@ import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
-import { api } from "../api";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's current script text (joined lines), or the original wish as fallback. */
+  /** The text to deepen: the parent recording's current script. */
   want: string;
-  /** True when `want` is the recording's actual script; false when it is the original wish. Controls server fallback eligibility. */
-  isScript?: boolean;
-  /** The parent recording's original wish — stored on the variation. Defaults to `want` if omitted. */
-  originalWant?: string;
-  /** The parent recording's title — shown on the wait screen. */
-  sourceTitle?: string;
+  /** The parent recording's original wish, kept on the variation. */
+  originalWant: string;
+  /** The parent recording's title, shown on the wait screen. */
+  sourceTitle: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -37,7 +33,7 @@ export type DeepenParams = {
 
 export type DeepenState = {
   making: boolean;
-  /** Wish text passed to GeneratingScreen. */
+  /** Parent title passed to GeneratingScreen. */
   wish: string;
   failedNote: string | null;
   /** Short display code from the server (≤ 8 chars). */
@@ -83,13 +79,13 @@ export const useDeepen = (): DeepenState => useSyncExternalStore(subscribe, snap
 let run = 0;
 
 async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
-  let r: Awaited<ReturnType<typeof api.deepen>>;
+  let r: Awaited<ReturnType<(typeof import("../api"))["api"]["deepen"]>>;
   try {
+    const { api } = await import("../api");
     r = await api.deepen(
       {
         parentId: params.parentId,
         want: params.want,
-        isScript: params.isScript ?? false,
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,
@@ -116,7 +112,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
-    want: params.originalWant ?? params.want,
+    want: params.originalWant,
     firstName: params.name,
     lines: r.lines,
     voiceId: usedVoice.id,
@@ -137,17 +133,9 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   // Paid for and on the device now. keepAndSave writes it to the pending store before the first
   // save attempt, so leaving, starting another Deepen or a force-quit cannot lose it; a save that
   // keeps failing is offered again from the Library banner and replayed on the next launch.
-  const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime, fallbackUsed: r.fallbackUsed });
-  if (run !== mine) {
-    // The user left or started another Deepen. The Library banner covers a save failure.
-    // Still alert about the fallback when the save succeeded: the user paid and deserves disclosure.
-    if (saved.ok && r.fallbackUsed) {
-      Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
-    }
-    return;
-  }
+  const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime });
+  if (run !== mine) return; // the user left or started another Deepen; the Library banner covers a failure
   if (saved.ok) {
-    if (r.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
     set({ making: false, savedId: variation.id });
     return;
   }
@@ -161,8 +149,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  const wishSnippet = params.want.slice(0, 100) + (params.want.length > 100 ? "…" : "");
-  set({ ...IDLE, making: true, wish: params.sourceTitle || params.originalWant || wishSnippet, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -176,23 +163,14 @@ export function retryDeepen(): void {
   if (!storedParams || !storedAttemptId) return;
   if (state.making) return; // synchronous guard: second tap fires after state.making is true
 
-  const wishSnippet = storedParams.want.slice(0, 100) + (storedParams.want.length > 100 ? "…" : "");
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
-      if (run !== mine) {
-        if (saved.ok && saved.fallbackUsed) {
-          Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
-        }
-        // Only clear if the ID hasn't been replaced by a newer recording's pending save.
-        if (saved.ok && unsavedResultId === id) unsavedResultId = null;
-        return;
-      }
+      if (run !== mine) return;
       if (saved.ok) {
-        if (unsavedResultId === id) unsavedResultId = null;
-        if (saved.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+        unsavedResultId = null;
         set({ making: false, savedId: id });
       } else {
         set({ making: false, failedNote: saved.reason });
@@ -205,7 +183,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
@@ -217,7 +195,7 @@ export function retryDeepen(): void {
 export function cancelDeepen(): void {
   unsavedResultId = null;
   run++;
-  set({ ...IDLE, wish: "" });
+  set({ ...IDLE });
 }
 
 /** Exposed for tests. */

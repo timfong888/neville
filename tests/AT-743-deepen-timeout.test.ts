@@ -29,8 +29,6 @@ vi.mock("@/lib/adult/outputGate", () => ({
 vi.mock("@/lib/library/model", () => ({
   DURATION_WORD_BUDGET: { 3: 40, 5: 40, 10: 40 } as Record<number, number>,
   VARIATION_DURATIONS: [3, 5, 10],
-  MAX_LINE: 400,
-  MAX_LINES: 40,
 }));
 
 // Small time budget to keep tests fast.
@@ -142,16 +140,14 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-async function writeViz(opts?: { allShort?: boolean; want?: string }) {
+async function writeViz(opts?: { allShort?: boolean }) {
   allModelsShort = opts?.allShort ?? false;
   requestLog.length = 0;
   vi.resetModules();
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
     key: "test-key-at743",
-    // isScript: true so the legacy-wish gate is bypassed; sources are kept ≤ maxWords (46).
-    want: opts?.want ?? "You breathe in slowly and feel yourself settle into this moment. The warmth holds you steady and at ease. Your thoughts grow quiet as you sink into this stillness. Each breath carries you deeper into perfect calm. You are present and grounded.",
-    isScript: true,
+    want: "my journey across Japan",
     focus: "I am calm and present",
     name: "Alex",
     durationMinutes: 3,
@@ -178,20 +174,7 @@ describe("AT-743: per-try time slice — third model is reached when second mode
     expect(shortTries[1].hasLengthInstruction).toBe(true);
   });
 
-  it("uses the current script, not a generic template, when every writer response misses budget", async () => {
-    // 35 words — within maxWords (46) so the fail-closed truncation guard does not trigger.
-    const source = "You wake with calm certainty in your chest. The morning light confirms your peaceful rhythm. Each breath flows naturally and your body relaxes with every exhale. You feel steady and clear in this moment right now.";
-    const result = await writeViz({ allShort: true, want: source });
-
-    expect(result).toMatchObject({ ok: true });
-    if (result.ok) {
-      expect(result.script.source).toBe("fallback");
-      expect(result.script.lines.join(" ")).toContain("You wake with calm certainty");
-      expect(result.script.lines.join(" ")).not.toContain("Take a slow breath");
-    }
-  });
-
-  it("fallback result logs per-try info without source text", async () => {
+  it("failure result carries per-try info and no script text in logs", async () => {
     const infoCalls: string[] = [];
     const warnCalls: string[] = [];
     const infoSpy = vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
@@ -201,14 +184,22 @@ describe("AT-743: per-try time slice — third model is reached when second mode
       warnCalls.push(args.map(String).join(" "));
     });
 
-    // All models return short replies, so the source-derived fallback is returned.
+    // All models return short replies → request fails → tries array must be populated.
     const result = await writeViz({ allShort: true });
 
     infoSpy.mockRestore();
     warnSpy.mockRestore();
 
-    expect(result).toMatchObject({ ok: true });
-    if (result.ok) expect(result.script.source).toBe("fallback");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(Array.isArray(result.tries)).toBe(true);
+      expect((result.tries ?? []).length).toBeGreaterThan(0);
+      for (const t of result.tries ?? []) {
+        expect(typeof t.model).toBe("string");
+        expect(typeof t.ms).toBe("number");
+        expect(typeof t.outcome).toBe("string");
+      }
+    }
 
     // No script text, wish text, name, or key in any log line.
     const everything = [...infoCalls, ...warnCalls].join("\n");
@@ -223,9 +214,6 @@ describe("AT-743: per-try time slice — third model is reached when second mode
     const json = fallbackLine!.slice(fallbackLine!.indexOf("{"));
     const parsed = JSON.parse(json) as { tries: unknown };
     expect(Array.isArray(parsed.tries)).toBe(true);
-    const triesArr = parsed.tries as Array<{ model: string; ms: number; outcome: string }>;
-    expect(triesArr.length).toBeGreaterThan(0);
-    expect(triesArr[0]).toMatchObject({ model: expect.any(String), ms: expect.any(Number), outcome: expect.any(String) });
   });
 
   it("adultScriptModels config has grok before hermes-4-405b", () => {

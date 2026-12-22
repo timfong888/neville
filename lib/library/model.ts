@@ -164,31 +164,6 @@ export function defaultFocus(title: string): string {
 }
 
 /**
- * Max chars the Deepen route accepts as source text.
- * Covers a full library script: MAX_LINES lines of MAX_LINE chars each, joined with spaces.
- * (40 × 401 − 1 = 16,039; we use 40 × (MAX_LINE + 1) for a clean formula.)
- */
-export const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * (MAX_LINE + 1);
-
-/** True when the recording has actual script lines; false when deepenSourceText falls back to the original wish. */
-export function deepenHasScript(m: Pick<Manifestation, "lines">): boolean {
-  return m.lines?.some(l => l.trim().length > 0) ?? false;
-}
-
-/** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Never cut: see deepenTooLongNote. */
-export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {
-  return m.lines?.some(l => l.trim().length > 0)
-    ? m.lines.map(l => l.trim()).filter(l => l.length > 0).join(" ")
-    : (m.want ?? "").trim();
-}
-
-/** Why Deepen cannot send this source, or null when it can. Clients show it instead of making the request, so nothing is charged. */
-export function deepenTooLongNote(source: string): string | null {
-  if (source.length <= MAX_DEEPEN_SOURCE_CHARS) return null;
-  return `This script is too long to Deepen (${source.length} characters; the limit is ${MAX_DEEPEN_SOURCE_CHARS}). Shorten it, then try again. You have not been charged.`;
-}
-
-/**
  * Group items for Library display: originals with their variations nested.
  * Variations whose parent no longer exists are shown as standalones.
  */

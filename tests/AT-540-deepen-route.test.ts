@@ -24,14 +24,13 @@ vi.mock("server-only", () => ({}));
 
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
-  | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model" | "fallback"; model?: string; costUsd: number } }
+  | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
   | { ok: false; reason: "no_model" | "withheld" | "word_budget" };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
-let writerArgs: { isScript?: boolean } | null = null;
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async (args: { isScript?: boolean }) => { writerArgs = args; return writeVizResult; },
+  writeVisualizationScript: async () => writeVizResult,
 }));
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
@@ -94,12 +93,11 @@ vi.mock("@/lib/server/paywall", () => ({
 }));
 /** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
 let budgetNull = false;
-let releaseCalls = 0;
 
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
   generationEnabled: () => true,
-  takeSlot: async () => ({ refusal: null, release: async () => { releaseCalls++; } }),
+  takeSlot: async () => null,
   underCeiling: async () => ({ ok: true, usage: 0 }),
 }));
 
@@ -241,19 +239,6 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
     const res = await POST(deepenRequest("attempt-3b-d"));
     expect(res.status).toBe(422);
     expect(refundCalls).toBe(1);
-  });
-
-  it("fulfils a fallback once without refunding a second credit", async () => {
-    writeVizResult = {
-      ok: true,
-      script: { ...SCRIPT.script, source: "fallback" },
-    };
-    const res = await POST(deepenRequest("attempt-3b-fallback"));
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("X-Script-Source")).toBe("fallback");
-    expect(refundCalls).toBe(0);
-    expect(fulfilCalls).toBe(1);
   });
 });
 
@@ -545,32 +530,15 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
   }
 });
 
-describe("PR 814 P1: only an explicit isScript marks `want` as the current script", () => {
-  it("does not infer it from the length of a legacy client's wish", async () => {
+describe("AT-726: the route accepts a full script as the source text", () => {
+  it("a want far longer than a wish is recorded, not refused", async () => {
+    writeVizResult = SCRIPT;
+    const body = await deepenRequest().json();
     const res = await POST(new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-      body: JSON.stringify({ parentId: "parent-uuid-1", want: "calm mornings ".repeat(30), focus: "I am calm", durationMinutes: 3 }),
+      body: JSON.stringify({ ...body, want: "You rise easily. ".repeat(200) }),
     }));
-    expect(writerArgs?.isScript).toBe(false);
-    expect(res.status).toBe(422);
-    expect(refundCalls).toBe(1);
-  });
-});
-
-describe("PR 814 P1: a storage failure after speech keeps the daily slot", () => {
-  it.each([
-    ["storage full", () => { refusal = "Storage is full."; }],
-    ["storage write failure", () => { storeFails = true; }],
-  ])("%s: one refund, no release", async (_name, arrange) => {
-    currentUserResult = { id: "u1", email: "user@example.com" };
-    writeVizResult = SCRIPT;
-    speechResult = speechOf(8_600_000);
-    arrange();
-    releaseCalls = 0;
-    const before = refundCalls;
-    await POST(deepenRequest("attempt-814-slot"));
-    expect(refundCalls - before).toBe(1);
-    expect(releaseCalls).toBe(0);
+    expect(res.status).toBe(200);
   });
 });

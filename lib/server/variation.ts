@@ -12,7 +12,7 @@ export type VariationRequestOpts = {
   focus: string;
   durationMinutes: VariationDuration;
   voiceId: string;
-  /** The source text sent to the AI writer — joined script lines for a Deepen, or the original wish for Create. */
+  /** The source recording's wish (passed through for vet). */
   want: string;
   /** The listener's first name. */
   name: string;

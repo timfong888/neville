@@ -158,31 +158,6 @@ describe("AT-725-8: adultGate applied to focus (fails on main which only gates w
   });
 });
 
-// ── AT-725-10: benign script words do not trigger adultGate when isScript=true ──
-
-describe("AT-725-10: isScript=true excludes want from adultGate to prevent false positives", () => {
-  it("AT-10a: script containing absolute-minor term 'children' is not blocked when isScript=true", async () => {
-    // A family recording like "I spend time with my children" should not be blocked.
-    const script = "You feel calm. Your children play nearby. You breathe slowly and feel at peace with everything around you.";
-    const res = await POST(deepenReq({ want: script, isScript: true }));
-    // Writer is called (not blocked by adultGate); route ends with the writer's no_model result.
-    expect(state.writerArgs.length).toBe(1);
-    expect(res.status).toBe(422);
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.code).not.toBe("content_policy");
-  });
-
-  it("AT-10b: when isScript=false, the same script text is still gated (regression guard)", async () => {
-    const script = "You feel calm. Your children play nearby. You breathe slowly and feel at peace.";
-    await expectContentPolicyBeforeWriter(await POST(deepenReq({ want: script })));
-  });
-
-  it("AT-10c: prohibited focus still blocks even when isScript=true", async () => {
-    const script = "You feel calm and at peace in this moment.";
-    await expectContentPolicyBeforeWriter(await POST(deepenReq({ want: script, isScript: true, focus: "I am with John Smith tonight" })));
-  });
-});
-
 // ── AT-725-9: minor pre-check still blocks an allowlisted caller ─────────────
 
 describe("AT-725-9: minor pre-check blocks before any model, even for an allowlisted caller", () => {

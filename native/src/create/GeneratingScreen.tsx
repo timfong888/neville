@@ -14,7 +14,7 @@ const logoDark = require('../../assets/logo-dark.png');
 
 export type GeneratingScreenProps = {
   wish: string;
-  /** Label shown above the wish/title card. Defaults to "Your wish". */
+  /** Label above the wish card. Defaults to "Your wish". */
   wishLabel?: string;
   /** True while the API call is in flight. */
   making: boolean;

@@ -549,133 +549,21 @@ async function writeViz(modelReply: Reply) {
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
     key: KEY,
-    // Source must be > limits.maxWantChars (280) so the legacy-wish gate passes.
-    want: "You breathe in slowly and feel yourself settle completely into this moment. The warmth of this experience holds you steady and at ease. Your thoughts grow quiet as you sink into this stillness. Each breath carries you deeper into a place of perfect calm. You are present and grounded right now.",
+    want: "my journey across Japan",
     focus: "I am calm and present",
     name: NAME,
     durationMinutes: 5,
     variant: 0,
-    isScript: true,
   });
 }
 
-describe("writeVisualizationScript fallback", () => {
-  it("reuses the source script when all models return 503", async () => {
+describe("writeVisualizationScript failure reason (P3 fix)", () => {
+  it("reports writer_error (not no_model) when all models return 503", async () => {
     const result = await writeViz("503");
-    expect(result).toMatchObject({ ok: true });
-    if (!result.ok) return;
-    expect(result.script.source).toBe("fallback");
-    expect(result.script.lines.join(" ")).toContain("You breathe in slowly");
-  });
-});
-
-// ── P1 regression tests (PR #814 independent review) ───────────────────────
-
-function vizWords(n: number, prefix = "You feel"): string {
-  const pool = ["calm", "peace", "steady", "breath", "light", "warm", "still", "deep", "rest", "flow"];
-  const sentences: string[] = [];
-  for (let i = 0; sentences.join(" ").split(/\s+/).filter(Boolean).length < n; i++) {
-    const parts: string[] = [];
-    for (let j = 0; j < 21; j++) parts.push(pool[(i * 21 + j) % pool.length]);
-    sentences.push(`${prefix} ${parts.join(" ")}.`);
-  }
-  return sentences.join(" ");
-}
-
-async function writeVizCustom(modelReply: Reply, overrides: Record<string, unknown> = {}) {
-  vi.resetModules();
-  asked.length = 0;
-  plan = Object.fromEntries([M1, M2].map((m) => [m, [modelReply]]));
-  const { writeVisualizationScript } = await import("@/lib/server/writer");
-  return writeVisualizationScript({
-    key: KEY,
-    want: vizWords(550),
-    focus: "I am calm and present",
-    name: NAME,
-    durationMinutes: 5 as 5,
-    variant: 0,
-    ...overrides,
-  });
-}
-
-describe("P1-1: legacy wish must not fall back", () => {
-  it("returns ok:false for a wish longer than maxWantChars when isScript is not set", async () => {
-    const result = await writeVizCustom("503", { want: vizWords(550) });
     expect(result.ok).toBe(false);
-  });
-
-  it("returns ok:false when want is a short wish and isScript is not set", async () => {
-    const result = await writeVizCustom("503", {
-      want: "I am calm and I feel at peace in this moment",
-      isScript: false,
-    });
-    expect(result.ok).toBe(false);
-  });
-});
-
-describe("P1-2: sourceFallback must not drop the end of the script", () => {
-  it("includes every source sentence when source fits in budget", async () => {
-    const lastMarker = "UNIQUELASTSENTENCE";
-    const baseSentences: string[] = [];
-    for (let i = 0; i < 14; i++) {
-      const parts: string[] = [];
-      for (let j = 0; j < 21; j++) parts.push(["calm", "peace", "steady", "breath", "light", "warm", "still", "deep", "rest", "flow"][(i * 21 + j) % 10]);
-      baseSentences.push(`You feel ${parts.join(" ")}.`);
-    }
-    baseSentences.push(`You feel ${lastMarker} calm peace steady breath light warm still deep rest flow calm peace steady breath light warm still deep rest flow calm.`);
-    const want = baseSentences.join(" ");
-    const totalWords = want.split(/\s+/).filter(Boolean).length;
-    expect(totalWords).toBeGreaterThanOrEqual(306);
-    expect(totalWords).toBeLessThanOrEqual(414);
-
-    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.script.lines.join(" ")).toContain(lastMarker);
-  });
-
-  it("fails rather than truncating when the source exceeds the duration budget", async () => {
-    const want = vizWords(450);
-    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
-    expect(result).toMatchObject({ ok: false, sourceDoesNotFit: true });
-  });
-
-  it("succeeds when repeating the source to reach minWords would overshoot maxWords", async () => {
-    // 250-word source, 3-min target: minWords≈306, maxWords≈414.
-    // One pass = 250 words (< 306). Second pass would total 500 words (> 414).
-    // The fix: allow the overshoot so we still get content instead of a refund.
-    const want = vizWords(250);
-    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.script.lines.join(" ")).toContain(want.split(" ")[0]);
-  });
-
-  it("keeps the source word for word and repeats only whole sentences to reach the minimum", async () => {
-    const want = Array(20).fill('You breathe 3.5 counts and say "rest." Then you settle.').join(" ") + " You end here.";
-    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const out = result.script.lines.join(" ");
-    expect(out.startsWith(want)).toBe(true);
-    expect(out).toMatch(/[.!?"]$/);
-  });
-});
-
-describe("P1-3: pronounTransform must not rewrite the user's own script", () => {
-  it("preserves first-person text when isScript is true", async () => {
-    const sentence = "I was calm and I breathed slowly and I felt at peace and I rested and I was still and I was present and I was steady and I was grounded and I was here and I was whole and I was open and I was clear.";
-    const sentenceWords = sentence.split(/\s+/).filter(Boolean).length;
-    const count = Math.ceil(520 / sentenceWords);
-    const want = Array(count).fill(sentence).join(" ");
-    const totalWords = want.split(/\s+/).filter(Boolean).length;
-    expect(totalWords).toBeGreaterThanOrEqual(510);
-    expect(totalWords).toBeLessThanOrEqual(690);
-
-    const result = await writeVizCustom("503", { want, isScript: true });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.script.lines.join(" ")).toContain("I was calm");
-    expect(result.script.lines.join(" ")).not.toContain("You was calm");
+    if (result.ok) return;
+    // Before the fix this was always "no_model"; now it must reflect the real failure.
+    expect(result.reason).toBe("writer_error");
+    expect(result.reason).not.toBe("no_model");
   });
 });

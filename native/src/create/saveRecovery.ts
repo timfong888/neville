@@ -5,7 +5,6 @@
 // a bounded number of times; what still fails waits in the store for the next launch
 // (replayPendingSaves, called from the root layout) or for a tap on the Library banner
 // (usePendingSaves + replayPendingSaves). Nothing here talks to the server.
-import { Alert } from "react-native";
 import { useSyncExternalStore } from "react";
 import type { Manifestation } from "@/lib/library/model";
 import { library } from "../seams/library";
@@ -38,7 +37,7 @@ const saving = new Set<string>();
 export const SAVE_DELAYS_MS = [0, 1_000, 2_000];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export type SaveOutcome = { ok: true; fallbackUsed?: boolean } | { ok: false; reason: string };
+export type SaveOutcome = { ok: true } | { ok: false; reason: string };
 
 /**
  * Saves with a bounded retry. Resolves to null only once the library confirms it holds the
@@ -101,7 +100,7 @@ async function saveOnce(item: PendingSave): Promise<SaveOutcome> {
       if (err) return { ok: false, reason: err.message };
     }
     await forget(id);
-    return { ok: true, fallbackUsed: item.fallbackUsed };
+    return { ok: true };
   } finally {
     saving.delete(id);
   }
@@ -155,27 +154,9 @@ export function replayPendingSaves(): Promise<number> {
     set({ busy: true });
     try {
       let failed = 0;
-      let fallbackCount = 0;
       for (const item of await allPending()) {
         if (saving.has(item.variation.id)) continue;
-        const result = await saveOnce(item);
-        if (!result.ok) {
-          failed++;
-        } else if (result.fallbackUsed) {
-          fallbackCount++;
-        }
-      }
-      // Show at most one consolidated alert, deferred so the host view is mounted on cold launch.
-      // 500 ms is enough for the root layout to attach on both iOS and Android.
-      if (fallbackCount > 0) {
-        setTimeout(() => {
-          Alert.alert(
-            "Script adjusted",
-            fallbackCount === 1
-              ? "We used your current script because the writer was unavailable."
-              : `We used your current script for ${fallbackCount} recordings because the writer was unavailable.`,
-          );
-        }, 500);
+        if (!(await saveOnce(item)).ok) failed++;
       }
       await recount();
       return failed;

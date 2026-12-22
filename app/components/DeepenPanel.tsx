@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, deepenHasScript, deepenTooLongNote, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { deepenSourceText } from "@/lib/library/deepen";
 import { type LibraryStore } from "@/lib/library/store";
-
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { readStarts, readEnds } from "@/lib/api/client";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
@@ -44,11 +44,10 @@ export function DeepenPanel({
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
   const [dupeUsed, setDupeUsed] = useState(false);
-  const [fallbackNotice, setFallbackNotice] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
-  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio; fallbackUsed: boolean } | null>(null);
+  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; cleared on success or cancel.
   const attemptIdRef = useRef<string | null>(null);
@@ -63,39 +62,20 @@ export function DeepenPanel({
     }
   }, [error]);
 
-  useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem("neville_deepen_fallback");
-      if (stored === m.id) {
-        sessionStorage.removeItem("neville_deepen_fallback");
-        setFallbackNotice(true);
-      } else {
-        setFallbackNotice(false);
-      }
-    } catch { /* private browsing */ }
-  }, [m.id]);
-
   const submit = async () => {
     if (loading) return;
-    const source = deepenSourceText(m);
-    // A paid result waiting to be saved is retried whatever the script's length now.
-    const tooLong = pendingRef.current ? null : deepenTooLongNote(source);
-    if (tooLong) { setError(tooLong); return; }
     setLoading(true);
     setError("");
 
     // If a previous API call already returned audio but the local save failed,
     // retry the save only — do not hit the API again.
     if (pendingRef.current) {
-      const { variation, audio, fallbackUsed } = pendingRef.current;
+      const { variation, audio } = pendingRef.current;
       try {
         setMsg("Saving…");
         await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         attemptIdRef.current = null;
-        if (fallbackUsed) {
-          try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-        }
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
@@ -118,8 +98,7 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
         body: JSON.stringify({
           parentId: m.id,
-          want: source,
-          isScript: deepenHasScript(m),
+          want: deepenSourceText(m),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
@@ -145,22 +124,8 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const plainEncoded = res.headers.get("X-Script-Lines");
-      let lines: string[] = [];
-      if (plainEncoded) {
-        let p: unknown;
-        try { p = JSON.parse(plainEncoded); } catch { setError("Script could not be read. Please try again."); return; }
-        if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[];
-        else { setError("Script could not be read. Please try again."); return; }
-      }
-      const rawScriptTitle = res.headers.get("X-Script-Title") ?? "";
-      // escapeTitleHeader escapes chars > Latin-1 and backslash as \uXXXX; Latin-1 chars
-      // pass through unchanged so old native clients read them correctly. JSON.parse handles
-      // both the escaped sequences and plain Latin-1 characters in the string.
-      const scriptTitle = rawScriptTitle
-        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
-        : "";
-      const scriptSource = res.headers.get("X-Script-Source") ?? "";
+      const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
+      const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
       // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.
       const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
@@ -208,18 +173,12 @@ export function DeepenPanel({
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
-      const fallbackUsed = scriptSource === "fallback";
-      pendingRef.current = { variation, audio, fallbackUsed };
+      pendingRef.current = { variation, audio };
       setPendingState(true);
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
-      if (fallbackUsed) {
-        // Don't call setFallbackNotice here — onDone navigates away and unmounts this component.
-        // sessionStorage carries the notice to the new variation's DeepenPanel on mount.
-        try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-      }
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
@@ -233,16 +192,9 @@ export function DeepenPanel({
 
   if (!open) {
     return (
-      <>
-        {fallbackNotice && (
-          <div className="deepen-fallback-notice" role="status" data-testid="fallback-notice">
-            <p className="small muted"><strong>Script adjusted</strong> — We used your current script because the writer was unavailable.</p>
-          </div>
-        )}
-        <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
-          Deepen this recording
-        </button>
-      </>
+      <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
+        Deepen this recording
+      </button>
     );
   }
 

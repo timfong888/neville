@@ -13,7 +13,12 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), back: jest.fn() }),
 }));
 
-jest.mock("@/lib/library/model", () => require("./helpers/model-mock").makeLibraryModelMock());
+jest.mock("@/lib/library/model", () => ({
+  VARIATION_DURATIONS: [3, 5, 10],
+  MAX_FOCUS: 120,
+  defaultFocus: () => "I am at peace",
+  normaliseFocus: (s: string) => s,
+}));
 
 jest.mock("@/lib/voices", () => ({
   resolveVoice: () => ({ id: "v1", name: "Test Voice" }),

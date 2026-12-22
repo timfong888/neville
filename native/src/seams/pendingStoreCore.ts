@@ -23,14 +23,14 @@ const AUDIO = (id: string) => `${id}.audio`;
 const RECORD_NAME = /^([0-9a-f-]{36})\.json$/;
 const AUDIO_NAME = /^([0-9a-f-]{36})\.audio$/;
 
-type Record_ = { variation: Manifestation; mime: string; fallbackUsed?: boolean };
+type Record_ = { variation: Manifestation; mime: string };
 
 function parseRecord(raw: string | null, id: string): Record_ | null {
   if (raw === null) return null;
   try {
-    const p = JSON.parse(raw) as { variation?: { id?: unknown }; mime?: unknown; fallbackUsed?: unknown } | null;
+    const p = JSON.parse(raw) as { variation?: { id?: unknown }; mime?: unknown } | null;
     if (!p || typeof p !== "object" || !p.variation || p.variation.id !== id || typeof p.mime !== "string") return null;
-    return { ...p, fallbackUsed: p.fallbackUsed === true ? true : undefined } as Record_;
+    return p as Record_;
   } catch {
     return null;
   }
@@ -51,7 +51,7 @@ export function makeFilePendingStore(files: PendingFiles): PendingStore {
       // An id becomes part of a file name, so only the id format the app itself makes is accepted.
       if (!isUuid(id)) throw new Error("That item has an id this device cannot store.");
       await files.write(AUDIO(id), item.bytes);
-      await files.write(RECORD(id), JSON.stringify({ variation: item.variation, mime: item.mime, fallbackUsed: item.fallbackUsed }));
+      await files.write(RECORD(id), JSON.stringify({ variation: item.variation, mime: item.mime }));
     }),
     list: () => inTurn(async () => {
       const names = await files.list();
@@ -67,7 +67,7 @@ export function makeFilePendingStore(files: PendingFiles): PendingStore {
           await files.remove(AUDIO(id)).catch(() => undefined);
           continue;
         }
-        out.push({ variation: rec.variation, bytes, mime: rec.mime, fallbackUsed: rec.fallbackUsed });
+        out.push({ variation: rec.variation, bytes, mime: rec.mime });
       }
       // A recording without a record is a put that was cut short before the record was written.
       for (const n of names) {

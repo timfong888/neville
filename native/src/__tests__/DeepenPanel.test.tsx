@@ -6,7 +6,12 @@ jest.mock("expo-linear-gradient", () => ({
   LinearGradient: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-jest.mock("@/lib/library/model", () => require("./helpers/model-mock").makeLibraryModelMock());
+jest.mock("@/lib/library/model", () => ({
+  VARIATION_DURATIONS: [3, 5, 10],
+  MAX_FOCUS: 120,
+  defaultFocus: () => "I am at peace",
+  normaliseFocus: (s: string) => s,
+}));
 
 jest.mock("@/lib/api/client", () => ({
   ApiError: class ApiError extends Error {},
@@ -44,7 +49,7 @@ jest.mock("../appearanceContext", () => ({
 
 jest.mock("../seams/voiceList", () => ({
   resolveVoiceId: () => "v1",
-  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
+  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1", ready: true, error: false, stale: false }),
 }));
 
 jest.mock("../seams/settings", () => ({

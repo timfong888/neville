@@ -26,7 +26,8 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/deepen";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -88,7 +89,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let body: {
     parentId?: unknown;
     want?: unknown;
-    isScript?: unknown;
     focus?: unknown;
     name?: unknown;
     voiceId?: unknown;
@@ -119,7 +119,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  // Deepen sends the recording's script (up to MAX_DEEPEN_SOURCE_CHARS), not the original 280-char wish.
+  // Deepen sends the recording's script, which is far longer than a wish.
   if (!want || want.length > MAX_DEEPEN_SOURCE_CHARS) {
     return reply(attemptId, 400, { code: "bad_request", error: `Script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
@@ -200,14 +200,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create.
-  // When the client sends an existing script (isScript: true), gating it with the
-  // wish-oriented adultGate produces false positives — terms like "children", "girls",
-  // "boys" appear in many benign family or youth recordings and would unconditionally block.
-  // The focus is still gated; the writer's own minor pre-check (wishSexualisesMinor) and
-  // the script output gate (classifyScript in fallback) cover the want on the script path.
-  const gateInput = body.isScript === true ? focus : `${want}\n${focus}`;
-  const gate = adultGate(gateInput, name);
+  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
+  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
+  // family-role, real-person, violence, non-consent and prohibited-act input before any
+  // model is called; the writer's own minor pre-check runs again after this.
+  const gate = adultGate(`${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();
@@ -220,8 +217,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
     key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
-    // Only the explicit flag: legacy native clients send the wish, whatever its length, and no flag.
-    isScript: body.isScript === true,
   });
 
   if (!scriptResult.ok) {
@@ -237,10 +232,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
-    const error = scriptResult.sourceDoesNotFit
-      ? `The script writer is unavailable, and your current script does not fit a ${durationMinutes}-minute recording without cutting it. Try another length, or try again later.`
-      : "The script writer could not complete your request. Please try again.";
-    return reply(attemptId, 422, { code: "writer_error", error, creditReturned });
+    if (scriptResult.reason === "word_budget") {
+      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned });
+    }
+    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again.", creditReturned });
   }
 
   const script = scriptResult.script;
@@ -395,7 +390,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         const refusal = await uploadRefusal(getPool() as unknown as Db, session.id, speech.audio.byteLength);
         if (refusal) {
           const creditReturned = await charged.refund();
-          // Speech synthesis already ran; keep the slot so the quota cost is not erased.
+          await slot?.release();
           log.warn("[deepen_storage_full]", { duration: durationMinutes, voice: voice.id, bytes: speech.audio.byteLength });
           return reply(attemptId, 413, { code: "storage_full", error: refusal, creditReturned });
         }
@@ -406,7 +401,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       await storeAudio(key, new Blob([speech.audio], { type: mime }), mime);
     } catch (e) {
       const creditReturned = await charged.refund();
-      // Speech synthesis already ran; keep the slot so the quota cost is not erased.
+      await slot?.release();
       log.warn("[deepen_store_fail]", { elapsedMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
       return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver.", creditReturned });
     }
@@ -415,55 +410,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  // escapeHeader: escapes non-ASCII characters as \uXXXX so header values stay within ASCII.
-  // Supplementary code points (> U+FFFF) are written as surrogate-pair escapes.
-  // Also escapes ASCII backslash (\x5c → \) so plain-string header values
-  // contain no literal backslashes; clients can safely JSON.parse-decode them without
-  // special backslash handling.
-  const escapeHeader = (s: string) => s.replace(/[\x00-\x1F\x7F]|[^\x00-\x7F]|\\/gu, (c) => {
-    const cp = c.codePointAt(0)!;
-    if (cp > 0xFFFF) {
-      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
-      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
-      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
-    }
-    return `\\u${cp.toString(16).padStart(4, "0")}`;
-  });
-  // escapeTitleHeader: for X-Script-Title only. Latin-1 characters (0x80–0xFF) are valid
-  // HTTP/1.1 obs-text bytes, so released native clients that read the header without decoding
-  // receive them correctly. Only characters outside Latin-1 (> U+00FF) and backslash are
-  // escaped; clients with the JSON.parse decoder handle the resulting \uXXXX sequences.
-  const escapeTitleHeader = (s: string) => s.replace(/[\x00-\x1F\x7F]|[^\x00-\xFF]|\\/gu, (c) => {
-    const cp = c.codePointAt(0)!;
-    if (cp > 0xFFFF) {
-      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
-      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
-      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
-    }
-    return `\\u${cp.toString(16).padStart(4, "0")}`;
-  });
-  // escapeJsonHeader: for JSON.stringify output — only escapes non-ASCII (backslashes
-  // are already escaped within the JSON string values by JSON.stringify itself).
-  const escapeJsonHeader = (s: string) => s.replace(/[^\x00-\x7F]/gu, (c) => {
-    const cp = c.codePointAt(0)!;
-    if (cp > 0xFFFF) {
-      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
-      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
-      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
-    }
-    return `\\u${cp.toString(16).padStart(4, "0")}`;
-  });
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    // ASCII-safe JSON: non-ASCII is \uXXXX-escaped so the header value stays within ASCII.
-    // The `u` flag + codePointAt handles supplementary characters (emoji, etc.) as proper
-    // surrogate pairs rather than lone surrogate escapes which some validators reject.
-    "X-Script-Lines": escapeJsonHeader(JSON.stringify(script.lines)),
+    "X-Script-Lines": JSON.stringify(script.lines),
     "X-Script-Source": script.source,
-    ...(script.title ? { "X-Script-Title": escapeTitleHeader(script.title) } : {}),
-    "X-Script-Refrain": escapeHeader(script.refrain),
+    ...(script.title ? { "X-Script-Title": script.title } : {}),
+    "X-Script-Refrain": script.refrain,
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
     // X-Adult marks an adult-tier answer, as Create's does. It is information for clients, not the
@@ -494,23 +448,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     },
   };
 
-  // Guard: X-Script-Lines must fit within HTTP header limits before we finalise the charge.
-  // \uXXXX encoding expands each non-ASCII code unit up to 6×; a full CJK fallback script
-  // can exceed 16 KiB, causing clients or intermediaries to reject the response after the
-  // charge is committed. Fail closed here (and on replay) rather than delivering an
-  // unreadable recording. TTS already ran so the slot cost is real; credit is refunded.
-  const SCRIPT_LINES_HEADER_LIMIT = 15360; // 15 KiB — safe margin below the common 16 KiB proxy limit
-  const scriptLinesHeaderSize = (responseHeaders["X-Script-Lines"] ?? "").length;
-  if (scriptLinesHeaderSize > SCRIPT_LINES_HEADER_LIMIT) {
-    const creditReturned = await charged.refund();
-    log.warn("[deepen_header_overflow]", { scriptLinesHeaderSize, duration: durationMinutes });
-    return reply(attemptId, 503, { code: "script_too_large", error: "Recording is unavailable due to header size limits.", creditReturned });
-  }
-
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
-  log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, fallback: script.source === "fallback", stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
+  log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
   captureEvent("deepen_done", {
     route: "deepen",
     attempt_id: attemptId,
@@ -519,7 +460,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     model: routedVoice.model,
     ...(voiceProvider ? { provider: voiceProvider } : {}),
     lines: script.lines.length,
-    fallback: script.source === "fallback",
     stored: !!stored,
     audioBytes: speech.audio.byteLength,
     chars: speech.sentChars,

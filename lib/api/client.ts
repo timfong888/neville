@@ -149,9 +149,6 @@ export type WishRequest = {
 export type DeepenRequest = {
   parentId: string;
   want: string;
-  /** True when `want` is a full recording script. Allows the server fallback path to
-   *  bypass the legacy-client length heuristic (≤280 chars → assume wish, not script). */
-  isScript?: boolean;
   focus: string;
   name: string;
   voiceId: string;
@@ -170,8 +167,6 @@ export type VariationRecording = Recording & {
   focus?: string;
   /** Duration that was used. */
   durationMinutes?: 3 | 5 | 10;
-  /** True when the writer reused the source script after all model attempts failed. */
-  fallbackUsed?: boolean;
 };
 
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */
@@ -348,26 +343,14 @@ export function createApi(opts: ApiOptions) {
     /** Creates a guided-visualization variation of a recording. */
     async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
-      let lines: string[] = [];
-      const h = res.headers.get("X-Script-Lines");
-      if (h) {
-        let p: unknown;
-        try { p = JSON.parse(h); } catch { throw new Error("X-Script-Lines is not valid JSON"); }
-        if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[]; else throw new Error("X-Script-Lines is not a string array");
-      }
-      if (!lines.length) console.warn("[deepen_client] deepen response has no script lines");
-      const rawTitleHeader = res.headers.get("X-Script-Title") ?? undefined;
-      // escapeTitleHeader escapes chars > Latin-1 and backslash as \uXXXX; Latin-1 chars
-      // pass through unchanged so old native clients read them correctly. JSON.parse handles
-      // both the escaped sequences and plain Latin-1 characters in the string.
-      const titleHeader = rawTitleHeader
-        ? (() => { try { return JSON.parse('"' + rawTitleHeader.replace(/"/g, '\\"') + '"') as string; } catch { return rawTitleHeader; } })()
-        : undefined;
+      const linesHeader = res.headers.get("X-Script-Lines");
+      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
+      const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
       const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;
       const base = await recording(res, lines);
-      return { ...base, title: titleHeader, focus, durationMinutes, fallbackUsed: res.headers.get("X-Script-Source") === "fallback" };
+      return { ...base, title: titleHeader, focus, durationMinutes };
     },
 
     async credits(): Promise<CreditsResponse> {

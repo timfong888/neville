@@ -9,7 +9,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
-import { type VariationDuration, DURATION_WORD_BUDGET, MAX_LINE, MAX_LINES } from "@/lib/library/model";
+import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
@@ -62,7 +62,7 @@ function safeRefrain(refrain: string | null, wish: string): string {
 
 export type Script = {
   lines: string[];
-  source: "model" | "template" | "fallback" | "exact";
+  source: "model" | "template" | "exact";
   model?: string;
   /** What OpenRouter charged for the reply, when it said. */
   costUsd?: number | null;
@@ -77,7 +77,7 @@ export type Script = {
 };
 
 /** Why the last try did not give a script. */
-type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "word_budget" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
+type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
 
 /** A timeout or abort is a timeout; anything else is an exception, named by class only. */
 function classify(e: unknown): Failure {
@@ -90,7 +90,6 @@ function publicReason(f: Failure): string {
   if (f.reason === "withheld") return "filter_withheld";
   if (f.reason === "timeout") return "writer_timeout";
   if (f.reason === "http_status" && f.status === 429) return "writer_refused";
-  if (f.reason === "word_budget") return "word_budget";
   return "writer_error";
 }
 
@@ -462,55 +461,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; detail?: string; /** The writer failed and the current script does not fit the chosen duration. */ sourceDoesNotFit?: boolean; tries?: Array<{ model: string; ms: number; outcome: string }> };
-
-/**
- * The current script again, whole and in order, with whole sentences repeated from the start until the duration's
- * minimum length is met. Never drops or cuts: null when that does not fit the library's lines.
- * May slightly exceed maxWords when that is necessary to reach minWords.
- */
-function sourceFallback(source: string, minWords: number, maxWords: number): string[] | null {
-  // Split only where a terminator is followed by space, so "3.5" and closing quotes stay as written.
-  const sentences = source.split(/(?<!(?:Dr|Mr|Mrs|Ms|Prof|Jr|Sr|St|vs|No|etc)\.)(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
-  if (!sentences.length) return null;
-  const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
-  const pool = [...sentences];
-  let words = pool.reduce((n, s) => n + count(s), 0);
-  // When repeating to meet minWords, skip fragments shorter than 3 words (abbreviations
-  // like "Dr." or decimal fragments like "3.5" from the sentence splitter look wrong when
-  // repeated as standalone units). Fall back to all sentences if none qualify.
-  const paddable = sentences.filter(s => count(s) >= 3);
-  const repeatSource = paddable.length ? paddable : sentences;
-  // If the source already exceeds the duration budget without any repetition, refuse
-  // rather than truncating (the function never drops or cuts content).
-  if (words > maxWords) return null;
-  // When repeating to reach minWords, allow the last sentence to push words slightly
-  // over maxWords: a slightly longer fallback is better than a writer-outage refund,
-  // and the packing stage still enforces the library's line and character limits.
-  for (let i = 0; words < minWords; i++) {
-    const sentence = repeatSource[i % repeatSource.length];
-    pool.push(sentence);
-    words += count(sentence);
-  }
-  // Pack word by word, so a long sentence spans lines instead of being char-sliced.
-  // Words exceeding MAX_LINE (e.g. URLs or no-space CJK runs) are sliced at the boundary
-  // rather than aborting the fallback — the content is preserved, just line-wrapped.
-  const lines: string[] = [];
-  let current = "";
-  for (const word of pool.join(" ").split(/\s+/).filter(Boolean)) {
-    const tokens = word.length <= MAX_LINE ? [word] : word.match(new RegExp(`.{1,${MAX_LINE}}`, "g"))!;
-    for (const token of tokens) {
-      if (!current) current = token;
-      else if (current.length + 1 + token.length <= MAX_LINE) current += " " + token;
-      else {
-        lines.push(current);
-        current = token;
-      }
-    }
-  }
-  if (current) lines.push(current);
-  return lines.length <= MAX_LINES ? lines : null;
-}
+  | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
 /**
  * Write a guided-visualization script.
@@ -532,8 +483,6 @@ export async function writeVisualizationScript(opts: {
   voiceId?: string;
   /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
   isAdult?: boolean;
-  /** True when `want` is the recording's current script. Without it `want` may be the wish, so there is no fallback. */
-  isScript?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
   const withheld = opts.relaxed
@@ -561,32 +510,9 @@ export async function writeVisualizationScript(opts: {
   const tries: Array<{ model: string; ms: number; outcome: string }> = [];
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
-    console.warn("[viz_script_fail]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
-  };
-  const fallback = (scriptReason?: Failure["reason"]): VisualizationScriptResult => {
-    // Legacy native clients send the original wish and show no fallback notice: fail, so the charge is refunded.
-    if (!opts.isScript) return fail();
-    // The user's own script delivered verbatim — no pronoun transform and no thank-you filtering.
-    // pronounTransform rewrites "I" → "you" which changes the meaning of recordings the user
-    // already knows and has heard; and thankYouIn filtering would reduce word count with no
-    // recovery path, potentially producing audio shorter than the requested duration.
-    // The sexualIn and classifyScript gates still apply; the script contract first-person
-    // deviation is accepted for older scripts on a writer outage (P1-3 regression test).
-    const lines = sourceFallback(opts.want, minWords, maxWords);
-    if (!lines) return { ok: false, reason: publicReason(failure), sourceDoesNotFit: true, ...(model ? { model } : {}), tries };
-    // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
-    // consensual adult content cannot reach the ordinary provider via the fallback path.
-    if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();
-    const verdict = classifyScript(lines);
-    if (verdict.verdict === "refuse") {
-      console.warn("[viz_script_fallback_gate]", JSON.stringify({ category: verdict.category, tier: opts.isAdult ? "adult" : "standard", model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-      return fail();
-    }
-    const reason = scriptReason ?? failure.reason;
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    return { ok: true, script: { lines, source: "fallback", reason, costUsd: cost > 0 ? cost : null, refrain: DEFAULT_REFRAIN } };
   };
 
   try {
@@ -629,7 +555,7 @@ export async function writeVisualizationScript(opts: {
                   wordBudget,
                   variant,
                   toneNote: opts.toneNote,
-                  ...(wordBudgetRetryPending ? { lengthNote: `Write between ${minWords} and ${maxWords} words for the ${wordBudget}-word target.` } : {}),
+                  ...(wordBudgetRetryPending ? { lengthNote: `Write at least ${minWords} words to reach the full ${wordBudget}-word target.` } : {}),
                 }),
               },
             ],
@@ -727,8 +653,7 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
-          failure = { reason: "word_budget" };
-          return fallback();
+          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}`, tries };
         }
         if (opts.isAdult) {
           // These lines can differ from the ones checked above: on the last model the pronoun
@@ -776,12 +701,9 @@ export async function writeVisualizationScript(opts: {
       m++;
       variant++;
     }
-    return fallback(failure.reason === "unusable_reply" ? "word_budget" : undefined);
+    return fail();
   } catch (e) {
     failure = classify(e);
-    // Only fall back for genuine network failures (timeout/abort). Unexpected exceptions
-    // (TypeError, null dereference, coding bugs) must surface as failures so they don't
-    // silently succeed with the user's source script while hiding the underlying bug.
-    return failure.reason === "timeout" ? fallback() : fail();
+    return fail();
   }
 }

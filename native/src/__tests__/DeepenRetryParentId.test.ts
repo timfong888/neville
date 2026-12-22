@@ -21,7 +21,7 @@ it("retry that fails again still shows the error on the same recording's form (P
   const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
   api.deepen.mockRejectedValue(new Error("Network error"));
 
-  startDeepen({ parentId: "m1", want: "test", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
+  startDeepen({ parentId: "m1", want: "test", originalWant: "test", sourceTitle: "t", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
   await flush();
 
   expect(getDeepenState().parentId).toBe("m1");
