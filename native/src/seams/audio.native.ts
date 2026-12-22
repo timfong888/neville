@@ -52,6 +52,8 @@ export const audio: AudioSeam = {
     opened++;
     current?.();
     const list = createAudioPlaylist({ sources: srcs, loop: o.loop ? "all" : "none", updateInterval: 500 });
+    // Turned off by `requeue`, which replaces what follows the current clip.
+    let looping = Boolean(o.loop);
     const meta = { title: o.title, artist: ARTIST };
     const opts = { showSeekBackward: false, showSeekForward: false };
     list.setActiveForLockScreen(true, meta, opts);
@@ -70,11 +72,11 @@ export const audio: AudioSeam = {
           list.setActiveForLockScreen(true, meta, opts);
         } catch {}
       }
-      const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
+      const ended = !looping && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // Issue 399: expo-audio emits {didJustFinish:true, playing:false} on the last clip of a
       // looping playlist before the index resets. This is a wrap, not a user pause.
-      const loopWrap = !s.playing && Boolean(o.loop) && Boolean(s.didJustFinish) ? true : undefined;
+      const loopWrap = !s.playing && looping && Boolean(s.didJustFinish) ? true : undefined;
       o.onState({ playing: s.playing, index: s.currentIndex, ended, progress, loopWrap });
     });
     const guard = () => {
@@ -100,6 +102,15 @@ export const audio: AudioSeam = {
         if (!open) return;
         meta.title = title;
         try { list.setActiveForLockScreen(true, meta, opts); } catch {}
+      },
+      index: () => list.currentIndex,
+      requeue(after, upcoming) {
+        if (!open) return;
+        looping = false;
+        list.loop = "none";
+        // Only clips behind the current one are removed, which the engine does without a rebuild.
+        for (let i = list.trackCount - 1; i > after; i--) list.remove(i);
+        for (const src of upcoming) list.add(src);
       },
       stop() {
         if (!open) return;

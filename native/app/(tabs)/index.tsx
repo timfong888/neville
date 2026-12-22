@@ -212,6 +212,24 @@ function buildRepeatOneJob(
   };
 }
 
+/** One recording again and again, until stopped. */
+function buildLoopOneJob(item: Manifestation, bell: boolean) {
+  return {
+    id: item.id,
+    title: item.title || "Neville",
+    route: `/library/${item.id}`,
+    empty: "No audio for this recording.",
+    prepare: async () => {
+      const uri = await library.audioUri(item.id).catch(() => null);
+      if (!uri) return null;
+      await audio.configure().catch(() => {});
+      const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
+      const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
+      return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
+    },
+  };
+}
+
 export default function HomeScreen() {
   const { height: windowHeight } = useWindowDimensions();
   // On iPhone SE 1st gen (568pt) reduce padding instead of hiding content, so CurrentLinePanel stays visible (AC-1, AC-7).
@@ -353,37 +371,34 @@ export default function HomeScreen() {
     );
   }, [playingId]);
 
-  // Ref so cycleLoop can call the latest playItemWithMode without a forward reference.
+  // Ref so the session-config effect can call the latest playItemWithMode without a forward reference.
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
-  // Set by cycleLoop or the session-config effect when the mode/config changes while audio is
-  // not playing. Forces handlePlayPause to build a fresh job instead of resuming the stale one.
+  // Set by the session-config effect when the config changes while audio is not playing. Forces
+  // handlePlayPause to build a fresh job instead of resuming the stale one.
   const shouldRebuildOnResumeRef = useRef(false);
 
+  // #828: the button changes what follows. It never starts, stops or restarts what is playing.
   const cycleLoop = useCallback(() => {
     if (loopMode === null) return;
     const order: LoopMode[] = ["off", "all", "one"];
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    // Only replace the active job when audio is playing; cycling while paused (isStopped)
-    // must NOT auto-resume — handlePlayPause rebuilds the right job on the next Play press.
-    if (isPlaying && hero) {
-      if (next === "one" && sessionMode !== "until-stopped") {
-        void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
-      } else if (next !== "one" && sessionMode !== "until-stopped") {
-        // Cycling off/all with session limits: restart from the current recording.
-        // Both loops and time modes now support rotation (time mode rotates itemDurations too).
-        const prevHeroId = heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
-        void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevHeroId));
-      } else {
-        void playItemWithModeRef.current?.(hero, next);
-      }
-    } else {
-      // Mode changed while not playing — next Play press must build a fresh job,
-      // not resume the stale one (which may reflect the old mode).
-      shouldRebuildOnResumeRef.current = true;
+    if (np.status === "idle" || !hero) return;
+    if (next === "one") {
+      void nowPlaying.retarget(sessionMode === "until-stopped"
+        ? buildLoopOneJob(hero, bell)
+        : buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      return;
     }
-  }, [loopMode, isPlaying, hero, heroIdx, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
+    // The list carries on from the recording now playing.
+    const start = itemsWithAudio.findIndex((m) => m.id === hero.id);
+    const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
+    const job = sessionMode === "until-stopped"
+      ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))
+      : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
+    if (job) void nowPlaying.retarget(job);
+  }, [loopMode, np.status, hero, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -449,20 +464,7 @@ export default function HomeScreen() {
       void nowPlaying.play(queueJob);
       return;
     }
-    const uri = await library.audioUri(item.id).catch(() => null);
-    if (!uri) return;
-    void nowPlaying.play({
-      id: item.id,
-      title: item.title || "Neville",
-      route: `/library/${item.id}`,
-      empty: "No audio for this recording.",
-      prepare: async () => {
-        await audio.configure().catch(() => {});
-        const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
-        const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
-        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
-      },
-    });
+    void nowPlaying.play(buildLoopOneJob(item, bell));
   }, [loopMode, itemsWithAudio, bell]);
   playItemWithModeRef.current = playItemWithMode;
 
@@ -822,15 +824,11 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <View style={{ overflow: "visible" }}>
-                      <Text style={[s.transportGlyph, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>↺</Text>
+                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
                     </View>
-                    {/* "Repeat: …" is intentionally different from accessibilityLabel "Repeat: loading": VoiceOver reads the label, not the visible glyph, so screen-reader users hear a word rather than "ellipsis". */}
-                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>
-                      {loopMode === null ? "Repeat: …" : `Repeat: ${loopMode}`}
-                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -1049,8 +1047,8 @@ const s = StyleSheet.create({
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
-  loopBtn: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 2 },
-  loopLabel: { fontSize: 11, fontWeight: "600" },
+  loopBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },

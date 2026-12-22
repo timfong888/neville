@@ -48,7 +48,9 @@ export const audio: AudioSeam = {
     opened++;
     current?.();
     const a = new Audio();
-    const mine = [...new Set(srcs)];
+    const queue = [...srcs];
+    let looping = Boolean(o.loop);
+    const mine = [...new Set(queue)];
     for (const u of mine) inUse.set(u, (inUse.get(u) ?? 0) + 1);
     let index = 0;
     let open = true;
@@ -111,6 +113,17 @@ export const audio: AudioSeam = {
         const ms = media();
         if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
       },
+      index: () => index,
+      requeue(after: number, upcoming: string[]) {
+        if (!open) return;
+        looping = false;
+        queue.splice(after + 1, queue.length, ...upcoming);
+        for (const u of upcoming) {
+          if (mine.includes(u)) continue;
+          mine.push(u);
+          inUse.set(u, (inUse.get(u) ?? 0) + 1);
+        }
+      },
       stop() {
         if (!open) return;
         if (current === end) current = null;
@@ -143,13 +156,13 @@ export const audio: AudioSeam = {
     };
     current = end;
     a.onended = () => {
-      if (index + 1 >= srcs.length && !o.loop) {
+      if (index + 1 >= queue.length && !looping) {
         want = false;
         return emit(true);
       }
       switching = true;
-      index = (index + 1) % srcs.length;
-      a.src = srcs[index];
+      index = (index + 1) % queue.length;
+      a.src = queue[index];
       start();
       emit();
     };

@@ -23,6 +23,9 @@ export type NowPlayingState = {
   /** The id of the Library item that is currently audible. Single source of truth for highlight and bar. */
   itemId: string;
 };
+/** Fewest clips kept queued ahead of a retargeted session that repeats. */
+const AHEAD = 8;
+
 const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" };
 
 export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number; itemId: string } };
@@ -44,6 +47,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   // The Prepared from the session that is currently playing. Used by atIndex() so callers can
   // look up prev/next items without touching the prefetch queue (which has a different snapshot).
   let currentPrepared: Prepared | null = null;
+  // Set while a retargeted session repeats: the clips appended again each time the queue runs short.
+  let rolling: string[] | null = null;
+  // Counts retargets, so only the last of several quick changes is applied.
+  let retargets = 0;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
@@ -51,10 +58,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session?.stop();
     session = null;
     currentPrepared = null;
+    rolling = null;
     state = IDLE;
     set(patch);
   };
-  return {
+  const player = {
     state: () => state,
     subscribe: (fn: () => void) => (subs.add(fn), () => void subs.delete(fn)),
     /** Replaces whatever is playing with this job. */
@@ -109,7 +117,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
               // here skipped this call when a second playing=false re-armed wrapPending after
               // the first timer fired mc.pause() — leaving music silently paused (issue 596).
               if (state.status === "stopped-mid") mc?.resume(); // voice resumed externally
-              set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...p.at(st.index) });
+              if (rolling && currentPrepared && currentPrepared.clips.length - st.index < AHEAD) {
+                session?.requeue?.(currentPrepared.clips.length - 1, rolling);
+                currentPrepared.clips.push(...rolling);
+              }
+              set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...(currentPrepared ?? p).at(st.index) });
             } else if (indexChanged) {
               // Index changed during false → confirmed wrap in progress. Cancel any pending timer.
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
@@ -140,6 +152,44 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           end({ id: job.id, note: "Could not start playing." });
         }
       }
+    },
+    /**
+     * Makes the running session carry on as `job` would from the recording now audible (#828). The clip
+     * playing or paused is not touched: no new session, no pause, no resume. Clips are expected to
+     * alternate recording, pause. Does nothing when the job does not hold that recording.
+     */
+    async retarget(job: PlayJob) {
+      if (state.status === "idle") return;
+      // Nothing is audible yet, so starting over interrupts nothing.
+      if (state.status === "preparing") return player.play(job);
+      const mine = run;
+      const ticket = ++retargets;
+      const p = await job.prepare().catch(() => null);
+      if (mine !== run || ticket !== retargets || !p || !session?.requeue || !currentPrepared) return;
+      const old = currentPrepared;
+      const now = session.index?.() ?? state.index;
+      const inGap = now % 2 === 1;
+      const audible = old.at(now).itemId;
+      let found = 0;
+      while (found < p.clips.length && p.at(found).itemId !== audible) found += 2;
+      if (found >= p.clips.length) return;
+      // Where the clip after the current one sits in the new job.
+      const next = found + (inGap ? 2 : 1);
+      const n = p.clips.length;
+      let upcoming = p.clips.slice(next);
+      rolling = null;
+      if (p.loop) {
+        rolling = Array.from({ length: n }, (_, i) => p.clips[(next + i) % n]);
+        upcoming = [...rolling];
+        while (upcoming.length < AHEAD) upcoming.push(...rolling);
+      }
+      session.requeue(now, upcoming);
+      currentPrepared = {
+        ...p,
+        clips: [...old.clips.slice(0, now + 1), ...upcoming],
+        at: (i) => (i < now ? old.at(i) : p.at((next - 1 + i - now) % n)),
+      };
+      set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared.at(now) });
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */
     pause: () => void (state.status === "playing" && (session?.pause(), mc?.pause(), set({ status: "stopped-mid" }))),
@@ -182,4 +232,5 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
       return currentPrepared.at(i);
     },
   };
+  return player;
 }
