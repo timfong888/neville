@@ -466,7 +466,8 @@ export type VisualizationScriptResult =
 
 /**
  * The current script again, whole and in order, with whole sentences repeated from the start until the duration's
- * minimum length is met. Never drops or cuts: null when that does not fit the word budget or the library's lines.
+ * minimum length is met. Never drops or cuts: null when that does not fit the library's lines.
+ * May slightly exceed maxWords when that is necessary to reach minWords.
  */
 function sourceFallback(source: string, minWords: number, maxWords: number): string[] | null {
   // Split only where a terminator is followed by space, so "3.5" and closing quotes stay as written.
@@ -480,12 +481,17 @@ function sourceFallback(source: string, minWords: number, maxWords: number): str
   // repeated as standalone units). Fall back to all sentences if none qualify.
   const paddable = sentences.filter(s => count(s) >= 3);
   const repeatSource = paddable.length ? paddable : sentences;
-  for (let i = 0; words < minWords && words <= maxWords; i++) {
+  // If the source already exceeds the duration budget without any repetition, refuse
+  // rather than truncating (the function never drops or cuts content).
+  if (words > maxWords) return null;
+  // When repeating to reach minWords, allow the last sentence to push words slightly
+  // over maxWords: a slightly longer fallback is better than a writer-outage refund,
+  // and the packing stage still enforces the library's line and character limits.
+  for (let i = 0; words < minWords; i++) {
     const sentence = repeatSource[i % repeatSource.length];
     pool.push(sentence);
     words += count(sentence);
   }
-  if (words > maxWords) return null;
   // Pack word by word, so a long sentence spans lines instead of being char-sliced.
   const lines: string[] = [];
   let current = "";

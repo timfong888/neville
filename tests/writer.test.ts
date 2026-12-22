@@ -640,6 +640,17 @@ describe("P1-2: sourceFallback must not drop the end of the script", () => {
     expect(result).toMatchObject({ ok: false, sourceDoesNotFit: true });
   });
 
+  it("succeeds when repeating the source to reach minWords would overshoot maxWords", async () => {
+    // 250-word source, 3-min target: minWords≈306, maxWords≈414.
+    // One pass = 250 words (< 306). Second pass would total 500 words (> 414).
+    // The fix: allow the overshoot so we still get content instead of a refund.
+    const want = vizWords(250);
+    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.script.lines.join(" ")).toContain(want.split(" ")[0]);
+  });
+
   it("keeps the source word for word and repeats only whole sentences to reach the minimum", async () => {
     const want = Array(20).fill('You breathe 3.5 counts and say "rest." Then you settle.').join(" ") + " You end here.";
     const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
