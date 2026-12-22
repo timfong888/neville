@@ -9,7 +9,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
-import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
+import { type VariationDuration, DURATION_WORD_BUDGET, MAX_LINE, MAX_LINES } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
@@ -77,7 +77,7 @@ export type Script = {
 };
 
 /** Why the last try did not give a script. */
-type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
+type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "word_budget" | "exception" | "no_model" | "withheld" | "output_gate"; status?: number; error?: string };
 
 /** A timeout or abort is a timeout; anything else is an exception, named by class only. */
 function classify(e: unknown): Failure {
@@ -470,22 +470,36 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
     .filter(Boolean) ?? [];
   if (!raw.length) return null;
 
-  // Split any sentence whose word count alone exceeds maxWords at word boundaries.
+  // Split any sentence that exceeds maxWords or MAX_LINE into word-boundary chunks.
   const sentences: string[] = [];
   for (const s of raw) {
     const wordList = s.split(/\s+/).filter(Boolean);
-    if (wordList.length <= maxWords) {
+    if (wordList.length <= maxWords && s.length <= MAX_LINE) {
       sentences.push(s);
     } else {
-      for (let i = 0; i < wordList.length; i += maxWords) {
-        sentences.push(wordList.slice(i, i + maxWords).join(" "));
+      let chunk = "";
+      let chunkWords = 0;
+      for (const word of wordList) {
+        const separator = chunk ? " " : "";
+        const candidate = `${chunk}${separator}${word}`;
+        if (chunkWords >= maxWords || candidate.length > MAX_LINE) {
+          if (chunk) sentences.push(chunk);
+          chunk = word.length > MAX_LINE ? word.slice(0, MAX_LINE) : word;
+          chunkWords = 1;
+        } else {
+          chunk = candidate;
+          chunkWords++;
+        }
       }
+      if (chunk) sentences.push(chunk);
     }
   }
+  if (!sentences.length) return null;
 
   const lines: string[] = [];
   let words = 0;
   for (let i = 0; words < minWords; i++) {
+    if (lines.length >= MAX_LINES) break;
     const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
     if (words + count > maxWords) {
@@ -757,6 +771,7 @@ export async function writeVisualizationScript(opts: {
       m++;
       variant++;
     }
+    if (failure.reason === "unusable_reply") failure = { reason: "word_budget" };
     return fallback();
   } catch (e) {
     failure = classify(e);

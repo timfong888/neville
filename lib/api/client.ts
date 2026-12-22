@@ -339,7 +339,7 @@ export function createApi(opts: ApiOptions) {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
       const b64LinesHeader = res.headers.get("X-Script-Lines-B64");
       const lines: string[] = b64LinesHeader
-        ? readScript(b64LinesHeader)
+        ? (() => { try { return readScript(b64LinesHeader); } catch { return []; } })()
         : (() => { try { const h = res.headers.get("X-Script-Lines"); return h ? (JSON.parse(h) as string[]) : []; } catch { return []; } })();
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;

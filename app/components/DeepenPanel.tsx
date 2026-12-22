@@ -43,13 +43,7 @@ export function DeepenPanel({
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
   const [dupeUsed, setDupeUsed] = useState(false);
-  const [fallbackNotice, setFallbackNotice] = useState(() => {
-    try {
-      const stored = sessionStorage.getItem("neville_deepen_fallback");
-      if (stored === m.id) { sessionStorage.removeItem("neville_deepen_fallback"); return true; }
-    } catch { /* SSR or private browsing */ }
-    return false;
-  });
+  const [fallbackNotice, setFallbackNotice] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
@@ -68,6 +62,16 @@ export function DeepenPanel({
     }
   }, [error]);
 
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem("neville_deepen_fallback");
+      if (stored === m.id) {
+        sessionStorage.removeItem("neville_deepen_fallback");
+        setFallbackNotice(true);
+      }
+    } catch { /* private browsing */ }
+  }, [m.id]);
+
   const submit = async () => {
     if (loading) return;
     setLoading(true);
@@ -83,7 +87,6 @@ export function DeepenPanel({
         pendingRef.current = null;
         attemptIdRef.current = null;
         if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-        setFallbackNotice(fallbackUsed);
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
@@ -134,7 +137,7 @@ export function DeepenPanel({
       }
       const b64Encoded = res.headers.get("X-Script-Lines-B64");
       const lines: string[] = b64Encoded
-        ? readScript(b64Encoded)
+        ? (() => { try { return readScript(b64Encoded); } catch { return []; } })()
         : (() => { try { const h = res.headers.get("X-Script-Lines"); return h ? (JSON.parse(h) as string[]) : []; } catch { return []; } })();
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
@@ -189,7 +192,6 @@ export function DeepenPanel({
       attemptIdRef.current = null;
       setPendingState(false);
       if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-      setFallbackNotice(fallbackUsed);
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
