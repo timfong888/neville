@@ -602,24 +602,19 @@ export default function HomeScreen() {
           ) : null}
 
           {/* Hero card — pinned at top so it stays visible while playlist scrolls */}
-          {!ready ? (
-            <View style={s.heroWrap}>
+          {(!ready || error || hero) ? (
+            <View testID={hero ? "pinned-player" : undefined} style={s.heroWrap}>
               {heroWatermark}
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
-              </View>
-            </View>
-          ) : error ? (
-            <View style={s.heroWrap}>
-              {heroWatermark}
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
-                <Button label="Try again" onPress={reload} />
-              </View>
-            </View>
-          ) : hero ? (
-            <View testID="pinned-player" style={s.heroWrap}>
-              {heroWatermark}
+              {!ready ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
+                </View>
+              ) : error ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
+                  <Button label="Try again" onPress={reload} />
+                </View>
+              ) : hero ? (
               <View
                 style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
@@ -722,6 +717,7 @@ export default function HomeScreen() {
                   <View style={s.transportBtn} />
                 </View>
               </View>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -751,7 +747,7 @@ export default function HomeScreen() {
 
           {/* Empty state — rendered here (not pinned) so it doesn't consume viewport on small screens */}
           {ready && !error && allItems.length === 0 && (
-            <View style={s.emptyState} accessibilityLabel="No recordings yet. Create your first manifestation below.">
+            <View style={s.emptyState} accessible accessibilityLabel="No recordings yet. Create your first manifestation below.">
               <Text style={[s.heroEmpty, { color: tc.text, marginTop: 0 }]}>No recordings yet.</Text>
               <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
             </View>
