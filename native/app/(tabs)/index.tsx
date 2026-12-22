@@ -364,6 +364,10 @@ export default function HomeScreen() {
       } else {
         void playItemWithModeRef.current?.(hero, next);
       }
+    } else {
+      // Mode changed while not playing — next Play press must build a fresh job,
+      // not resume the stale one (which may reflect the old mode).
+      shouldRebuildOnResumeRef.current = true;
     }
   }, [loopMode, isPlaying, hero, heroIdx, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
@@ -450,16 +454,18 @@ export default function HomeScreen() {
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    // Don't resume a playlist job when repeat-one is active — fall through to build a fresh repeat-one job.
     // Resume only when the stopped job still matches the current repeat mode.
-    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job, or
-    //            (b) repeat-one was active but the user cycled away while paused (single-item job
-    //                with session limits, now mode is off/all) — build a fresh job instead.
+    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job,
+    //            (b) repeat-one was active but the user cycled away while paused (session-limited), or
+    //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
+    //                until-stopped sessions where all modes produce a single-item job id.
     if (
       isStopped && np.itemId === hero?.id &&
+      !shouldRebuildOnResumeRef.current &&
       !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
       !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
     ) { nowPlaying.resume(); return; }
+    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
     if (!hero || loopMode === null) return;
 
     if (loopMode === "one" && sessionMode !== "until-stopped") {
@@ -497,6 +503,10 @@ export default function HomeScreen() {
   heroManifRef.current = hero;
   const bellRef = useRef(bell);
   bellRef.current = bell;
+  // Set by cycleLoop when the loop mode changes while audio is not playing.
+  // Forces handlePlayPause to build a fresh job instead of resuming the old one,
+  // so mode changes made while paused always take effect on the next Play press.
+  const shouldRebuildOnResumeRef = useRef(false);
   // Set to true only by the three UI handlers (chip press, loops stepper, time option).
   // Prevents useFocusEffect storage restores from triggering a restart.
   const userChangedSessionRef = useRef(false);
