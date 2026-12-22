@@ -353,7 +353,7 @@ export function createApi(opts: ApiOptions) {
       // pass through unchanged so old native clients read them correctly. JSON.parse handles
       // both the escaped sequences and plain Latin-1 characters in the string.
       const titleHeader = rawTitleHeader
-        ? (() => { try { return JSON.parse('"' + rawTitleHeader.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"') as string; } catch { return rawTitleHeader; } })()
+        ? (() => { try { return JSON.parse('"' + rawTitleHeader.replace(/"/g, '\\"') + '"') as string; } catch { return rawTitleHeader; } })()
         : undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");

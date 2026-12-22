@@ -493,15 +493,19 @@ function sourceFallback(source: string, minWords: number, maxWords: number): str
     words += count(sentence);
   }
   // Pack word by word, so a long sentence spans lines instead of being char-sliced.
+  // Words exceeding MAX_LINE (e.g. URLs or no-space CJK runs) are sliced at the boundary
+  // rather than aborting the fallback — the content is preserved, just line-wrapped.
   const lines: string[] = [];
   let current = "";
   for (const word of pool.join(" ").split(/\s+/).filter(Boolean)) {
-    if (word.length > MAX_LINE) return null;
-    if (!current) current = word;
-    else if (current.length + 1 + word.length <= MAX_LINE) current += " " + word;
-    else {
-      lines.push(current);
-      current = word;
+    const tokens = word.length <= MAX_LINE ? [word] : word.match(new RegExp(`.{1,${MAX_LINE}}`, "g"))!;
+    for (const token of tokens) {
+      if (!current) current = token;
+      else if (current.length + 1 + token.length <= MAX_LINE) current += " " + token;
+      else {
+        lines.push(current);
+        current = token;
+      }
     }
   }
   if (current) lines.push(current);
