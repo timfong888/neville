@@ -5,7 +5,7 @@
  * AT-20a: the adult Deepen succeeds, marked X-Adult and routed to the dedicated voice.
  * AT-20d: a copy not saved in the account is refused before any check (404).
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -48,9 +48,14 @@ let deepenPOST: (req: Request) => Promise<Response>;
 let sharePOST: (req: Request) => Promise<Response>;
 
 beforeAll(async () => {
+  process.env.OPENROUTER_API_KEY = "test-key";
   vi.resetModules();
   ({ POST: deepenPOST } = await import("@/app/api/deepen/route"));
   ({ POST: sharePOST } = await import("@/app/api/share/route"));
+});
+
+afterAll(() => {
+  delete process.env.OPENROUTER_API_KEY;
 });
 
 beforeEach(async () => {
