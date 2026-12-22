@@ -138,9 +138,17 @@ export function DeepenPanel({
         return;
       }
       const b64Encoded = res.headers.get("X-Script-Lines-B64");
-      const lines: string[] = b64Encoded
-        ? (() => { try { return readScript(b64Encoded); } catch { return []; } })()
-        : (() => { try { const h = res.headers.get("X-Script-Lines"); return h ? (JSON.parse(h) as string[]) : []; } catch { return []; } })();
+      const plainEncoded = res.headers.get("X-Script-Lines");
+      let lines: string[] = [];
+      if (b64Encoded) {
+        try {
+          lines = readScript(b64Encoded);
+        } catch {
+          try { lines = plainEncoded ? (JSON.parse(plainEncoded) as string[]) : []; } catch { /* ignore */ }
+        }
+      } else if (plainEncoded) {
+        try { lines = JSON.parse(plainEncoded) as string[]; } catch { /* ignore */ }
+      }
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
@@ -194,6 +202,7 @@ export function DeepenPanel({
       attemptIdRef.current = null;
       setPendingState(false);
       if (fallbackUsed) {
+        setFallbackNotice(true);
         try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
       }
       setOpen(false);

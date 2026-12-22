@@ -471,42 +471,42 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   if (!sentences.length) return null;
 
   // Build a word pool by cycling through sentences until the word budget is met.
+  // Never push a sentence that would exceed maxWords — fail closed instead.
   const pool: string[] = [];
   let words = 0;
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
-    if (words + count > maxWords) {
-      if (words + count >= minWords) {
-        pool.push(sentence);
-        words += count;
-      }
-      break;
-    }
+    if (words + count > maxWords) break;
     pool.push(sentence);
     words += count;
   }
   if (words < minWords) return null;
 
-  // Pack pool sentences onto lines within library limits (MAX_LINE chars per line,
-  // MAX_LINES total). Short sentences are merged so a repeated short sentence does not
-  // consume all 40 lines before the word minimum is reached.
+  // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
+  // line, MAX_LINES total). Word-by-word splitting avoids char-slicing a long sentence that
+  // would otherwise drop words and under-deliver the paid duration.
   const lines: string[] = [];
   let current = "";
-  for (const sentence of pool) {
-    const s = sentence.slice(0, MAX_LINE);
-    if (!current) {
-      current = s;
-    } else if (current.length + 1 + s.length <= MAX_LINE) {
-      current += " " + s;
-    } else {
-      lines.push(current);
-      if (lines.length >= MAX_LINES) { current = ""; break; }
-      current = s;
+  outer: for (const sentence of pool) {
+    for (const word of sentence.split(/\s+/).filter(Boolean)) {
+      if (!current) {
+        current = word;
+      } else if (current.length + 1 + word.length <= MAX_LINE) {
+        current += " " + word;
+      } else {
+        lines.push(current);
+        if (lines.length >= MAX_LINES) { current = ""; break outer; }
+        current = word;
+      }
     }
   }
   if (current && lines.length < MAX_LINES) lines.push(current);
-  return lines.length > 0 ? lines : null;
+  if (!lines.length) return null;
+  // Verify the packed output still meets minWords (early MAX_LINES exit can drop words).
+  const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
+  if (packedWords < minWords) return null;
+  return lines;
 }
 
 /**
@@ -560,7 +560,7 @@ export async function writeVisualizationScript(opts: {
     if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
-  const fallback = (): VisualizationScriptResult => {
+  const fallback = (scriptReason?: Failure["reason"]): VisualizationScriptResult => {
     // Legacy native clients send the original wish (≤ maxWantChars) rather than the
     // recording script; they do not show the fallback notice. Fail closed for wish-sized
     // requests so non-script source text is never silently delivered as a paid script.
@@ -582,8 +582,9 @@ export async function writeVisualizationScript(opts: {
     } else {
       if (sexualIn(lines, opts.want)) return fail();
     }
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    return { ok: true, script: { lines, source: "fallback", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
+    const reason = scriptReason ?? failure.reason;
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    return { ok: true, script: { lines, source: "fallback", reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
   };
 
   try {
@@ -773,8 +774,7 @@ export async function writeVisualizationScript(opts: {
       m++;
       variant++;
     }
-    if (failure.reason === "unusable_reply") failure = { reason: "word_budget" };
-    return fallback();
+    return fallback(failure.reason === "unusable_reply" ? "word_budget" : undefined);
   } catch (e) {
     failure = classify(e);
     // Only fall back for genuine network failures (timeout/abort). Unexpected exceptions
