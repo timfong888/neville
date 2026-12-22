@@ -590,7 +590,7 @@ export async function writeVisualizationScript(opts: {
     }
     const reason = scriptReason ?? failure.reason;
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    return { ok: true, script: { lines, source: "fallback", reason, costUsd: null, refrain: DEFAULT_REFRAIN } };
+    return { ok: true, script: { lines, source: "fallback", reason, costUsd: cost > 0 ? cost : null, refrain: DEFAULT_REFRAIN } };
   };
 
   try {

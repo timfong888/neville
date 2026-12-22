@@ -217,7 +217,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, isScript: true,
   });
 
   if (!scriptResult.ok) {
@@ -233,9 +233,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
-    if (scriptResult.reason === "word_budget") {
-      return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned });
-    }
     return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again.", creditReturned });
   }
 

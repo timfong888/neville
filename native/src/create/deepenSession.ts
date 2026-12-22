@@ -181,6 +181,7 @@ export function retryDeepen(): void {
         if (saved.ok && saved.fallbackUsed) {
           Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
         }
+        if (saved.ok) unsavedResultId = null;
         return;
       }
       if (saved.ok) {

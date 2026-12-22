@@ -220,7 +220,7 @@ export function DeepenPanel({
             <p className="small muted"><strong>Script adjusted</strong> — We used your current script because the writer was unavailable.</p>
           </div>
         )}
-        <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
+        <button className="btn sm" onClick={() => { setFallbackNotice(false); setOpen(true); }} disabled={disabled}>
           Deepen this recording
         </button>
       </>

@@ -166,9 +166,13 @@ export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): stri
   const source = m.lines?.some(l => l.trim().length > 0)
     ? m.lines.map(l => l.trim()).filter(l => l.length > 0).join(" ")
     : (m.want ?? "").trim();
-  // Use spread to split on Unicode code points, not UTF-16 code units, so a surrogate
-  // pair at the boundary is never split, producing a lone surrogate in the truncated string.
-  return [...source].slice(0, MAX_DEEPEN_SOURCE_CHARS).join("");
+  // Slice to MAX_DEEPEN_SOURCE_CHARS UTF-16 code units (matching the server's want.length
+  // check), then back up one if the cut falls inside a surrogate pair (high surrogate at
+  // the last position) to avoid emitting a lone surrogate.
+  let result = source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
+  const last = result.charCodeAt(result.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) result = result.slice(0, -1);
+  return result;
 }
 
 /**
