@@ -313,7 +313,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
-      await slot?.release();
       const refused = speech?.refused === true;
       return reply(attemptId, refused ? 422 : 502, {
         code: refused ? "not_recordable" : "voice_failed",
@@ -469,7 +468,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
     await charged.refund();
-    await slot?.release();
     return reply(attemptId, 502, {
       code: "voice_failed",
       error: "The voice could not be recorded just now.",

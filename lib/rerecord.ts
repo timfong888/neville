@@ -73,9 +73,6 @@ const MINOR_AGE_RE = new RegExp(
  */
 export function findMinorAgeLine(lines: string[]): number | null {
   if (lines.length > 60) return null;
-  for (let i = 0; i < lines.length; i++) {
-    if (MINOR_AGE_RE.test(lines[i]!)) return i;
-  }
   if (lines.length > 1) {
     const joined = lines.join(" ");
     if (MINOR_AGE_RE.test(joined)) {
@@ -90,6 +87,14 @@ export function findMinorAgeLine(lines: string[]): number | null {
       }
       return 0;
     }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (!MINOR_AGE_RE.test(lines[i]!)) continue;
+    if (i > 0) {
+      const window = lines[i - 1] + " " + lines[i];
+      if (!MINOR_AGE_RE.test(window)) continue;
+    }
+    return i;
   }
   return null;
 }

@@ -30,4 +30,8 @@ describe("re-record request", () => {
     expect(findMinorAgeLine(["A 22-year-old is here."])).toBeNull();
     expect(findMinorAgeLine(["Twenty two year old people are here."])).toBeNull();
   });
+
+  it("joined phrase takes precedence: split 'twenty' + 'two year old' reads as 22, not 2", () => {
+    expect(findMinorAgeLine(["twenty", "two year old"])).toBeNull();
+  });
 });

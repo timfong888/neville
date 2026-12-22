@@ -235,7 +235,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
     alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
     await charged.refund();
-    await slot?.release();
     const wasCharged = charged.left !== null && charged.left !== "unlimited";
     const balanceAfterRefund =
       charged.left === "unlimited" ? "unlimited"
