@@ -23,8 +23,11 @@ export type NowPlayingState = {
   /** The id of the Library item that is currently audible. Single source of truth for highlight and bar. */
   itemId: string;
 };
-/** Fewest clips kept queued ahead of a retargeted session that repeats. */
+/** Fewest clips kept queued ahead of a retargeted session that repeats (foreground). */
 const AHEAD = 8;
+/** Clips pre-queued when retargeting a looping session — large enough to survive an overnight
+ *  background suspension where JS callbacks cannot refill the native queue (#828). */
+const AHEAD_LOOP = 100;
 
 const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" };
 
@@ -117,9 +120,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
               // here skipped this call when a second playing=false re-armed wrapPending after
               // the first timer fired mc.pause() — leaving music silently paused (issue 596).
               if (state.status === "stopped-mid") mc?.resume(); // voice resumed externally
-              if (rolling && currentPrepared && currentPrepared.clips.length - st.index < AHEAD) {
-                session?.requeue?.(currentPrepared.clips.length - 1, rolling);
-                currentPrepared.clips.push(...rolling);
+              if (rolling && currentPrepared && currentPrepared.clips.length - st.index < AHEAD_LOOP) {
+                const refill: string[] = [];
+                while (refill.length < AHEAD_LOOP) refill.push(...rolling);
+                session?.requeue?.(st.index, refill);
+                currentPrepared.clips.splice(st.index + 1, currentPrepared.clips.length - st.index - 1, ...refill);
               }
               set({ status: "playing", index: st.index, progress: st.progress ?? state.progress, ...(currentPrepared ?? p).at(st.index) });
             } else if (indexChanged) {
@@ -180,8 +185,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
       rolling = null;
       if (p.loop) {
         rolling = Array.from({ length: n }, (_, i) => p.clips[(next + i) % n]);
-        upcoming = [...rolling];
-        while (upcoming.length < AHEAD) upcoming.push(...rolling);
+        upcoming = [];
+        while (upcoming.length < AHEAD_LOOP) upcoming.push(...rolling);
       }
       session.requeue(now, upcoming);
       currentPrepared = {

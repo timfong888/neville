@@ -220,9 +220,9 @@ function buildLoopOneJob(item: Manifestation, bell: boolean) {
     route: `/library/${item.id}`,
     empty: "No audio for this recording.",
     prepare: async () => {
+      await audio.configure().catch(() => {});
       const uri = await library.audioUri(item.id).catch(() => null);
       if (!uri) return null;
-      await audio.configure().catch(() => {});
       const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
       const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
       return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
@@ -384,7 +384,10 @@ export default function HomeScreen() {
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    if (np.status === "idle" || !hero) return;
+    // Don't retarget while the session is still preparing — hero may be from the fallback and wrong.
+    if (np.status === "idle" || np.status === "preparing" || !hero) return;
+    // If paused, signal that Resume should rebuild rather than resuming the stale job.
+    if (np.status === "stopped-mid") shouldRebuildOnResumeRef.current = true;
     if (next === "one") {
       void nowPlaying.retarget(sessionMode === "until-stopped"
         ? buildLoopOneJob(hero, bell)
@@ -824,7 +827,7 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <View style={{ overflow: "visible" }}>
-                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
+                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
@@ -1048,6 +1051,7 @@ const s = StyleSheet.create({
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
   loopBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  loopLoading: { opacity: 0.2 },
   loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
