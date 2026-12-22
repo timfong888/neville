@@ -152,7 +152,7 @@ describe("alertFailure enrichment (regression)", () => {
       (args: unknown[]) => typeof args[0] === "string" && (args[0] as string).includes("posthog"),
     );
     const body = JSON.parse((posthogCall as [string, RequestInit])[1].body as string) as Record<string, unknown>;
-    expect((body.properties as Record<string, unknown>).build).toBe("abc1234");
+    expect((body.properties as Record<string, unknown>).build).toBe("abc1234d");
   });
 
   it("records to failureStore so the summary endpoint has data", async () => {

@@ -17,6 +17,8 @@ ORDER BY timestamp ASC
 
 Expected rows: `attempt_started`, then `script_ok` or `script_failed`, then `voice_ok` or `voice_failed`, then `attempt_done` on success.
 
+Every failure event carries `attempt_id`, `step`, `reason` and `build`: `script_failed`, `voice_failed`, `manifest_timeout`, `adult_models_unavailable`, `server_error` (a route crashed) and `attempt_failed` (sent by the app when the server never answered, or a paid recording could not be saved). Codes only, never user text. A failure sent twice can show twice for a few minutes until PostHog merges it by `uuid`.
+
 ## 2. Vercel logs — keyword search
 
 Go to the Neville project in Vercel → Logs. Set time window to ±5 min around the timestamp from the copy line.

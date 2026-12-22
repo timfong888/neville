@@ -15,6 +15,7 @@ import { library } from "./seams/library";
 import { audio } from "./seams/audio";
 import { nowPlaying } from "./player/nowPlayingStore";
 import { refreshCredits } from "./creditsStore";
+import { reportUnanswered } from "./reportFailure";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
@@ -62,8 +63,10 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
   const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
 
   const attemptId = newAttemptId();
+  let received = false;
   try {
     const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
+    received = true;
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }
@@ -121,6 +124,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       },
     });
   } catch (e) {
+    // Before the navigation guard: a failure counts even when the screen has moved on (#587).
+    reportUnanswered("rerecord", attemptId, e, received);
     if (session.id !== id) return;
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);

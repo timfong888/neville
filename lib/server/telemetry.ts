@@ -1,7 +1,10 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 
 export type SafeProps = {
+  source?: string;
+  reason_code?: string;
   route?: string;
   reason?: string;
   model?: string | null;
@@ -38,6 +41,15 @@ function dedupKey(event: string, p: SafeProps): string | null {
   return `${p.attempt_id}\x00${p.step ?? ""}\x00${p.try ?? 0}\x00${event}`;
 }
 
+// Failures also carry a uuid derived from the same key: PostHog merges events that share uuid, name,
+// distinct_id and UTC day, so a second serverless instance cannot store the same failure twice.
+const FAILURE_EVENTS = new Set(["script_failed", "voice_failed", "manifest_timeout", "adult_models_unavailable", "server_error", "attempt_failed"]);
+
+function uuidFrom(key: string): string {
+  const h = createHash("sha256").update(key).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /** Clears dedup state between tests. */
 export function resetSentKeys(): void { sentKeys.clear(); }
 
@@ -54,7 +66,7 @@ export function captureEvent(event: string, properties: SafeProps): void {
       fetch("https://us.i.posthog.com/capture/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties }),
+        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties, ...(dk && FAILURE_EVENTS.has(event) ? { uuid: uuidFrom(dk) } : {}) }),
         signal: AbortSignal.timeout(2000),
       }),
     )

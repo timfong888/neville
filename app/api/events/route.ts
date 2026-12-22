@@ -10,11 +10,14 @@ import { ipAddress, waitUntil } from "@vercel/functions";
 import { captureEvent } from "@/lib/server/telemetry";
 import { recordFailureDurable } from "@/lib/server/failureStore";
 import { redisEnv } from "@/lib/server/redis";
+import { BUILD } from "@/lib/server/build";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
-const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error"]);
+const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error", "save_error"]);
+const KNOWN_ROUTES = new Set(["manifest", "deepen", "rerecord"]);
+const KNOWN_STAGES = new Set(["network", "settings", "save"]);
 const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IP_RATE_LIMIT = 20; // max events per IP per 60-second window (all event types)
 const MAX_BODY_BYTES = 2048; // 2 KB cap — all fields in this endpoint are short strings
@@ -70,18 +73,21 @@ export async function POST(req: Request) {
   if (!(await ipRateOk(req))) {
     return NextResponse.json({ error: "rate limit exceeded" }, { status: 429 });
   }
-  const props: Record<string, unknown> = { source: "client" };
-  if (typeof b.attempt_id === "string" && b.attempt_id) props.attempt_id = b.attempt_id;
-  if (typeof b.route === "string" && b.route) props.route = b.route;
-  if (typeof b.reason === "string" && b.reason) props.reason = b.reason;
-  if (typeof b.stage === "string" && b.stage) props.stage = b.stage;
-  if (typeof b.reason_code === "string" && b.reason_code) props.reason_code = b.reason_code;
-  captureEvent(event, props);
+  // This endpoint is open to anyone, and no user text may reach PostHog (#587): every
+  // property is either an allowlisted code or a UUID. Anything else is dropped.
+  const code = (value: unknown, known: Set<string>): string | undefined =>
+    typeof value === "string" && known.has(value) ? value : undefined;
+  const attemptId = typeof b.attempt_id === "string" && ATTEMPT_ID_RE.test(b.attempt_id) ? b.attempt_id : undefined;
+  const route = code(b.route, KNOWN_ROUTES);
+  const reason = code(b.reason_code, KNOWN_REASON_CODES) ?? "network";
+  captureEvent(event, {
+    source: "client",
+    ...(attemptId ? { attempt_id: attemptId } : {}),
+    ...(route ? { route } : {}),
+    ...(BUILD ? { build: BUILD } : {}),
+    ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason, reason_code: reason } : {}),
+  });
   if (event === "attempt_failed") {
-    const rawReason = typeof b.reason_code === "string" && b.reason_code ? b.reason_code : "network";
-    const reason = KNOWN_REASON_CODES.has(rawReason) ? rawReason : "network";
-    const rawId = typeof b.attempt_id === "string" ? b.attempt_id : "";
-    const attemptId = ATTEMPT_ID_RE.test(rawId) ? rawId : undefined;
     // Write under a client-only namespace so the privileged daily triage reader
     // (app/api/admin/triage) can exclude these entries and forged events cannot
     // open GitHub issues. The dashboard still counts them separately.
