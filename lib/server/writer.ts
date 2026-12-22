@@ -470,18 +470,20 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
     .filter(Boolean) ?? [];
   if (!sentences.length) return null;
 
-  // Build a word pool by cycling through sentences until the word budget is met.
-  // If a sentence would push words past maxWords but minWords isn't reached yet, allow the
-  // overshoot — the packing step below clamps output to library limits (MAX_LINE/MAX_LINES).
-  const pool: string[] = [];
-  let words = 0;
-  // Allow overshoot past maxWords when minWords hasn't been reached; packing clamps to MAX_LINES.
+  // Include every source sentence in order first so the end of the script is
+  // never silently dropped. Only cycle from the beginning when the full source
+  // is shorter than the minimum duration.
+  const pool: string[] = [...sentences];
+  let words = pool.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
-    const count = sentence.split(/\s+/).filter(Boolean).length;
     pool.push(sentence);
-    words += count;
+    words += sentence.split(/\s+/).filter(Boolean).length;
   }
+  // If the full source exceeds the budget, fail closed rather than silently
+  // truncating — the user paid for the whole script, not a shortened version.
+  const sourceWords = sentences.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
+  if (sourceWords > maxWords) return null;
   // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
   // line, MAX_LINES total). Word-by-word splitting avoids char-slicing a long sentence that
   // would otherwise drop words and under-deliver the paid duration.
@@ -504,17 +506,9 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   if (!lines.length) return null;
   // Verify the packed output is within the duration budget. An early MAX_LINES exit can drop
   // words (failing below minWords), and an oversized single-sentence source can exceed maxWords
-  // even after library-limit packing. Fail closed in both cases rather than deliver a recording
-  // shorter or longer than the paid duration.
-  let packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
-  if (packedWords < minWords) return null;
-  if (packedWords > maxWords) {
-    while (lines.length > 0 && packedWords > maxWords) {
-      const dropped = lines.pop()!;
-      packedWords -= dropped.split(/\s+/).filter(Boolean).length;
-    }
-    if (!lines.length || packedWords < minWords) return null;
-  }
+  // even after library-limit packing. Fail closed in both cases.
+  const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
+  if (packedWords < minWords || packedWords > maxWords) return null;
   return lines;
 }
 
@@ -579,9 +573,9 @@ export async function writeVisualizationScript(opts: {
     if (!opts.isScript && opts.want.length <= limits.maxWantChars) return fail();
     const rawLines = sourceFallback(opts.want, minWords, maxWords);
     if (!rawLines) return fail();
-    // Apply the same QA transforms the model path uses: convert first-person to second-person
-    // and strip thank-you lines. Source scripts from older writers may not be strictly second-person.
-    const transformed = pronounTransform(rawLines);
+    // Only transform wish-derived text (first→second person). The user's own
+    // script is already in the voice they chose; rewriting it corrupts the text.
+    const transformed = opts.isScript ? rawLines : pronounTransform(rawLines);
     // pronounTransform can expand lines (e.g. "I" → "you"). A line that was ≤ MAX_LINE
     // before may exceed it after, and library storage truncates at MAX_LINE chars — causing
     // the saved script to omit words that were already synthesized and charged for.

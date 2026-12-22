@@ -217,7 +217,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, isScript: true,
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, isScript: want.length > LIMITS.maxWantChars,
   });
 
   if (!scriptResult.ok) {

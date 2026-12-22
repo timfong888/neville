@@ -567,3 +567,88 @@ describe("writeVisualizationScript fallback", () => {
     expect(result.script.lines.join(" ")).toContain("You breathe in slowly");
   });
 });
+
+// ── P1 regression tests (PR #814 independent review) ───────────────────────
+
+function vizWords(n: number, prefix = "You feel"): string {
+  const pool = ["calm", "peace", "steady", "breath", "light", "warm", "still", "deep", "rest", "flow"];
+  const sentences: string[] = [];
+  for (let i = 0; sentences.join(" ").split(/\s+/).filter(Boolean).length < n; i++) {
+    const parts: string[] = [];
+    for (let j = 0; j < 21; j++) parts.push(pool[(i * 21 + j) % pool.length]);
+    sentences.push(`${prefix} ${parts.join(" ")}.`);
+  }
+  return sentences.join(" ");
+}
+
+async function writeVizCustom(modelReply: Reply, overrides: Record<string, unknown> = {}) {
+  vi.resetModules();
+  asked.length = 0;
+  plan = Object.fromEntries([M1, M2].map((m) => [m, [modelReply]]));
+  const { writeVisualizationScript } = await import("@/lib/server/writer");
+  return writeVisualizationScript({
+    key: KEY,
+    want: vizWords(550),
+    focus: "I am calm and present",
+    name: NAME,
+    durationMinutes: 5 as 5,
+    variant: 0,
+    ...overrides,
+  });
+}
+
+describe("P1-1: legacy wish must not fall back", () => {
+  it("returns ok:false when want is a short wish and isScript is not set", async () => {
+    const result = await writeVizCustom("503", {
+      want: "I am calm and I feel at peace in this moment",
+      isScript: false,
+    });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("P1-2: sourceFallback must not drop the end of the script", () => {
+  it("includes every source sentence when source fits in budget", async () => {
+    const lastMarker = "UNIQUELASTSENTENCE";
+    const baseSentences: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      const parts: string[] = [];
+      for (let j = 0; j < 21; j++) parts.push(["calm", "peace", "steady", "breath", "light", "warm", "still", "deep", "rest", "flow"][(i * 21 + j) % 10]);
+      baseSentences.push(`You feel ${parts.join(" ")}.`);
+    }
+    baseSentences.push(`You feel ${lastMarker} calm peace steady breath light warm still deep rest flow calm peace steady breath light warm still deep rest flow calm.`);
+    const want = baseSentences.join(" ");
+    const totalWords = want.split(/\s+/).filter(Boolean).length;
+    expect(totalWords).toBeGreaterThanOrEqual(306);
+    expect(totalWords).toBeLessThanOrEqual(414);
+
+    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.script.lines.join(" ")).toContain(lastMarker);
+  });
+
+  it("fails when source exceeds the duration budget", async () => {
+    const want = vizWords(450);
+    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("P1-3: pronounTransform must not rewrite the user's own script", () => {
+  it("preserves first-person text when isScript is true", async () => {
+    const sentence = "I was calm and I breathed slowly and I felt at peace and I rested and I was still and I was present and I was steady and I was grounded and I was here and I was whole and I was open and I was clear.";
+    const sentenceWords = sentence.split(/\s+/).filter(Boolean).length;
+    const count = Math.ceil(520 / sentenceWords);
+    const want = Array(count).fill(sentence).join(" ");
+    const totalWords = want.split(/\s+/).filter(Boolean).length;
+    expect(totalWords).toBeGreaterThanOrEqual(510);
+    expect(totalWords).toBeLessThanOrEqual(690);
+
+    const result = await writeVizCustom("503", { want, isScript: true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.script.lines.join(" ")).toContain("I was calm");
+    expect(result.script.lines.join(" ")).not.toContain("You was calm");
+  });
+});
