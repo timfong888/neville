@@ -37,7 +37,7 @@ const saving = new Set<string>();
 export const SAVE_DELAYS_MS = [0, 1_000, 2_000];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export type SaveOutcome = { ok: true } | { ok: false; reason: string };
+export type SaveOutcome = { ok: true; fallbackUsed?: boolean } | { ok: false; reason: string };
 
 /**
  * Saves with a bounded retry. Resolves to null only once the library confirms it holds the
@@ -100,7 +100,7 @@ async function saveOnce(item: PendingSave): Promise<SaveOutcome> {
       if (err) return { ok: false, reason: err.message };
     }
     await forget(id);
-    return { ok: true };
+    return { ok: true, fallbackUsed: item.fallbackUsed };
   } finally {
     saving.delete(id);
   }

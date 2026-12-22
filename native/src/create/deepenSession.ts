@@ -133,11 +133,9 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   // Paid for and on the device now. keepAndSave writes it to the pending store before the first
   // save attempt, so leaving, starting another Deepen or a force-quit cannot lose it; a save that
   // keeps failing is offered again from the Library banner and replayed on the next launch.
-  const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime });
+  const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime, fallbackUsed: r.fallbackUsed });
   if (run !== mine) {
     // The user left or started another Deepen. The Library banner covers a save failure.
-    // Still show the fallback alert if applicable — the recording was saved on their device.
-    if (saved.ok && r.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
     return;
   }
   if (saved.ok) {
@@ -175,7 +173,6 @@ export function retryDeepen(): void {
   const wishSnippet = storedParams.want.slice(0, 100) + (storedParams.want.length > 100 ? "…" : "");
   if (unsavedResultId) {
     const id = unsavedResultId;
-    const wasFallback = unsavedFallbackUsed;
     const mine = ++run;
     set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
@@ -183,7 +180,7 @@ export function retryDeepen(): void {
       if (saved.ok) {
         unsavedResultId = null;
         unsavedFallbackUsed = false;
-        if (wasFallback) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+        if (saved.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
         set({ making: false, savedId: id });
       } else {
         set({ making: false, failedNote: saved.reason });

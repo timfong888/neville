@@ -475,10 +475,10 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   // overshoot — the packing step below clamps output to library limits (MAX_LINE/MAX_LINES).
   const pool: string[] = [];
   let words = 0;
+  // Allow overshoot past maxWords when minWords hasn't been reached; packing clamps to MAX_LINES.
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
-    if (words + count > maxWords && words >= minWords) break;
     pool.push(sentence);
     words += count;
   }
@@ -497,7 +497,7 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
         current += " " + word;
       } else {
         lines.push(current);
-        if (lines.length >= MAX_LINES) { current = ""; break outer; }
+        if (lines.length >= MAX_LINES) { lines[lines.length - 1] += " " + word; break outer; }
         current = word;
       }
     }
@@ -590,7 +590,7 @@ export async function writeVisualizationScript(opts: {
     }
     const reason = scriptReason ?? failure.reason;
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    return { ok: true, script: { lines, source: "fallback", reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
+    return { ok: true, script: { lines, source: "fallback", reason, costUsd: null, refrain: DEFAULT_REFRAIN } };
   };
 
   try {

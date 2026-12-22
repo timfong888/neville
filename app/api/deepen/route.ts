@@ -200,13 +200,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return timeoutResponse(creditReturned);
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is always gated. `want` is gated only
-  // when it is wish-sized (≤ maxWantChars, i.e. from a legacy native client): a full script
-  // is derived from an already-approved recording and can contain benign terms that the
-  // wish-oriented gate would falsely reject (e.g. "children"). The writer's own minor
+  // Hard-block gate: runs for every account, no off switch, as in Create. Gate both `want`
+  // and `focus` regardless of length — `parentId` is client-supplied and not verified against
+  // `want` server-side, so length alone does not establish provenance. The writer's own minor
   // pre-check and adult output gate still run on the full script after this.
-  const gateInput = want.length <= LIMITS.maxWantChars ? `${want}\n${focus}` : focus;
+  const gateInput = `${want}\n${focus}`;
   const gate = adultGate(gateInput, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();

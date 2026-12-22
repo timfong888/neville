@@ -1,7 +1,7 @@
 import type { Manifestation } from "@/lib/library/model";
 
 /** A paid recording that reached the device but is not in the library yet. */
-export type PendingSave = { variation: Manifestation; bytes: Uint8Array; mime: string };
+export type PendingSave = { variation: Manifestation; bytes: Uint8Array; mime: string; fallbackUsed?: boolean };
 
 /**
  * Where a paid result waits between arriving and being saved (issue #672). Phone: files in

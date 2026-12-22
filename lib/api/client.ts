@@ -338,9 +338,14 @@ export function createApi(opts: ApiOptions) {
     async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
       const b64LinesHeader = res.headers.get("X-Script-Lines-B64");
-      const lines: string[] = b64LinesHeader
-        ? (() => { try { return readScript(b64LinesHeader); } catch { return []; } })()
-        : (() => { try { const h = res.headers.get("X-Script-Lines"); return h ? (JSON.parse(h) as string[]) : []; } catch { return []; } })();
+      let lines: string[] = [];
+      if (b64LinesHeader) {
+        try { lines = readScript(b64LinesHeader); } catch { console.warn("[deepen_client] X-Script-Lines-B64 decode failed; saved variation may play as silence"); }
+      } else {
+        const h = res.headers.get("X-Script-Lines");
+        if (h) { try { lines = JSON.parse(h) as string[]; } catch { console.warn("[deepen_client] X-Script-Lines decode failed; saved variation may play as silence"); } }
+      }
+      if (!lines.length) console.warn("[deepen_client] deepen response has no script lines");
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
