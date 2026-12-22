@@ -402,12 +402,25 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  // Escape non-ASCII characters as \uXXXX so header values stay within ASCII.
+  // escapeHeader: escapes non-ASCII characters as \uXXXX so header values stay within ASCII.
   // Supplementary code points (> U+FFFF) are written as surrogate-pair escapes.
   // Also escapes ASCII backslash (\x5c → \) so plain-string header values
   // contain no literal backslashes; clients can safely JSON.parse-decode them without
   // special backslash handling.
   const escapeHeader = (s: string) => s.replace(/[^\x00-\x7F]|\\/gu, (c) => {
+    const cp = c.codePointAt(0)!;
+    if (cp > 0xFFFF) {
+      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
+      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
+      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
+    }
+    return `\\u${cp.toString(16).padStart(4, "0")}`;
+  });
+  // escapeTitleHeader: for X-Script-Title only. Latin-1 characters (0x80–0xFF) are valid
+  // HTTP/1.1 obs-text bytes, so released native clients that read the header without decoding
+  // receive them correctly. Only characters outside Latin-1 (> U+00FF) and backslash are
+  // escaped; clients with the JSON.parse decoder handle the resulting \uXXXX sequences.
+  const escapeTitleHeader = (s: string) => s.replace(/[^\x00-\xFF]|\\/gu, (c) => {
     const cp = c.codePointAt(0)!;
     if (cp > 0xFFFF) {
       const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
@@ -436,7 +449,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // surrogate pairs rather than lone surrogate escapes which some validators reject.
     "X-Script-Lines": escapeJsonHeader(JSON.stringify(script.lines)),
     "X-Script-Source": script.source,
-    ...(script.title ? { "X-Script-Title": escapeHeader(script.title) } : {}),
+    ...(script.title ? { "X-Script-Title": escapeTitleHeader(script.title) } : {}),
     "X-Script-Refrain": escapeHeader(script.refrain),
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
