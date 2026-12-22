@@ -42,6 +42,7 @@ export function DeepenPanel({
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
   const [dupeUsed, setDupeUsed] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
@@ -124,6 +125,7 @@ export function DeepenPanel({
       }
       const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
+      const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
       // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.
       const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
@@ -173,6 +175,7 @@ export function DeepenPanel({
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
+      setFallbackNotice(scriptSource === "fallback");
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);
@@ -186,9 +189,16 @@ export function DeepenPanel({
 
   if (!open) {
     return (
-      <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
-        Deepen this recording
-      </button>
+      <>
+        {fallbackNotice && (
+          <div className="deepen-fallback-notice" role="status" data-testid="fallback-notice">
+            <p className="small muted"><strong>Script adjusted</strong> — We used your current script because the writer was unavailable.</p>
+          </div>
+        )}
+        <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
+          Deepen this recording
+        </button>
+      </>
     );
   }
 
