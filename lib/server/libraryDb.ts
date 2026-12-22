@@ -131,7 +131,12 @@ function isFiniteShare(v: unknown): v is number {
 }
 
 function cleanTimingArray(raw: unknown, count: number, key: "lineStarts" | "lineEnds"): { lineStarts?: number[] } | { lineEnds?: number[] } {
-  if (Array.isArray(raw) && raw.length === count && raw.every(isFiniteShare)) {
+  if (
+    Array.isArray(raw) &&
+    raw.length === count &&
+    raw.every(isFiniteShare) &&
+    raw.every((n: number, i: number) => i === 0 || n >= raw[i - 1])
+  ) {
     return { [key]: raw as number[] } as { lineStarts?: number[] } | { lineEnds?: number[] };
   }
   return {};

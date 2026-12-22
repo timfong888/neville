@@ -118,7 +118,7 @@ export default function ManifestationPage() {
       const blob = await res.blob();
       try {
         await store.updateManifestation(
-          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now(), lineStarts, lineEnds },
+          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now(), ...(lineStarts !== undefined ? { lineStarts } : {}), ...(lineEnds !== undefined ? { lineEnds } : {}) },
           blob,
         );
       } catch {
