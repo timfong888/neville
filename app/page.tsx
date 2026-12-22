@@ -16,7 +16,7 @@ import { readCadenceStepChoice, readPaceChoice, readSpeedStepChoice, readToneCho
 import { SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { readStarts, readEnds, type ServerVoice, type VoicesResponse } from "@/lib/api/client";
 import { REPEAT_MINUTES } from "@/lib/repetition";
-import { composeSession, scriptOnly, trimmedShares } from "@/lib/repetitionClient";
+import { composeSession, savedRecording, scriptOnly, scriptTiming, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
 import { startingDraft, writeDraft } from "@/lib/draftStore";
 import { lineStarts } from "@/lib/audio";
@@ -478,8 +478,7 @@ export default function DemoPage() {
               saveUrl: session.saveUrl,
               saveLines: made,
               speech: session.speech,
-              ...(allStarts ? { saveStarts: trimmedShares(allStarts, made.length, allStarts[made.length]) } : {}),
-              ...(allStarts && allEnds ? { saveEnds: trimmedShares(allEnds, made.length, allStarts[made.length]) } : {}),
+              ...(allStarts ? scriptTiming(allStarts, allEnds, made.length) : {}),
             }
           : {
               ...base,
@@ -563,6 +562,8 @@ export default function DemoPage() {
         ends: readEnds(res.headers.get("X-Line-Ends"), lines.length),
         saveLines: undefined,
         saveUrl: undefined,
+        saveStarts: undefined,
+        saveEnds: undefined,
         speech: undefined,
       };
       // Keep the old URL alive so Undo can restore it; revocation happens on undo or on
@@ -604,9 +605,10 @@ export default function DemoPage() {
       void (async () => {
         try {
           const store = await resolveStore();
-          const audio = await (await fetch(old.url)).blob();
+          const kept = savedRecording(old);
+          const audio = await (await fetch(kept.url)).blob();
           await store.saveManifestation(
-            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(old.starts ? { lineStarts: old.starts } : {}), ...(old.ends ? { lineEnds: old.ends } : {}) },
+            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(kept.starts ? { lineStarts: kept.starts } : {}), ...(kept.ends ? { lineEnds: kept.ends } : {}) },
             audio,
           );
         } catch { /* non-fatal */ }
@@ -664,7 +666,8 @@ export default function DemoPage() {
     if (saving || savedId) return;
     setSaving(true);
     try {
-      const audio = made ? await (await fetch(made.saveUrl ?? made.url)).blob() : null;
+      const kept = made ? savedRecording(made) : null;
+      const audio = kept ? await (await fetch(kept.url)).blob() : null;
       const now = Date.now();
       const id = newId();
       await (await resolveStore()).saveManifestation(
@@ -681,8 +684,8 @@ export default function DemoPage() {
           hasAudio: !!audio,
           createdAt: now,
           updatedAt: now,
-          ...(made?.saveStarts ?? made?.starts ? { lineStarts: made.saveStarts ?? made.starts } : {}),
-          ...(made?.saveEnds ?? made?.ends ? { lineEnds: made.saveEnds ?? made.ends } : {}),
+          ...(kept?.starts ? { lineStarts: kept.starts } : {}),
+          ...(kept?.ends ? { lineEnds: kept.ends } : {}),
         },
         audio,
       );

@@ -74,6 +74,32 @@ export function trimmedShares(values: number[], count: number, cut: number): num
   return values.slice(0, count).map((x) => Math.min(1, x / cut));
 }
 
+/** The whole take's timing (script lines, then the refrain) as timing for the script alone. */
+export function scriptTiming(allStarts: number[], allEnds: number[] | undefined, count: number): { saveStarts: number[]; saveEnds?: number[] } {
+  const cut = allStarts[count];
+  return {
+    saveStarts: trimmedShares(allStarts, count, cut),
+    ...(allEnds ? { saveEnds: trimmedShares(allEnds, count, cut) } : {}),
+  };
+}
+
+/**
+ * The audio to keep and the timing that describes it. A programming-mode session
+ * keeps the script alone, so it never takes the looped session's timing.
+ */
+export function savedRecording(made: {
+  url: string;
+  starts?: number[];
+  ends?: number[];
+  saveUrl?: string;
+  saveStarts?: number[];
+  saveEnds?: number[];
+}): { url: string; starts?: number[]; ends?: number[] } {
+  return made.saveUrl
+    ? { url: made.saveUrl, starts: made.saveStarts, ends: made.saveEnds }
+    : { url: made.url, starts: made.starts, ends: made.ends };
+}
+
 /**
  * The script alone, cut off before the refrain recorded after it, for when the
  * loop cannot be built. Null when the audio cannot be cut (not 16-bit WAV).
