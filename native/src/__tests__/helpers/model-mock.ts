@@ -1,10 +1,10 @@
-export function makeLibraryModelMock() {
+export function makeLibraryModelMock(overrides: { defaultFocus?: (title: string) => string } = {}) {
   const MAX_DEEPEN_SOURCE_CHARS = 8000;
   return {
     VARIATION_DURATIONS: [3, 5, 10],
     MAX_FOCUS: 120,
     MAX_DEEPEN_SOURCE_CHARS,
-    defaultFocus: () => "I am at peace",
+    defaultFocus: overrides.defaultFocus ?? (() => "I am at peace"),
     normaliseFocus: (s: string) => s,
     deepenSourceText: (m: { lines?: string[]; want?: string }) => {
       const source = m.lines?.some((l: string) => l.trim().length > 0)
