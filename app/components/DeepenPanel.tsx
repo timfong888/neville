@@ -146,7 +146,10 @@ export function DeepenPanel({
         if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[];
         else { setError("Script could not be read. Please try again."); return; }
       }
-      const scriptTitle = res.headers.get("X-Script-Title") ?? "";
+      const rawScriptTitle = res.headers.get("X-Script-Title") ?? "";
+      const scriptTitle = rawScriptTitle
+        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
+        : "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
       // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.

@@ -341,7 +341,10 @@ export function createApi(opts: ApiOptions) {
       const h = res.headers.get("X-Script-Lines");
       if (h) { const p = JSON.parse(h); if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[]; else throw new Error("X-Script-Lines is not a string array"); }
       if (!lines.length) console.warn("[deepen_client] deepen response has no script lines");
-      const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
+      const rawTitleHeader = res.headers.get("X-Script-Title") ?? undefined;
+      const titleHeader = rawTitleHeader
+        ? (() => { try { return JSON.parse('"' + rawTitleHeader.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"') as string; } catch { return rawTitleHeader; } })()
+        : undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");
       const durationMinutes = ([3, 5, 10] as const).includes(rawDur as 3 | 5 | 10) ? (rawDur as 3 | 5 | 10) : undefined;

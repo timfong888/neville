@@ -506,8 +506,15 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   // words (failing below minWords), and an oversized single-sentence source can exceed maxWords
   // even after library-limit packing. Fail closed in both cases rather than deliver a recording
   // shorter or longer than the paid duration.
-  const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
-  if (packedWords < minWords || packedWords > maxWords) return null;
+  let packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
+  if (packedWords < minWords) return null;
+  if (packedWords > maxWords) {
+    while (lines.length > 0 && packedWords > maxWords) {
+      const dropped = lines.pop()!;
+      packedWords -= dropped.split(/\s+/).filter(Boolean).length;
+    }
+    if (!lines.length || packedWords < minWords) return null;
+  }
   return lines;
 }
 
