@@ -14,7 +14,7 @@ import { readVoiceChoice, writeVoiceChoice } from "@/lib/voiceStore";
 import { advanceMix, peekMixVoice, readMixOn } from "@/lib/voiceMixStore";
 import { readCadenceStepChoice, readPaceChoice, readSpeedStepChoice, readToneChoice, writeSpeedStepChoice, writeCadenceStepChoice } from "@/lib/deliveryStore";
 import { SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
-import type { ServerVoice, VoicesResponse } from "@/lib/api/client";
+import { readStarts, readEnds, type ServerVoice, type VoicesResponse } from "@/lib/api/client";
 import { REPEAT_MINUTES } from "@/lib/repetition";
 import { composeSession, scriptOnly, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
@@ -55,30 +55,13 @@ type Made = {
   /** Programming mode (#77): the script alone, without the loop, for Save. */
   saveUrl?: string;
   saveLines?: string[];
+  /** Script-only timing for Save when session timing covers the full loop. */
+  saveStarts?: number[];
+  saveEnds?: number[];
   /** Programming mode: where the voice speaks, so the long session is not decoded again. */
   speech?: Segment[];
 };
 
-/** The server's line start times, if present and sound; null makes the page estimate instead. */
-function readStarts(header: string | null, count: number): number[] | undefined {
-  try {
-    const v = JSON.parse(header ?? "null");
-    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
-    return ok ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function readEnds(header: string | null, count: number): number[] | undefined {
-  try {
-    const v = JSON.parse(header ?? "null");
-    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1) && v.every((n: number, i: number) => i === 0 || n >= v[i - 1]);
-    return ok ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function readCount(): number {
   try {
@@ -487,7 +470,17 @@ export default function DemoPage() {
         const plain =
           !session && refrain && allStarts ? await scriptOnly(audio, allStarts[made.length]).catch(() => null) : null;
         next = session
-          ? { ...base, lines: session.lines, url: session.url, starts: session.starts, saveUrl: session.saveUrl, saveLines: made, speech: session.speech }
+          ? {
+              ...base,
+              lines: session.lines,
+              url: session.url,
+              starts: session.starts,
+              saveUrl: session.saveUrl,
+              saveLines: made,
+              speech: session.speech,
+              ...(allStarts ? { saveStarts: trimmedShares(allStarts, made.length, allStarts[made.length]) } : {}),
+              ...(allStarts && allEnds ? { saveEnds: trimmedShares(allEnds, made.length, allStarts[made.length]) } : {}),
+            }
           : {
               ...base,
               lines: made,
@@ -688,8 +681,8 @@ export default function DemoPage() {
           hasAudio: !!audio,
           createdAt: now,
           updatedAt: now,
-          ...(made?.starts ? { lineStarts: made.starts } : {}),
-          ...(made?.ends ? { lineEnds: made.ends } : {}),
+          ...(made?.saveStarts ?? made?.starts ? { lineStarts: made.saveStarts ?? made.starts } : {}),
+          ...(made?.saveEnds ?? made?.ends ? { lineEnds: made.saveEnds ?? made.ends } : {}),
         },
         audio,
       );

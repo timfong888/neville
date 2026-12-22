@@ -70,6 +70,7 @@ export async function composeSession(opts: {
 
 /** Shares of the whole take as shares of the script alone, which `scriptOnly` cuts at `cut`. */
 export function trimmedShares(values: number[], count: number, cut: number): number[] {
+  if (cut === 0) return new Array(count).fill(0);
   return values.slice(0, count).map((x) => Math.min(1, x / cut));
 }
 
