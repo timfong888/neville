@@ -86,7 +86,10 @@ export function DeepenPanel({
         await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         attemptIdRef.current = null;
-        if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+        if (fallbackUsed) {
+          try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+          setFallbackNotice(true);
+        }
         setOpen(false);
         setMsg("");
         onDone?.(variation.id);
@@ -191,7 +194,10 @@ export function DeepenPanel({
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
-      if (fallbackUsed) try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+      if (fallbackUsed) {
+        try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
+        setFallbackNotice(true);
+      }
       setOpen(false);
       setMsg("");
       onDone?.(variation.id);

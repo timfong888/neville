@@ -9,7 +9,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
-import { type VariationDuration, DURATION_WORD_BUDGET, MAX_LINE, MAX_LINES } from "@/lib/library/model";
+import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
@@ -465,67 +465,17 @@ export type VisualizationScriptResult =
 
 /** Reuses complete source sentences until the requested duration's minimum length is met. */
 function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
-  const raw = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+  const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
     ?.map((sentence) => sentence.trim())
     .filter(Boolean) ?? [];
-  if (!raw.length) return null;
-
-  // Split any sentence that exceeds maxWords or MAX_LINE into word-boundary chunks.
-  const sentences: string[] = [];
-  for (const s of raw) {
-    const wordList = s.split(/\s+/).filter(Boolean);
-    if (wordList.length <= maxWords && s.length <= MAX_LINE) {
-      sentences.push(s);
-    } else {
-      let chunk = "";
-      let chunkWords = 0;
-      for (const word of wordList) {
-        const separator = chunk ? " " : "";
-        const candidate = `${chunk}${separator}${word}`;
-        if (chunkWords >= maxWords || candidate.length > MAX_LINE) {
-          if (chunk) sentences.push(chunk);
-          chunk = word.length > MAX_LINE ? word.slice(0, MAX_LINE) : word;
-          chunkWords = 1;
-        } else {
-          chunk = candidate;
-          chunkWords++;
-        }
-      }
-      if (chunk) sentences.push(chunk);
-    }
-  }
   if (!sentences.length) return null;
-
-  // Pack short sentences onto the same line so MAX_LINES is not exhausted before minWords.
-  // targetWordsPerLine ensures ceil(minWords / MAX_LINES) words per line, so MAX_LINES lines
-  // can always hold minWords words even when each sentence is very short (e.g. "I am calm.").
-  const targetWordsPerLine = Math.ceil(minWords / MAX_LINES);
-  const packed: string[] = [];
-  let cur = "";
-  let curWords = 0;
-  for (const s of sentences) {
-    const count = s.split(/\s+/).filter(Boolean).length;
-    const candidate = cur ? `${cur} ${s}` : s;
-    if (cur && (curWords >= targetWordsPerLine || candidate.length > MAX_LINE)) {
-      packed.push(cur);
-      cur = s;
-      curWords = count;
-    } else {
-      cur = candidate;
-      curWords += count;
-    }
-  }
-  if (cur) packed.push(cur);
 
   const lines: string[] = [];
   let words = 0;
   for (let i = 0; words < minWords; i++) {
-    if (lines.length >= MAX_LINES) break;
-    const sentence = packed[i % packed.length];
+    const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
     if (words + count > maxWords) {
-      // If this sentence would bring us to minWords, allow the slight overage rather than
-      // returning null — a fallback that is slightly over maxWords is better than no fallback.
       if (words + count >= minWords) {
         lines.push(sentence);
         words += count;
@@ -590,16 +540,8 @@ export async function writeVisualizationScript(opts: {
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
   const fallback = (): VisualizationScriptResult => {
-    let lines = sourceFallback(opts.want, minWords, maxWords);
+    const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return fail();
-    // Apply the same first-person and thank-you QA transforms applied to model output.
-    const fpIssue = speakerFirstPersonIn(lines);
-    const tyIssue = thankYouIn(lines);
-    if (fpIssue || tyIssue) {
-      const transformed = pronounTransform(lines);
-      lines = transformed.filter((l) => !thankYouIn([l]));
-      if (!lines.length) return fail();
-    }
     if (opts.isAdult) {
       // Adult tier must pass the same hard output gate applied to model output.
       const verdict = classifyScript(lines);
