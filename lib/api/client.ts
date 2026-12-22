@@ -260,16 +260,7 @@ export function createApi(opts: ApiOptions) {
 
   /** `lines` is the script already known to the caller; `/api/rerecord` does not send `X-Script` back. */
   async function recording(res: Response, lines?: string[]): Promise<Recording> {
-    let script: string[];
-    if (lines !== undefined) {
-      script = lines;
-    } else {
-      try {
-        script = readScript(res.headers.get("X-Script"));
-      } catch {
-        script = [];
-      }
-    }
+    const script = lines !== undefined ? lines : readScript(res.headers.get("X-Script"));
     const reason = res.headers.get("X-Script-Reason") ?? undefined;
     const title = readTitle(res.headers.get("X-Title"));
     const term = res.headers.get("X-Script-Term") ?? undefined;

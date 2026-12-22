@@ -66,6 +66,7 @@ const reserved: { kind: "owned" | "guest"; userId?: string; mime: string }[] = [
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 vi.mock("@/lib/server/libraryDb", () => ({
   uploadRefusal: async () => refusal,
+  parentRecordingExists: async () => false,
 }));
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
 vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
@@ -534,10 +535,13 @@ describe("AT-726: the route accepts a full script as the source text", () => {
   it("a want far longer than a wish is recorded, not refused", async () => {
     writeVizResult = SCRIPT;
     const body = await deepenRequest().json();
+    const { MAX_DEEPEN_SOURCE_CHARS } = await import("@/lib/library/deepen");
+    const want = "You rise easily. ".repeat(200);
+    expect(want.length).toBeLessThanOrEqual(MAX_DEEPEN_SOURCE_CHARS);
     const res = await POST(new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-      body: JSON.stringify({ ...body, want: "You rise easily. ".repeat(200) }),
+      body: JSON.stringify({ ...body, want }),
     }));
     expect(res.status).toBe(200);
   });

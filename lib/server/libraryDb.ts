@@ -413,6 +413,15 @@ export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
   if (keys.length) await db.query(`delete from blob_tombstone where key = any($1::text[])`, [keys]);
 }
 
+/** True when `id` is a recording that belongs to `userId`. Used to gate adultGate scope in deepen. */
+export async function parentRecordingExists(db: Db, userId: string, id: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM manifestation m JOIN profile p ON p.id = m.profile_id WHERE m.id = $1 AND p.user_id = $2 LIMIT 1`,
+    [id, userId],
+  );
+  return rows.length > 0;
+}
+
 /** Edit-count histogram for the admin chart (N445). */
 export async function editCountStats(db: Db): Promise<{ editCount: number; recordings: number }[]> {
   const { rows } = await db.query(

@@ -125,7 +125,7 @@ export function ttsMock(state: DeepenState) {
 }
 
 export function libraryDbMock(state: DeepenState) {
-  return { uploadRefusal: async () => null, isPendingUpload: async () => state.pendingUpload };
+  return { uploadRefusal: async () => null, isPendingUpload: async () => state.pendingUpload, parentRecordingExists: async () => false };
 }
 
 export function dbMock() {
