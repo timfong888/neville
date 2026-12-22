@@ -187,6 +187,50 @@ describe("AT-811: updateMade persists measured timing to library on re-record", 
     expect(saved.lineStarts).toBeUndefined();
     expect(saved.lineEnds).toBeUndefined();
   });
+
+  it("library.save preserves existing lineStarts/lineEnds when updateMade has no timing (regression)", async () => {
+    await createAndWait();
+
+    mockLibrarySave.mockResolvedValueOnce(undefined);
+    await session.save();
+
+    // Library record already has measured timing from a previous recording
+    mockLibraryGet.mockResolvedValueOnce({ ...baseM, lineStarts: STARTS, lineEnds: ENDS });
+    mockLibrarySave.mockResolvedValueOnce(undefined);
+
+    // Re-record without timing (no starts / lineEnds) — must NOT erase existing
+    await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES);
+
+    const saveArgs = mockLibrarySave.mock.calls;
+    const updateCall = saveArgs[saveArgs.length - 1];
+    const [saved] = updateCall as [Manifestation];
+    expect(saved.lineStarts).toEqual(STARTS);
+    expect(saved.lineEnds).toEqual(ENDS);
+  });
+
+  it("undo with undefined audioStarts/audioEnds preserves library timing (regression)", async () => {
+    await createAndWait({ starts: STARTS, lineEnds: ENDS });
+
+    mockLibrarySave.mockResolvedValueOnce(undefined);
+    await session.save();
+
+    // Re-record with new timing
+    mockLibraryGet.mockResolvedValueOnce({ ...baseM, lineStarts: STARTS, lineEnds: ENDS });
+    mockLibrarySave.mockResolvedValueOnce(undefined);
+    await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES, [0, 0.4], [0.38, 0.9]);
+
+    // Undo: simulate deepen-originated recording with no audioStarts/audioEnds
+    mockLibraryGet.mockResolvedValueOnce({ ...baseM, lineStarts: [0, 0.4], lineEnds: [0.38, 0.9] });
+    mockLibrarySave.mockResolvedValueOnce(undefined);
+    await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES, undefined, undefined);
+
+    const saveArgs = mockLibrarySave.mock.calls;
+    const updateCall = saveArgs[saveArgs.length - 1];
+    const [saved] = updateCall as [Manifestation];
+    // Conditional spread means undefined timing args don't overwrite existing
+    expect(saved.lineStarts).toEqual([0, 0.4]);
+    expect(saved.lineEnds).toEqual([0.38, 0.9]);
+  });
 });
 
 // ── 3: Undo re-record restores measured timing from previous recording ────────
