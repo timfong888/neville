@@ -265,7 +265,7 @@ describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-V
 
   function expectVoiceHeaders(res: Response) {
     for (const [k, v] of Object.entries(VOICE_HEADERS)) expect(res.headers.get(k), k).toBe(v);
-    expect(JSON.parse(Buffer.from(res.headers.get("X-Script-Lines-B64") ?? "W10=", "base64").toString("utf8"))).toEqual(SCRIPT_LINES);
+    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toEqual(SCRIPT_LINES);
     expect(res.headers.get("X-Variation-Duration")).toBe("3");
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, deepenSourceText, defaultFocus, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
-import { readScript } from "@/lib/api/client";
+
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
@@ -137,16 +137,9 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const b64Encoded = res.headers.get("X-Script-Lines-B64");
       const plainEncoded = res.headers.get("X-Script-Lines");
       let lines: string[] = [];
-      if (b64Encoded) {
-        try {
-          lines = readScript(b64Encoded);
-        } catch {
-          try { lines = plainEncoded ? (JSON.parse(plainEncoded) as string[]) : []; } catch { /* ignore */ }
-        }
-      } else if (plainEncoded) {
+      if (plainEncoded) {
         try { lines = JSON.parse(plainEncoded) as string[]; } catch { /* ignore */ }
       }
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";

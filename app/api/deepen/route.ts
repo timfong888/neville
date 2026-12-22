@@ -403,10 +403,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    // X-Script-Lines-B64: base64 UTF-8 for new clients (non-Latin-1 safe). X-Script-Lines: ASCII-safe JSON for
-    // already-installed clients that still decode with JSON.parse; non-ASCII is \uXXXX-escaped so the header is Latin-1 safe.
+    // ASCII-safe JSON: non-ASCII is \uXXXX-escaped so the header value stays within Latin-1
+    // and cannot trigger an HTTP header length explosion from a second encoding.
     "X-Script-Lines": JSON.stringify(script.lines).replace(/[^\x00-\x7F]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
-    "X-Script-Lines-B64": Buffer.from(JSON.stringify(script.lines), "utf8").toString("base64"),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,

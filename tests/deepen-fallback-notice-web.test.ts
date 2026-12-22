@@ -24,7 +24,7 @@ function audioReply(scriptSource: string): Response {
   return new Response(new Uint8Array(1024), {
     headers: {
       "content-type": "audio/wav",
-      "X-Script-Lines-B64": Buffer.from(JSON.stringify(["Line one.", "Line two."]), "utf8").toString("base64"),
+      "X-Script-Lines": JSON.stringify(["Line one.", "Line two."]),
       "X-Script-Title": "Evening script",
       "X-Script-Source": scriptSource,
       "X-Voice-Id": "heygen-bram",
