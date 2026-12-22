@@ -582,6 +582,26 @@ export default function HomeScreen() {
     }
   }, [heroIdx, itemsWithAudio, playItemWithMode, loopMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
+  // ── tap a row: play the list from there (#829) ─────────────────────────────
+  const playFrom = (m: Manifestation) => {
+    // Nothing to play: the recording screen is where it gets recorded.
+    if (!m.hasAudio) { router.navigate(`/library/${m.id}`); return; }
+    // The row already audible is left alone, not started over.
+    if (playingId === m.id && isPlaying) return;
+    if (playingId === m.id && isStopped) { handlePlayPause(); return; }
+    if (loopMode === null) return;
+    shouldRebuildOnResumeRef.current = false;
+    if (sessionMode === "until-stopped") void playItemWithMode(m);
+    else if (loopMode === "one") void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell));
+    else {
+      const at = itemsWithAudio.findIndex((x) => x.id === m.id);
+      void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, at > 0 ? itemsWithAudio[at - 1].id : null));
+    }
+  };
+  // Rows are memoised, so they reach the latest handler through a ref.
+  const playFromRef = useRef(playFrom);
+  playFromRef.current = playFrom;
+
   // ── drag-to-reorder ────────────────────────────────────────────────────────
   const allItemsRef = useRef(allItems);
   allItemsRef.current = allItems;
@@ -617,7 +637,8 @@ export default function HomeScreen() {
         m={m}
         isPlaying={isRowPlaying}
         isPaused={isRowPaused}
-        onPress={() => router.navigate(`/library/${m.id}`)}
+        onPress={() => playFromRef.current(m)}
+        onOpen={() => router.navigate(`/library/${m.id}`)}
         onMoveUp={moveUp}
         onMoveDown={moveDown}
         rowRef={(r) => { rowRefs.current.set(m.id, r); }}
@@ -892,7 +913,7 @@ export default function HomeScreen() {
           onScrollBeginDrag={() => { isDraggingRef.current = true; }}
           onScrollEndDrag={() => { isDraggingRef.current = false; }}
         >
-          {/* Playlist — full Library rows with drag-to-reorder and tap-to-open */}
+          {/* Playlist — full Library rows with drag-to-reorder, tap-to-play and a chevron to open */}
           {allItems.length > 0 && (
             <View accessibilityRole="list">
               <SortableList

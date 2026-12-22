@@ -80,6 +80,8 @@ export type LibraryRowProps = {
   isPlaying: boolean;
   isPaused: boolean;
   onPress: () => void;
+  /** Draws a trailing chevron that opens the recording; the row itself then plays (#829). */
+  onOpen?: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   rowRef?: ((r: React.ComponentRef<typeof Pressable> | null) => void) | null;
@@ -92,6 +94,7 @@ export function LibraryRow({
   isPlaying,
   isPaused,
   onPress,
+  onOpen,
   onMoveUp,
   onMoveDown,
   rowRef,
@@ -104,9 +107,10 @@ export function LibraryRow({
       <Pressable
         ref={rowRef}
         testID="library-item-row"
-        style={[s.row, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
+        style={[s.row, onOpen ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
-        accessibilityRole="link"
+        accessibilityRole={onOpen ? "button" : "link"}
+        accessibilityHint={onOpen ? "Plays the list from this recording" : undefined}
         accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
         accessibilityState={{ selected: isPlaying }}
         accessibilityActions={[
@@ -132,6 +136,12 @@ export function LibraryRow({
           )}
         </View>
       </Pressable>
+      {onOpen && (
+        // A sibling of the row, not a child, so VoiceOver reaches both controls.
+        <Pressable style={s.openSlot} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open details for ${displayTitle(m.title)}`}>
+          <Text style={{ color: colors.muted, fontSize: 22 }}>›</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -140,6 +150,8 @@ const s = StyleSheet.create({
   rowWrap: { borderRadius: radius.md, width: "100%" },
   row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderRadius: radius.md },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  rowWithChevron: { paddingRight: 44 },
+  openSlot: { position: "absolute", top: 0, bottom: 0, right: 0, width: 44, alignItems: "center", justifyContent: "center" },
   handleSlot: { width: 32, alignItems: "center" },
   tile: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 },
   tileInitial: { color: "rgba(255,255,255,0.9)", fontSize: 20, fontWeight: "700" },

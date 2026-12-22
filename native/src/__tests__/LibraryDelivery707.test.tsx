@@ -338,3 +338,13 @@ it("N761-7: hero subtitle uses recordedAt when present, not updatedAt", async ()
   expect(screen.queryByText(new RegExp(recordedLabel))).not.toBeNull();
   expect(screen.queryByText(new RegExp(updatedLabel))).toBeNull();
 });
+
+// ── #829 (c) ──────────────────────────────────────────────────────────────────
+
+it("#829: the detail screen has no 'Play list from here' button", async () => {
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
+  expect(screen.queryByText("Play list from here")).toBeNull();
+});

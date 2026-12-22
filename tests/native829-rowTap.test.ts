@@ -1,0 +1,245 @@
+// #829: a tap on a Home row plays the list from there; a chevron beside it opens the recording.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { Manifestation } from "@/lib/library/model";
+import type { PlayState } from "@/native/src/seams/types";
+
+type Opts = { title: string; loop?: boolean; onState(s: PlayState): void };
+type FakeSession = { srcs: string[]; o: Opts; play: () => void; pause: () => void; stop: () => void };
+
+const h = vi.hoisted(() => {
+  const opens: Array<{ srcs: string[]; o: { title: string; loop?: boolean; onState(s: unknown): void }; play: () => void; pause: () => void; stop: () => void }> = [];
+  let count = 0;
+  const audio = {
+    configure: async () => undefined,
+    opened: () => count,
+    open: (srcs: string[], o: { title: string; loop?: boolean; onState(s: unknown): void }) => {
+      count++;
+      const s = { srcs, o, play: () => {}, pause: () => {}, stop: () => {} };
+      opens.push(s);
+      return s;
+    },
+    save: async (name: string, _b?: unknown, _m?: unknown) => `gap:${name}`,
+    keep: async (_name: string, src: string) => src,
+    duration: async (_src?: unknown) => 60,
+  };
+  const kv = new Map<string, string>();
+  const libSubs = new Set<() => void>();
+  const state = {
+    manifestations: [] as Manifestation[],
+    uris: {} as Record<string, string | null>,
+  };
+  const navigate = vi.fn();
+  return { navigate, opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
+});
+
+vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
+vi.mock("@/native/src/seams/library", () => ({
+  library: {
+    load: async () => ({ manifestations: h.state.manifestations }),
+    audioUri: async (id: string) => h.state.uris[id] ?? null,
+    subscribe: (fn: () => void) => { h.libSubs.add(fn); return () => void h.libSubs.delete(fn); },
+  },
+}));
+vi.mock("@/native/src/seams/kv", () => ({
+  kv: {
+    get: async (k: string) => h.kv.get(k) ?? null,
+    set: async (k: string, v: string) => (h.kv.set(k, v), true),
+    remove: async (k: string) => void h.kv.delete(k),
+  },
+}));
+vi.mock("@/native/src/player/nowPlayingStore", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const { makeNowPlaying } = await import("@/native/src/player/nowPlaying");
+  const { makePlayAll } = await import("@/native/src/player/playAll");
+  const { libraryRecordings } = await import("@/native/src/player/copies");
+  const nowPlaying = makeNowPlaying(h.audio);
+  const playAll = makePlayAll({
+    save: (n, b, m) => h.audio.save(n, b, m),
+    load: (gone) => libraryRecordings(gone),
+    bell: async () => false,
+    duration: (src) => h.audio.duration(src),
+    music: false,
+  });
+  return { nowPlaying, playAll, useNowPlaying: () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state) };
+});
+vi.mock("@/native/src/player/sessionStore", () => ({
+  DEFAULT_SESSION_MODE: "until-stopped",
+  DEFAULT_TIME: 10,
+  MAX_LOOPS: 10,
+  TIME_OPTIONS: [5, 10, 20],
+  makeSessionStore: () => ({
+    readMode: async () => "until-stopped",
+    readTarget: async () => 10,
+    writeMode: vi.fn(),
+    writeTarget: vi.fn(),
+  }),
+}));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useRouter: () => ({ navigate: h.navigate, push: vi.fn() }),
+    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(() => fn(), [fn]); },
+    Redirect: "Redirect",
+  };
+});
+vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
+vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);
+vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
+vi.mock("@/native/src/player/streakStore", async () => (await import("./helpers/native-screen-mocks")).streakStoreMock);
+vi.mock("@/lib/waitingQuotes", async () => (await import("./helpers/native-screen-mocks")).waitingQuotesMock);
+vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-mocks")).quoteStyleMock);
+vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
+vi.mock("@/native/src/create/saveRecovery", () => ({ usePendingSaves: () => ({ failed: 0, busy: false }), replayPendingSaves: vi.fn() }));
+vi.mock("@/native/src/player/bellStore", () => ({ useBell: () => false, setBell: vi.fn() }));
+vi.mock("@/native/src/player/musicStore", () => ({ MUSIC_ENABLED: false }));
+vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
+vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
+vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
+vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+// The real LibraryRow, drawn through a stand-in list that keeps the drag-end handler reachable.
+vi.mock("@/native/src/ui/SortableList", async () => {
+  const React = await import("react");
+  return {
+    SortableList: (p: { items: Array<{ id: string }>; renderRow: (m: unknown, i: number) => unknown; onDragEnd: unknown }) =>
+      React.createElement("SortableList", { onDragEnd: p.onDragEnd }, ...p.items.map((m, i) => React.createElement(React.Fragment, { key: m.id }, p.renderRow(m, i) as never))),
+  };
+});
+vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers/native-screen-mocks")).currentLinePanelMock);
+
+import HomeScreen from "@/native/app/(tabs)/index";
+import { nowPlaying, playAll } from "@/native/src/player/nowPlayingStore";
+import { LOOP_KEY } from "@/native/src/player/loop";
+
+const BASE = 1_700_000_000_000;
+const item = (id: string, createdAt: number): Manifestation =>
+  ({ id, title: id.toUpperCase(), hasAudio: true, createdAt, updatedAt: createdAt, lines: [], voiceName: "", voiceId: "", want: "", firstName: "" });
+
+function seedLibrary(ids: string[]) {
+  h.state.manifestations = ids.map((id, i) => item(id, BASE - i));
+  h.state.uris = Object.fromEntries(ids.map((id) => [id, `uri-${id}`]));
+}
+async function settle(rounds = 12) {
+  for (let i = 0; i < rounds; i++) {
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  }
+}
+let mounted: ReactTestRenderer | null = null;
+async function mountHome(): Promise<ReactTestRenderer> {
+  await act(async () => { mounted = create(React.createElement(HomeScreen)); });
+  await settle();
+  return mounted!;
+}
+const control = (r: ReactTestRenderer, label: string) =>
+  r.root.find((n) => n.props.accessibilityLabel === label && typeof n.props.onPress === "function");
+const press = async (r: ReactTestRenderer, label: string) => {
+  await act(async () => { control(r, label).props.onPress(); });
+  await settle();
+};
+const lastOpen = () => h.opens[h.opens.length - 1];
+const recordings = () => lastOpen().srcs.filter((s) => !s.startsWith("gap:"));
+
+beforeEach(() => {
+  h.opens.length = 0;
+  h.resetCount();
+  h.kv.clear();
+  h.libSubs.clear();
+  h.navigate.mockReset();
+  nowPlaying.stop();
+  playAll.reset();
+});
+afterEach(() => { mounted?.unmount(); mounted = null; });
+
+describe("#829 (a) tapping a row plays the list from that recording", () => {
+  it("all: starts at the tapped row and loops the whole list", async () => {
+    seedLibrary(["a", "b", "c"]);
+    const r = await mountHome();
+    await press(r, "B");
+    expect(recordings()).toEqual(["uri-b", "uri-c", "uri-a"]);
+    expect(lastOpen().o.loop).toBe(true);
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "b" });
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it("off: starts at the tapped row and stops after one pass", async () => {
+    seedLibrary(["a", "b", "c"]);
+    h.kv.set(LOOP_KEY, "off");
+    const r = await mountHome();
+    await press(r, "C");
+    expect(recordings()).toEqual(["uri-c", "uri-a", "uri-b"]);
+    expect(lastOpen().o.loop).toBe(false);
+  });
+
+  it("one: repeats the tapped recording", async () => {
+    seedLibrary(["a", "b", "c"]);
+    h.kv.set(LOOP_KEY, "one");
+    const r = await mountHome();
+    await press(r, "B");
+    expect(recordings()).toEqual(["uri-b"]);
+    expect(lastOpen().o.loop).toBe(true);
+  });
+
+  it("tapping the row already playing does not restart it; a paused one resumes", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    await press(r, "B");
+    await press(r, "B, Playing");
+    await act(async () => { nowPlaying.pause(); });
+    await press(r, "B, Playing");
+    expect(h.opens).toHaveLength(1);
+    expect(nowPlaying.state().status).toBe("playing");
+  });
+
+  it("a row with no audio opens its details, since there is nothing to play", async () => {
+    seedLibrary(["a", "b"]);
+    h.state.manifestations[1] = { ...h.state.manifestations[1], hasAudio: false };
+    const r = await mountHome();
+    await press(r, "B");
+    expect(h.opens).toHaveLength(0);
+    expect(h.navigate).toHaveBeenCalledWith("/library/b");
+  });
+});
+
+describe("#829 (b) a separate chevron opens the recording", () => {
+  it("navigates to that recording and plays nothing", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    await press(r, "Open details for B");
+    expect(h.navigate).toHaveBeenCalledWith("/library/b");
+    expect(h.opens).toHaveLength(0);
+  });
+});
+
+describe("#829 (d) reorder and swipe still work", () => {
+  it("a tap follows the dragged order", async () => {
+    seedLibrary(["a", "b", "c"]);
+    const r = await mountHome();
+    const list = r.root.find((n) => (n.type as unknown) === "SortableList");
+    await act(async () => {
+      list.props.onDragEnd({ order: (arr: Manifestation[]) => [arr[2], arr[0], arr[1]] });
+    });
+    await settle();
+    await press(r, "A");
+    expect(nowPlaying.state().itemId).toBe("a");
+    expect(h.kv.size).toBeGreaterThan(0);
+  });
+
+  it("swiping the player card still moves to the next recording", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    const card = r.root.find((n) => typeof n.props.onPanResponderRelease === "function");
+    await act(async () => { card.props.onPanResponderRelease({}, { dx: -100, dy: 0 }); });
+    await settle();
+    expect(nowPlaying.state().status).toBe("playing");
+  });
+});
+
+describe("#829 (e) both controls are labelled", () => {
+  it("row and chevron are separate buttons with their own words", async () => {
+    seedLibrary(["a"]);
+    const r = await mountHome();
+    expect(control(r, "A").props).toMatchObject({ accessibilityRole: "button", accessibilityHint: "Plays the list from this recording" });
+    expect(control(r, "Open details for A").props.accessibilityRole).toBe("button");
+  });
+});
