@@ -382,7 +382,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         const refusal = await uploadRefusal(getPool() as unknown as Db, session.id, speech.audio.byteLength);
         if (refusal) {
           const creditReturned = await charged.refund();
-          await slot?.release();
+          // Speech synthesis already ran; keep the slot so the quota cost is not erased.
           log.warn("[deepen_storage_full]", { duration: durationMinutes, voice: voice.id, bytes: speech.audio.byteLength });
           return reply(attemptId, 413, { code: "storage_full", error: refusal, creditReturned });
         }
@@ -393,7 +393,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       await storeAudio(key, new Blob([speech.audio], { type: mime }), mime);
     } catch (e) {
       const creditReturned = await charged.refund();
-      await slot?.release();
+      // Speech synthesis already ran; keep the slot so the quota cost is not erased.
       log.warn("[deepen_store_fail]", { elapsedMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
       return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver.", creditReturned });
     }

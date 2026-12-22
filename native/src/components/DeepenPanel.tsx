@@ -8,6 +8,7 @@ import {
   MAX_FOCUS,
   defaultFocus,
   deepenSourceText,
+  deepenHasScript,
   normaliseFocus,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
@@ -102,6 +103,7 @@ export function DeepenPanel({
     startDeepen({
       parentId: m.id,
       want: deepenSourceText(m),
+      isScript: deepenHasScript(m),
       originalWant: m.want,
       sourceTitle: m.title,
       focus: normFocus,

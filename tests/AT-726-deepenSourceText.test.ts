@@ -32,8 +32,9 @@ describe("deepenSourceText", () => {
     expect(deepenSourceText(m)).toBe("A short script.");
   });
 
-  it("MAX_DEEPEN_SOURCE_CHARS is 8000", () => {
-    expect(MAX_DEEPEN_SOURCE_CHARS).toBe(8000);
+  it("MAX_DEEPEN_SOURCE_CHARS covers a full library script (MAX_LINES × (MAX_LINE + 1))", () => {
+    // 40 lines of 400 chars joined with spaces: 40 × 400 + 39 = 16,039 chars max.
+    expect(MAX_DEEPEN_SOURCE_CHARS).toBe(16040);
   });
 
   it("filters empty lines before joining — no double-space artifacts", () => {

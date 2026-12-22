@@ -158,8 +158,17 @@ export function defaultFocus(title: string): string {
   return normaliseFocus(title);
 }
 
-/** Max chars the Deepen route accepts as source text (longer than the Create route's maxWantChars). */
-export const MAX_DEEPEN_SOURCE_CHARS = 8000;
+/**
+ * Max chars the Deepen route accepts as source text.
+ * Covers a full library script: MAX_LINES lines of MAX_LINE chars each, joined with spaces.
+ * (40 × 401 − 1 = 16,039; we use 40 × (MAX_LINE + 1) for a clean formula.)
+ */
+export const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * (MAX_LINE + 1);
+
+/** True when the recording has actual script lines; false when deepenSourceText falls back to the original wish. */
+export function deepenHasScript(m: Pick<Manifestation, "lines">): boolean {
+  return m.lines?.some(l => l.trim().length > 0) ?? false;
+}
 
 /** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Sliced to MAX_DEEPEN_SOURCE_CHARS. */
 export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {

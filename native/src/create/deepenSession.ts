@@ -20,6 +20,8 @@ export type DeepenParams = {
   parentId: string;
   /** The parent recording's current script text (joined lines), or the original wish as fallback. */
   want: string;
+  /** True when `want` is the recording's actual script; false when it is the original wish. Controls server fallback eligibility. */
+  isScript?: boolean;
   /** The parent recording's original wish — stored on the variation. Defaults to `want` if omitted. */
   originalWant?: string;
   /** The parent recording's title — shown on the wait screen. */
@@ -87,7 +89,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       {
         parentId: params.parentId,
         want: params.want,
-        isScript: true,
+        isScript: params.isScript ?? false,
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,
