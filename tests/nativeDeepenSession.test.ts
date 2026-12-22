@@ -676,6 +676,9 @@ describe("bounded retry after Leave — the paid result reaches the Library or w
     await vi.advanceTimersByTimeAsync(0);
 
     expect(await stillFailed).toBe(0);
+    // replayPendingSaves defers the alert via setTimeout(500) so the host view
+    // is mounted before the dialog fires; advance past that delay here.
+    await vi.advanceTimersByTimeAsync(500);
     expect(alertSpy).toHaveBeenCalledWith(
       "Script adjusted",
       "We used your current script because the writer was unavailable.",
