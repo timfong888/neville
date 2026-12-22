@@ -281,3 +281,24 @@ describe("AT-725-18: adult Deepen answers carry X-Adult: 1 like Create (fails on
     expect(kept.headers["X-Adult"]).toBeUndefined();
   });
 });
+
+// ── Minor-age pre-check on user-provided name ──────────────────────────────
+
+describe("deepen route — minor-age pre-check on name", () => {
+  beforeEach(() => {
+    state.allowlisted = true;
+  });
+
+  it("blocks when user-provided name contains a minor age", async () => {
+    const res = await POST(deepenReq({ name: "my fifteen year old" }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(state.synthCalls.length).toBe(0);
+  });
+
+  it("allows a name without a minor age", async () => {
+    const res = await POST(deepenReq({ name: "Tim" }));
+    expect(res.status).toBe(200);
+  });
+});
