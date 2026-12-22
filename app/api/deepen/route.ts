@@ -21,7 +21,7 @@ import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { DEFAULT_TONE_ID, MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { DEFAULT_SPEED_STEP, DEFAULT_CADENCE_STEP, resolveSpeed, resolveCadence } from "@/lib/voice/options";
-import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
+import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -428,7 +428,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Variation-Focus": varReq.focus,
     "X-Variation-Duration": String(durationMinutes),
     ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-    ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+    // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
+    // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
+    // violated invariant omits headers rather than propagating a 500.
+    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
+    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its

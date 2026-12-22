@@ -12,7 +12,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
-import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
+import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -358,6 +358,10 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
       log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
       if (!state.timedOut) await charged.fulfil();
+      const adultTail = repeat ? 1 : 0;
+      // The adult path records whole lines (no phrase splitting), so the voice's
+      // timing is already one entry per line.
+      const adultTimedCount = recorded.length - (speech.tailDropped ? adultTail : 0);
       return new NextResponse(speech.audio, {
         headers: {
           "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -374,8 +378,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
           ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
           "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
           ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-          ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-          ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+          ...(speech.starts?.length === adultTimedCount ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+          ...(speech.lineEnds?.length === adultTimedCount ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
         },
       });
     } // end if (adultScript)
@@ -529,6 +533,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
   const usedVoice = resolveVoice(usedVoiceId);
+  // A dropped refrain has no timing, so only the script's segments are mapped.
+  const timedSegments = speech.tailDropped ? segments.slice(0, segments.length - tail) : segments;
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -557,8 +563,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       // Whether the model took the speed we sent, and the pause used between lines.
       "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
       ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+      ...(timedSegments.length > 0 && speech.starts?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, timedSegments)) } : {}),
+      ...(timedSegments.length > 0 && speech.lineEnds?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, timedSegments)) } : {}),
     },
   });
 }
