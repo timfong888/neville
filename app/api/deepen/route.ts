@@ -217,7 +217,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, isScript: true,
   });
 
   if (!scriptResult.ok) {
@@ -405,7 +405,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     ...(build ? { "X-Build": build } : {}),
     // ASCII-safe JSON: non-ASCII is \uXXXX-escaped so the header value stays within Latin-1
     // and cannot trigger an HTTP header length explosion from a second encoding.
-    "X-Script-Lines": JSON.stringify(script.lines).replace(/[^\x00-\x7F]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
+    // The `u` flag + codePointAt handles supplementary characters (emoji, etc.) as proper
+    // surrogate pairs rather than lone surrogate escapes which some validators reject.
+    "X-Script-Lines": JSON.stringify(script.lines).replace(/[^\x00-\x7F]/gu, (c) => {
+      const cp = c.codePointAt(0)!;
+      if (cp > 0xFFFF) {
+        const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
+        const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
+        return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
+      }
+      return `\\u${cp.toString(16).padStart(4, "0")}`;
+    }),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,

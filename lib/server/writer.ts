@@ -497,7 +497,7 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
         current += " " + word;
       } else {
         lines.push(current);
-        if (lines.length >= MAX_LINES) { lines[lines.length - 1] += " " + word; break outer; }
+        if (lines.length >= MAX_LINES) { break outer; }
         current = word;
       }
     }
@@ -530,6 +530,8 @@ export async function writeVisualizationScript(opts: {
   voiceId?: string;
   /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
   isAdult?: boolean;
+  /** True when `want` is a full recording script (new clients). Bypasses the length-based legacy-client gate in the fallback path. */
+  isScript?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
   const withheld = opts.relaxed
@@ -565,7 +567,8 @@ export async function writeVisualizationScript(opts: {
     // Legacy native clients send the original wish (≤ maxWantChars) rather than the
     // recording script; they do not show the fallback notice. Fail closed for wish-sized
     // requests so non-script source text is never silently delivered as a paid script.
-    if (opts.want.length <= limits.maxWantChars) return fail();
+    // isScript bypasses this heuristic for callers that know they always send a script.
+    if (!opts.isScript && opts.want.length <= limits.maxWantChars) return fail();
     const rawLines = sourceFallback(opts.want, minWords, maxWords);
     if (!rawLines) return fail();
     // Apply the same QA transforms the model path uses: convert first-person to second-person
@@ -586,7 +589,8 @@ export async function writeVisualizationScript(opts: {
         return fail();
       }
     } else {
-      if (sexualIn(lines, opts.want)) return fail();
+      const verdict = classifyScript(lines);
+      if (verdict.verdict === "refuse") return fail();
     }
     const reason = scriptReason ?? failure.reason;
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
