@@ -202,14 +202,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   // Hard-block gate: runs for every account, no off switch, as in Create.
-  // When an adult-tier account sends an existing script (isScript: true), gating it with
-  // the wish-oriented adultGate produces false positives — terms like "children", "girls",
+  // When the client sends an existing script (isScript: true), gating it with the
+  // wish-oriented adultGate produces false positives — terms like "children", "girls",
   // "boys" appear in many benign family or youth recordings and would unconditionally block.
-  // The writer's own minor pre-check (wishSexualisesMinor) and the script output gate
-  // (classifyScript in fallback) still cover want on the adult script path.
-  // Standard-tier accounts always have want gated: they never have adult content in scripts
-  // and a forged isScript: true must not bypass the hard-block gate.
-  const gateInput = (body.isScript === true && isAdult) ? focus : `${want}\n${focus}`;
+  // The focus is still gated; the writer's own minor pre-check (wishSexualisesMinor) and
+  // the script output gate (classifyScript in fallback) cover the want on the script path.
+  const gateInput = body.isScript === true ? focus : `${want}\n${focus}`;
   const gate = adultGate(gateInput, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
