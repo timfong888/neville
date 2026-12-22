@@ -16,7 +16,7 @@ import { readCadenceStepChoice, readPaceChoice, readSpeedStepChoice, readToneCho
 import { SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import type { ServerVoice, VoicesResponse } from "@/lib/api/client";
 import { REPEAT_MINUTES } from "@/lib/repetition";
-import { composeSession, scriptOnly } from "@/lib/repetitionClient";
+import { composeSession, scriptOnly, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
 import { startingDraft, writeDraft } from "@/lib/draftStore";
 import { lineStarts } from "@/lib/audio";
@@ -492,8 +492,8 @@ export default function DemoPage() {
               ...base,
               lines: made,
               url: plain ?? URL.createObjectURL(audio),
-              starts: plain && allStarts ? allStarts.slice(0, made.length).map((x) => x / allStarts[made.length]) : readStarts(res.headers.get("X-Line-Starts"), made.length),
-              ends: plain && allEnds ? allEnds.slice(0, made.length).map((x) => x / allEnds[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
+              starts: plain && allStarts ? trimmedShares(allStarts, made.length, allStarts[made.length]) : readStarts(res.headers.get("X-Line-Starts"), made.length),
+              ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
         const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;

@@ -244,3 +244,19 @@ describe("recording storage quota", () => {
   });
 });
 
+
+describe("SAT-811: account saves and measured timing", () => {
+  it("keeps sound timing through a save and load, and drops it when it does not fit the lines", async () => {
+    const id = "81100000-0000-4000-8000-000000000811";
+    const sound = cleanManifestation({ ...m(id, "Timed"), lineStarts: [0, 0.5], lineEnds: [0.4, 1] }, id)!;
+    await putManifestation(db, alice, sound, undefined);
+    const load = async () => (await loadLibrary(db, alice)).manifestations.find((x) => x.id === id)!;
+    expect(await load()).toMatchObject({ lineStarts: [0, 0.5], lineEnds: [0.4, 1] });
+
+    const unfit = cleanManifestation({ ...m(id, "Timed"), lineStarts: [0], lineEnds: [1, 0.4] }, id)!;
+    await putManifestation(db, alice, unfit, undefined);
+    expect(await load()).not.toHaveProperty("lineStarts");
+    expect(await load()).not.toHaveProperty("lineEnds");
+    await deleteManifestation(db, alice, id);
+  });
+});

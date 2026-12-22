@@ -358,6 +358,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
       log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
       if (!state.timedOut) await charged.fulfil();
+      // A recorded refrain has its own entry after the script's: the client needs it to cut the loop.
+      const timed = adultScript.lines.length + (repeat && !speech.tailDropped ? 1 : 0);
       return new NextResponse(speech.audio, {
         headers: {
           "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -374,8 +376,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
           ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
           "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
           ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-          ...(speech.starts && speech.starts.length >= adultScript.lines.length ? { "X-Line-Starts": JSON.stringify(speech.starts.slice(0, adultScript.lines.length)) } : {}),
-          ...(speech.lineEnds && speech.lineEnds.length >= adultScript.lines.length ? { "X-Line-Ends": JSON.stringify(speech.lineEnds.slice(0, adultScript.lines.length)) } : {}),
+          ...(speech.starts && speech.starts.length >= timed ? { "X-Line-Starts": JSON.stringify(speech.starts.slice(0, timed)) } : {}),
+          ...(speech.lineEnds && speech.lineEnds.length >= timed ? { "X-Line-Ends": JSON.stringify(speech.lineEnds.slice(0, timed)) } : {}),
         },
       });
     } // end if (adultScript)
@@ -529,6 +531,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
   const usedVoice = resolveVoice(usedVoiceId);
+  // A dropped refrain has no timing, so only the script's segments are mapped.
+  const timedSegments = speech.tailDropped ? segments.slice(0, -tail) : segments;
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -557,8 +561,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       // Whether the model took the speed we sent, and the pause used between lines.
       "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
       ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-      ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
-      ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
+      ...(timedSegments.length > 0 && speech.starts?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, timedSegments)) } : {}),
+      ...(timedSegments.length > 0 && speech.lineEnds?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, timedSegments)) } : {}),
     },
   });
 }

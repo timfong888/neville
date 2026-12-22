@@ -68,6 +68,11 @@ export async function composeSession(opts: {
   };
 }
 
+/** Shares of the whole take as shares of the script alone, which `scriptOnly` cuts at `cut`. */
+export function trimmedShares(values: number[], count: number, cut: number): number[] {
+  return values.slice(0, count).map((x) => Math.min(1, x / cut));
+}
+
 /**
  * The script alone, cut off before the refrain recorded after it, for when the
  * loop cannot be built. Null when the audio cannot be cut (not 16-bit WAV).

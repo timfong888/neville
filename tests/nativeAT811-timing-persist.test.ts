@@ -188,7 +188,7 @@ describe("AT-811: updateMade persists measured timing to library on re-record", 
     expect(saved.lineEnds).toBeUndefined();
   });
 
-  it("library.save preserves existing lineStarts/lineEnds when updateMade has no timing (regression)", async () => {
+  it("library.save clears the old recording's lineStarts/lineEnds when the new one has no timing", async () => {
     await createAndWait();
 
     mockLibrarySave.mockResolvedValueOnce(undefined);
@@ -198,17 +198,17 @@ describe("AT-811: updateMade persists measured timing to library on re-record", 
     mockLibraryGet.mockResolvedValueOnce({ ...baseM, lineStarts: STARTS, lineEnds: ENDS });
     mockLibrarySave.mockResolvedValueOnce(undefined);
 
-    // Re-record without timing (no starts / lineEnds) — must NOT erase existing
+    // Re-record without timing: the old offsets belong to the old audio
     await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES);
 
     const saveArgs = mockLibrarySave.mock.calls;
     const updateCall = saveArgs[saveArgs.length - 1];
     const [saved] = updateCall as [Manifestation];
-    expect(saved.lineStarts).toEqual(STARTS);
-    expect(saved.lineEnds).toEqual(ENDS);
+    expect(saved.lineStarts).toBeUndefined();
+    expect(saved.lineEnds).toBeUndefined();
   });
 
-  it("undo with undefined audioStarts/audioEnds preserves library timing (regression)", async () => {
+  it("undo to a recording without timing clears the discarded re-record's timing", async () => {
     await createAndWait({ starts: STARTS, lineEnds: ENDS });
 
     mockLibrarySave.mockResolvedValueOnce(undefined);
@@ -219,7 +219,7 @@ describe("AT-811: updateMade persists measured timing to library on re-record", 
     mockLibrarySave.mockResolvedValueOnce(undefined);
     await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES, [0, 0.4], [0.38, 0.9]);
 
-    // Undo: simulate deepen-originated recording with no audioStarts/audioEnds
+    // Undo: the original recording had no measured timing
     mockLibraryGet.mockResolvedValueOnce({ ...baseM, lineStarts: [0, 0.4], lineEnds: [0.38, 0.9] });
     mockLibrarySave.mockResolvedValueOnce(undefined);
     await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES, undefined, undefined);
@@ -227,9 +227,8 @@ describe("AT-811: updateMade persists measured timing to library on re-record", 
     const saveArgs = mockLibrarySave.mock.calls;
     const updateCall = saveArgs[saveArgs.length - 1];
     const [saved] = updateCall as [Manifestation];
-    // Conditional spread means undefined timing args don't overwrite existing
-    expect(saved.lineStarts).toEqual([0, 0.4]);
-    expect(saved.lineEnds).toEqual([0.38, 0.9]);
+    expect(saved.lineStarts).toBeUndefined();
+    expect(saved.lineEnds).toBeUndefined();
   });
 });
 
@@ -245,6 +244,9 @@ describe("AT-811: undo re-record restores audioStarts / audioEnds from prevMade"
     expect(prevRec?.audioStarts).toEqual([0, 0.5]);
     expect(prevRec?.audioEnds).toEqual([0.48, 0.95]);
 
+    await session.save();
+    mockLibraryGet.mockResolvedValue({ ...baseM });
+
     // Re-record replaces timing
     await session.updateMade(new ArrayBuffer(256), "audio/mpeg", DEFAULT_VOICE_ID, LINES, [0, 0.4], [0.38, 0.9]);
     expect(session.getCreateState().made?.recording?.audioStarts).toEqual([0, 0.4]);
@@ -259,5 +261,8 @@ describe("AT-811: undo re-record restores audioStarts / audioEnds from prevMade"
     const restored = session.getCreateState().made?.recording;
     expect(restored?.audioStarts).toEqual([0, 0.5]);
     expect(restored?.audioEnds).toEqual([0.48, 0.95]);
+    const [saved] = mockLibrarySave.mock.calls.at(-1) as [Manifestation];
+    expect(saved.lineStarts).toEqual([0, 0.5]);
+    expect(saved.lineEnds).toEqual([0.48, 0.95]);
   });
 });
