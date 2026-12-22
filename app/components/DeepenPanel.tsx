@@ -196,7 +196,6 @@ export function DeepenPanel({
       setPendingState(false);
       if (fallbackUsed) {
         try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-        setFallbackNotice(true);
       }
       setOpen(false);
       setMsg("");

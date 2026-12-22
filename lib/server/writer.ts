@@ -9,7 +9,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
-import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
+import { type VariationDuration, DURATION_WORD_BUDGET, MAX_LINE, MAX_LINES } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { applyNamePass } from "@/lib/server/namePlacement";
@@ -463,29 +463,48 @@ export type VisualizationScriptResult =
   | { ok: true; script: Script }
   | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
-/** Reuses complete source sentences until the requested duration's minimum length is met. */
+/** Reuses complete source sentences until the requested duration's minimum length is met.
+ * Returns null when the source has no usable text or the word count cannot reach minWords
+ * within [minWords, maxWords] while respecting the library's line limits.
+ */
 function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
   const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
-    ?.map((sentence) => sentence.trim())
-    .filter(Boolean) ?? [];
+    ?.map((s) => s.trim()).filter(Boolean) ?? [];
   if (!sentences.length) return null;
 
-  const lines: string[] = [];
-  let words = 0;
-  for (let i = 0; words < minWords; i++) {
-    const sentence = sentences[i % sentences.length];
-    const count = sentence.split(/\s+/).filter(Boolean).length;
-    if (words + count > maxWords) {
-      if (words + count >= minWords) {
-        lines.push(sentence);
-        words += count;
-      }
+  // Accumulate individual words, capped to [minWords, maxWords].
+  // Operates word-by-word so a single oversized sentence never inflates the output beyond maxWords.
+  const wordList: string[] = [];
+  for (let i = 0; wordList.length < minWords; i++) {
+    const sentenceWords = sentences[i % sentences.length].split(/\s+/).filter(Boolean);
+    const remaining = maxWords - wordList.length;
+    if (sentenceWords.length > remaining) {
+      // Adding the full sentence exceeds the budget; take only as many words as needed.
+      const take = Math.min(minWords - wordList.length, remaining);
+      wordList.push(...sentenceWords.slice(0, take));
       break;
     }
-    lines.push(sentence);
-    words += count;
+    wordList.push(...sentenceWords);
   }
-  return words >= minWords ? lines : null;
+  if (wordList.length < minWords) return null;
+
+  // Pack words into lines, each ≤ MAX_LINE chars (the account-library's per-line cap).
+  // Typical meditation text (~5-char words) yields ~66 words/line, so MAX_LINES is never
+  // approached for any supported duration (maxWords ≤ 600 → ~10 lines).
+  const lines: string[] = [];
+  let current = "";
+  for (const word of wordList) {
+    const appended = current ? `${current} ${word}` : word;
+    if (appended.length > MAX_LINE) {
+      if (current) lines.push(current);
+      current = word.length > MAX_LINE ? word.slice(0, MAX_LINE) : word;
+    } else {
+      current = appended;
+    }
+  }
+  if (current) lines.push(current);
+
+  return lines.length <= MAX_LINES ? lines : null;
 }
 
 /**
@@ -698,6 +717,7 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
+          failure = { reason: "word_budget" };
           return fallback();
         }
         if (opts.isAdult) {
