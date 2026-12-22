@@ -339,7 +339,7 @@ export function createApi(opts: ApiOptions) {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
       let lines: string[] = [];
       const h = res.headers.get("X-Script-Lines");
-      if (h) { try { lines = JSON.parse(h) as string[]; } catch { console.warn("[deepen_client] X-Script-Lines decode failed; saved variation may play as silence"); } }
+      if (h) { try { const p = JSON.parse(h); if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[]; else console.warn("[deepen_client] X-Script-Lines is not a string array; saved variation may play as silence"); } catch { console.warn("[deepen_client] X-Script-Lines decode failed; saved variation may play as silence"); } }
       if (!lines.length) console.warn("[deepen_client] deepen response has no script lines");
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
