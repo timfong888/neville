@@ -31,7 +31,7 @@ function audioReply(voiceId: string, extra: Record<string, string> = {}): Respon
   return new Response(new Uint8Array(1024), {
     headers: {
       "content-type": "audio/wav",
-      "X-Script-Lines": JSON.stringify(["You breathe out.", "The evening is quiet."]),
+      "X-Script-Lines": Buffer.from(JSON.stringify(["You breathe out.", "The evening is quiet."]), "utf8").toString("base64"),
       "X-Script-Title": "Quiet evening",
       "X-Voice-Id": voiceId,
       "X-Requested-Voice-Id": "heygen-bram",
