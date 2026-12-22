@@ -14,6 +14,7 @@ import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
+import { api } from "../api";
 
 export type DeepenParams = {
   parentId: string;
@@ -81,9 +82,8 @@ export const useDeepen = (): DeepenState => useSyncExternalStore(subscribe, snap
 let run = 0;
 
 async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
-  let r: Awaited<ReturnType<(typeof import("../api"))["api"]["deepen"]>>;
+  let r: Awaited<ReturnType<typeof api.deepen>>;
   try {
-    const { api } = await import("../api");
     r = await api.deepen(
       {
         parentId: params.parentId,
