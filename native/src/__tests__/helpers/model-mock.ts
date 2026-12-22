@@ -1,6 +1,7 @@
+import { MAX_LINE, MAX_LINES } from "@/lib/library/model";
+
 export function makeLibraryModelMock(overrides: { defaultFocus?: (title: string) => string } = {}) {
-  // MAX_LINES * (MAX_LINE + 1) = 40 * 401 = 16040 — covers a full library script.
-  const MAX_DEEPEN_SOURCE_CHARS = 16040;
+  const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * (MAX_LINE + 1);
   return {
     VARIATION_DURATIONS: [3, 5, 10],
     MAX_FOCUS: 120,

@@ -474,8 +474,13 @@ function sourceFallback(source: string, minWords: number, maxWords: number): str
   const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
   const pool = [...sentences];
   let words = pool.reduce((n, s) => n + count(s), 0);
+  // When repeating to meet minWords, skip fragments shorter than 3 words (abbreviations
+  // like "Dr." or decimal fragments like "3.5" from the sentence splitter look wrong when
+  // repeated as standalone units). Fall back to all sentences if none qualify.
+  const paddable = sentences.filter(s => count(s) >= 3);
+  const repeatSource = paddable.length ? paddable : sentences;
   for (let i = 0; words < minWords && words <= maxWords; i++) {
-    const sentence = sentences[i % sentences.length];
+    const sentence = repeatSource[i % repeatSource.length];
     pool.push(sentence);
     words += count(sentence);
   }

@@ -148,8 +148,8 @@ export function DeepenPanel({
         else { setError("Script could not be read. Please try again."); return; }
       }
       const rawScriptTitle = res.headers.get("X-Script-Title") ?? "";
-      // escapeHeader emits \uXXXX for non-Latin-1 chars; JSON.parse decodes them natively.
-      // Do NOT double the backslash before parse — that turns \uXXXX into the literal text.
+      // escapeHeader emits \uXXXX for both non-ASCII chars and backslashes, so there
+      // are no literal backslashes in the header; JSON.parse decodes \uXXXX natively.
       const scriptTitle = rawScriptTitle
         ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
         : "";

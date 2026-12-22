@@ -404,7 +404,21 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   // Escape non-ASCII characters as \uXXXX so header values stay within ASCII.
   // Supplementary code points (> U+FFFF) are written as surrogate-pair escapes.
-  const escapeHeader = (s: string) => s.replace(/[^\x00-\x7F]/gu, (c) => {
+  // Also escapes ASCII backslash (\x5c → \) so plain-string header values
+  // contain no literal backslashes; clients can safely JSON.parse-decode them without
+  // special backslash handling.
+  const escapeHeader = (s: string) => s.replace(/[^\x00-\x7F]|\\/gu, (c) => {
+    const cp = c.codePointAt(0)!;
+    if (cp > 0xFFFF) {
+      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
+      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
+      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
+    }
+    return `\\u${cp.toString(16).padStart(4, "0")}`;
+  });
+  // escapeJsonHeader: for JSON.stringify output — only escapes non-ASCII (backslashes
+  // are already escaped within the JSON string values by JSON.stringify itself).
+  const escapeJsonHeader = (s: string) => s.replace(/[^\x00-\x7F]/gu, (c) => {
     const cp = c.codePointAt(0)!;
     if (cp > 0xFFFF) {
       const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
@@ -417,19 +431,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    // ASCII-safe JSON: non-ASCII is \uXXXX-escaped so the header value stays within Latin-1
-    // and cannot trigger an HTTP header length explosion from a second encoding.
+    // ASCII-safe JSON: non-ASCII is \uXXXX-escaped so the header value stays within ASCII.
     // The `u` flag + codePointAt handles supplementary characters (emoji, etc.) as proper
     // surrogate pairs rather than lone surrogate escapes which some validators reject.
-    "X-Script-Lines": JSON.stringify(script.lines).replace(/[^\x00-\x7F]/gu, (c) => {
-      const cp = c.codePointAt(0)!;
-      if (cp > 0xFFFF) {
-        const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
-        const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
-        return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
-      }
-      return `\\u${cp.toString(16).padStart(4, "0")}`;
-    }),
+    "X-Script-Lines": escapeJsonHeader(JSON.stringify(script.lines)),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": escapeHeader(script.title) } : {}),
     "X-Script-Refrain": escapeHeader(script.refrain),
@@ -458,6 +463,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       "Content-Type": "application/json",
     },
   };
+
+  // Guard: X-Script-Lines must fit within HTTP header limits before we finalise the charge.
+  // \uXXXX encoding expands each non-ASCII code unit up to 6×; a full CJK fallback script
+  // can exceed 16 KiB, causing clients or intermediaries to reject the response after the
+  // charge is committed. Fail closed here (and on replay) rather than delivering an
+  // unreadable recording. TTS already ran so the slot cost is real; credit is refunded.
+  const SCRIPT_LINES_HEADER_LIMIT = 15360; // 15 KiB — safe margin below the common 16 KiB proxy limit
+  const scriptLinesHeaderSize = (responseHeaders["X-Script-Lines"] ?? "").length;
+  if (scriptLinesHeaderSize > SCRIPT_LINES_HEADER_LIMIT) {
+    const creditReturned = await charged.refund();
+    log.warn("[deepen_header_overflow]", { scriptLinesHeaderSize, duration: durationMinutes });
+    return reply(attemptId, 503, { code: "script_too_large", error: "Recording is unavailable due to header size limits.", creditReturned });
+  }
 
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
