@@ -219,9 +219,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
     key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
-    // Prefer the explicit flag sent by new clients; fall back to length heuristic for
-    // legacy native clients that do not send isScript.
-    isScript: typeof body.isScript === "boolean" ? body.isScript : want.length > LIMITS.maxWantChars,
+    // Only the explicit flag: legacy native clients send the wish, whatever its length, and no flag.
+    isScript: body.isScript === true,
   });
 
   if (!scriptResult.ok) {
@@ -237,7 +236,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
-    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again.", creditReturned });
+    const error = scriptResult.sourceDoesNotFit
+      ? `The script writer is unavailable, and your current script does not fit a ${durationMinutes}-minute recording without cutting it. Try another length, or try again later.`
+      : "The script writer could not complete your request. Please try again.";
+    return reply(attemptId, 422, { code: "writer_error", error, creditReturned });
   }
 
   const script = scriptResult.script;

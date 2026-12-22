@@ -555,6 +555,7 @@ async function writeViz(modelReply: Reply) {
     name: NAME,
     durationMinutes: 5,
     variant: 0,
+    isScript: true,
   });
 }
 
@@ -598,6 +599,11 @@ async function writeVizCustom(modelReply: Reply, overrides: Record<string, unkno
 }
 
 describe("P1-1: legacy wish must not fall back", () => {
+  it("returns ok:false for a wish longer than maxWantChars when isScript is not set", async () => {
+    const result = await writeVizCustom("503", { want: vizWords(550) });
+    expect(result.ok).toBe(false);
+  });
+
   it("returns ok:false when want is a short wish and isScript is not set", async () => {
     const result = await writeVizCustom("503", {
       want: "I am calm and I feel at peace in this moment",
@@ -628,19 +634,20 @@ describe("P1-2: sourceFallback must not drop the end of the script", () => {
     expect(result.script.lines.join(" ")).toContain(lastMarker);
   });
 
-  it("truncates to maxWords when source exceeds the duration budget", async () => {
-    // The fallback packs up to maxWords words rather than failing closed, so a source
-    // slightly longer than the target duration still delivers a fallback rather than
-    // refunding. The final word-count guard ensures the packed output is within budget.
+  it("fails rather than truncating when the source exceeds the duration budget", async () => {
     const want = vizWords(450);
+    const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
+    expect(result).toMatchObject({ ok: false, sourceDoesNotFit: true });
+  });
+
+  it("keeps the source word for word and repeats only whole sentences to reach the minimum", async () => {
+    const want = Array(20).fill('You breathe 3.5 counts and say "rest." Then you settle.').join(" ") + " You end here.";
     const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.script.source).toBe("fallback");
-    const packedWords = result.script.lines.join(" ").split(/\s+/).filter(Boolean).length;
-    // maxWords = ceil(360 * 1.15) = 414
-    expect(packedWords).toBeLessThanOrEqual(414);
-    expect(packedWords).toBeGreaterThanOrEqual(306);
+    const out = result.script.lines.join(" ");
+    expect(out.startsWith(want)).toBe(true);
+    expect(out).toMatch(/[.!?"]$/);
   });
 });
 

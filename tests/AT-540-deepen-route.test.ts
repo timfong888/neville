@@ -29,8 +29,9 @@ type VizResult =
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
+let writerArgs: { isScript?: boolean } | null = null;
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async () => writeVizResult,
+  writeVisualizationScript: async (args: { isScript?: boolean }) => { writerArgs = args; return writeVizResult; },
 }));
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
@@ -540,4 +541,17 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
       expect(res.headers.get("X-Build")).toBe("0123abcd");
     });
   }
+});
+
+describe("PR 814 P1: only an explicit isScript marks `want` as the current script", () => {
+  it("does not infer it from the length of a legacy client's wish", async () => {
+    const res = await POST(new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "calm mornings ".repeat(30), focus: "I am calm", durationMinutes: 3 }),
+    }));
+    expect(writerArgs?.isScript).toBe(false);
+    expect(res.status).toBe(422);
+    expect(refundCalls).toBe(1);
+  });
 });

@@ -461,60 +461,39 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
+  | { ok: false; reason: string; model?: string; detail?: string; /** The writer failed and the current script does not fit the chosen duration. */ sourceDoesNotFit?: boolean; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
-/** Reuses complete source sentences until the requested duration's minimum length is met. */
-function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
-  // Pre-process: treat newlines as sentence delimiters so embedded \n doesn't merge phrases.
-  const sentences = want.replace(/\n+/g, ' ').match(/[^.!?]+[.!?]+|[^.!?]+$/g)
-    ?.map((sentence) => sentence.trim())
-    .filter(Boolean) ?? [];
+/**
+ * The current script again, whole and in order, with whole sentences repeated from the start until the duration's
+ * minimum length is met. Never drops or cuts: null when that does not fit the word budget or the library's lines.
+ */
+function sourceFallback(source: string, minWords: number, maxWords: number): string[] | null {
+  // Split only where a terminator is followed by space, so "3.5" and closing quotes stay as written.
+  const sentences = source.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
   if (!sentences.length) return null;
-
-  // Fail closed if the original source is longer than the duration budget — delivering a
-  // partial script and presenting it as "the current script" misleads the user.
-  const originalWordCount = sentences.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
-  if (originalWordCount > maxWords) return null;
-
-  // Include every source sentence in order first so the end of the script is
-  // never silently dropped. Only cycle from the beginning when the full source
-  // is shorter than the minimum duration.
-  const pool: string[] = [...sentences];
-  let words = originalWordCount;
-  for (let i = 0; words < minWords; i++) {
+  const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
+  const pool = [...sentences];
+  let words = pool.reduce((n, s) => n + count(s), 0);
+  for (let i = 0; words < minWords && words <= maxWords; i++) {
     const sentence = sentences[i % sentences.length];
     pool.push(sentence);
-    words += sentence.split(/\s+/).filter(Boolean).length;
+    words += count(sentence);
   }
-  // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
-  // line, MAX_LINES total, maxWords words total). The maxWords cap only ever hits cycled
-  // repetitions (the original source was verified to fit above). Word-by-word splitting
-  // avoids char-slicing a long sentence that would otherwise drop words.
+  if (words > maxWords) return null;
+  // Pack word by word, so a long sentence spans lines instead of being char-sliced.
   const lines: string[] = [];
   let current = "";
-  let packedWordCount = 0;
-  outer: for (const sentence of pool) {
-    for (const word of sentence.split(/\s+/).filter(Boolean)) {
-      if (packedWordCount >= maxWords) break outer;
-      packedWordCount++;
-      if (!current) {
-        current = word;
-      } else if (current.length + 1 + word.length <= MAX_LINE) {
-        current += " " + word;
-      } else {
-        lines.push(current);
-        if (lines.length >= MAX_LINES) { current = word; break outer; }
-        current = word;
-      }
+  for (const word of pool.join(" ").split(/\s+/).filter(Boolean)) {
+    if (word.length > MAX_LINE) return null;
+    if (!current) current = word;
+    else if (current.length + 1 + word.length <= MAX_LINE) current += " " + word;
+    else {
+      lines.push(current);
+      current = word;
     }
   }
-  if (current && lines.length < MAX_LINES) lines.push(current);
-  if (!lines.length) return null;
-  // Verify the packed output is within the duration budget. An early MAX_LINES exit can drop
-  // words (failing below minWords). Fail closed in that case.
-  const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
-  if (packedWords < minWords || packedWords > maxWords) return null;
-  return lines;
+  if (current) lines.push(current);
+  return lines.length <= MAX_LINES ? lines : null;
 }
 
 /**
@@ -537,7 +516,7 @@ export async function writeVisualizationScript(opts: {
   voiceId?: string;
   /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
   isAdult?: boolean;
-  /** True when `want` is a full recording script (new clients). Bypasses the length-based legacy-client gate in the fallback path. */
+  /** True when `want` is the recording's current script. Without it `want` may be the wish, so there is no fallback. */
   isScript?: boolean;
 }): Promise<VisualizationScriptResult> {
   // Reuse the same minor/family checks as standard writer.
@@ -571,34 +550,12 @@ export async function writeVisualizationScript(opts: {
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
   const fallback = (scriptReason?: Failure["reason"]): VisualizationScriptResult => {
-    // Legacy native clients send the original wish (≤ maxWantChars) rather than the
-    // recording script; they do not show the fallback notice. Fail closed for wish-sized
-    // requests so non-script source text is never silently delivered as a paid script.
-    // isScript bypasses this heuristic for callers that know they always send a script.
-    if (!opts.isScript && opts.want.length <= limits.maxWantChars) return fail();
-    const rawLines = sourceFallback(opts.want, minWords, maxWords);
-    if (!rawLines) return fail();
-    // Only transform wish-derived text (first→second person). The user's own
-    // script is already in the voice they chose; rewriting it corrupts the text.
-    const transformed = opts.isScript ? rawLines : pronounTransform(rawLines);
-    // pronounTransform can expand lines (e.g. "I" → "you"). A line that was ≤ MAX_LINE
-    // before may exceed it after, and library storage truncates at MAX_LINE chars — causing
-    // the saved script to omit words that were already synthesized and charged for.
-    if (transformed.some(l => l.length > MAX_LINE)) return fail();
-    const lines = transformed.filter(l => !thankYouIn([l]));
-    // Fail closed if any line was removed: packed lines can contain multiple sentences,
-    // so filtering one line silently drops unrelated source sentences too.
-    if (lines.length < transformed.length) return fail();
-    if (!lines.length) return fail();
-    // Recheck word count: the thankYouIn filter may strip enough lines to drop below minWords,
-    // which would deliver a recording shorter than the paid duration. Fail closed rather than
-    // synthesize a truncated script.
-    const filteredWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
-    if (filteredWords < minWords) return fail();
-    // Recheck upper bound: pronounTransform can expand contractions, pushing a word-capped
-    // script over maxWords. An over-budget count proceeds to synthesis and is charged at
-    // the paid duration; fail closed instead.
-    if (filteredWords > maxWords) return fail();
+    // Legacy native clients send the original wish and show no fallback notice: fail, so the charge is refunded.
+    if (!opts.isScript) return fail();
+    // The user's own script, kept word for word: no pronoun transform and no line filtering.
+    const lines = sourceFallback(opts.want, minWords, maxWords);
+    if (!lines) return { ok: false, reason: publicReason(failure), sourceDoesNotFit: true, ...(model ? { model } : {}), tries };
+    if (thankYouIn(lines)) return fail();
     // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
     // consensual adult content cannot reach the ordinary provider via the fallback path.
     if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();
