@@ -420,8 +420,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
     // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
     // violated invariant omits headers rather than propagating a 500.
-    ...(speech.starts?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
-    ...(speech.lineEnds?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
+    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
+    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its

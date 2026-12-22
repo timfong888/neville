@@ -13,7 +13,7 @@ import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, readStarts, readEnds } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
 export default function ManifestationPage() {
@@ -113,10 +113,12 @@ export default function ManifestationPage() {
       dispatch({ type: "server_charged", balance: creditsBalanceHeader });
 
       const used = resolveVoice(res.headers.get("X-Voice-Id"));
+      const lineStarts = readStarts(res.headers.get("X-Line-Starts"), base.lines.length);
+      const lineEnds = readEnds(res.headers.get("X-Line-Ends"), base.lines.length);
       const blob = await res.blob();
       try {
         await store.updateManifestation(
-          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
+          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now(), lineStarts, lineEnds },
           blob,
         );
       } catch {

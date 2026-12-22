@@ -78,8 +78,8 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
         ...(durationMinutes !== undefined ? { durationMinutes } : {}),
         ...(r.edit_count !== null && r.edit_count !== undefined ? { editCount: Number(r.edit_count) } : {}),
         ...(typeof r.tone === "string" && TONE_IDS.has(r.tone) ? { tone: r.tone as ToneId } : {}),
-        ...(Array.isArray(r.line_starts) ? { lineStarts: r.line_starts as number[] } : {}),
-        ...(Array.isArray(r.line_ends) ? { lineEnds: r.line_ends as number[] } : {}),
+        ...cleanTimingArray(r.line_starts, (Array.isArray(r.script) ? r.script : []).length, "lineStarts"),
+        ...cleanTimingArray(r.line_ends, (Array.isArray(r.script) ? r.script : []).length, "lineEnds"),
       };
     }),
     playlists: p.rows.map((r) => ({
