@@ -88,6 +88,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let body: {
     parentId?: unknown;
     want?: unknown;
+    isScript?: unknown;
     focus?: unknown;
     name?: unknown;
     voiceId?: unknown;
@@ -217,7 +218,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, isScript: want.length > LIMITS.maxWantChars,
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+    // Prefer the explicit flag sent by new clients; fall back to length heuristic for
+    // legacy native clients that do not send isScript.
+    isScript: typeof body.isScript === "boolean" ? body.isScript : want.length > LIMITS.maxWantChars,
   });
 
   if (!scriptResult.ok) {
@@ -396,9 +400,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  // Escape non-Latin-1 characters as \uXXXX so header values stay within ASCII/Latin-1.
+  // Escape non-ASCII characters as \uXXXX so header values stay within ASCII.
   // Supplementary code points (> U+FFFF) are written as surrogate-pair escapes.
-  const escapeHeader = (s: string) => s.replace(/[^\x00-\xFF]/gu, (c) => {
+  const escapeHeader = (s: string) => s.replace(/[^\x00-\x7F]/gu, (c) => {
     const cp = c.codePointAt(0)!;
     if (cp > 0xFFFF) {
       const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);

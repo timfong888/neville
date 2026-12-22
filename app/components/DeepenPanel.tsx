@@ -114,6 +114,7 @@ export function DeepenPanel({
         body: JSON.stringify({
           parentId: m.id,
           want: deepenSourceText(m),
+          isScript: true,
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
@@ -147,8 +148,10 @@ export function DeepenPanel({
         else { setError("Script could not be read. Please try again."); return; }
       }
       const rawScriptTitle = res.headers.get("X-Script-Title") ?? "";
+      // escapeHeader emits \uXXXX for non-Latin-1 chars; JSON.parse decodes them natively.
+      // Do NOT double the backslash before parse — that turns \uXXXX into the literal text.
       const scriptTitle = rawScriptTitle
-        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
+        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
         : "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the

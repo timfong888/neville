@@ -87,6 +87,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       {
         parentId: params.parentId,
         want: params.want,
+        isScript: true,
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,
@@ -181,11 +182,12 @@ export function retryDeepen(): void {
         if (saved.ok && saved.fallbackUsed) {
           Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
         }
-        if (saved.ok) unsavedResultId = null;
+        // Only clear if the ID hasn't been replaced by a newer recording's pending save.
+        if (saved.ok && unsavedResultId === id) unsavedResultId = null;
         return;
       }
       if (saved.ok) {
-        unsavedResultId = null;
+        if (unsavedResultId === id) unsavedResultId = null;
         if (saved.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
         set({ making: false, savedId: id });
       } else {

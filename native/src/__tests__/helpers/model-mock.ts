@@ -10,7 +10,11 @@ export function makeLibraryModelMock(overrides: { defaultFocus?: (title: string)
       const source = m.lines?.some((l: string) => l.trim().length > 0)
         ? m.lines.map((l: string) => l.trim()).filter((l: string) => l.length > 0).join(" ")
         : (m.want ?? "").trim();
-      return source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
+      let result = source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
+      // Back up one code unit when the slice boundary falls inside a surrogate pair.
+      const last = result.charCodeAt(result.length - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) result = result.slice(0, -1);
+      return result;
     },
   };
 }

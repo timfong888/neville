@@ -155,14 +155,26 @@ export function replayPendingSaves(): Promise<number> {
     set({ busy: true });
     try {
       let failed = 0;
+      let fallbackCount = 0;
       for (const item of await allPending()) {
         if (saving.has(item.variation.id)) continue;
         const result = await saveOnce(item);
         if (!result.ok) {
           failed++;
         } else if (result.fallbackUsed) {
-          Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+          fallbackCount++;
         }
+      }
+      // Show at most one consolidated alert, deferred so the host view is attached on Android.
+      if (fallbackCount > 0) {
+        setTimeout(() => {
+          Alert.alert(
+            "Script adjusted",
+            fallbackCount === 1
+              ? "We used your current script because the writer was unavailable."
+              : `We used your current script for ${fallbackCount} recordings because the writer was unavailable.`,
+          );
+        }, 0);
       }
       await recount();
       return failed;

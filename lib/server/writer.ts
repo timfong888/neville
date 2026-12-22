@@ -465,26 +465,31 @@ export type VisualizationScriptResult =
 
 /** Reuses complete source sentences until the requested duration's minimum length is met. */
 function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
-  const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+  // Pre-process: treat newlines as sentence delimiters so embedded \n doesn't merge phrases.
+  const sentences = want.replace(/\n+/g, ' ').match(/[^.!?]+[.!?]+|[^.!?]+$/g)
     ?.map((sentence) => sentence.trim())
     .filter(Boolean) ?? [];
   if (!sentences.length) return null;
+
+  // Fail closed if the original source is longer than the duration budget — delivering a
+  // partial script and presenting it as "the current script" misleads the user.
+  const originalWordCount = sentences.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
+  if (originalWordCount > maxWords) return null;
 
   // Include every source sentence in order first so the end of the script is
   // never silently dropped. Only cycle from the beginning when the full source
   // is shorter than the minimum duration.
   const pool: string[] = [...sentences];
-  let words = pool.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
+  let words = originalWordCount;
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
     pool.push(sentence);
     words += sentence.split(/\s+/).filter(Boolean).length;
   }
   // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
-  // line, MAX_LINES total, maxWords words total). Stopping at maxWords allows a source
-  // that is slightly over the target budget to still produce a valid fallback by truncating
-  // at a word boundary rather than failing closed. Word-by-word splitting avoids
-  // char-slicing a long sentence that would otherwise drop words.
+  // line, MAX_LINES total, maxWords words total). The maxWords cap only ever hits cycled
+  // repetitions (the original source was verified to fit above). Word-by-word splitting
+  // avoids char-slicing a long sentence that would otherwise drop words.
   const lines: string[] = [];
   let current = "";
   let packedWordCount = 0;
@@ -498,7 +503,7 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
         current += " " + word;
       } else {
         lines.push(current);
-        if (lines.length >= MAX_LINES) { current = ""; break outer; }
+        if (lines.length >= MAX_LINES) { current = word; break outer; }
         current = word;
       }
     }
@@ -506,8 +511,7 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   if (current && lines.length < MAX_LINES) lines.push(current);
   if (!lines.length) return null;
   // Verify the packed output is within the duration budget. An early MAX_LINES exit can drop
-  // words (failing below minWords), and an oversized single-sentence source can exceed maxWords
-  // even after library-limit packing. Fail closed in both cases.
+  // words (failing below minWords). Fail closed in that case.
   const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
   if (packedWords < minWords || packedWords > maxWords) return null;
   return lines;
@@ -582,12 +586,19 @@ export async function writeVisualizationScript(opts: {
     // the saved script to omit words that were already synthesized and charged for.
     if (transformed.some(l => l.length > MAX_LINE)) return fail();
     const lines = transformed.filter(l => !thankYouIn([l]));
+    // Fail closed if any line was removed: packed lines can contain multiple sentences,
+    // so filtering one line silently drops unrelated source sentences too.
+    if (lines.length < transformed.length) return fail();
     if (!lines.length) return fail();
     // Recheck word count: the thankYouIn filter may strip enough lines to drop below minWords,
     // which would deliver a recording shorter than the paid duration. Fail closed rather than
     // synthesize a truncated script.
     const filteredWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
     if (filteredWords < minWords) return fail();
+    // Recheck upper bound: pronounTransform can expand contractions, pushing a word-capped
+    // script over maxWords. An over-budget count proceeds to synthesis and is charged at
+    // the paid duration; fail closed instead.
+    if (filteredWords > maxWords) return fail();
     // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
     // consensual adult content cannot reach the ordinary provider via the fallback path.
     if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();

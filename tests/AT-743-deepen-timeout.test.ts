@@ -149,8 +149,9 @@ async function writeViz(opts?: { allShort?: boolean; want?: string }) {
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
     key: "test-key-at743",
-    // Source must be > limits.maxWantChars (280) so the legacy-wish gate passes.
-    want: opts?.want ?? "You breathe in slowly and feel yourself settle completely into this moment. The warmth of this experience holds you steady and at ease. Your thoughts grow quiet as you sink into this stillness. Each breath carries you deeper into a place of perfect calm. You are present and grounded right now.",
+    // isScript: true so the legacy-wish gate is bypassed; sources are kept ≤ maxWords (46).
+    want: opts?.want ?? "You breathe in slowly and feel yourself settle into this moment. The warmth holds you steady and at ease. Your thoughts grow quiet as you sink into this stillness. Each breath carries you deeper into perfect calm. You are present and grounded.",
+    isScript: true,
     focus: "I am calm and present",
     name: "Alex",
     durationMinutes: 3,
@@ -178,7 +179,8 @@ describe("AT-743: per-try time slice — third model is reached when second mode
   });
 
   it("uses the current script, not a generic template, when every writer response misses budget", async () => {
-    const source = "You wake with calm certainty in your chest. The morning light confirms your peaceful rhythm. Each breath flows naturally and your body relaxes with every exhale. You feel steady and clear as this moment holds you gently. The stillness around you is complete and peaceful right now.";
+    // 35 words — within maxWords (46) so the fail-closed truncation guard does not trigger.
+    const source = "You wake with calm certainty in your chest. The morning light confirms your peaceful rhythm. Each breath flows naturally and your body relaxes with every exhale. You feel steady and clear in this moment right now.";
     const result = await writeViz({ allShort: true, want: source });
 
     expect(result).toMatchObject({ ok: true });
