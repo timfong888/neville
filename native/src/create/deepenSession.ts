@@ -136,6 +136,10 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime, fallbackUsed: r.fallbackUsed });
   if (run !== mine) {
     // The user left or started another Deepen. The Library banner covers a save failure.
+    // Still alert about the fallback when the save succeeded: the user paid and deserves disclosure.
+    if (saved.ok && r.fallbackUsed) {
+      Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+    }
     return;
   }
   if (saved.ok) {
