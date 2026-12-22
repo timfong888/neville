@@ -149,7 +149,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.sourceTitle, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle || params.originalWant, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -166,7 +166,7 @@ export function retryDeepen(): void {
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.sourceTitle, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -183,7 +183,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.sourceTitle, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 
