@@ -114,7 +114,17 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
      *  If `prevPlayingId` was deleted, starts from the first item. Shows the library-change
      *  note when nothing remains. */
     jobFrom(prevPlayingId: string | null): PlayJob {
-      return { ...job, empty: "Playback stopped because your library changed.", prepare: () => buildFrom(prevPlayingId) };
+      return {
+        ...job,
+        empty: "Playback stopped because your library changed.",
+        prepare: async () => {
+          const result = await buildFrom(prevPlayingId);
+          // buildFrom writes shared blob names (player-loop-N); null ready so the
+          // first-row path does not play revoked URLs from the preloaded cache.
+          if (result !== null) ready = null;
+          return result;
+        },
+      };
     },
     /**
      * A one-shot fixed-time job (issue 398). Plays recordings until adding the next

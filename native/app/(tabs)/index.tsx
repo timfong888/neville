@@ -589,10 +589,10 @@ export default function HomeScreen() {
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
     if (playingId === m.id && isStopped) { handlePlayPause(); return; }
-    if (loopMode === null) return;
     shouldRebuildOnResumeRef.current = false;
-    if (sessionMode === "until-stopped") void playItemWithMode(m);
-    else if (loopMode === "one") void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell));
+    if (sessionMode === "until-stopped") { void playItemWithMode(m); return; }
+    const mode = loopMode ?? "all";
+    if (mode === "one") void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell));
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
       void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, at > 0 ? itemsWithAudio[at - 1].id : null));

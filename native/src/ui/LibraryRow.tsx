@@ -110,7 +110,17 @@ export function LibraryRow({
         style={[s.row, onOpen ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
         accessibilityRole={onOpen ? "button" : "link"}
-        accessibilityHint={onOpen ? "Plays the list from this recording" : undefined}
+        accessibilityHint={
+          !onOpen
+            ? undefined
+            : !m.hasAudio
+              ? "Opens recording details"
+              : isPlaying
+                ? undefined
+                : isPaused
+                  ? "Resumes playback"
+                  : "Plays the list from this recording"
+        }
         accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
         accessibilityState={{ selected: isPlaying }}
         accessibilityActions={[

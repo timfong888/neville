@@ -220,8 +220,10 @@ describe("#829 (d) reorder and swipe still work", () => {
       list.props.onDragEnd({ order: (arr: Manifestation[]) => [arr[2], arr[0], arr[1]] });
     });
     await settle();
+    // After reorder [c,a,b], A is at index 1 (prev=c) so the playlist must start
+    // from A, not from C. itemId alone cannot distinguish the two orderings.
     await press(r, "A");
-    expect(nowPlaying.state().itemId).toBe("a");
+    expect(recordings()).toEqual(["uri-a", "uri-b", "uri-c"]);
     expect(h.kv.size).toBeGreaterThan(0);
   });
 
