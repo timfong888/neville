@@ -165,7 +165,7 @@ function buildRepeatOneJob(
       const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
       if (mode === "loops") {
         const repeatClips = Array.from({ length: loops }, () => [uri, gap]).flat();
-        const clips = repeatClips.slice(0, 2 * loops - 1);
+        const clips = repeatClips.length > 0 ? repeatClips.slice(0, -1) : repeatClips;
         return {
           clips,
           loop: false,
@@ -200,7 +200,7 @@ function buildRepeatOneJob(
         );
       }
       const repeatClips = Array.from({ length: count }, () => [uri, gap]).flat();
-      const clips = repeatClips.slice(0, 2 * count - 1);
+      const clips = repeatClips.length > 0 ? repeatClips.slice(0, -1) : repeatClips;
       return {
         clips,
         loop: false,
@@ -347,6 +347,9 @@ export default function HomeScreen() {
 
   // Ref so cycleLoop can call the latest playItemWithMode without a forward reference.
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
+  // Set by cycleLoop or the session-config effect when the mode/config changes while audio is
+  // not playing. Forces handlePlayPause to build a fresh job instead of resuming the stale one.
+  const shouldRebuildOnResumeRef = useRef(false);
 
   const cycleLoop = useCallback(() => {
     if (loopMode === null) return;
@@ -360,8 +363,10 @@ export default function HomeScreen() {
       if (next === "one" && sessionMode !== "until-stopped") {
         void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
       } else if (next !== "one" && sessionMode !== "until-stopped") {
-        // Cycling off/all with session limits: restart from the current recording, not the beginning.
-        const prevHeroId = heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
+        // Cycling off/all with session limits: for loops mode, restart from the current recording;
+        // for time mode, buildSessionJob always starts from track 1 (uses the full library for
+        // duration counting and cannot rotate the starting point).
+        const prevHeroId = sessionMode !== "time" && heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
         void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevHeroId));
       } else {
         void playItemWithModeRef.current?.(hero, next);
@@ -505,31 +510,41 @@ export default function HomeScreen() {
   heroManifRef.current = hero;
   const bellRef = useRef(bell);
   bellRef.current = bell;
-  // Set by cycleLoop when the loop mode changes while audio is not playing.
-  // Forces handlePlayPause to build a fresh job instead of resuming the old one,
-  // so mode changes made while paused always take effect on the next Play press.
-  const shouldRebuildOnResumeRef = useRef(false);
   // Set to true only by the three UI handlers (chip press, loops stepper, time option).
   // Prevents useFocusEffect storage restores from triggering a restart.
   const userChangedSessionRef = useRef(false);
   useEffect(() => {
     if (!userChangedSessionRef.current) return;
     userChangedSessionRef.current = false;
-    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
+    if (stRef.current === "playing") {
       if (npIdRef.current === SESSION_JOB_ID) {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
       } else {
-        // Single-item job: if bounded repeat-one is active, rebuild it with the new session config.
+        // Single-item job.
         const lm = loopModeRef.current;
         const h = heroManifRef.current;
         if (lm === "one" && sessionMode !== "until-stopped" && h) {
+          // Bounded repeat-one playing — rebuild with the new session config.
           void nowPlaying.play(buildRepeatOneJob(h, sessionMode, sessionLoops, sessionTarget, bellRef.current));
+        } else if (lm === "one" && h) {
+          // Switched to until-stopped while repeat-one is active — keep repeating this item indefinitely.
+          void playItemWithModeRef.current?.(h, "one");
         } else {
-          // Otherwise (until-stopped single-item, or loop toggle) switch immediately.
           void nowPlaying.play(playJobRef.current);
         }
       }
+    } else if (stRef.current === "stopped-mid") {
+      if (npIdRef.current === SESSION_JOB_ID) {
+        // Paused playlist job — replan so the new config takes effect at the next boundary.
+        replanWatcherRef.current?.setPending(playJobRef.current);
+      } else {
+        // Paused single-item repeat-one — defer rebuild to the next Play press.
+        shouldRebuildOnResumeRef.current = true;
+      }
+    } else {
+      // Not playing — flag a rebuild so the next Play press uses the new config.
+      shouldRebuildOnResumeRef.current = true;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionMode, sessionLoops, sessionTarget]);
@@ -538,6 +553,8 @@ export default function HomeScreen() {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const next = itemsWithAudio[(baseIdx + 1) % itemsWithAudio.length];
+    // A new job is starting — clear any pending rebuild that cycleLoop set while paused.
+    shouldRebuildOnResumeRef.current = false;
     if (loopMode === "one" && sessionMode !== "until-stopped") {
       void nowPlaying.play(buildRepeatOneJob(next, sessionMode, sessionLoops, sessionTarget, bell));
     } else {
@@ -549,6 +566,8 @@ export default function HomeScreen() {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const prev = itemsWithAudio[(baseIdx - 1 + itemsWithAudio.length) % itemsWithAudio.length];
+    // A new job is starting — clear any pending rebuild that cycleLoop set while paused.
+    shouldRebuildOnResumeRef.current = false;
     if (loopMode === "one" && sessionMode !== "until-stopped") {
       void nowPlaying.play(buildRepeatOneJob(prev, sessionMode, sessionLoops, sessionTarget, bell));
     } else {
