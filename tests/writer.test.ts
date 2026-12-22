@@ -549,7 +549,8 @@ async function writeViz(modelReply: Reply) {
   const { writeVisualizationScript } = await import("@/lib/server/writer");
   return writeVisualizationScript({
     key: KEY,
-    want: "my journey across Japan",
+    // Source must be > limits.maxWantChars (280) so the legacy-wish gate passes.
+    want: "You breathe in slowly and feel yourself settle completely into this moment. The warmth of this experience holds you steady and at ease. Your thoughts grow quiet as you sink into this stillness. Each breath carries you deeper into a place of perfect calm. You are present and grounded right now.",
     focus: "I am calm and present",
     name: NAME,
     durationMinutes: 5,
@@ -563,6 +564,6 @@ describe("writeVisualizationScript fallback", () => {
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
     expect(result.script.source).toBe("fallback");
-    expect(result.script.lines.join(" ")).toContain("my journey across Japan");
+    expect(result.script.lines.join(" ")).toContain("You breathe in slowly");
   });
 });

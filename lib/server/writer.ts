@@ -540,6 +540,10 @@ export async function writeVisualizationScript(opts: {
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
   const fallback = (): VisualizationScriptResult => {
+    // Legacy native clients send the original wish (≤ maxWantChars) rather than the
+    // recording script; they do not show the fallback notice. Fail closed for wish-sized
+    // requests so non-script source text is never silently delivered as a paid script.
+    if (opts.want.length <= limits.maxWantChars) return fail();
     const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return fail();
     if (opts.isAdult) {
