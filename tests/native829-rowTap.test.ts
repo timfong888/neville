@@ -186,7 +186,7 @@ describe("#829 (a) tapping a row plays the list from that recording", () => {
     await press(r, "B");
     await press(r, "B, Playing");
     await act(async () => { nowPlaying.pause(); });
-    await press(r, "B, Playing");
+    await press(r, "B, Paused");
     expect(h.opens).toHaveLength(1);
     expect(nowPlaying.state().status).toBe("playing");
   });

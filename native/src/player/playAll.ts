@@ -141,6 +141,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         prepare: async () => {
           const p = startId != null ? await buildFrom(startId) : await current();
           if (!p) return null;
+          // buildFrom writes shared blob names; null ready so the first-row path
+          // does not play revoked URLs from the preloaded cache (mirrors jobFrom).
+          if (startId != null) ready = null;
           if (!p.itemDurations || p.itemDurations.length === 0) {
             // No durations available (device error, file not measured): fall back to loop.
             return p;

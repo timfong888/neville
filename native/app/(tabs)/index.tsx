@@ -595,6 +595,7 @@ export default function HomeScreen() {
     if (mode === "one") void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell));
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
+      if (at < 0) return; // item no longer in list (concurrent library sync)
       void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, at > 0 ? itemsWithAudio[at - 1].id : null));
     }
   };

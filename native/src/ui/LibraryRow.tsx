@@ -115,13 +115,13 @@ export function LibraryRow({
             ? undefined
             : !m.hasAudio
               ? "Opens recording details"
-              : isPlaying
-                ? undefined
-                : isPaused
-                  ? "Resumes playback"
+              : isPaused
+                ? "Resumes playback"
+                : isPlaying
+                  ? undefined
                   : "Plays the list from this recording"
         }
-        accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
+        accessibilityLabel={isPaused ? `${displayTitle(m.title)}, Paused` : isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
         accessibilityState={{ selected: isPlaying }}
         accessibilityActions={[
           { name: "moveUp", label: "Move up" },
