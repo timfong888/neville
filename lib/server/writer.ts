@@ -463,48 +463,50 @@ export type VisualizationScriptResult =
   | { ok: true; script: Script }
   | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
-/** Reuses complete source sentences until the requested duration's minimum length is met.
- * Returns null when the source has no usable text or the word count cannot reach minWords
- * within [minWords, maxWords] while respecting the library's line limits.
- */
+/** Reuses complete source sentences until the requested duration's minimum length is met. */
 function sourceFallback(want: string, minWords: number, maxWords: number): string[] | null {
   const sentences = want.match(/[^.!?]+[.!?]+|[^.!?]+$/g)
-    ?.map((s) => s.trim()).filter(Boolean) ?? [];
+    ?.map((sentence) => sentence.trim())
+    .filter(Boolean) ?? [];
   if (!sentences.length) return null;
 
-  // Accumulate individual words, capped to [minWords, maxWords].
-  // Operates word-by-word so a single oversized sentence never inflates the output beyond maxWords.
-  const wordList: string[] = [];
-  for (let i = 0; wordList.length < minWords; i++) {
-    const sentenceWords = sentences[i % sentences.length].split(/\s+/).filter(Boolean);
-    const remaining = maxWords - wordList.length;
-    if (sentenceWords.length > remaining) {
-      // Adding the full sentence exceeds the budget; take only as many words as needed.
-      const take = Math.min(minWords - wordList.length, remaining);
-      wordList.push(...sentenceWords.slice(0, take));
+  // Build a word pool by cycling through sentences until the word budget is met.
+  const pool: string[] = [];
+  let words = 0;
+  for (let i = 0; words < minWords; i++) {
+    const sentence = sentences[i % sentences.length];
+    const count = sentence.split(/\s+/).filter(Boolean).length;
+    if (words + count > maxWords) {
+      if (words + count >= minWords) {
+        pool.push(sentence);
+        words += count;
+      }
       break;
     }
-    wordList.push(...sentenceWords);
+    pool.push(sentence);
+    words += count;
   }
-  if (wordList.length < minWords) return null;
+  if (words < minWords) return null;
 
-  // Pack words into lines, each ≤ MAX_LINE chars (the account-library's per-line cap).
-  // Typical meditation text (~5-char words) yields ~66 words/line, so MAX_LINES is never
-  // approached for any supported duration (maxWords ≤ 600 → ~10 lines).
+  // Pack pool sentences onto lines within library limits (MAX_LINE chars per line,
+  // MAX_LINES total). Short sentences are merged so a repeated short sentence does not
+  // consume all 40 lines before the word minimum is reached.
   const lines: string[] = [];
   let current = "";
-  for (const word of wordList) {
-    const appended = current ? `${current} ${word}` : word;
-    if (appended.length > MAX_LINE) {
-      if (current) lines.push(current);
-      current = word.length > MAX_LINE ? word.slice(0, MAX_LINE) : word;
+  for (const sentence of pool) {
+    const s = sentence.slice(0, MAX_LINE);
+    if (!current) {
+      current = s;
+    } else if (current.length + 1 + s.length <= MAX_LINE) {
+      current += " " + s;
     } else {
-      current = appended;
+      lines.push(current);
+      if (lines.length >= MAX_LINES) { current = ""; break; }
+      current = s;
     }
   }
-  if (current) lines.push(current);
-
-  return lines.length <= MAX_LINES ? lines : null;
+  if (current && lines.length < MAX_LINES) lines.push(current);
+  return lines.length > 0 ? lines : null;
 }
 
 /**
@@ -717,7 +719,6 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
-          failure = { reason: "word_budget" };
           return fallback();
         }
         if (opts.isAdult) {

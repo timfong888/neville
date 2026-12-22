@@ -221,6 +221,9 @@ describe("AT-743: per-try time slice — third model is reached when second mode
     const json = fallbackLine!.slice(fallbackLine!.indexOf("{"));
     const parsed = JSON.parse(json) as { tries: unknown };
     expect(Array.isArray(parsed.tries)).toBe(true);
+    const triesArr = parsed.tries as Array<{ model: string; ms: number; outcome: string }>;
+    expect(triesArr.length).toBeGreaterThan(0);
+    expect(triesArr[0]).toMatchObject({ model: expect.any(String), ms: expect.any(Number), outcome: expect.any(String) });
   });
 
   it("adultScriptModels config has grok before hermes-4-405b", () => {
