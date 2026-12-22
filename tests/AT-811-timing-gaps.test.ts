@@ -1,6 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { resolveLineStarts } from "@/lib/create";
 import { segmentLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
+import { readStarts, readEnds } from "@/lib/api/client";
 
 describe("AT-811: read-along timing gap fixes", () => {
   const measured = [0, 0.3, 0.65];
@@ -55,5 +56,33 @@ describe("AT-811: phraseStartsToLineStarts / phraseEndsToLineEnds", () => {
     const phraseValues = new Array(segments.length).fill(0).map((_, i) => i / segments.length);
     expect(phraseStartsToLineStarts(phraseValues, segments).length).toBe(scriptLines.length);
     expect(phraseEndsToLineEnds(phraseValues, segments).length).toBe(scriptLines.length);
+  });
+});
+
+describe("AT-811: readEnds parses X-Line-Ends header correctly", () => {
+  test("valid monotonic ends are returned", () => {
+    const header = JSON.stringify([0.3, 0.65, 1.0]);
+    expect(readEnds(header, 3)).toEqual([0.3, 0.65, 1.0]);
+  });
+
+  test("wrong-length array is rejected", () => {
+    const header = JSON.stringify([0.3, 0.65]);
+    expect(readEnds(header, 3)).toBeUndefined();
+  });
+
+  test("non-monotonic ends are rejected", () => {
+    const header = JSON.stringify([0.3, 0.9, 0.5]);
+    expect(readEnds(header, 3)).toBeUndefined();
+  });
+
+  test("null header returns undefined", () => {
+    expect(readEnds(null, 3)).toBeUndefined();
+  });
+
+  test("readStarts and readEnds both accept valid paired data", () => {
+    const starts = JSON.stringify([0, 0.25, 0.6]);
+    const ends = JSON.stringify([0.24, 0.59, 1.0]);
+    expect(readStarts(starts, 3)).toEqual([0, 0.25, 0.6]);
+    expect(readEnds(ends, 3)).toEqual([0.24, 0.59, 1.0]);
   });
 });

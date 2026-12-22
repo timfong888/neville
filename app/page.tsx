@@ -51,6 +51,7 @@ type Made = {
   /** 2–5 word title from the model, via X-Title. Absent for templates and fallbacks. */
   title?: string;
   starts?: number[];
+  ends?: number[];
   /** Programming mode (#77): the script alone, without the loop, for Save. */
   saveUrl?: string;
   saveLines?: string[];
@@ -63,6 +64,16 @@ function readStarts(header: string | null, count: number): number[] | undefined 
   try {
     const v = JSON.parse(header ?? "null");
     const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
+    return ok ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readEnds(header: string | null, count: number): number[] | undefined {
+  try {
+    const v = JSON.parse(header ?? "null");
+    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1) && v.every((n: number, i: number) => i === 0 || n >= v[i - 1]);
     return ok ? v : undefined;
   } catch {
     return undefined;
@@ -463,6 +474,7 @@ export default function DemoPage() {
         const refrainB64 = res.headers.get("X-Refrain");
         const refrain = refrainB64 ? new TextDecoder().decode(Uint8Array.from(atob(refrainB64), (c) => c.charCodeAt(0))) : "";
         const allStarts = refrain ? readStarts(res.headers.get("X-Line-Starts"), made.length + 1) : undefined;
+        const allEnds = refrain ? readEnds(res.headers.get("X-Line-Ends"), made.length + 1) : undefined;
         const session =
           refrain && allStarts
             ? await composeSession({ audio, scriptLines: made, starts: allStarts, refrain, minutes: repeatMin, bellOn }).catch(() => null)
@@ -481,6 +493,7 @@ export default function DemoPage() {
               lines: made,
               url: plain ?? URL.createObjectURL(audio),
               starts: plain && allStarts ? allStarts.slice(0, made.length).map((x) => x / allStarts[made.length]) : readStarts(res.headers.get("X-Line-Starts"), made.length),
+              ends: plain && allEnds ? allEnds.slice(0, made.length).map((x) => x / allEnds[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
         const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;
@@ -554,6 +567,7 @@ export default function DemoPage() {
         voiceId: usedVoice.id,
         voiceName: usedVoice.name,
         starts: readStarts(res.headers.get("X-Line-Starts"), lines.length),
+        ends: readEnds(res.headers.get("X-Line-Ends"), lines.length),
         saveLines: undefined,
         saveUrl: undefined,
         speech: undefined,
@@ -573,7 +587,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(newUrl)).blob();
           await store.saveManifestation(
-            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}) },
+            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}), ...(newMade.ends ? { lineEnds: newMade.ends } : {}) },
             audio,
           );
         } catch { /* library save failure is non-fatal: in-memory audio still plays */ }
@@ -599,7 +613,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(old.url)).blob();
           await store.saveManifestation(
-            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(old.starts ? { lineStarts: old.starts } : {}) },
+            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(old.starts ? { lineStarts: old.starts } : {}), ...(old.ends ? { lineEnds: old.ends } : {}) },
             audio,
           );
         } catch { /* non-fatal */ }
@@ -675,6 +689,7 @@ export default function DemoPage() {
           createdAt: now,
           updatedAt: now,
           ...(made?.starts ? { lineStarts: made.starts } : {}),
+          ...(made?.ends ? { lineEnds: made.ends } : {}),
         },
         audio,
       );
