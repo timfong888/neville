@@ -396,6 +396,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
+  // Escape non-Latin-1 characters as \uXXXX so header values stay within ASCII/Latin-1.
+  // Supplementary code points (> U+FFFF) are written as surrogate-pair escapes.
+  const escapeHeader = (s: string) => s.replace(/[^\x00-\xFF]/gu, (c) => {
+    const cp = c.codePointAt(0)!;
+    if (cp > 0xFFFF) {
+      const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
+      const lo = 0xDC00 + ((cp - 0x10000) % 0x400);
+      return `\\u${hi.toString(16).padStart(4, "0")}\\u${lo.toString(16).padStart(4, "0")}`;
+    }
+    return `\\u${cp.toString(16).padStart(4, "0")}`;
+  });
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
@@ -414,8 +425,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return `\\u${cp.toString(16).padStart(4, "0")}`;
     }),
     "X-Script-Source": script.source,
-    ...(script.title ? { "X-Script-Title": script.title } : {}),
-    "X-Script-Refrain": script.refrain,
+    ...(script.title ? { "X-Script-Title": escapeHeader(script.title) } : {}),
+    "X-Script-Refrain": escapeHeader(script.refrain),
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
     // X-Adult marks an adult-tier answer, as Create's does. It is information for clients, not the

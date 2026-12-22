@@ -142,7 +142,9 @@ export function DeepenPanel({
       const plainEncoded = res.headers.get("X-Script-Lines");
       let lines: string[] = [];
       if (plainEncoded) {
-        try { const p = JSON.parse(plainEncoded); if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[]; } catch { /* ignore */ }
+        const p = JSON.parse(plainEncoded);
+        if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[];
+        else { setError("Script could not be read. Please try again."); return; }
       }
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
@@ -220,7 +222,7 @@ export function DeepenPanel({
             <p className="small muted"><strong>Script adjusted</strong> — We used your current script because the writer was unavailable.</p>
           </div>
         )}
-        <button className="btn sm" onClick={() => { setFallbackNotice(false); setOpen(true); }} disabled={disabled}>
+        <button className="btn sm" onClick={() => setOpen(true)} disabled={disabled}>
           Deepen this recording
         </button>
       </>

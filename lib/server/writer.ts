@@ -586,6 +586,9 @@ export async function writeVisualizationScript(opts: {
     // synthesize a truncated script.
     const filteredWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
     if (filteredWords < minWords) return fail();
+    // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
+    // consensual adult content cannot reach the ordinary provider via the fallback path.
+    if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();
     const verdict = classifyScript(lines);
     if (verdict.verdict === "refuse") {
       console.warn("[viz_script_fallback_gate]", JSON.stringify({ category: verdict.category, tier: opts.isAdult ? "adult" : "standard", model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
