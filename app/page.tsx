@@ -553,7 +553,7 @@ export default function DemoPage() {
         url: newUrl,
         voiceId: usedVoice.id,
         voiceName: usedVoice.name,
-        starts: undefined,
+        starts: readStarts(res.headers.get("X-Line-Starts"), lines.length),
         saveLines: undefined,
         saveUrl: undefined,
         speech: undefined,
@@ -573,7 +573,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(newUrl)).blob();
           await store.saveManifestation(
-            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now() },
+            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}) },
             audio,
           );
         } catch { /* library save failure is non-fatal: in-memory audio still plays */ }
@@ -599,7 +599,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(old.url)).blob();
           await store.saveManifestation(
-            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now() },
+            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(old.starts ? { lineStarts: old.starts } : {}) },
             audio,
           );
         } catch { /* non-fatal */ }
@@ -674,6 +674,7 @@ export default function DemoPage() {
           hasAudio: !!audio,
           createdAt: now,
           updatedAt: now,
+          ...(made?.starts ? { lineStarts: made.starts } : {}),
         },
         audio,
       );

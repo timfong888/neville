@@ -257,7 +257,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
-    const adultSegments = segmentLines(recorded, repeat ? 1 : 0);
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
