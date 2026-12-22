@@ -1,7 +1,8 @@
 // Usage ledger and budget alert decisions. Framework-free: no Next, React or
 // browser APIs, so tests and a later database-backed store can share it.
 
-export type LedgerKind = "script" | "speech";
+/** "vet" is the content check on a public share link. */
+export type LedgerKind = "script" | "vet" | "speech";
 
 /** One paid call to OpenRouter. */
 export type LedgerEntry = {
@@ -15,7 +16,7 @@ export type LedgerEntry = {
   voiceId?: string;
   /** The voice id the client originally requested (before server fallback). */
   requested_voice_id?: string;
-  /** Characters sent (speech) or returned (script). */
+  /** Characters sent (speech, vet) or returned (script). */
   chars: number;
   /** Estimated cost in USD; null when the price is not per character or unknown. */
   estUsd: number | null;

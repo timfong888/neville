@@ -163,14 +163,14 @@ describe("#803 Home loop label is visible", () => {
     expect(labels[0].props.children).toBe("Repeat: all");
   });
 
-  it("shows 'Repeat: off' after cycling from all → off", async () => {
+  it("shows 'Repeat: one' after cycling from all → one (#812)", async () => {
     seedLibrary(["a", "b", "c"]);
     mounted = await mountHome();
-    // Default is "all"; press once to go to "off"
+    // Default is "all"; press once to go to "one" (off → all → one cycle)
     await press(mounted, "Repeat: all");
     const labels = findByTestID(mounted, "loop-label");
     expect(labels.length).toBeGreaterThan(0);
-    expect(labels[0].props.children).toBe("Repeat: off");
+    expect(labels[0].props.children).toBe("Repeat: one");
   });
 
   it("cycles back to 'Repeat: all' after off → all", async () => {

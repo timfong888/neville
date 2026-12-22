@@ -5,6 +5,8 @@ import { accountsEnabled, currentUser, type SignedIn } from "@/lib/server/accoun
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import { createShare, listShares, MAX_LINKS_PER_DAY, releaseShareAttempt, reserveShareAttempt } from "@/lib/server/shareDb";
 import { findMinorAgeLine } from "@/lib/rerecord";
+import { checkShareText } from "@/lib/server/shareCheck";
+import { record } from "@/lib/server/ledger";
 import { parseShare, type ShareInput, UUID } from "@/lib/share";
 import { sameSiteRequest } from "@/lib/server/origin";
 
@@ -12,9 +14,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Managing links (listing and revoking your own) needs the database and
- * sign-in. Making a new one stops with the generation kill switch
- * (SPEECH_ENABLED=false). The switch never hides existing links or the means
- * to revoke them.
+ * sign-in. Making a new one also needs the text model for the content check,
+ * and stops with the generation kill switch (SPEECH_ENABLED=false), which
+ * halts every paid model call. The switch never hides existing links or the
+ * means to revoke them.
  */
 const linksOn = () => dbConfigured() && accountsEnabled();
 const canCreate = () => linksOn() && generationEnabled() && !!apiKey();
@@ -50,7 +53,8 @@ export async function GET(req: Request) {
 }
 
 // Makes a public, read-only copy of one of the signed-in account's saved
-// manifestations, frozen from the copy saved in the account.
+// manifestations, frozen from the copy saved in the account. A text model checks
+// it first: a public page on this domain must not carry text nothing has checked.
 export async function POST(req: Request) {
   if (!sameSiteRequest(req)) return NextResponse.json({ error: "Wrong origin." }, { status: 403 });
   const key = apiKey();
@@ -103,6 +107,21 @@ export async function POST(req: Request) {
       code: "not_shareable",
       error: "This one cannot be shared because it mentions someone under 18.",
     }, { status: 422 });
+  }
+
+  const checked = [copy.title, ...copy.lines];
+  const check = await checkShareText(key, checked);
+  // Every paid check goes in the spend ledger.
+  if (check.call) {
+    await record({ route: "share", kind: "vet", model: check.call.model, chars: checked.join(" ").length, estUsd: check.call.costUsd, ok: check.call.answered, attempt_id: attemptId });
+  }
+  if (check.result === "flagged") {
+    return NextResponse.json({ code: "not_shareable", error: "This one can't be shared publicly." }, { status: 422 });
+  }
+  if (check.result !== "ok") {
+    // No verdict, so the day's attempt is given back. If that fails it simply counts.
+    await withTx((db) => releaseShareAttempt(db, user.id, attemptId)).catch(() => {});
+    return NextResponse.json({ code: "vet_unavailable", error: "Sharing is paused for a moment." }, { status: 503 });
   }
 
   try {

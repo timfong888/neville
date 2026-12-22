@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lineStarts } from "@/lib/audio";
+import { resolveLineStarts } from "@/lib/create";
 import { CLOSING } from "@/lib/prompt";
 import { nextValidPlayPos, type Manifestation } from "@/lib/library/model";
 import { resolveStore } from "@/lib/library/useLibrary";
@@ -352,7 +352,7 @@ export default function PlaylistPlayer({
     usesElement.current = true;
 
     const a = el.current!;
-    const starts = lineStarts(m.lines);
+    const starts = resolveLineStarts(m.lineStarts, m.lines);
     switching.current = true;
     a.src = url;
     a.ontimeupdate = () => {

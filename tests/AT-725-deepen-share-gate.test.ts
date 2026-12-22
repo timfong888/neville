@@ -91,6 +91,22 @@ describe("AT-725-20: adult Deepen and share gate", () => {
     expect(copy.lines).toEqual(SCRIPT_LINES);
   });
 
+  it("AT-20c: a saved adult Deepen the share check flags is refused and no link is created", async () => {
+    const { copy } = await adultDeepenSavedCopy();
+    share.saved = copy;
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).includes("/chat/completions") ? Response.json({ choices: [{ message: { content: "NO" } }] }) : new Response("{}", { status: 503 }),
+    );
+    try {
+      const res = await sharePOST(shareReq());
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { code: string }).code).toBe("not_shareable");
+      expect(share.created.length).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("AT-20d: a Deepen kept only on the device is refused before any check: save it in the account first", async () => {
     await adultDeepenSavedCopy();
     share.saved = null;

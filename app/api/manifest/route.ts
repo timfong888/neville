@@ -13,10 +13,10 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
-import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
+import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
-import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
@@ -67,10 +67,20 @@ function visitor(req: Request): string {
 // sign-in and one credit per recording (lib/server/paywall.ts, #168); a credit is given back if
 // the recording fails after it was taken.
 export async function POST(req: Request) {
-  return attemptReply(req, (attemptId) => runPaid((state) => handle(req, state, attemptId)));
+  return attemptReply(req, async (attemptId) => {
+    const ctx: { lines?: string[] } = {};
+    const res = await runPaid((state) => handle(req, state, attemptId, ctx));
+    if (res.status === 504 && ctx.lines?.length && !res.headers.has("X-Script")) {
+      try {
+        const body = await res.clone().json() as Record<string, unknown>;
+        if (!body.lines) return reply(attemptId, 504, { ...body, lines: ctx.lines });
+      } catch { /* body not JSON — return as-is */ }
+    }
+    return res;
+  });
 }
 
-async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string, ctx?: { lines?: string[] }): Promise<Response> {
   // The platform allows longer work, but this route intentionally gives writing
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
@@ -167,7 +177,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await charged.refund();
     await slot?.release();
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return timeoutResponse(true);
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
   // Hard-block gate: runs for every account, no off switch.
@@ -215,18 +225,24 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         if (adultResult.reason === "output_gate") {
-          try { await charged.refund(); } finally { await slot?.release(); }
+          // The writer ran and was billed, so the daily slot stays counted.
+          await charged.refund();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
         // no_model: every adult writer model failed — return error, never a generic script (#337, #323).
-        try { await charged.refund(); } finally { await slot?.release(); }
+        try { await charged.refund(); } finally { if (!adultResult.called) await slot?.release(); }
         alertFailure("adult_models_unavailable", { route: "manifest", reason: adultResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
         return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
       } else {
         adultScript = adultResult.script;
+        if (ctx && adultScript.source === "model") ctx.lines = adultScript.lines;
       }
     }
     if (adultScript !== undefined) {
+    // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
+    let spent = adultScript.source === "model";
+    // Set before the first await so the runPaid deadline answer carries the script.
+    if (adultScript.source === "model") state.scriptLines = adultScript.lines;
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
       providerId: LIMITS.adultExplicitTtsProvider,
@@ -239,7 +255,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
       await charged.refund();
-      await slot?.release();
+      if (!spent) await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
         error: "The adult voice provider is not set up yet.",
@@ -252,8 +268,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
     if (state.timedOut) {
+      // The outer runPaid deadline already responded; this return stops unnecessary TTS work.
       alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
-      return timeoutResponse(true);
+      return reply(attemptId, 504, {
+        code: "timeout",
+        error: TIMEOUT_MSG,
+        creditReturned: true,
+        ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
+      });
     }
     // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
     // The requested voice is first; config fallbacks follow if it refuses or errors.
@@ -277,19 +299,22 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const iterCeiling = await underCeiling(key);
       if (!iterCeiling.ok) {
         await charged.refund();
-        await slot?.release();
+        if (!spent) await slot?.release();
         const { status, ...iterBody } = iterCeiling.refusal;
         return reply(attemptId, status, iterBody);
       }
       const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
       if (ms === null) {
         alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        return await timeoutAnswer(state);
+        const timeoutRes = await timeoutAnswer(state);
+        const timeoutBody = await parseTimeoutBody(timeoutRes);
+        return reply(attemptId, 504, timeoutBody);
       }
       const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
       const audioStart = Date.now();
       let s: Awaited<ReturnType<typeof synthesize>>;
+      spent = true;
       try {
         s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic, onMetric });
       } catch (e) {
@@ -329,6 +354,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
     log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
     if (!state.timedOut) await charged.fulfil();
+    // The adult path records whole lines (no phrase splitting), so the voice's timing is already one entry per line.
+    const adultTimedCount = recorded.length - (speech.tailDropped && repeat ? 1 : 0);
     return new NextResponse(speech.audio, {
       headers: {
         "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -345,8 +372,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-        ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-        ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+        ...(speech.starts?.length === adultTimedCount ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+        ...(speech.lineEnds?.length === adultTimedCount ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
       },
     });
     } // end if (adultScript)
@@ -368,6 +395,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
   if (script.source === "model") {
+    if (ctx) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
   }
   log.info("[script_stage]", { stage: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, elapsedMs: Date.now() - started });
@@ -386,22 +414,34 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // Characters actually spoken, for the ledger: the blank lines between lines
   // are not sent when a voice is recorded line by line.
   const spoken = pausedLines.join(" ").length;
+  // Set scriptLines before the first await so the outer runPaid deadline carries the
+  // script even if it fires during record() (#281 F4).
+  if (script.source === "model") state.scriptLines = script.lines;
   // A template script after paid tries is recorded too: those tries were billed. Exact mode is free (no model).
   if (script.source === "model" || script.source === "template" && (script.costUsd ?? 0) > 0) {
     // The writer returns what OpenRouter billed for the script, tries that gave nothing included (#170).
     await record({ route: "manifest", kind: "script", source: script.source, model: script.model ?? null, chars: spoken, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
+  // The outer runPaid deadline already responded; this return is unreachable by the client but stops unnecessary
+  // TTS work from continuing in the background.
   if (state.timedOut) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return timeoutResponse(true);
+    return reply(attemptId, 504, {
+      code: "timeout",
+      error: TIMEOUT_MSG,
+      creditReturned: true,
+      ...(script.source === "model" ? { lines: script.lines } : {}),
+    });
   }
   // Speech has a fixed 30-second reservation, independent of the writer's
   // speed. The paywall can shorten it only to avoid a late billed completion.
   const voiceMs = voiceBudget(state, VOICE_CHAIN_BUDGET_MS);
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: script.model ?? voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return await timeoutAnswer(state);
+    const timeoutRes = await timeoutAnswer(state);
+    const timeoutBody = await parseTimeoutBody(timeoutRes);
+    return reply(attemptId, 504, timeoutBody);
   }
 
   // Try the primary voice, then one fallback from standardTtsFallback if it fails or throws.
@@ -487,6 +527,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   log.event("attempt_done", { route: "manifest", elapsedMs: Date.now() - started });
   const usedVoice = resolveVoice(usedVoiceId);
+  // A dropped refrain has no timing, so only the script's segments are mapped.
+  const timedSegments = speech.tailDropped ? segments.slice(0, segments.length - tail) : segments;
   return new NextResponse(speech.audio, {
     headers: {
       "Content-Type": speech.mime,
@@ -515,8 +557,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // Whether the model took the speed we sent, and the pause used between lines.
       "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
       ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+      ...(timedSegments.length > 0 && speech.starts?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, timedSegments)) } : {}),
+      ...(timedSegments.length > 0 && speech.lineEnds?.length === timedSegments.length && timedSegments[timedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, timedSegments)) } : {}),
     },
   });
 }

@@ -163,9 +163,10 @@ describe.each([
     expect((await call()).status).toBe(200);
   });
   it("starts no paid call after the deadline has passed", async () => {
-    if (_name !== "/api/manifest") return; // only manifest has a slow writer step between charge and voice
     hang = false;
-    writeDelayMs = 400;
+    // The slow step before the voice: the writer for manifest, the charge itself for rerecord.
+    if (_name === "/api/manifest") writeDelayMs = 400;
+    else slowTxMs = 400;
     const res = await call();
     expect(res.status).toBe(504);
     await sleep(700);

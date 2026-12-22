@@ -5,7 +5,7 @@ import { synthesize } from "@/lib/server/tts";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
-import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -144,7 +144,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (state.timedOut) {
     await charged.refund();
     await slot?.release();
-    return timeoutResponse(true);
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
   const explicitRoute = explicitVoiceRoute({
@@ -179,13 +179,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // The deadline passed during the check: do not start the voice, the credit is already refunded.
   if (state.timedOut) {
     await slot?.release();
-    return timeoutResponse(true);
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
   // With the paywall on, the voice call also ends before the paywall's deadline (50 s); with it off the budget is the same 42 s as before.
   const voiceMs = voiceBudget(state, 42_000);
   if (voiceMs === null) {
     await slot?.release();
-    return timeoutAnswer(state);
+    const timeoutRes = await timeoutAnswer(state);
+    const timeoutBody = await parseTimeoutBody(timeoutRes);
+    return reply(attemptId, 504, timeoutBody);
   }
 
   const tryVoice = (v: typeof voice, ms: number, format?: "pcm" | "mp3") =>

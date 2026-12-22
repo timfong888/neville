@@ -10,6 +10,11 @@ let generation = true;
 const listed = vi.fn();
 const released = vi.fn();
 let budgetOk = true;
+const recorded = vi.fn();
+const model = vi.fn();
+const reply = (content: unknown, status = 200) => Response.json({ choices: [{ message: { content } }], usage: { cost: 0.0001 } }, { status });
+vi.mock("@/lib/server/writer", () => ({ vetModels: async () => ["test/check-model"] }));
+vi.mock("@/lib/server/ledger", () => ({ record: async (e: unknown) => recorded(e) }));
 vi.mock("@/lib/server/accounts", () => ({
   accountsEnabled: () => true,
   currentUser: () => user(),
@@ -17,7 +22,7 @@ vi.mock("@/lib/server/accounts", () => ({
   LEGACY_ORIGINS: [],
 }));
 vi.mock("@/lib/server/db", () => ({ dbConfigured: () => true, getPool: () => ({}), withTx: (fn: (db: object) => unknown) => fn({}) }));
-vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k" }));
+vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k", OPENROUTER: "https://model.test" }));
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: { maxScriptChars: 1000 },
   generationEnabled: () => generation,
@@ -50,6 +55,9 @@ beforeEach(() => {
   budgetOk = true;
   generation = true;
   listed.mockReset().mockResolvedValue([]);
+  recorded.mockReset();
+  model.mockReset().mockImplementation(async () => reply("OK"));
+  vi.stubGlobal("fetch", model);
 });
 
 describe("POST /api/share", () => {
@@ -163,5 +171,47 @@ describe("DELETE /api/share/<id>", () => {
     expect((await DELETE(del("https://evil.test"), params)).status).toBe(403);
     expect((await DELETE(del(), params)).status).toBe(403);
     expect(user).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/share: the model safety check", () => {
+  const share = async () => {
+    user.mockResolvedValue({ id: "u-a" });
+    create.mockResolvedValue({ ok: true, id: "s".repeat(22) });
+    const { POST } = await import("@/app/api/share/route");
+    return POST(post());
+  };
+
+  it("clean text shares, after one check of the saved copy", async () => {
+    expect((await share()).status).toBe(200);
+    expect(model).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(model.mock.calls[0][1].body as string) as { messages: { content: string }[] };
+    expect(JSON.parse(sent.messages[1].content)).toEqual({ lines: ["Saved", "Saved line."] });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ route: "share", kind: "vet", estUsd: 0.0001, ok: true }));
+  });
+
+  it("flagged text is refused, no link is made, and the attempt still counts", async () => {
+    model.mockImplementation(async () => reply("NO"));
+    const res = await share();
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("not_shareable");
+    expect(create).not.toHaveBeenCalled();
+    expect(released).not.toHaveBeenCalled();
+    expect(recorded).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an HTTP error", async () => reply("OK", 500)],
+    ["a rate limit", async () => reply("OK", 429)],
+    ["a network error", async () => Promise.reject(new Error("down"))],
+    ["an empty reply", async () => reply("")],
+  ])("%s fails closed: 503, no link, attempt given back", async (_label, answer) => {
+    model.mockImplementation(answer);
+    const res = await share();
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("vet_unavailable");
+    expect(create).not.toHaveBeenCalled();
+    expect(released).toHaveBeenCalledWith({}, "u-a", "7");
   });
 });

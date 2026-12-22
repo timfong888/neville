@@ -1,6 +1,6 @@
 # Content safety: what we rely on
 
-Neville does not send scripts to a separate model vet. Before a route reserves a slot, charges a credit, or starts a writer or voice call, it blocks stated ages below 18 in `N year old` or `N-year-old` form from the request text. Adult content and the adult voice require the account allowlist. An allowlisted adult request fails closed when the dedicated adult voice is not configured. A platform refusal stops voice fallback, returns a clear message, and refunds the credit.
+Neville does not send scripts to a separate model vet before recording them. The one model check left is on public share links (below). Before a route reserves a slot, charges a credit, or starts a writer or voice call, it blocks stated ages below 18 in `N year old` or `N-year-old` form from the request text. Adult content and the adult voice require the account allowlist. An allowlisted adult request fails closed when the dedicated adult voice is not configured. A platform refusal stops voice fallback, returns a clear message, and refunds the credit.
 
 | Scenario | Today | Platform covers | What we keep |
 | --- | --- | --- | --- |
@@ -11,5 +11,13 @@ Neville does not send scripts to a separate model vet. Before a route reserves a
 | Platform outage or timeout | The voice route reports a temporary failure and refunds. | No policy guarantee applies to availability. | Existing timeout and refund handling. |
 | Non-consent or real-person wording | The script is sent to the selected voice platform. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) bars NCII and child exploitation; [xAI AUP](https://x.ai/legal/acceptable-use-policy) bars deceptive impersonation and sexualized likenesses. Voice-step enforcement is provider-specific. | Platform enforcement; no semantic model vet. |
 | Voice platform refuses | The route stops fallback, reports the refusal, and refunds. | The provider receives the final script and applies its own policy. | Clear `not_recordable` response, no second model, no fallback after refusal, credit refund. |
+
+## Public share links
+
+No voice platform sees the text on a public share page, so creating a link runs one model safety check on the title and lines. The link is refused if the check flags the text (422 `not_shareable`) or gives no verdict (503 `vet_unavailable`, and the day's link attempt is given back).
+
+## Daily slot
+
+Once any paid call has run for a request (writer or voice), its daily slot stays counted, even when the credit is refunded.
 
 Provider policy is an external control, not a promise that every policy is enforced before speech is produced. The deterministic minor-age check and adult allowlist are Neville controls.
