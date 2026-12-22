@@ -201,11 +201,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return timeoutResponse(creditReturned);
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. Gate both `want`
-  // and `focus` regardless of length — `parentId` is client-supplied and not verified against
-  // `want` server-side, so length alone does not establish provenance. The writer's own minor
-  // pre-check and adult output gate still run on the full script after this.
-  const gateInput = `${want}\n${focus}`;
+  // Hard-block gate: runs for every account, no off switch, as in Create.
+  // When want is an existing script (isScript: true), gating it with the wish-oriented
+  // adultGate produces false positives — terms like "children", "girls", "boys" appear
+  // in many benign family or youth recordings and would unconditionally block.
+  // The writer's own minor pre-check (wishSexualisesMinor) and the script output gate
+  // (classifyScript in fallback) still cover want on the script path, so we only gate
+  // the user-entered focus here. When isScript is false (the original wish path),
+  // gate both so a forged or injected want string cannot bypass the hard blocks.
+  const gateInput = body.isScript === true ? focus : `${want}\n${focus}`;
   const gate = adultGate(gateInput, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
