@@ -248,7 +248,11 @@ export default function HomeScreen() {
 
   // ── playlist drag / scroll ─────────────────────────────────────────────────
   const isDraggingRef = useRef(false);
-  // scrollRef scopes to the playlist sub-ScrollView only, not the full page
+  // scrollRef scopes to the playlist sub-ScrollView only, not the full page.
+  // Drag-to-reorder is handled entirely by react-native-sortables (SortableList)
+  // and does NOT use this ref. The only consumer is the auto-scroll useEffect
+  // below, which calls measureLayout relative to the ScrollView's inner view —
+  // so coordinate math is consistent with the new container origin.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
 
@@ -601,14 +605,14 @@ export default function HomeScreen() {
           {!ready ? (
             <View style={s.heroWrap}>
               {heroWatermark}
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
               </View>
             </View>
           ) : error ? (
             <View style={s.heroWrap}>
               {heroWatermark}
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
+              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
                 <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
                 <Button label="Try again" onPress={reload} />
               </View>
@@ -861,7 +865,7 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, flexShrink: 0 },
   pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
   heroCardCompact: { padding: space.lg, gap: space.sm },
   playlistScroll: { flex: 1 },

@@ -117,6 +117,9 @@ jest.mock("../ui/SortableList", () => ({
     return <View testID="sortable-list">{items.map((m: any, i: number) => renderRow(m, i))}</View>;
   },
 }));
+// PlayOptions is mocked as a plain View (renders no children).
+// The "Playback options" title text in AC-7 is rendered by HomeScreen's Modal directly
+// (ms.sheetTitle), not inside PlayOptions — so queryByText("Playback options") is valid.
 jest.mock("../ui/PlayOptions", () => ({ PlayOptions: "View" }));
 jest.mock("../player/playlistOrder", () => ({
   applyOrder: (items: unknown[]) => items,
