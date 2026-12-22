@@ -5,6 +5,7 @@
 // a bounded number of times; what still fails waits in the store for the next launch
 // (replayPendingSaves, called from the root layout) or for a tap on the Library banner
 // (usePendingSaves + replayPendingSaves). Nothing here talks to the server.
+import { Alert } from "react-native";
 import { useSyncExternalStore } from "react";
 import type { Manifestation } from "@/lib/library/model";
 import { library } from "../seams/library";
@@ -156,7 +157,12 @@ export function replayPendingSaves(): Promise<number> {
       let failed = 0;
       for (const item of await allPending()) {
         if (saving.has(item.variation.id)) continue;
-        if (!(await saveOnce(item)).ok) failed++;
+        const result = await saveOnce(item);
+        if (!result.ok) {
+          failed++;
+        } else if (result.fallbackUsed) {
+          Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+        }
       }
       await recount();
       return failed;

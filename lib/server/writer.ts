@@ -502,9 +502,12 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   }
   if (current && lines.length < MAX_LINES) lines.push(current);
   if (!lines.length) return null;
-  // Verify the packed output still meets minWords (early MAX_LINES exit can drop words).
+  // Verify the packed output is within the duration budget. An early MAX_LINES exit can drop
+  // words (failing below minWords), and an oversized single-sentence source can exceed maxWords
+  // even after library-limit packing. Fail closed in both cases rather than deliver a recording
+  // shorter or longer than the paid duration.
   const packedWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
-  if (packedWords < minWords) return null;
+  if (packedWords < minWords || packedWords > maxWords) return null;
   return lines;
 }
 

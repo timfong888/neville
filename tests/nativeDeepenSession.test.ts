@@ -637,6 +637,52 @@ describe("bounded retry after Leave — the paid result reaches the Library or w
     expect(getPendingSavesState().failed).toBe(0);
     expect(fakeStore.items.size).toBe(0);
   });
+
+  it("shows the fallback disclosure when replayPendingSaves saves a fallback item", async () => {
+    const { Alert } = await import("react-native");
+    const alertSpy = vi.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const { library } = await import("@/native/src/seams/library");
+    (library.save as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage full"));
+
+    const FALLBACK_RESPONSE = {
+      id: "fallback-rec-1",
+      title: "Peace",
+      lines: ["You breathe in slowly"],
+      voiceId: "v1",
+      focus: "peace",
+      durationMinutes: 5 as const,
+      audio: new ArrayBuffer(0),
+      mime: "audio/mpeg" as const,
+      fallbackUsed: true,
+    };
+
+    let resolveApi!: (val: unknown) => void;
+    apiDeepen.mockImplementation(() => new Promise(r => { resolveApi = r; }));
+
+    const { startDeepen, cancelDeepen } = await import("@/native/src/create/deepenSession");
+    const { getPendingSavesState, replayPendingSaves } = await import("@/native/src/create/saveRecovery");
+
+    startDeepen(TEST_PARAMS);
+    await vi.advanceTimersByTimeAsync(0);
+    cancelDeepen();
+    resolveApi(FALLBACK_RESPONSE);
+    await vi.advanceTimersByTimeAsync(ALL_RETRIES_MS);
+
+    expect(getPendingSavesState().failed).toBe(1);
+
+    (library.save as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    const stillFailed = replayPendingSaves();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(await stillFailed).toBe(0);
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Script adjusted",
+      "We used your current script because the writer was unavailable.",
+    );
+
+    alertSpy.mockRestore();
+  });
 });
 
 // ── P1 durable (PR #674) — a paid result survives an app restart ──────────────
