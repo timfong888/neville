@@ -565,8 +565,13 @@ export async function writeVisualizationScript(opts: {
     // recording script; they do not show the fallback notice. Fail closed for wish-sized
     // requests so non-script source text is never silently delivered as a paid script.
     if (opts.want.length <= limits.maxWantChars) return fail();
-    const lines = sourceFallback(opts.want, minWords, maxWords);
-    if (!lines) return fail();
+    const rawLines = sourceFallback(opts.want, minWords, maxWords);
+    if (!rawLines) return fail();
+    // Apply the same QA transforms the model path uses: convert first-person to second-person
+    // and strip thank-you lines. Source scripts from older writers may not be strictly second-person.
+    const transformed = pronounTransform(rawLines);
+    const lines = transformed.filter(l => !thankYouIn([l]));
+    if (!lines.length) return fail();
     if (opts.isAdult) {
       // Adult tier must pass the same hard output gate applied to model output.
       const verdict = classifyScript(lines);
@@ -719,6 +724,7 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
+          failure = { reason: "word_budget" };
           return fallback();
         }
         if (opts.isAdult) {

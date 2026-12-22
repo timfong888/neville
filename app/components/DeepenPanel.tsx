@@ -88,7 +88,6 @@ export function DeepenPanel({
         attemptIdRef.current = null;
         if (fallbackUsed) {
           try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
-          setFallbackNotice(true);
         }
         setOpen(false);
         setMsg("");
