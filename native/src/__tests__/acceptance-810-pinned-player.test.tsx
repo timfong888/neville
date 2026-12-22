@@ -286,5 +286,17 @@ describe("Acceptance: #810 — Home player stays visible while playlist scrolls"
       const { queryByTestId } = await renderHome();
       expect(queryByTestId("playlist-scroll")).not.toBeNull();
     }, 15000);
+
+    it("hero title is clamped to 1 line on compact screen to preserve playlist viewport", async () => {
+      const title = "A Very Long Title That Would Normally Wrap To Two Lines";
+      mockManifestations.push(mk("r1", title));
+      const utils = await renderHome();
+      const pinned = utils.queryByTestId("pinned-player");
+      expect(pinned).not.toBeNull();
+      // getAllByText returns the rendered Text instances; on compact screens numberOfLines must be 1
+      const titleNodes = utils.getAllByText(title);
+      const clampedNode = titleNodes.find((node: any) => node.props.numberOfLines === 1);
+      expect(clampedNode).toBeTruthy();
+    }, 15000);
   });
 });

@@ -629,7 +629,7 @@ export default function HomeScreen() {
                 <View style={s.heroTitleRow}>
                   <Text
                     style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
-                    numberOfLines={2}
+                    numberOfLines={isCompactScreen ? 1 : 2}
                   >
                     {hero.title}
                   </Text>
@@ -662,7 +662,7 @@ export default function HomeScreen() {
                 )}
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
-                <View style={s.transport}>
+                <View style={[s.transport, isCompactScreen && s.transportCompact]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode === "all" ? "all" : "off"}`}
@@ -731,7 +731,7 @@ export default function HomeScreen() {
           ref={scrollRef}
           testID="playlist-scroll"
           style={s.playlistScroll}
-          contentContainerStyle={s.playlistContent}
+          contentContainerStyle={[s.playlistContent, isCompactScreen && s.playlistContentCompact]}
           showsVerticalScrollIndicator={false}
           onScrollBeginDrag={() => { isDraggingRef.current = true; }}
           onScrollEndDrag={() => { isDraggingRef.current = false; }}
@@ -870,6 +870,7 @@ const s = StyleSheet.create({
   heroCardCompact: { padding: space.lg, gap: space.sm },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
+  playlistContentCompact: { paddingTop: space.sm },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -888,6 +889,7 @@ const s = StyleSheet.create({
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 3, borderRadius: 2 },
   transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
+  transportCompact: { marginTop: 0 },
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
