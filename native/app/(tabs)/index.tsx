@@ -442,7 +442,9 @@ export default function HomeScreen() {
   }, [isPlaying, reduceMotion]);
 
   // ── transport handlers ─────────────────────────────────────────────────────
+  const playItemWithModeGenRef = useRef(0);
   const playItemWithMode = useCallback(async (item: Manifestation, mode: LoopMode = loopMode ?? "all") => {
+    const gen = ++playItemWithModeGenRef.current;
     const heroIdx = itemsWithAudio.findIndex((m) => m.id === item.id);
     const queueJob = selectHomeJob(mode, heroIdx, itemsWithAudio, playAll.job, (prevId) => playAll.jobFrom(prevId));
     if (queueJob) {
@@ -450,6 +452,7 @@ export default function HomeScreen() {
       return;
     }
     const uri = await library.audioUri(item.id).catch(() => null);
+    if (gen !== playItemWithModeGenRef.current) return; // a later tap already won
     if (!uri) return;
     void nowPlaying.play({
       id: item.id,
@@ -613,7 +616,8 @@ export default function HomeScreen() {
     const ids = next.map((m) => m.id);
     if (ids.join(",") === allItemsRef.current.map((m) => m.id).join(",")) return;
     setSavedOrder(ids);
-    void writeOrder(kv, ids).then(() => playAll.reset());
+    playAll.reset();
+    void writeOrder(kv, ids);
   }, []);
 
   const renderRow = useCallback((m: Manifestation, index: number, dragHandle?: ReactNode) => {
@@ -624,14 +628,16 @@ export default function HomeScreen() {
       const next = reorder(allItemsRef.current, index, index - 1);
       const ids = next.map((x) => x.id);
       setSavedOrder(ids);
-      void writeOrder(kv, ids).then(() => playAll.reset());
+      playAll.reset();
+      void writeOrder(kv, ids);
     };
     const moveDown = () => {
       if (index === allItemsRef.current.length - 1) return;
       const next = reorder(allItemsRef.current, index, index + 1);
       const ids = next.map((x) => x.id);
       setSavedOrder(ids);
-      void writeOrder(kv, ids).then(() => playAll.reset());
+      playAll.reset();
+      void writeOrder(kv, ids);
     };
     return (
       <LibraryRow
