@@ -68,7 +68,6 @@ let storedParams: DeepenParams | null = null;
 let storedAttemptId: string | null = null;
 /** The current attempt's paid result when it arrived but could not be saved. Retry saves it again; no new API call. */
 let unsavedResultId: string | null = null;
-let unsavedFallbackUsed = false;
 
 const subs = new Set<() => void>();
 const set = (p: Partial<DeepenState>): void => {
@@ -148,7 +147,6 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     return;
   }
   unsavedResultId = variation.id;
-  unsavedFallbackUsed = r.fallbackUsed ?? false;
   set({ making: false, failedNote: saved.reason, supportCode: null, attemptId: null, creditReturned: false });
 }
 
@@ -157,7 +155,6 @@ export function startDeepen(params: DeepenParams): void {
   storedParams = params;
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
-  unsavedFallbackUsed = false;
   const mine = ++run;
   const wishSnippet = params.want.slice(0, 100) + (params.want.length > 100 ? "…" : "");
   set({ ...IDLE, making: true, wish: params.sourceTitle || params.originalWant || wishSnippet, parentId: params.parentId });
@@ -180,10 +177,14 @@ export function retryDeepen(): void {
     const mine = ++run;
     set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
-      if (run !== mine) return;
+      if (run !== mine) {
+        if (saved.ok && saved.fallbackUsed) {
+          Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+        }
+        return;
+      }
       if (saved.ok) {
         unsavedResultId = null;
-        unsavedFallbackUsed = false;
         if (saved.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
         set({ making: false, savedId: id });
       } else {
@@ -208,7 +209,6 @@ export function retryDeepen(): void {
  *  Library banner offers the retry. */
 export function cancelDeepen(): void {
   unsavedResultId = null;
-  unsavedFallbackUsed = false;
   run++;
   set({ ...IDLE, wish: "" });
 }

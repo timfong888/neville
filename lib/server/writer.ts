@@ -482,8 +482,6 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
     pool.push(sentence);
     words += count;
   }
-  if (words < minWords) return null;
-
   // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
   // line, MAX_LINES total). Word-by-word splitting avoids char-slicing a long sentence that
   // would otherwise drop words and under-deliver the paid duration.
@@ -574,6 +572,10 @@ export async function writeVisualizationScript(opts: {
     // Apply the same QA transforms the model path uses: convert first-person to second-person
     // and strip thank-you lines. Source scripts from older writers may not be strictly second-person.
     const transformed = pronounTransform(rawLines);
+    // pronounTransform can expand lines (e.g. "I" → "you"). A line that was ≤ MAX_LINE
+    // before may exceed it after, and library storage truncates at MAX_LINE chars — causing
+    // the saved script to omit words that were already synthesized and charged for.
+    if (transformed.some(l => l.length > MAX_LINE)) return fail();
     const lines = transformed.filter(l => !thankYouIn([l]));
     if (!lines.length) return fail();
     // Recheck word count: the thankYouIn filter may strip enough lines to drop below minWords,
@@ -581,16 +583,10 @@ export async function writeVisualizationScript(opts: {
     // synthesize a truncated script.
     const filteredWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
     if (filteredWords < minWords) return fail();
-    if (opts.isAdult) {
-      // Adult tier must pass the same hard output gate applied to model output.
-      const verdict = classifyScript(lines);
-      if (verdict.verdict === "refuse") {
-        console.warn("[viz_script_fallback_adult_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-        return fail();
-      }
-    } else {
-      const verdict = classifyScript(lines);
-      if (verdict.verdict === "refuse") return fail();
+    const verdict = classifyScript(lines);
+    if (verdict.verdict === "refuse") {
+      console.warn("[viz_script_fallback_gate]", JSON.stringify({ category: verdict.category, tier: opts.isAdult ? "adult" : "standard", model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+      return fail();
     }
     const reason = scriptReason ?? failure.reason;
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));

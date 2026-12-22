@@ -68,6 +68,8 @@ export function DeepenPanel({
       if (stored === m.id) {
         sessionStorage.removeItem("neville_deepen_fallback");
         setFallbackNotice(true);
+      } else {
+        setFallbackNotice(false);
       }
     } catch { /* private browsing */ }
   }, [m.id]);
