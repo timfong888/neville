@@ -359,8 +359,9 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
       if (!state.timedOut) await charged.fulfil();
       const adultTail = repeat ? 1 : 0;
-      const adultSegments = segmentLines(recorded, adultTail);
-      const adultTimedSegments = speech.tailDropped ? adultSegments.slice(0, adultSegments.length - adultTail) : adultSegments;
+      // The adult path records whole lines (no phrase splitting), so the voice's
+      // timing is already one entry per line.
+      const adultTimedCount = recorded.length - (speech.tailDropped ? adultTail : 0);
       return new NextResponse(speech.audio, {
         headers: {
           "Content-Type": speech.mime, "Cache-Control": "no-store",
@@ -377,8 +378,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
           ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
           "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
           ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-          ...(adultTimedSegments.length > 0 && speech.starts?.length === adultTimedSegments.length && adultTimedSegments[adultTimedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, adultTimedSegments)) } : {}),
-          ...(adultTimedSegments.length > 0 && speech.lineEnds?.length === adultTimedSegments.length && adultTimedSegments[adultTimedSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, adultTimedSegments)) } : {}),
+          ...(speech.starts?.length === adultTimedCount ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+          ...(speech.lineEnds?.length === adultTimedCount ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
         },
       });
     } // end if (adultScript)

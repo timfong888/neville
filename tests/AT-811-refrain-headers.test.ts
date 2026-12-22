@@ -3,16 +3,13 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-let writeAdultScriptCalled = false;
+let adultLines = ["One.", "Two."];
 
 vi.mock("@/lib/server/writer", () => ({
   writeScript: async () => ({
     lines: ["You are enough."], refrain: "You are enough.", source: "model", model: "m", costUsd: 0.001,
   }),
-  writeAdultScript: async () => {
-    writeAdultScriptCalled = true;
-    return { ok: true, script: { lines: ["One.", "Two."], refrain: "Again.", source: "model" } };
-  },
+  writeAdultScript: async () => ({ ok: true, script: { lines: adultLines, refrain: "Again.", source: "model" } }),
   scriptModels: async () => ["m"],
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
@@ -95,5 +92,17 @@ describe("SAT-811: adult repeat timing headers", () => {
     const res = await record();
     expect(res.headers.get("X-Refrain")).toBeNull();
     expect(JSON.parse(res.headers.get("X-Line-Starts")!)).toEqual([0, 0.4]);
+  });
+
+  it("sends one entry per line when a line is longer than nine words", async () => {
+    tailDropped = false;
+    adultLines = ["You are calm and steady, and every breath you take carries you further into rest.", "Two."];
+    const res = await record();
+    for (const header of ["X-Line-Starts", "X-Line-Ends"]) {
+      const times: number[] = JSON.parse(res.headers.get(header)!);
+      expect(times).toHaveLength(3);
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      expect(times.every((t) => t >= 0 && t <= 1)).toBe(true);
+    }
   });
 });
