@@ -12,7 +12,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
-import { segmentLines, segmentsToPausedLines } from "@/lib/speech/pauses";
+import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
 import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -257,6 +257,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
     const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
+    const adultSegments = segmentLines(recorded, repeat ? 1 : 0);
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
@@ -349,8 +350,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
         "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
         ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-        ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-        ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+        ...(adultSegments.length > 0 && speech.starts?.length === adultSegments.length && adultSegments[adultSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, adultSegments)) } : {}),
+        ...(adultSegments.length > 0 && speech.lineEnds?.length === adultSegments.length && adultSegments[adultSegments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, adultSegments)) } : {}),
       },
     });
     } // end if (adultScript)
@@ -519,8 +520,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // Whether the model took the speed we sent, and the pause used between lines.
       "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
       ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+      ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
+      ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1]?.pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
     },
   });
 }
