@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -213,6 +214,9 @@ function buildRepeatOneJob(
 }
 
 export default function HomeScreen() {
+  const { height: windowHeight } = useWindowDimensions();
+  // On iPhone SE 1st gen (568pt) reduce padding instead of hiding content, so CurrentLinePanel stays visible (AC-1, AC-7).
+  const isCompactScreen = windowHeight <= 568;
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready, error, reload } = useLibrary();
@@ -324,6 +328,11 @@ export default function HomeScreen() {
 
   // ── playlist drag / scroll ─────────────────────────────────────────────────
   const isDraggingRef = useRef(false);
+  // scrollRef scopes to the playlist sub-ScrollView only, not the full page.
+  // Drag-to-reorder is handled entirely by react-native-sortables (SortableList)
+  // and does NOT use this ref. The only consumer is the auto-scroll useEffect
+  // below, which calls measureLayout relative to the ScrollView's inner view —
+  // so coordinate math is consistent with the new container origin.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
 
@@ -701,20 +710,23 @@ export default function HomeScreen() {
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
   const canNav = itemsWithAudio.length > 1;
-
+  const heroWatermark = (
+    <Image
+      source={require("../../assets/icon.png")}
+      style={[s.watermark, scheme === "light" && s.watermarkLight]}
+      resizeMode="contain"
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
   return (
     <View style={s.root}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: bgBase }]} />
       <View style={[s.tintLayer, { backgroundColor: bgTint }]} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={s.scroll}
-          showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
-          onScrollEndDrag={() => { isDraggingRef.current = false; }}
-        >
+        {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
+        <View style={[s.pinnedSection, isCompactScreen && s.pinnedSectionCompact]}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -746,27 +758,22 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
-          {/* Hero card */}
-          <View style={s.heroWrap}>
-            <Image
-              source={require("../../assets/icon.png")}
-              style={[s.watermark, scheme === "light" && s.watermarkLight]}
-              resizeMode="contain"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            {!ready ? (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
-              </View>
-            ) : error ? (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
-                <Button label="Try again" onPress={reload} />
-              </View>
-            ) : hero ? (
+          {/* Hero card — pinned at top so it stays visible while playlist scrolls */}
+          {(!ready || error || hero) ? (
+            <View testID={hero ? "pinned-player" : undefined} style={s.heroWrap}>
+              {heroWatermark}
+              {!ready ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
+                </View>
+              ) : error ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
+                  <Button label="Try again" onPress={reload} />
+                </View>
+              ) : hero ? (
               <View
-                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
+                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
                 {...swipePanDynamic.panHandlers}
               >
@@ -774,7 +781,7 @@ export default function HomeScreen() {
                 <View style={s.heroTitleRow}>
                   <Text
                     style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
-                    numberOfLines={2}
+                    numberOfLines={isCompactScreen ? 1 : 2}
                   >
                     {hero.title}
                   </Text>
@@ -807,7 +814,7 @@ export default function HomeScreen() {
                 )}
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
-                <View style={s.transport}>
+                <View style={[s.transport, isCompactScreen && s.transportCompact]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode}`}
@@ -822,9 +829,8 @@ export default function HomeScreen() {
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
                     </View>
+                    {/* "Repeat: …" is intentionally different from accessibilityLabel "Repeat: loading": VoiceOver reads the label, not the visible glyph, so screen-reader users hear a word rather than "ellipsis". */}
                     <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>
-                      {/* "…" glyph for the visible label; accessibilityLabel above says "loading"
-                          so VoiceOver announces the word rather than reading the ellipsis character. */}
                       {loopMode === null ? "Repeat: …" : `Repeat: ${loopMode}`}
                     </Text>
                   </Pressable>
@@ -873,14 +879,21 @@ export default function HomeScreen() {
                   <View style={s.transportBtn} />
                 </View>
               </View>
-            ) : (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
-                <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
-              </View>
-            )}
-          </View>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
 
+        {/* ── Scrollable playlist area ────────────────────────────────── */}
+        <ScrollView
+          ref={scrollRef}
+          testID="playlist-scroll"
+          style={s.playlistScroll}
+          contentContainerStyle={[s.playlistContent, isCompactScreen && s.playlistContentCompact]}
+          showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
+          onScrollEndDrag={() => { isDraggingRef.current = false; }}
+        >
           {/* Playlist — full Library rows with drag-to-reorder and tap-to-open */}
           {allItems.length > 0 && (
             <View accessibilityRole="list">
@@ -892,6 +905,20 @@ export default function HomeScreen() {
                 onDragEnd={handleDragEnd}
               />
             </View>
+          )}
+
+          {/* Empty state — rendered here (not pinned) so it doesn't consume viewport on small screens */}
+          {ready && !error && allItems.length === 0 && (
+            <View style={s.emptyState} accessible accessibilityLabel="No recordings yet. Create your first manifestation below.">
+              <Text style={[s.heroEmpty, { color: tc.text, marginTop: 0 }]}>No recordings yet.</Text>
+              <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
+            </View>
+          )}
+          {/* Processing state — items exist but none have audio yet; hero is null */}
+          {ready && !error && !hero && allItems.length > 0 && (
+            <Text style={[s.heroSub, { color: tc.muted, textAlign: "center", paddingVertical: space.xl }]}>
+              Your recordings are still processing…
+            </Text>
           )}
 
           {/* Neville quote — always below the list */}
@@ -996,7 +1023,12 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, flexShrink: 0 },
+  pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
+  heroCardCompact: { padding: space.lg, gap: space.sm },
+  playlistScroll: { flex: 1 },
+  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
+  playlistContentCompact: { paddingTop: space.sm },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -1011,9 +1043,11 @@ const s = StyleSheet.create({
   slidersGlyph: { fontSize: 20 },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
+  emptyState: { paddingVertical: space.xl, alignItems: "center", gap: space.sm },
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 3, borderRadius: 2 },
   transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
+  transportCompact: { marginTop: 0 },
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
