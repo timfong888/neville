@@ -480,24 +480,25 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
     pool.push(sentence);
     words += sentence.split(/\s+/).filter(Boolean).length;
   }
-  // If the full source exceeds the budget, fail closed rather than silently
-  // truncating — the user paid for the whole script, not a shortened version.
-  const sourceWords = sentences.reduce((n, s) => n + s.split(/\s+/).filter(Boolean).length, 0);
-  if (sourceWords > maxWords) return null;
   // Pack pool sentences word-by-word onto lines within library limits (MAX_LINE chars per
-  // line, MAX_LINES total). Word-by-word splitting avoids char-slicing a long sentence that
-  // would otherwise drop words and under-deliver the paid duration.
+  // line, MAX_LINES total, maxWords words total). Stopping at maxWords allows a source
+  // that is slightly over the target budget to still produce a valid fallback by truncating
+  // at a word boundary rather than failing closed. Word-by-word splitting avoids
+  // char-slicing a long sentence that would otherwise drop words.
   const lines: string[] = [];
   let current = "";
+  let packedWordCount = 0;
   outer: for (const sentence of pool) {
     for (const word of sentence.split(/\s+/).filter(Boolean)) {
+      if (packedWordCount >= maxWords) break outer;
+      packedWordCount++;
       if (!current) {
         current = word;
       } else if (current.length + 1 + word.length <= MAX_LINE) {
         current += " " + word;
       } else {
         lines.push(current);
-        if (lines.length >= MAX_LINES) { break outer; }
+        if (lines.length >= MAX_LINES) { current = ""; break outer; }
         current = word;
       }
     }

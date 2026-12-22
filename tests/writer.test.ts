@@ -628,10 +628,19 @@ describe("P1-2: sourceFallback must not drop the end of the script", () => {
     expect(result.script.lines.join(" ")).toContain(lastMarker);
   });
 
-  it("fails when source exceeds the duration budget", async () => {
+  it("truncates to maxWords when source exceeds the duration budget", async () => {
+    // The fallback packs up to maxWords words rather than failing closed, so a source
+    // slightly longer than the target duration still delivers a fallback rather than
+    // refunding. The final word-count guard ensures the packed output is within budget.
     const want = vizWords(450);
     const result = await writeVizCustom("503", { want, durationMinutes: 3, isScript: true });
-    expect(result.ok).toBe(false);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.script.source).toBe("fallback");
+    const packedWords = result.script.lines.join(" ").split(/\s+/).filter(Boolean).length;
+    // maxWords = ceil(360 * 1.15) = 414
+    expect(packedWords).toBeLessThanOrEqual(414);
+    expect(packedWords).toBeGreaterThanOrEqual(306);
   });
 });
 
