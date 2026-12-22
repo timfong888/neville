@@ -374,8 +374,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
           ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
           "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
           ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-          ...(speech.starts?.length === (speech.tailDropped ? adultScript.lines.length : recorded.length) ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-          ...(speech.lineEnds?.length === (speech.tailDropped ? adultScript.lines.length : recorded.length) ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+          ...(speech.starts && speech.starts.length >= adultScript.lines.length ? { "X-Line-Starts": JSON.stringify(speech.starts.slice(0, adultScript.lines.length)) } : {}),
+          ...(speech.lineEnds && speech.lineEnds.length >= adultScript.lines.length ? { "X-Line-Ends": JSON.stringify(speech.lineEnds.slice(0, adultScript.lines.length)) } : {}),
         },
       });
     } // end if (adultScript)

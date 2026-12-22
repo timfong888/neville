@@ -59,6 +59,24 @@ describe("AT-811: phraseStartsToLineStarts / phraseEndsToLineEnds", () => {
   });
 });
 
+describe("AT-811: repeat-mode timing must match body-line count, not recorded count", () => {
+  test("slicing N+1 starts to N body lines preserves correct timing", () => {
+    const bodyLines = ["Line one.", "Line two.", "Line three."];
+    const refrain = "Be well.";
+    const allStarts = [0, 0.25, 0.55, 0.85];
+    expect(allStarts.length).toBe(bodyLines.length + 1);
+    const bodyStarts = allStarts.slice(0, bodyLines.length);
+    expect(bodyStarts).toEqual([0, 0.25, 0.55]);
+    expect(readStarts(JSON.stringify(bodyStarts), bodyLines.length)).toEqual(bodyStarts);
+  });
+
+  test("N+1 length array is rejected by readStarts when count is N", () => {
+    const bodyLines = ["Line one.", "Line two.", "Line three."];
+    const allStarts = [0, 0.25, 0.55, 0.85];
+    expect(readStarts(JSON.stringify(allStarts), bodyLines.length)).toBeUndefined();
+  });
+});
+
 describe("AT-811: readEnds parses X-Line-Ends header correctly", () => {
   test("valid monotonic ends are returned", () => {
     const header = JSON.stringify([0.3, 0.65, 1.0]);
