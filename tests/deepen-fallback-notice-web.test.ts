@@ -45,12 +45,33 @@ const button = (root: ReturnType<typeof create>, text: string) =>
 const findByTestId = (root: ReturnType<typeof create>, id: string) =>
   root.root.findAll((n) => n.props["data-testid"] === id);
 
-async function deepen(store: LibraryStore) {
+function makeSessionStorageMock() {
+  const store: Record<string, string> = {};
+  return {
+    store,
+    mock: {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; },
+    },
+  };
+}
+
+/** Run deepen with a sessionStorage mock; returns the mock so callers can read state. */
+async function deepen(libStore: LibraryStore, sessionMock: ReturnType<typeof makeSessionStorageMock>["mock"]) {
+  vi.stubGlobal("sessionStorage", sessionMock);
   let root!: ReturnType<typeof create>;
-  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store, onDone: vi.fn() })); });
+  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store: libStore, onDone: vi.fn() })); });
   await act(async () => { button(root, "Deepen this recording").props.onClick(); });
   await act(async () => { button(root, "Create").props.onClick(); });
   await flush();
+}
+
+/** Mount a DeepenPanel for a recording id that sessionStorage flags as a fallback. */
+function mountDestination(libStore: LibraryStore, id: string): ReturnType<typeof create> {
+  const destM: Manifestation = { ...M, id };
+  let root!: ReturnType<typeof create>;
+  act(() => { root = create(React.createElement(DeepenPanel, { m: destM, store: libStore, onDone: vi.fn() })); });
   return root;
 }
 
@@ -58,21 +79,33 @@ beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("web Deepen fallback notice", () => {
-  it("shows the fallback notice when X-Script-Source is 'fallback'", async () => {
+  it("stores the fallback flag in sessionStorage and shows the notice on the destination panel", async () => {
     fetchMock.mockResolvedValueOnce(audioReply("fallback"));
     const { store } = fakeStore();
-    const root = await deepen(store);
-    const notices = findByTestId(root, "fallback-notice");
+    const { store: ssStore, mock: ssMock } = makeSessionStorageMock();
+
+    await deepen(store, ssMock);
+
+    const variationId = ssStore["neville_deepen_fallback"];
+    expect(variationId).toBeTruthy();
+
+    // Mount the destination panel (the new variation's page after navigation).
+    const destRoot = mountDestination(store, variationId);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    const notices = findByTestId(destRoot, "fallback-notice");
     expect(notices.length).toBe(1);
-    const allText = JSON.stringify(root.toJSON());
+    const allText = JSON.stringify(destRoot.toJSON());
     expect(allText).toContain("writer was unavailable");
   });
 
-  it("does not show the fallback notice when X-Script-Source is 'model'", async () => {
+  it("does not set the sessionStorage flag when X-Script-Source is 'model'", async () => {
     fetchMock.mockResolvedValueOnce(audioReply("model"));
     const { store } = fakeStore();
-    const root = await deepen(store);
-    const notices = findByTestId(root, "fallback-notice");
-    expect(notices.length).toBe(0);
+    const { store: ssStore, mock: ssMock } = makeSessionStorageMock();
+
+    await deepen(store, ssMock);
+
+    expect(ssStore["neville_deepen_fallback"]).toBeUndefined();
   });
 });

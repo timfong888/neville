@@ -201,10 +201,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
+  // client-editable and goes into the prompt, so it is always gated. `want` is gated only
+  // when it is wish-sized (≤ maxWantChars, i.e. from a legacy native client): a full script
+  // is derived from an already-approved recording and can contain benign terms that the
+  // wish-oriented gate would falsely reject (e.g. "children"). The writer's own minor
+  // pre-check and adult output gate still run on the full script after this.
+  const gateInput = want.length <= LIMITS.maxWantChars ? `${want}\n${focus}` : focus;
+  const gate = adultGate(gateInput, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();

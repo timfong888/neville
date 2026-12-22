@@ -134,7 +134,12 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   // save attempt, so leaving, starting another Deepen or a force-quit cannot lose it; a save that
   // keeps failing is offered again from the Library banner and replayed on the next launch.
   const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime });
-  if (run !== mine) return; // the user left or started another Deepen; the Library banner covers a failure
+  if (run !== mine) {
+    // The user left or started another Deepen. The Library banner covers a save failure.
+    // Still show the fallback alert if applicable — the recording was saved on their device.
+    if (saved.ok && r.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
+    return;
+  }
   if (saved.ok) {
     if (r.fallbackUsed) Alert.alert("Script adjusted", "We used your current script because the writer was unavailable.");
     set({ making: false, savedId: variation.id });

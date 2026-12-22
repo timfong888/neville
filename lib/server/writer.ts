@@ -471,13 +471,14 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   if (!sentences.length) return null;
 
   // Build a word pool by cycling through sentences until the word budget is met.
-  // Never push a sentence that would exceed maxWords — fail closed instead.
+  // If a sentence would push words past maxWords but minWords isn't reached yet, allow the
+  // overshoot — the packing step below clamps output to library limits (MAX_LINE/MAX_LINES).
   const pool: string[] = [];
   let words = 0;
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
-    if (words + count > maxWords) break;
+    if (words + count > maxWords && words >= minWords) break;
     pool.push(sentence);
     words += count;
   }

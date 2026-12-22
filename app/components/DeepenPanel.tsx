@@ -202,7 +202,8 @@ export function DeepenPanel({
       attemptIdRef.current = null;
       setPendingState(false);
       if (fallbackUsed) {
-        setFallbackNotice(true);
+        // Don't call setFallbackNotice here — onDone navigates away and unmounts this component.
+        // sessionStorage carries the notice to the new variation's DeepenPanel on mount.
         try { sessionStorage.setItem("neville_deepen_fallback", variation.id); } catch { /* ignore */ }
       }
       setOpen(false);
