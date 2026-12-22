@@ -496,11 +496,32 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   }
   if (!sentences.length) return null;
 
+  // Pack short sentences onto the same line so MAX_LINES is not exhausted before minWords.
+  // targetWordsPerLine ensures ceil(minWords / MAX_LINES) words per line, so MAX_LINES lines
+  // can always hold minWords words even when each sentence is very short (e.g. "I am calm.").
+  const targetWordsPerLine = Math.ceil(minWords / MAX_LINES);
+  const packed: string[] = [];
+  let cur = "";
+  let curWords = 0;
+  for (const s of sentences) {
+    const count = s.split(/\s+/).filter(Boolean).length;
+    const candidate = cur ? `${cur} ${s}` : s;
+    if (cur && (curWords >= targetWordsPerLine || candidate.length > MAX_LINE)) {
+      packed.push(cur);
+      cur = s;
+      curWords = count;
+    } else {
+      cur = candidate;
+      curWords += count;
+    }
+  }
+  if (cur) packed.push(cur);
+
   const lines: string[] = [];
   let words = 0;
   for (let i = 0; words < minWords; i++) {
     if (lines.length >= MAX_LINES) break;
-    const sentence = sentences[i % sentences.length];
+    const sentence = packed[i % packed.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
     if (words + count > maxWords) {
       // If this sentence would bring us to minWords, allow the slight overage rather than
@@ -564,13 +585,21 @@ export async function writeVisualizationScript(opts: {
   const tries: Array<{ model: string; ms: number; outcome: string }> = [];
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    console.warn("[viz_script_fail]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
   const fallback = (): VisualizationScriptResult => {
-    const lines = sourceFallback(opts.want, minWords, maxWords);
+    let lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return fail();
+    // Apply the same first-person and thank-you QA transforms applied to model output.
+    const fpIssue = speakerFirstPersonIn(lines);
+    const tyIssue = thankYouIn(lines);
+    if (fpIssue || tyIssue) {
+      const transformed = pronounTransform(lines);
+      lines = transformed.filter((l) => !thankYouIn([l]));
+      if (!lines.length) return fail();
+    }
     if (opts.isAdult) {
       // Adult tier must pass the same hard output gate applied to model output.
       const verdict = classifyScript(lines);

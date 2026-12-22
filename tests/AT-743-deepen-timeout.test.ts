@@ -29,6 +29,8 @@ vi.mock("@/lib/adult/outputGate", () => ({
 vi.mock("@/lib/library/model", () => ({
   DURATION_WORD_BUDGET: { 3: 40, 5: 40, 10: 40 } as Record<number, number>,
   VARIATION_DURATIONS: [3, 5, 10],
+  MAX_LINE: 400,
+  MAX_LINES: 40,
 }));
 
 // Small time budget to keep tests fast.
