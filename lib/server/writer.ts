@@ -564,7 +564,12 @@ export async function writeVisualizationScript(opts: {
   const fallback = (scriptReason?: Failure["reason"]): VisualizationScriptResult => {
     // Legacy native clients send the original wish and show no fallback notice: fail, so the charge is refunded.
     if (!opts.isScript) return fail();
-    // The user's own script, kept word for word: no pronoun transform and no line filtering.
+    // The user's own script delivered verbatim — no pronoun transform and no thank-you filtering.
+    // pronounTransform rewrites "I" → "you" which changes the meaning of recordings the user
+    // already knows and has heard; and thankYouIn filtering would reduce word count with no
+    // recovery path, potentially producing audio shorter than the requested duration.
+    // The sexualIn and classifyScript gates still apply; the script contract first-person
+    // deviation is accepted for older scripts on a writer outage (P1-3 regression test).
     const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return { ok: false, reason: publicReason(failure), sourceDoesNotFit: true, ...(model ? { model } : {}), tries };
     // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
