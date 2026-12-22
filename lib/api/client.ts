@@ -349,8 +349,9 @@ export function createApi(opts: ApiOptions) {
       }
       if (!lines.length) console.warn("[deepen_client] deepen response has no script lines");
       const rawTitleHeader = res.headers.get("X-Script-Title") ?? undefined;
-      // escapeHeader emits \uXXXX for both non-ASCII chars and backslashes, so there
-      // are no literal backslashes in the header; JSON.parse decodes \uXXXX natively.
+      // escapeTitleHeader escapes chars > Latin-1 and backslash as \uXXXX; Latin-1 chars
+      // pass through unchanged so old native clients read them correctly. JSON.parse handles
+      // both the escaped sequences and plain Latin-1 characters in the string.
       const titleHeader = rawTitleHeader
         ? (() => { try { return JSON.parse('"' + rawTitleHeader.replace(/"/g, '\\"') + '"') as string; } catch { return rawTitleHeader; } })()
         : undefined;

@@ -90,6 +90,7 @@ function publicReason(f: Failure): string {
   if (f.reason === "withheld") return "filter_withheld";
   if (f.reason === "timeout") return "writer_timeout";
   if (f.reason === "http_status" && f.status === 429) return "writer_refused";
+  if (f.reason === "word_budget") return "word_budget";
   return "writer_error";
 }
 
