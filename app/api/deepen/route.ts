@@ -23,7 +23,7 @@ import { DEFAULT_TONE_ID, MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, s
 import { DEFAULT_SPEED_STEP, DEFAULT_CADENCE_STEP, resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
-import { type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
@@ -194,9 +194,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   state.charged = charged;
   if (state.timedOut) {
-    // The flag reports what refund() did, as every other refunding branch here does.
     const creditReturned = await charged.refund();
-    return timeoutResponse(creditReturned);
+    return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
   // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
@@ -238,6 +237,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
+  // Set scriptLines before the first await so the outer runPaid deadline carries the
+  // script even if it fires during vetScript or a subsequent record() call.
+  if (script.source === "model") state.scriptLines = script.lines;
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
@@ -293,14 +295,23 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   if (state.timedOut) {
+    // The outer runPaid deadline already responded; this return is unreachable by the client but
+    // stops unnecessary TTS work from continuing in the background.
     alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return timeoutResponse(true);
+    return reply(attemptId, 504, {
+      code: "timeout",
+      error: TIMEOUT_MSG,
+      creditReturned: true,
+      ...(script.source === "model" ? { lines: script.lines } : {}),
+    });
   }
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(280_000, 295_000 - (Date.now() - started))));
   if (voiceMs === null) {
     alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: routedVoice.model, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return await timeoutAnswer(state);
+    const timeoutRes = await timeoutAnswer(state);
+    const timeoutBody = await parseTimeoutBody(timeoutRes);
+    return reply(attemptId, 504, timeoutBody);
   }
 
   const segments = segmentLines(script.lines, 0);
