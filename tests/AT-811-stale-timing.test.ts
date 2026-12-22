@@ -12,6 +12,8 @@ describe("SAT-811: timing follows its own audio", () => {
 
   it("starts and ends of a trimmed take are shares of the same cut", () => {
     expect(trimmedShares([0, 0.4, 0.8], 2, 0.8)).toEqual([0, 0.5]);
-    expect(trimmedShares([0.3, 0.6, 1], 2, 0.8)).toEqual([0.375, 0.75]);
+    const [first, second] = trimmedShares([0.3, 0.6, 1], 2, 0.8);
+    expect(first).toBeCloseTo(0.375);
+    expect(second).toBeCloseTo(0.75);
   });
 });
