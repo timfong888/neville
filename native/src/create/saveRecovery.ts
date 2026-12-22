@@ -165,7 +165,8 @@ export function replayPendingSaves(): Promise<number> {
           fallbackCount++;
         }
       }
-      // Show at most one consolidated alert, deferred so the host view is attached on Android.
+      // Show at most one consolidated alert, deferred so the host view is mounted on cold launch.
+      // 500 ms is enough for the root layout to attach on both iOS and Android.
       if (fallbackCount > 0) {
         setTimeout(() => {
           Alert.alert(
@@ -174,7 +175,7 @@ export function replayPendingSaves(): Promise<number> {
               ? "We used your current script because the writer was unavailable."
               : `We used your current script for ${fallbackCount} recordings because the writer was unavailable.`,
           );
-        }, 0);
+        }, 500);
       }
       await recount();
       return failed;

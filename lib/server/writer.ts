@@ -470,7 +470,7 @@ export type VisualizationScriptResult =
  */
 function sourceFallback(source: string, minWords: number, maxWords: number): string[] | null {
   // Split only where a terminator is followed by space, so "3.5" and closing quotes stay as written.
-  const sentences = source.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const sentences = source.split(/(?<!(?:Dr|Mr|Mrs|Ms|Prof|Jr|Sr|St|vs|No|etc)\.)(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
   if (!sentences.length) return null;
   const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
   const pool = [...sentences];
@@ -561,7 +561,6 @@ export async function writeVisualizationScript(opts: {
     // The user's own script, kept word for word: no pronoun transform and no line filtering.
     const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return { ok: false, reason: publicReason(failure), sourceDoesNotFit: true, ...(model ? { model } : {}), tries };
-    if (thankYouIn(lines)) return fail();
     // Standard-tier requests skip adult vetting; retain the sexualIn guard so explicit
     // consensual adult content cannot reach the ordinary provider via the fallback path.
     if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();

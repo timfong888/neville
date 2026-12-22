@@ -407,7 +407,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // Also escapes ASCII backslash (\x5c → \) so plain-string header values
   // contain no literal backslashes; clients can safely JSON.parse-decode them without
   // special backslash handling.
-  const escapeHeader = (s: string) => s.replace(/[^\x00-\x7F]|\\/gu, (c) => {
+  const escapeHeader = (s: string) => s.replace(/[\r\n]|[^\x00-\x7F]|\\/gu, (c) => {
     const cp = c.codePointAt(0)!;
     if (cp > 0xFFFF) {
       const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);
@@ -420,7 +420,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // HTTP/1.1 obs-text bytes, so released native clients that read the header without decoding
   // receive them correctly. Only characters outside Latin-1 (> U+00FF) and backslash are
   // escaped; clients with the JSON.parse decoder handle the resulting \uXXXX sequences.
-  const escapeTitleHeader = (s: string) => s.replace(/[^\x00-\xFF]|\\/gu, (c) => {
+  const escapeTitleHeader = (s: string) => s.replace(/[\r\n]|[^\x00-\xFF]|\\/gu, (c) => {
     const cp = c.codePointAt(0)!;
     if (cp > 0xFFFF) {
       const hi = 0xD800 + Math.floor((cp - 0x10000) / 0x400);

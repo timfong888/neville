@@ -147,7 +147,8 @@ export function DeepenPanel({
       const plainEncoded = res.headers.get("X-Script-Lines");
       let lines: string[] = [];
       if (plainEncoded) {
-        const p = JSON.parse(plainEncoded);
+        let p: unknown;
+        try { p = JSON.parse(plainEncoded); } catch { setError("Script could not be read. Please try again."); return; }
         if (Array.isArray(p) && p.every((l) => typeof l === "string")) lines = p as string[];
         else { setError("Script could not be read. Please try again."); return; }
       }
@@ -156,7 +157,7 @@ export function DeepenPanel({
       // pass through unchanged so old native clients read them correctly. JSON.parse handles
       // both the escaped sequences and plain Latin-1 characters in the string.
       const scriptTitle = rawScriptTitle
-        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
+        ? (() => { try { return JSON.parse('"' + rawScriptTitle.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"') as string; } catch { return rawScriptTitle; } })()
         : "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
