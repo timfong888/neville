@@ -132,8 +132,10 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const linesEncoded = res.headers.get("X-Script-Lines");
-      const lines = linesEncoded ? readScript(linesEncoded) : [];
+      const b64Encoded = res.headers.get("X-Script-Lines-B64");
+      const lines: string[] = b64Encoded
+        ? readScript(b64Encoded)
+        : (() => { try { const h = res.headers.get("X-Script-Lines"); return h ? (JSON.parse(h) as string[]) : []; } catch { return []; } })();
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       const scriptSource = res.headers.get("X-Script-Source") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the

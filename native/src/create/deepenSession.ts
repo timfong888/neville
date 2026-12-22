@@ -153,7 +153,7 @@ export function startDeepen(params: DeepenParams): void {
   unsavedFallbackUsed = false;
   const mine = ++run;
   const wishSnippet = params.want.slice(0, 100) + (params.want.length > 100 ? "…" : "");
-  set({ ...IDLE, making: true, wish: params.sourceTitle || wishSnippet, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle || params.originalWant || wishSnippet, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -172,7 +172,7 @@ export function retryDeepen(): void {
     const id = unsavedResultId;
     const wasFallback = unsavedFallbackUsed;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || wishSnippet, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -191,7 +191,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || wishSnippet, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant || wishSnippet, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 

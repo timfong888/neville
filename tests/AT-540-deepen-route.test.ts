@@ -313,7 +313,7 @@ describe("AT-5: audio over the response cap is stored, and the reply says where 
     expect(fulfilCalls).toBe(1);
     expect(refundCalls).toBe(0);
     // The script still travels in the headers, as it does for inline audio.
-    expect(JSON.parse(Buffer.from(res.headers.get("X-Script-Lines") ?? "W10=", "base64").toString("utf8"))).toHaveLength(3);
+    expect(JSON.parse(Buffer.from(res.headers.get("X-Script-Lines-B64") ?? "W10=", "base64").toString("utf8"))).toHaveLength(3);
   });
 
   it("a guest: the file gets a guest key and the reply has no audioKey to adopt", async () => {

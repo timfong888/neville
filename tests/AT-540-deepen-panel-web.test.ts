@@ -39,7 +39,7 @@ function storedReply(withKey: boolean): Response {
   return new Response(JSON.stringify({ audioUrl: AUDIO_URL, ...(withKey ? { audioKey: KEY } : {}), mime: "audio/wav" }), {
     headers: {
       "content-type": "application/json",
-      "X-Script-Lines": Buffer.from(JSON.stringify(["You wake before the light.", "The house is quiet."]), "utf8").toString("base64"),
+      "X-Script-Lines-B64": Buffer.from(JSON.stringify(["You wake before the light.", "The house is quiet."]), "utf8").toString("base64"),
       "X-Script-Title": "Early light",
       "X-Voice-Id": "v1",
     },

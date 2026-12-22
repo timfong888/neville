@@ -488,7 +488,15 @@ function sourceFallback(want: string, minWords: number, maxWords: number): strin
   for (let i = 0; words < minWords; i++) {
     const sentence = sentences[i % sentences.length];
     const count = sentence.split(/\s+/).filter(Boolean).length;
-    if (words + count > maxWords) break;
+    if (words + count > maxWords) {
+      // If this sentence would bring us to minWords, allow the slight overage rather than
+      // returning null — a fallback that is slightly over maxWords is better than no fallback.
+      if (words + count >= minWords) {
+        lines.push(sentence);
+        words += count;
+      }
+      break;
+    }
     lines.push(sentence);
     words += count;
   }
@@ -549,7 +557,16 @@ export async function writeVisualizationScript(opts: {
   const fallback = (): VisualizationScriptResult => {
     const lines = sourceFallback(opts.want, minWords, maxWords);
     if (!lines) return fail();
-    if (!opts.isAdult && sexualIn(lines, opts.want)) return fail();
+    if (opts.isAdult) {
+      // Adult tier must pass the same hard output gate applied to model output.
+      const verdict = classifyScript(lines);
+      if (verdict.verdict === "refuse") {
+        console.warn("[viz_script_fallback_adult_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+        return fail();
+      }
+    } else {
+      if (sexualIn(lines, opts.want)) return fail();
+    }
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     return { ok: true, script: { lines, source: "fallback", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN } };
   };
@@ -743,6 +760,9 @@ export async function writeVisualizationScript(opts: {
     return fallback();
   } catch (e) {
     failure = classify(e);
-    return fallback();
+    // Only fall back for genuine network failures (timeout/abort). Unexpected exceptions
+    // (TypeError, null dereference, coding bugs) must surface as failures so they don't
+    // silently succeed with the user's source script while hiding the underlying bug.
+    return failure.reason === "timeout" ? fallback() : fail();
   }
 }
