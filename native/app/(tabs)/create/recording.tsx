@@ -235,7 +235,7 @@ export default function Recording() {
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines);
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
     } catch (e) {
@@ -252,7 +252,7 @@ export default function Recording() {
   const undoNativeRerecord = async () => {
     if (!prevMade?.recording) return;
     const r = prevMade.recording;
-    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines);
+    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds);
     setEditScript(prevMade.lines.join("\n"));
     setPrevMade(null);
     setToast("");

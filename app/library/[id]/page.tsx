@@ -6,14 +6,14 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useReducer, useState } from "react";
 import PlaylistPlayer from "@/app/components/PlaylistPlayer";
 import SharePanel from "@/app/components/SharePanel";
-import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
+import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines, withRecordingTiming } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, readStarts, readEnds } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
 export default function ManifestationPage() {
@@ -113,10 +113,12 @@ export default function ManifestationPage() {
       dispatch({ type: "server_charged", balance: creditsBalanceHeader });
 
       const used = resolveVoice(res.headers.get("X-Voice-Id"));
+      const lineStarts = readStarts(res.headers.get("X-Line-Starts"), base.lines.length);
+      const lineEnds = readEnds(res.headers.get("X-Line-Ends"), base.lines.length);
       const blob = await res.blob();
       try {
         await store.updateManifestation(
-          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
+          { ...withRecordingTiming(base, lineStarts, lineEnds), voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
           blob,
         );
       } catch {
@@ -138,7 +140,7 @@ export default function ManifestationPage() {
       return;
     }
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
-    const next = { ...m, title: t, lines: newLines, updatedAt: Date.now(), editCount };
+    const next = { ...(scriptChanged ? withRecordingTiming(m) : m), title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       const confirmedEditCount = await store.updateManifestation(next, scriptChanged ? null : undefined);
       if (scriptChanged && confirmedEditCount !== undefined) next.editCount = confirmedEditCount;

@@ -28,6 +28,7 @@ export const reactNativeMock = {
   Modal: "Modal",
   Image: "Image",
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  useWindowDimensions: () => ({ width: 375, height: 812, scale: 2, fontScale: 1 }),
   Easing: {
     in: (fn: unknown) => fn,
     out: (fn: unknown) => fn,

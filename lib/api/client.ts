@@ -178,7 +178,11 @@ export type VariationRecording = Recording & {
 export function readStarts(header: string | null, count: number): number[] | undefined {
   try {
     const v = JSON.parse(header ?? "null");
-    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
+    const ok =
+      Array.isArray(v) &&
+      v.length === count &&
+      v.every((n) => typeof n === "number" && n >= 0 && n <= 1) &&
+      v.every((n, i) => i === 0 || n >= v[i - 1]);
     return ok ? v : undefined;
   } catch {
     return undefined;
@@ -189,7 +193,11 @@ export function readStarts(header: string | null, count: number): number[] | und
 export function readEnds(header: string | null, count: number): number[] | undefined {
   try {
     const v = JSON.parse(header ?? "null");
-    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
+    const ok =
+      Array.isArray(v) &&
+      v.length === count &&
+      v.every((n) => typeof n === "number" && n >= 0 && n <= 1) &&
+      v.every((n, i) => i === 0 || n >= v[i - 1]);
     return ok ? v : undefined;
   } catch {
     return undefined;

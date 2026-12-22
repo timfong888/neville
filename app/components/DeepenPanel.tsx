@@ -5,6 +5,7 @@ import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION
 import { type LibraryStore } from "@/lib/library/store";
 
 import { describeVoice, resolveVoice } from "@/lib/voices";
+import { readStarts, readEnds } from "@/lib/api/client";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { readToneChoice } from "@/lib/deliveryStore";
@@ -168,6 +169,8 @@ export function DeepenPanel({
       const usedFocus = res.headers.get("X-Variation-Focus") || normFocus;
       const headerDuration = Number(res.headers.get("X-Variation-Duration"));
       const usedDuration = VARIATION_DURATIONS.includes(headerDuration as VariationDuration) ? (headerDuration as VariationDuration) : duration;
+      const lineStarts = readStarts(res.headers.get("X-Line-Starts"), lines.length);
+      const lineEnds = readEnds(res.headers.get("X-Line-Ends"), lines.length);
       // A recording too long for one response is already in the account's storage and the
       // route answers with JSON instead of audio. A signed-in library adopts it by key, so
       // the bytes never come down and go back up; a device library fetches the stream.
@@ -200,6 +203,8 @@ export function DeepenPanel({
         focus: usedFocus,
         durationMinutes: usedDuration,
         tone,
+        ...(lineStarts ? { lineStarts } : {}),
+        ...(lineEnds ? { lineEnds } : {}),
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.

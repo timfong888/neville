@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -28,6 +29,7 @@ import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/pla
 import { useLibrary } from "../../src/seams/useLibrary";
 import { MUSIC_ENABLED } from "../../src/player/musicStore";
 import { LOOP_GAP_MS, loopQueue, playerGapName, makeLoopStore, homeLoop, LOOP_KEY, type LoopMode } from "../../src/player/loop";
+import { fixedTimeStop } from "@/lib/session/fixedTimeStop";
 import { radius, space } from "../../src/theme";
 import { QUOTES, nextQuote, emptyQuoteState, type QuoteState } from "@/lib/waitingQuotes";
 import { FADE_MS, QUOTE_WRAP_HEIGHT, QUOTE_LINE_HEIGHT } from "@/lib/quoteStyle";
@@ -93,13 +95,28 @@ const ps = StyleSheet.create({
 
 const loopStore = makeLoopStore(kv);
 const sessionStore = makeSessionStore(kv);
+// All full-playlist jobs (buildSessionJob) carry this id; used to distinguish them from
+// single-item repeat-one jobs in handlePlayPause and the session-change effect.
+const SESSION_JOB_ID = playAll.job.id; // "all"
+// Prevents "Duration unavailable" alert from firing on every Next/Prev press for the same item.
+// Capped at 200 entries: stops adding new entries at the cap; older suppressions remain intact.
+const _durationAlertShown = new Set<string>();
+// Prevents "Recording longer than your time limit" alert from firing on every Next/Prev press.
+// Also guards the session-job time-limit warn via SESSION_JOB_ID key.
+// Capped at 200 entries: stops adding new entries at the cap; older suppressions remain intact.
+const _warnAlertShown = new Set<string>();
 
-function buildSessionJob(mode: SessionMode, loops: number, target: number) {
+/** Build a session-limited playlist job.
+ *  Pass `fromPrevId` to start the playlist from the item after that id (keeps the current
+ *  recording when cycling from repeat-one while playing with loops mode). */
+function buildSessionJob(mode: SessionMode, loops: number, target: number, fromPrevId?: string | null) {
+  // jobFrom keeps id:"all" so SESSION_JOB_ID checks remain valid.
+  const base = fromPrevId != null ? playAll.jobFrom(fromPrevId) : playAll.job;
   return {
-    ...playAll.job,
+    ...base,
     prepare: async () => {
       if (mode === "loops") {
-        const p = await playAll.job.prepare();
+        const p = await base.prepare();
         if (!p) return null;
         const allClips = Array.from({ length: loops }, () => p.clips).flat();
         const clips = allClips.length > 0 ? allClips.slice(0, -1) : allClips;
@@ -113,9 +130,11 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
         return { clips, loop: false, music: MUSIC_ENABLED, at };
       }
       if (mode === "time") {
-        const p = await playAll.jobFixed(target * 60).prepare();
+        // jobFixed now rotates itemDurations to match clip order when startId is provided.
+        const p = await playAll.jobFixed(target * 60, fromPrevId).prepare();
         if (!p) return null;
-        if (p.warn) {
+        if (p.warn && !_warnAlertShown.has(SESSION_JOB_ID)) {
+          if (_warnAlertShown.size < 200) _warnAlertShown.add(SESSION_JOB_ID);
           Alert.alert(
             "Recording longer than your time limit",
             "Your first recording is longer than your chosen time, so it will play in full.",
@@ -123,13 +142,80 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number) {
         }
         return { ...p, music: MUSIC_ENABLED };
       }
-      const p = await playAll.job.prepare();
+      const p = await base.prepare();
       return p ? { ...p, music: MUSIC_ENABLED } : null;
     },
   };
 }
 
+function buildRepeatOneJob(
+  item: Manifestation,
+  mode: Exclude<SessionMode, "until-stopped">,
+  loops: number,
+  target: number,
+  bell: boolean,
+) {
+  return {
+    id: item.id,
+    title: item.title || "Neville",
+    route: `/library/${item.id}`,
+    empty: "No audio for this recording.",
+    prepare: async () => {
+      await audio.configure().catch(() => {});
+      const uri = await library.audioUri(item.id).catch(() => null);
+      if (!uri) return null;
+      const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
+      if (mode === "loops") {
+        const repeatClips = Array.from({ length: loops }, () => [uri, gap]).flat();
+        const clips = repeatClips.length > 0 ? repeatClips.slice(0, -1) : repeatClips;
+        return {
+          clips,
+          loop: false,
+          music: MUSIC_ENABLED,
+          at: (i: number) => ({ title: item.title || "Neville", position: Math.floor(i / 2) + 1, total: loops, itemId: item.id }),
+        };
+      }
+      // mode === "time"
+      const limitSec = target * 60;
+      const gapSec = LOOP_GAP_MS / 1000;
+      const itemDuration = await audio.duration(uri).catch(() => 0);
+      if (!itemDuration || !isFinite(itemDuration)) {
+        // Duration unavailable: notify and fall back to indefinite single-item loop.
+        if (!_durationAlertShown.has(item.id)) {
+          if (_durationAlertShown.size < 200) _durationAlertShown.add(item.id);
+          Alert.alert(
+            "Duration unavailable",
+            "Could not read the recording length. Playing until stopped instead of your time limit.",
+          );
+        }
+        const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
+        return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title || "Neville", position: 1, total: 1, itemId: item.id }) };
+      }
+      const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
+      if (warn && !_warnAlertShown.has(item.id)) {
+        if (_warnAlertShown.size < 200) _warnAlertShown.add(item.id);
+        Alert.alert(
+          "Recording longer than your time limit",
+          "Your recording is longer than your chosen time, so it will play in full.",
+        );
+      }
+      const repeatClips = Array.from({ length: count }, () => [uri, gap]).flat();
+      const clips = repeatClips.length > 0 ? repeatClips.slice(0, -1) : repeatClips;
+      return {
+        clips,
+        loop: false,
+        ...(warn && { warn }),
+        music: MUSIC_ENABLED,
+        at: (i: number) => ({ title: item.title || "Neville", position: Math.floor(i / 2) + 1, total: count, itemId: item.id }),
+      };
+    },
+  };
+}
+
 export default function HomeScreen() {
+  const { height: windowHeight } = useWindowDimensions();
+  // On iPhone SE 1st gen (568pt) reduce padding instead of hiding content, so CurrentLinePanel stays visible (AC-1, AC-7).
+  const isCompactScreen = windowHeight <= 568;
   const { colors: tc, scheme } = useTheme();
   const router = useRouter();
   const { lib, ready, error, reload } = useLibrary();
@@ -222,10 +308,7 @@ export default function HomeScreen() {
   }, [hero?.id, lib]);
 
   // ── loop mode ──────────────────────────────────────────────────────────────
-  // Home has two states, off and all (#767): Play always carries the whole playlist. A stored
-  // "one" from an older build reads as "all", and a library with one recording is not a special
-  // case, so a second recording saved in the same session plays too.
-  const [loopMode, setLoopMode] = useState<"off" | "all" | null>(null);
+  const [loopMode, setLoopMode] = useState<LoopMode | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -244,6 +327,11 @@ export default function HomeScreen() {
 
   // ── playlist drag / scroll ─────────────────────────────────────────────────
   const isDraggingRef = useRef(false);
+  // scrollRef scopes to the playlist sub-ScrollView only, not the full page.
+  // Drag-to-reorder is handled entirely by react-native-sortables (SortableList)
+  // and does NOT use this ref. The only consumer is the auto-scroll useEffect
+  // below, which calls measureLayout relative to the ScrollView's inner view —
+  // so coordinate math is consistent with the new container origin.
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowRefs = useRef(new Map<string, PressableInstance | null>());
 
@@ -267,14 +355,35 @@ export default function HomeScreen() {
 
   // Ref so cycleLoop can call the latest playItemWithMode without a forward reference.
   const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
+  // Set by cycleLoop or the session-config effect when the mode/config changes while audio is
+  // not playing. Forces handlePlayPause to build a fresh job instead of resuming the stale one.
+  const shouldRebuildOnResumeRef = useRef(false);
 
   const cycleLoop = useCallback(() => {
     if (loopMode === null) return;
-    const next: "off" | "all" = loopMode === "all" ? "off" : "all";
+    const order: LoopMode[] = ["off", "all", "one"];
+    const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    if (isPlaying && hero) void playItemWithModeRef.current?.(hero, next);
-  }, [loopMode, isPlaying, hero]);
+    // Only replace the active job when audio is playing; cycling while paused (isStopped)
+    // must NOT auto-resume — handlePlayPause rebuilds the right job on the next Play press.
+    if (isPlaying && hero) {
+      if (next === "one" && sessionMode !== "until-stopped") {
+        void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      } else if (next !== "one" && sessionMode !== "until-stopped") {
+        // Cycling off/all with session limits: restart from the current recording.
+        // Both loops and time modes now support rotation (time mode rotates itemDurations too).
+        const prevHeroId = heroIdx > 0 ? itemsWithAudio[heroIdx - 1].id : null;
+        void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevHeroId));
+      } else {
+        void playItemWithModeRef.current?.(hero, next);
+      }
+    } else {
+      // Mode changed while not playing — next Play press must build a fresh job,
+      // not resume the stale one (which may reflect the old mode).
+      shouldRebuildOnResumeRef.current = true;
+    }
+  }, [loopMode, isPlaying, hero, heroIdx, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
   const [streak, setStreak] = useState({ days: 0, todayDone: false });
@@ -349,27 +458,44 @@ export default function HomeScreen() {
       empty: "No audio for this recording.",
       prepare: async () => {
         await audio.configure().catch(() => {});
-        const gap = await audio.save(playerGapName(true, true), gapClip(true, LOOP_GAP_MS), "audio/wav");
+        const gap = await audio.save(playerGapName(true, bell), gapClip(bell, LOOP_GAP_MS), "audio/wav");
         const clips = loopQueue("one", [], item.id, gap, { id: item.id, src: uri, title: item.title }).clips;
         return { clips, loop: true, music: MUSIC_ENABLED, at: () => ({ title: item.title, position: 1, total: 1, itemId: item.id }) };
       },
     });
-  }, [loopMode, itemsWithAudio]);
+  }, [loopMode, itemsWithAudio, bell]);
   playItemWithModeRef.current = playItemWithMode;
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    if (isStopped && np.itemId === hero?.id) { nowPlaying.resume(); return; }
+    // Resume only when the stopped job still matches the current repeat mode.
+    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job,
+    //            (b) repeat-one was active but the user cycled away while paused (session-limited), or
+    //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
+    //                until-stopped sessions where all modes produce a single-item job id.
+    if (
+      isStopped && loopMode !== null && np.itemId === hero?.id &&
+      !shouldRebuildOnResumeRef.current &&
+      !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+      !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+    ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
+    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
+
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      // Repeat-one with session limits: repeat this item within the chosen loops/time bound.
+      void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      return;
+    }
 
     if (sessionMode === "until-stopped") {
       void playItemWithMode(hero);
       return;
     }
 
-    // Session-length modes (loops / time): use the full playlist job like Library.
+    // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget]);
+  }, [isPlaying, isStopped, np.itemId, np.id, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
   const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
@@ -385,21 +511,47 @@ export default function HomeScreen() {
   stRef.current = np.status;
   const npIdRef = useRef(np.id);
   npIdRef.current = np.id;
+  const loopModeRef = useRef(loopMode);
+  loopModeRef.current = loopMode;
+  const heroManifRef = useRef<Manifestation | null>(hero);
+  heroManifRef.current = hero;
+  const bellRef = useRef(bell);
+  bellRef.current = bell;
   // Set to true only by the three UI handlers (chip press, loops stepper, time option).
   // Prevents useFocusEffect storage restores from triggering a restart.
   const userChangedSessionRef = useRef(false);
   useEffect(() => {
     if (!userChangedSessionRef.current) return;
     userChangedSessionRef.current = false;
-    if (stRef.current === "playing" || stRef.current === "stopped-mid") {
-      if (npIdRef.current === "all") {
+    if (stRef.current === "playing") {
+      if (npIdRef.current === SESSION_JOB_ID) {
         // Playlist job — replan at the next recording boundary.
         replanWatcherRef.current?.setPending(playJobRef.current);
       } else {
-        // Single-item job (loop toggle = "one") — the replan watcher resets on id≠"all",
-        // so switch immediately (including switching back to until-stopped).
-        void nowPlaying.play(playJobRef.current);
+        // Single-item job.
+        const lm = loopModeRef.current;
+        const h = heroManifRef.current;
+        if (lm === "one" && sessionMode !== "until-stopped" && h) {
+          // Bounded repeat-one playing — rebuild with the new session config.
+          void nowPlaying.play(buildRepeatOneJob(h, sessionMode, sessionLoops, sessionTarget, bellRef.current));
+        } else if (lm === "one" && h) {
+          // Switched to until-stopped while repeat-one is active — keep repeating this item indefinitely.
+          void playItemWithModeRef.current?.(h, "one");
+        } else {
+          void nowPlaying.play(playJobRef.current);
+        }
       }
+    } else if (stRef.current === "stopped-mid") {
+      if (npIdRef.current === SESSION_JOB_ID) {
+        // Paused playlist job — replan so the new config takes effect at the next boundary.
+        replanWatcherRef.current?.setPending(playJobRef.current);
+      } else {
+        // Paused single-item repeat-one — defer rebuild to the next Play press.
+        shouldRebuildOnResumeRef.current = true;
+      }
+    } else {
+      // Not playing — flag a rebuild so the next Play press uses the new config.
+      shouldRebuildOnResumeRef.current = true;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionMode, sessionLoops, sessionTarget]);
@@ -408,15 +560,27 @@ export default function HomeScreen() {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const next = itemsWithAudio[(baseIdx + 1) % itemsWithAudio.length];
-    void playItemWithMode(next);
-  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+    // A new job is starting — clear any pending rebuild that cycleLoop set while paused.
+    shouldRebuildOnResumeRef.current = false;
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      void nowPlaying.play(buildRepeatOneJob(next, sessionMode, sessionLoops, sessionTarget, bell));
+    } else {
+      void playItemWithMode(next);
+    }
+  }, [heroIdx, itemsWithAudio, playItemWithMode, loopMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   const handlePrev = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
     const baseIdx = heroIdx >= 0 ? heroIdx : 0;
     const prev = itemsWithAudio[(baseIdx - 1 + itemsWithAudio.length) % itemsWithAudio.length];
-    void playItemWithMode(prev);
-  }, [heroIdx, itemsWithAudio, playItemWithMode]);
+    // A new job is starting — clear any pending rebuild that cycleLoop set while paused.
+    shouldRebuildOnResumeRef.current = false;
+    if (loopMode === "one" && sessionMode !== "until-stopped") {
+      void nowPlaying.play(buildRepeatOneJob(prev, sessionMode, sessionLoops, sessionTarget, bell));
+    } else {
+      void playItemWithMode(prev);
+    }
+  }, [heroIdx, itemsWithAudio, playItemWithMode, loopMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── drag-to-reorder ────────────────────────────────────────────────────────
   const allItemsRef = useRef(allItems);
@@ -544,20 +708,23 @@ export default function HomeScreen() {
   const bgTint = tc.bgTint;
   const heroBg = tc.heroBg;
   const canNav = itemsWithAudio.length > 1;
-
+  const heroWatermark = (
+    <Image
+      source={require("../../assets/icon.png")}
+      style={[s.watermark, scheme === "light" && s.watermarkLight]}
+      resizeMode="contain"
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
   return (
     <View style={s.root}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: bgBase }]} />
       <View style={[s.tintLayer, { backgroundColor: bgTint }]} />
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={s.scroll}
-          showsVerticalScrollIndicator={false}
-          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
-          onScrollEndDrag={() => { isDraggingRef.current = false; }}
-        >
+        {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
+        <View style={[s.pinnedSection, isCompactScreen && s.pinnedSectionCompact]}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -589,27 +756,22 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
-          {/* Hero card */}
-          <View style={s.heroWrap}>
-            <Image
-              source={require("../../assets/icon.png")}
-              style={[s.watermark, scheme === "light" && s.watermarkLight]}
-              resizeMode="contain"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            {!ready ? (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
-              </View>
-            ) : error ? (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
-                <Button label="Try again" onPress={reload} />
-              </View>
-            ) : hero ? (
+          {/* Hero card — pinned at top so it stays visible while playlist scrolls */}
+          {(!ready || error || hero) ? (
+            <View testID={hero ? "pinned-player" : undefined} style={s.heroWrap}>
+              {heroWatermark}
+              {!ready ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
+                </View>
+              ) : error ? (
+                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
+                  <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
+                  <Button label="Try again" onPress={reload} />
+                </View>
+              ) : hero ? (
               <View
-                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]}
+                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
                 accessibilityLabel={`Now playing: ${hero.title}`}
                 {...swipePanDynamic.panHandlers}
               >
@@ -617,7 +779,7 @@ export default function HomeScreen() {
                 <View style={s.heroTitleRow}>
                   <Text
                     style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
-                    numberOfLines={2}
+                    numberOfLines={isCompactScreen ? 1 : 2}
                   >
                     {hero.title}
                   </Text>
@@ -650,20 +812,24 @@ export default function HomeScreen() {
                 )}
 
                 {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
-                <View style={s.transport}>
+                <View style={[s.transport, isCompactScreen && s.transportCompact]}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode === "all" ? "all" : "off"}`}
+                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode}`}
                     onPress={cycleLoop}
                     style={s.loopBtn}
                     hitSlop={12}
                     disabled={loopMode === null}
                   >
-                    <Text style={[s.transportGlyph, { color: loopMode === "all" ? tc.accent : tc.muted }]}>↺</Text>
-                    {/* Intentional: visible text uses "…" (ellipsis glyph) for loading state; accessibilityLabel
-                        above uses "loading" so VoiceOver/TalkBack announces a word rather than "ellipsis". */}
-                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" ? tc.accent : tc.muted }]}>
-                      {loopMode === null ? "Repeat: …" : loopMode === "off" ? "Repeat: off" : "Repeat: all"}
+                    <View style={{ overflow: "visible" }}>
+                      <Text style={[s.transportGlyph, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>↺</Text>
+                      {loopMode === "one" && (
+                        <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
+                      )}
+                    </View>
+                    {/* "Repeat: …" is intentionally different from accessibilityLabel "Repeat: loading": VoiceOver reads the label, not the visible glyph, so screen-reader users hear a word rather than "ellipsis". */}
+                    <Text testID="loop-label" style={[s.loopLabel, { color: loopMode === "all" || loopMode === "one" ? tc.accent : tc.muted }]}>
+                      {loopMode === null ? "Repeat: …" : `Repeat: ${loopMode}`}
                     </Text>
                   </Pressable>
 
@@ -711,14 +877,21 @@ export default function HomeScreen() {
                   <View style={s.transportBtn} />
                 </View>
               </View>
-            ) : (
-              <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="No recordings yet">
-                <Text style={[s.heroEmpty, { color: tc.text }]}>No recordings yet.</Text>
-                <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
-              </View>
-            )}
-          </View>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
 
+        {/* ── Scrollable playlist area ────────────────────────────────── */}
+        <ScrollView
+          ref={scrollRef}
+          testID="playlist-scroll"
+          style={s.playlistScroll}
+          contentContainerStyle={[s.playlistContent, isCompactScreen && s.playlistContentCompact]}
+          showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => { isDraggingRef.current = true; }}
+          onScrollEndDrag={() => { isDraggingRef.current = false; }}
+        >
           {/* Playlist — full Library rows with drag-to-reorder and tap-to-open */}
           {allItems.length > 0 && (
             <View accessibilityRole="list">
@@ -730,6 +903,20 @@ export default function HomeScreen() {
                 onDragEnd={handleDragEnd}
               />
             </View>
+          )}
+
+          {/* Empty state — rendered here (not pinned) so it doesn't consume viewport on small screens */}
+          {ready && !error && allItems.length === 0 && (
+            <View style={s.emptyState} accessible accessibilityLabel="No recordings yet. Create your first manifestation below.">
+              <Text style={[s.heroEmpty, { color: tc.text, marginTop: 0 }]}>No recordings yet.</Text>
+              <Text style={[s.heroSub, { color: tc.muted }]}>Create your first manifestation below.</Text>
+            </View>
+          )}
+          {/* Processing state — items exist but none have audio yet; hero is null */}
+          {ready && !error && !hero && allItems.length > 0 && (
+            <Text style={[s.heroSub, { color: tc.muted, textAlign: "center", paddingVertical: space.xl }]}>
+              Your recordings are still processing…
+            </Text>
           )}
 
           {/* Neville quote — always below the list */}
@@ -834,7 +1021,12 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  scroll: { padding: space.xl, paddingBottom: 40, gap: space.lg },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, flexShrink: 0 },
+  pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
+  heroCardCompact: { padding: space.lg, gap: space.sm },
+  playlistScroll: { flex: 1 },
+  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
+  playlistContentCompact: { paddingTop: space.sm },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -849,14 +1041,17 @@ const s = StyleSheet.create({
   slidersGlyph: { fontSize: 20 },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
+  emptyState: { paddingVertical: space.xl, alignItems: "center", gap: space.sm },
   progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 3, borderRadius: 2 },
   transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
+  transportCompact: { marginTop: 0 },
   transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   transportDim: { opacity: 0.3 },
   transportGlyph: { fontSize: 20 },
   loopBtn: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 2 },
   loopLabel: { fontSize: 11, fontWeight: "600" },
+  loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
