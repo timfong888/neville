@@ -99,10 +99,11 @@ const sessionStore = makeSessionStore(kv);
 // single-item repeat-one jobs in handlePlayPause and the session-change effect.
 const SESSION_JOB_ID = playAll.job.id; // "all"
 // Prevents "Duration unavailable" alert from firing on every Next/Prev press for the same item.
-// Capped at 200 entries: covers any realistic library without leaking memory across a session.
+// Capped at 200 entries: stops adding new entries at the cap; older suppressions remain intact.
 const _durationAlertShown = new Set<string>();
 // Prevents "Recording longer than your time limit" alert from firing on every Next/Prev press.
-// Capped at 200 entries: covers any realistic library without leaking memory across a session.
+// Also guards the session-job time-limit warn via SESSION_JOB_ID key.
+// Capped at 200 entries: stops adding new entries at the cap; older suppressions remain intact.
 const _warnAlertShown = new Set<string>();
 
 /** Build a session-limited playlist job.
@@ -132,7 +133,8 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number, fromP
         // jobFixed now rotates itemDurations to match clip order when startId is provided.
         const p = await playAll.jobFixed(target * 60, fromPrevId).prepare();
         if (!p) return null;
-        if (p.warn) {
+        if (p.warn && !_warnAlertShown.has(SESSION_JOB_ID)) {
+          if (_warnAlertShown.size < 200) _warnAlertShown.add(SESSION_JOB_ID);
           Alert.alert(
             "Recording longer than your time limit",
             "Your first recording is longer than your chosen time, so it will play in full.",
@@ -180,8 +182,7 @@ function buildRepeatOneJob(
       if (!itemDuration || !isFinite(itemDuration)) {
         // Duration unavailable: notify and fall back to indefinite single-item loop.
         if (!_durationAlertShown.has(item.id)) {
-          if (_durationAlertShown.size >= 200) _durationAlertShown.clear();
-          _durationAlertShown.add(item.id);
+          if (_durationAlertShown.size < 200) _durationAlertShown.add(item.id);
           Alert.alert(
             "Duration unavailable",
             "Could not read the recording length. Playing until stopped instead of your time limit.",
@@ -192,8 +193,7 @@ function buildRepeatOneJob(
       }
       const { count, warn } = fixedTimeStop([itemDuration], gapSec, limitSec);
       if (warn && !_warnAlertShown.has(item.id)) {
-        if (_warnAlertShown.size >= 200) _warnAlertShown.clear();
-        _warnAlertShown.add(item.id);
+        if (_warnAlertShown.size < 200) _warnAlertShown.add(item.id);
         Alert.alert(
           "Recording longer than your time limit",
           "Your recording is longer than your chosen time, so it will play in full.",
@@ -474,13 +474,13 @@ export default function HomeScreen() {
     //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
     //                until-stopped sessions where all modes produce a single-item job id.
     if (
-      isStopped && np.itemId === hero?.id &&
+      isStopped && loopMode !== null && np.itemId === hero?.id &&
       !shouldRebuildOnResumeRef.current &&
       !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
       !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
     ) { nowPlaying.resume(); return; }
-    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
     if (!hero || loopMode === null) return;
+    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
 
     if (loopMode === "one" && sessionMode !== "until-stopped") {
       // Repeat-one with session limits: repeat this item within the chosen loops/time bound.
@@ -495,7 +495,7 @@ export default function HomeScreen() {
 
     // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
+  }, [isPlaying, isStopped, np.itemId, np.id, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // AT-4: changing session mode during play takes effect at the next recording boundary.
   const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
