@@ -572,6 +572,11 @@ export async function writeVisualizationScript(opts: {
     const transformed = pronounTransform(rawLines);
     const lines = transformed.filter(l => !thankYouIn([l]));
     if (!lines.length) return fail();
+    // Recheck word count: the thankYouIn filter may strip enough lines to drop below minWords,
+    // which would deliver a recording shorter than the paid duration. Fail closed rather than
+    // synthesize a truncated script.
+    const filteredWords = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
+    if (filteredWords < minWords) return fail();
     if (opts.isAdult) {
       // Adult tier must pass the same hard output gate applied to model output.
       const verdict = classifyScript(lines);
