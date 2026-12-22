@@ -415,6 +415,7 @@ export async function clearTombstones(db: Db, keys: string[]): Promise<void> {
 
 /** True when `id` is a recording that belongs to `userId`. Used to gate adultGate scope in deepen. */
 export async function parentRecordingExists(db: Db, userId: string, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
   const { rows } = await db.query(
     `SELECT 1 FROM manifestation m JOIN profile p ON p.id = m.profile_id WHERE m.id = $1 AND p.user_id = $2 LIMIT 1`,
     [id, userId],
