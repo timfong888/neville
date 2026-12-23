@@ -222,7 +222,7 @@ describe("spend ledger: orpheus-tara explicit route", () => {
       const res = await POST(makeReq());
       expect(res.status).toBe(502);
       const rows = await L.ledger().recent(20);
-      const speechRow = rows.find((r) => r.kind === "speech");
+      const speechRow = rows.find((r) => r.kind === "speech" && r.model === ORPHEUS_MODEL);
       expect(speechRow).toBeDefined();
       expect(speechRow).toMatchObject({ kind: "speech", ok: false, estUsd: null });
       expect(speechRow?.model).toBe(ORPHEUS_MODEL);

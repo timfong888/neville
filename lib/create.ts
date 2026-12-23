@@ -195,7 +195,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
           attemptId,
           ...(support ? { supportCode: support } : {}),
           ...(ref.build ? { build: ref.build } : {}),
-          ...(gateBlock ? { gateBlock: true as const } : {}),
+          ...(gateBlock || refused ? { gateBlock: true as const } : {}),
           ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
           ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
         };

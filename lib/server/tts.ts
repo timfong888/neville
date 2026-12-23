@@ -173,7 +173,7 @@ export function isContentRefusal(status: number, message: string): boolean {
   // errors ("prohibited under your subscription", "policy violation: key expired") and
   // parameter errors ("speed parameter is disallowed") are not misclassified.
   if (status === 400 || status === 403 || status === 422)
-    return /moderat|safety|flagged|inappropriate|content.{0,20}(policy|prohibit|violat)/i.test(message);
+    return /moderat|safety|flagged|inappropriate|(text|input|content|script).{0,30}(violat|prohibit|polic)/i.test(message);
   return false;
 }
 

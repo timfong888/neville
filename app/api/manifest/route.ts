@@ -308,10 +308,9 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     const MAX_ADULT_TTS = 3;
     const chain = buildAdultVoiceChain(
       { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
-      // Without the content vet, we can no longer distinguish explicit from non-explicit
-      // adult content. Use the configured adult fallback chain for all adult-route requests
-      // so a transient provider outage doesn't fail the whole request.
-      LIMITS.adultTtsFallback,
+      // The dedicated adult explicit route must not fall through to standard TTS fallbacks
+      // when the configured provider fails — stay fail-closed on that gate.
+      explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
       MAX_ADULT_TTS,
     );
 
