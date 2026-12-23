@@ -136,10 +136,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   const minorAgeLine = findMinorAgeLine([want, focus, name].filter(Boolean));
   if (minorAgeLine !== null) {
-    // Compute expected indices from which fields survived filter(Boolean); both want and
-    // focus are always non-empty here (validated above), but name may be absent.
-    const nameIdx = (want ? 1 : 0) + (focus ? 1 : 0);
-    const isNameField = !!name && minorAgeLine === nameIdx;
+    // want=0, focus=1 — both are validated non-empty above. name, if present, is at index 2.
+    const isNameField = !!name && minorAgeLine === 2;
     const isFocusField = !isNameField && minorAgeLine === 1;
     return reply(attemptId, 422, {
       code: "not_recordable",

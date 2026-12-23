@@ -313,16 +313,16 @@ export async function synthesize(opts: {
         } catch {
           /* keep the generic message */
         }
+        // A content refusal cannot be fixed by removing speed — bail immediately.
+        // isContentRefusal requires specific content keywords so speed-param errors
+        // ("speed is unsupported") are not misclassified here.
+        if (isContentRefusal(res.status, message)) {
+          return { ok: false, status: res.status, message, refused: true };
+        }
         // A model that does not know `speed` may answer 400 or 422. Ask again without it.
-        // Check speed FIRST: a parameter error (e.g. "speed is unsupported") may incidentally
-        // mention policy wording, which would otherwise falsely stop the loop on refused=true.
         if (withSpeed && (res.status === 400 || res.status === 422)) {
           speedRefused = true;
           continue;
-        }
-        // A content refusal cannot be fixed by removing speed — the content is the problem.
-        if (isContentRefusal(res.status, message)) {
-          return { ok: false, status: res.status, message, refused: true };
         }
         return {
           ok: false,

@@ -116,7 +116,7 @@ export function findMinorAgeLine(lines: string[]): number | null {
  */
 export function scriptStatesMinorAge(lines: string[]): boolean {
   const singular = lines.map((l) => l.replace(/\byears(?=\s*[-–]?\s*old)/gi, "year").replace(/\bolds\b/gi, "old"));
-  // Windows overlap by one line so a phrase split between two lines is still seen.
+  // Windows of 60 advance by 59 (one-line overlap) so a phrase spanning a boundary is still matched.
   for (let i = 0; i < singular.length; i += 59) {
     if (findMinorAgeLine(singular.slice(i, i + 60)) !== null) return true;
   }
