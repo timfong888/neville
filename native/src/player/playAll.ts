@@ -86,6 +86,17 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     }
     return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
   };
+  // Starts at `itemId`, placed by the order this build reads, not the one the screen showed. Null when
+  // the recording has left the library, rather than starting from the top.
+  const buildAt = async (itemId: string): Promise<Prepared | null> => {
+    const mine = gen;
+    const items = await d.load(() => mine !== gen);
+    const idx = items.findIndex((i) => i.id === itemId);
+    const p = mine === gen && idx >= 0 ? await buildFrom(idx > 0 ? items[idx - 1].id : null, items) : null;
+    // The copies above replaced the shared blob names, so the build made ahead is stale.
+    ready = null;
+    return p;
+  };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
   // On success, evict all per-item entries: they reference the same shared blob names and are now stale.
   // Fire listeners so detail screens know their per-item cache is gone and must re-arm fromHereReady.
@@ -135,11 +146,11 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
      *
      * Falls back to the continuous loop job when item durations are unavailable.
      */
-    jobFixed(limitSec: number, startId?: string | null): PlayJob {
+    jobFixed(limitSec: number, startId?: string | null, atId?: string): PlayJob {
       return {
         ...job,
         prepare: async () => {
-          const p = startId != null ? await buildFrom(startId) : await current();
+          const p = atId != null ? await buildAt(atId) : startId != null ? await buildFrom(startId) : await current();
           if (!p) return null;
           // buildFrom writes shared blob names; null ready so the first-row path
           // does not play revoked URLs from the preloaded cache (mirrors jobFrom).
@@ -164,6 +175,10 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           return { clips, loop: false, at, warn, music: d.music };
         },
       };
+    },
+    /** A one-shot job that starts at `itemId` in the saved order. */
+    jobAt(itemId: string): PlayJob {
+      return { ...job, empty: "Playback stopped because your library changed.", prepare: () => buildAt(itemId) };
     },
     jobStartingAt(itemId: string): PlayJob {
       return { ...job, id: `all:${itemId}`, prepare: () => prepareFrom(itemId) };

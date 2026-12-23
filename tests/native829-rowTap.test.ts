@@ -29,16 +29,30 @@ const h = vi.hoisted(() => {
   const state = {
     manifestations: [] as Manifestation[],
     uris: {} as Record<string, string | null>,
+    session: "until-stopped",
+    /** Audio lookups for these ids wait for their promise. */
+    held: {} as Record<string, Promise<void> | undefined>,
   };
   const navigate = vi.fn();
-  return { navigate, opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
+  // The web seam frees the address a name held when the name is saved again.
+  const names = new Map<string, string>();
+  const revoked = new Set<string>();
+  let copies = 0;
+  const revokingKeep = async (name: string, src: string) => {
+    const old = names.get(name);
+    if (old) revoked.add(old);
+    const url = `${src}#${++copies}`;
+    names.set(name, url);
+    return url;
+  };
+  return { revoked, revokingKeep, navigate, opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
 });
 
 vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
 vi.mock("@/native/src/seams/library", () => ({
   library: {
     load: async () => ({ manifestations: h.state.manifestations }),
-    audioUri: async (id: string) => h.state.uris[id] ?? null,
+    audioUri: async (id: string) => { await h.state.held[id]; return h.state.uris[id] ?? null; },
     subscribe: (fn: () => void) => { h.libSubs.add(fn); return () => void h.libSubs.delete(fn); },
   },
 }));
@@ -70,7 +84,7 @@ vi.mock("@/native/src/player/sessionStore", () => ({
   MAX_LOOPS: 10,
   TIME_OPTIONS: [5, 10, 20],
   makeSessionStore: () => ({
-    readMode: async () => "until-stopped",
+    readMode: async () => h.state.session,
     readTarget: async () => 10,
     writeMode: vi.fn(),
     writeTarget: vi.fn(),
@@ -111,6 +125,7 @@ vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers
 import HomeScreen from "@/native/app/(tabs)/index";
 import { nowPlaying, playAll } from "@/native/src/player/nowPlayingStore";
 import { LOOP_KEY } from "@/native/src/player/loop";
+import { ORDER_KEY } from "@/native/src/player/playlistOrder";
 
 const BASE = 1_700_000_000_000;
 const item = (id: string, createdAt: number): Manifestation =>
@@ -146,6 +161,10 @@ beforeEach(() => {
   h.kv.clear();
   h.libSubs.clear();
   h.navigate.mockReset();
+  h.state.session = "until-stopped";
+  h.state.held = {};
+  h.revoked.clear();
+  h.audio.keep = async (_name: string, src: string) => src;
   nowPlaying.stop();
   playAll.reset();
 });
@@ -243,5 +262,86 @@ describe("#829 (e) both controls are labelled", () => {
     const r = await mountHome();
     expect(control(r, "A").props).toMatchObject({ accessibilityRole: "button", accessibilityHint: "Plays the list from this recording" });
     expect(control(r, "Open details for A").props.accessibilityRole).toBe("button");
+  });
+});
+
+describe("#831 review: session-limited row playback", () => {
+  for (const mode of ["loops", "time"]) {
+    for (const loop of ["all", "off"]) {
+      it(`${mode} / ${loop}: a later row, then the first, plays each from its own row`, async () => {
+        seedLibrary(["a", "b", "c"]);
+        h.state.session = mode;
+        h.kv.set(LOOP_KEY, loop);
+        h.audio.keep = h.revokingKeep;
+        const r = await mountHome();
+        for (const [row, first] of [["B", "uri-b"], ["A", "uri-a"], ["C", "uri-c"]]) {
+          await press(r, row);
+          expect(recordings()[0].split("#")[0]).toBe(first);
+          expect(lastOpen().srcs.filter((u) => h.revoked.has(u)), `${row} plays freed audio`).toEqual([]);
+        }
+      });
+    }
+  }
+});
+
+describe("#831 review: the latest tap wins", () => {
+  it("a slow lookup for an earlier row does not replace a later one", async () => {
+    seedLibrary(["a", "b"]);
+    h.kv.set(LOOP_KEY, "one");
+    const r = await mountHome();
+    let release!: () => void;
+    h.state.held.a = new Promise<void>((res) => (release = res));
+    await press(r, "A");
+    await press(r, "B");
+    await act(async () => { release(); });
+    await settle();
+    expect(nowPlaying.state().itemId).toBe("b");
+    expect(recordings()).toEqual(["uri-b"]);
+  });
+});
+
+describe("#831 review: the start comes from the saved order", () => {
+  for (const mode of ["until-stopped", "loops", "time"]) {
+    it(`${mode}: a saved order newer than the screen still starts at the tapped row`, async () => {
+      seedLibrary(["a", "b", "c"]);
+      h.state.session = mode;
+      const r = await mountHome();
+      h.kv.set(ORDER_KEY, JSON.stringify(["a", "c", "b"]));
+      await press(r, "C");
+      expect(recordings()[0]).toBe("uri-c");
+    });
+  }
+
+  it("a tapped recording that has left the library does not start the list from the top", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    h.state.manifestations = h.state.manifestations.slice(0, 1);
+    await press(r, "B");
+    expect(h.opens).toHaveLength(0);
+    expect(nowPlaying.state().status).toBe("idle");
+  });
+});
+
+describe("#831 review: a paused row", () => {
+  it("resumes even when the mode was changed elsewhere while paused", async () => {
+    seedLibrary(["a", "b"]);
+    h.kv.set(LOOP_KEY, "one");
+    const r = await mountHome();
+    await press(r, "B");
+    await act(async () => { nowPlaying.pause(); });
+    await act(async () => { control(r, "Loops").props.onPress(); });
+    await settle();
+    await press(r, "B, Paused");
+    expect(h.opens).toHaveLength(1);
+    expect(nowPlaying.state().status).toBe("playing");
+  });
+});
+
+describe("#831 review: the chevron is an icon", () => {
+  it("draws no text character", async () => {
+    seedLibrary(["a"]);
+    const r = await mountHome();
+    const chevron = control(r, "Open details for A");
+    expect(chevron.findAll((n) => (n.type as unknown) === "Text")).toHaveLength(0);
   });
 });

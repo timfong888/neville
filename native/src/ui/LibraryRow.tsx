@@ -149,7 +149,8 @@ export function LibraryRow({
       {onOpen && (
         // A sibling of the row, not a child, so VoiceOver reaches both controls.
         <Pressable style={s.openSlot} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open details for ${displayTitle(m.title)}`}>
-          <Text style={{ color: colors.muted, fontSize: 22 }}>›</Text>
+          {/* Drawn, not typed: a text glyph changes size and weight with the system font. */}
+          <View style={[s.chevron, { borderColor: colors.muted }]} />
         </Pressable>
       )}
     </View>
@@ -162,6 +163,7 @@ const s = StyleSheet.create({
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
   rowWithChevron: { paddingRight: 44 },
   openSlot: { position: "absolute", top: 0, bottom: 0, right: 0, width: 44, alignItems: "center", justifyContent: "center" },
+  chevron: { width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: "45deg" }] },
   handleSlot: { width: 32, alignItems: "center" },
   tile: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 },
   tileInitial: { color: "rgba(255,255,255,0.9)", fontSize: 20, fontWeight: "700" },
