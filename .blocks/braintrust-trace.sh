@@ -56,7 +56,7 @@ bt --version || true
 
 _repo_tag="$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||' || echo unknown)"
 for agent in claude codex; do
-  bt trace enable "$agent" --project "$project" --tag "blocks,${_repo_tag}" ||
+  bt trace enable "$agent" --project "$project" --tag blocks --tag "${_repo_tag}" ||
     echo "braintrust: could not enable $agent tracing"
   bt trace doctor "$agent" || echo "braintrust: doctor check failed for $agent"
 done
