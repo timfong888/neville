@@ -1,4 +1,5 @@
-import type { AudioSeam } from "./types";
+import { gapClip } from "@/lib/playerQueue";
+import type { AudioActivation, AudioSeam } from "./types";
 
 const ARTIST = "Neville";
 /** How long the first clip may take to load before the session is reported as failed, as on a phone. */
@@ -22,10 +23,28 @@ const media = () => (typeof navigator !== "undefined" && "mediaSession" in navig
 // Ends the open session. One at a time: a new session ends the one before it.
 let current: (() => void) | null = null;
 let opened = 0;
+const reserved = new WeakMap<AudioActivation, HTMLAudioElement>();
 
 export const audio: AudioSeam = {
   opened: () => opened,
   async configure() {},
+  activate() {
+    const a = new Audio();
+    const url = URL.createObjectURL(new Blob([gapClip(false, 100) as BlobPart], { type: "audio/wav" }));
+    a.src = url;
+    const ready = a.play().catch(() => {});
+    const activation: AudioActivation = {
+      ready,
+      cancel() {
+        reserved.delete(activation);
+        a.pause();
+        a.removeAttribute("src");
+        URL.revokeObjectURL(url);
+      },
+    };
+    reserved.set(activation, a);
+    return activation;
+  },
   async save(name, bytes, mime) {
     return put(name, new Blob([bytes as BlobPart], { type: mime }));
   },
@@ -44,10 +63,11 @@ export const audio: AudioSeam = {
       a.src = src;
     });
   },
-  open(srcs, o) {
+  open(srcs, o, activation) {
     opened++;
     current?.();
-    const a = new Audio();
+    const a = (activation && reserved.get(activation)) || new Audio();
+    activation?.cancel();
     const queue = [...srcs];
     let looping = Boolean(o.loop);
     const mine = [...new Set(queue)];
