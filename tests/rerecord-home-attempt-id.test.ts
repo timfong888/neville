@@ -1,0 +1,110 @@
+// #615: web home page — rerecordEdit sends one request on a double-tap, each attempt gets a fresh id
+// @ts-expect-error — global flag for react-test-renderer
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// Set up browser globals that page.tsx reads before any module loads.
+// In Vitest's node environment these are absent; without them the page throws on render.
+(globalThis as unknown as Record<string, unknown>).window = globalThis;
+(globalThis as unknown as Record<string, unknown>).localStorage = {
+  getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {},
+};
+(globalThis as unknown as Record<string, unknown>).location = {
+  search: "", origin: "http://localhost", href: "http://localhost/",
+  hostname: "localhost", pathname: "/",
+};
+
+import React from "react";
+import { act, create } from "react-test-renderer";
+import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: ({ children }: { children: unknown }) => children }));
+vi.mock("@/app/components/Onboarding", () => ({ default: () => null }));
+vi.mock("@/app/components/WaitingPhrasesWeb", () => ({ WaitingPhrasesWeb: () => null }));
+vi.mock("@/app/components/NevilleQuotesFade", () => ({ NevilleQuotesFade: () => null }));
+vi.mock("@/lib/musicBed", () => ({
+  MusicBed: class { start() {} stop() {} resume() {} duckFor() {} holdDuck() {} },
+  prefetchMusic: vi.fn(),
+  speechOf: vi.fn(async () => []),
+}));
+vi.mock("@/lib/library/useLibrary", () => ({
+  resolveStore: vi.fn(() => Promise.reject(new Error("no store"))),
+}));
+
+import DemoPage from "@/app/page";
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("#615: home page rerecordEdit — a double-tap sends one request; the next tap uses a fresh attempt id", async () => {
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
+
+  const rrIds: (string | undefined)[] = [];
+  let rrReject!: (e: Error) => void;
+
+  const X_SCRIPT = btoa(JSON.stringify(["I am calm."]));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/voices") return new Response(JSON.stringify({ voices: [] }), { status: 200 });
+    if (url === "/api/manifest") {
+      return new Response(new Uint8Array([1, 2, 3]).buffer, {
+        status: 200,
+        headers: { "X-Script": X_SCRIPT, "X-Voice-Id": "orpheus-leah" },
+      });
+    }
+    if (url === "/api/rerecord") {
+      rrIds.push((init?.headers as Record<string, string>)?.["X-Attempt-Id"]);
+      return new Promise<Response>((_, reject) => { rrReject = reject; });
+    }
+    // made.url fetch (speechOf)
+    return new Response(new Uint8Array([1]).buffer, { status: 200 });
+  }));
+
+  let root!: ReturnType<typeof create>;
+  await act(async () => { root = create(React.createElement(DemoPage)); });
+
+  // Fill in the want field
+  const wantBox = root.root.findAll((n) => n.props.id === "want" && n.type === "textarea")[0];
+  await act(async () => { wantBox.props.onChange({ target: { value: "I am calm" } }); });
+
+  // Click Create — triggers generate() → fetch manifest → setStage("player")
+  const createBtn = root.root.findAll(
+    (n) => n.type === "button" &&
+      n.children.length > 0 &&
+      typeof n.children[0] === "string" &&
+      (n.children[0] as string).includes("Create my manifestation"),
+  )[0];
+  await act(async () => { createBtn.props.onClick(); });
+  // Flush async: manifest fetch → blob → state updates
+  await act(async () => {});
+  await act(async () => {});
+
+  // Now in player stage — change edit script to trigger re-record eligibility
+  const scriptBox = root.root.findAll(
+    (n) => n.props["aria-label"] === "Script" && n.type === "textarea",
+  )[0];
+  expect(scriptBox).toBeDefined();
+  await act(async () => { scriptBox.props.onChange({ target: { value: "I am confident." } }); });
+
+  // Helper: find the re-record button (re-found on each call, reflects current tree)
+  const rrBtn = () => root.root.findAll(
+    (n) => n.type === "button" &&
+      n.children.length > 0 &&
+      typeof n.children[0] === "string" &&
+      /re-record/i.test(n.children[0] as string),
+  )[0];
+  expect(rrBtn()).toBeDefined();
+
+  // Double-tap — rrLock.current stops the second call before any re-render
+  await act(async () => {
+    rrBtn().props.onClick();
+    rrBtn().props.onClick();
+  });
+  expect(rrIds).toHaveLength(1);
+  expect(rrIds[0]).toMatch(/^[0-9a-f-]{36}$/);
+
+  // After the first fails, the lock releases and the next tap gets a new id
+  await act(async () => { rrReject(new Error("network")); });
+  await act(async () => { rrBtn().props.onClick(); });
+  expect(rrIds).toHaveLength(2);
+  expect(rrIds[1]).not.toBe(rrIds[0]);
+});
