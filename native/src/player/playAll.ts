@@ -92,6 +92,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const mine = gen;
     // Null ready immediately: a concurrent first-row tap must not reuse a cache whose shared
     // blob names this build may overwrite once d.load / buildFrom starts copying.
+    const savedReady = ready;
     ready = null;
     const items = await d.load(() => mine !== gen);
     const idx = items.findIndex((i) => i.id === itemId);
@@ -102,6 +103,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       readyFrom.clear();
       resolvedFrom.clear();
       listeners.forEach((fn) => fn());
+    } else if (mine === gen && idx < 0) {
+      // No blob names were overwritten; restore the prior cache so the next play does not wait.
+      ready = ready ?? savedReady;
     }
     return p;
   };
