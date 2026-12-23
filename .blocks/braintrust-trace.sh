@@ -14,7 +14,7 @@ fi
 project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
 
 if ! command -v bt >/dev/null 2>&1; then
-  curl --proto '=https' --tlsv1.2 -fsSL --max-time 60 https://bt.dev/cli/install.sh |
+  curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 https://bt.dev/cli/install.sh |
     bash -s -- --version "${BT_VERSION:-0.37.0}" || {
     echo "braintrust: CLI install failed, tracing off"
     exit 0
