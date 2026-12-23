@@ -1,0 +1,39 @@
+#!/bin/bash
+# Pilot: send Blocks coding-agent sessions (Claude Code, Codex) to Braintrust.
+# Does nothing unless BRAINTRUST_API_KEY is set in the Blocks environment variables.
+# Never fails the session: every step only warns.
+# Traces include prompts, tool inputs and outputs and file contents. To stop the
+# pilot, delete the BRAINTRUST_API_KEY variable in Blocks.
+set -o pipefail
+
+if [ -z "${BRAINTRUST_API_KEY:-}" ]; then
+  echo "braintrust: no API key, tracing off"
+  exit 0
+fi
+
+project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
+
+if ! command -v bt >/dev/null 2>&1; then
+  curl -fsSL --max-time 60 https://bt.dev/cli/install.sh |
+    bash -s -- --version "${BT_VERSION:-0.37.0}" || {
+    echo "braintrust: CLI install failed, tracing off"
+    exit 0
+  }
+fi
+
+# The installer uses ~/.local/bin. The agent's hooks need bt on the system PATH.
+bt_path="$(command -v bt || find "$HOME" -maxdepth 4 -type f -name bt -perm -u+x 2>/dev/null | head -n 1)"
+if [ -z "$bt_path" ]; then
+  echo "braintrust: CLI not found after install, tracing off"
+  exit 0
+fi
+if [ "$bt_path" != /usr/local/bin/bt ]; then
+  sudo ln -sf "$bt_path" /usr/local/bin/bt
+fi
+bt --version
+
+for agent in claude codex; do
+  bt trace enable "$agent" --project "$project" --tag blocks,neville ||
+    echo "braintrust: could not enable $agent tracing"
+  bt trace doctor "$agent" || true
+done
