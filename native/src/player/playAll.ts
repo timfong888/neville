@@ -90,14 +90,15 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
   // the recording has left the library, rather than starting from the top.
   const buildAt = async (itemId: string): Promise<Prepared | null> => {
     const mine = gen;
+    // Null ready immediately: a concurrent first-row tap must not reuse a cache whose shared
+    // blob names this build may overwrite once d.load / buildFrom starts copying.
+    ready = null;
     const items = await d.load(() => mine !== gen);
     const idx = items.findIndex((i) => i.id === itemId);
     const p = mine === gen && idx >= 0 ? await buildFrom(idx > 0 ? items[idx - 1].id : null, items) : null;
-    // Evict all caches when a build ran: buildFrom wrote shared blob names, so both the
-    // preloaded playlist (ready) and any per-item entries (readyFrom) are now stale.
-    // idx < 0 means the item left the library; no blob URLs were replaced, so caches stay valid.
+    // Evict per-item caches and notify only when a build ran (blob names were replaced).
+    // idx < 0 means the item left the library; no blob URLs were replaced, so readyFrom stays valid.
     if (p !== null) {
-      ready = null;
       readyFrom.clear();
       resolvedFrom.clear();
       listeners.forEach((fn) => fn());
