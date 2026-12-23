@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
           if (!upcoming) return null;
           s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
           s.loop = loop;
-          return loop;
+          return false; // buffer mode: prefix not removed; native-loop path is out of scope for this fake
         },
       };
       opens.push(s);
