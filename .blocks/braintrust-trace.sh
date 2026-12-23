@@ -4,7 +4,7 @@
 # Never fails the session: every step only warns.
 # Traces include prompts, tool inputs and outputs and file contents. To stop the
 # pilot, delete the BRAINTRUST_API_KEY variable in Blocks.
-set -o pipefail
+set -eo pipefail
 
 if [[ -z "${BRAINTRUST_API_KEY:-}" ]]; then
   echo "braintrust: no API key, tracing off"
@@ -39,7 +39,7 @@ if [[ "$bt_path" != /usr/local/bin/bt ]]; then
   sudo ln -sf "$bt_path" /usr/local/bin/bt 2>/dev/null ||
     export PATH="$(dirname "$bt_path"):$PATH"
 fi
-bt --version
+bt --version || true
 
 for agent in claude codex; do
   bt trace enable "$agent" --project "$project" --tag blocks,neville ||
