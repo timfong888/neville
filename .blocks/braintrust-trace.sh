@@ -28,7 +28,10 @@ if ! command -v bt >/dev/null 2>&1; then
     rm -f "$_bt_install_tmp"
     exit 0
   }
-  bash "$_bt_install_tmp" --version "${BT_VERSION:-0.37.0}" || {
+  # Pin the destination, so the copy linked below is the one installed here.
+  env -u BT_INSTALL_DIR -u CARGO_DIST_FORCE_INSTALL_DIR -u BT_UNMANAGED_INSTALL \
+    XDG_BIN_HOME="$HOME/.local/bin" \
+    bash "$_bt_install_tmp" --version "${BT_VERSION:-0.37.0}" || {
     echo "braintrust: CLI install failed, tracing off"
     rm -f "$_bt_install_tmp"
     exit 0
