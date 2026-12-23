@@ -129,6 +129,7 @@ export const audio: AudioSeam = {
         looping = loop;
         queue.splice(at + 1, queue.length, ...upcoming);
         hold(upcoming);
+        return true as const;
       },
       stop() {
         if (!open) return;

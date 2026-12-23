@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
           if (!upcoming) return;
           s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
           s.loop = loop;
+          return true as const;
         },
       };
       opens.push(s);

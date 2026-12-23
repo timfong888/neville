@@ -127,6 +127,7 @@ export const audio: AudioSeam = {
         // Set loop after all clip mutations: some native queue implementations reset loop
         // mode when tracks are removed or added, so setting it last ensures it takes effect.
         list.loop = loop ? "all" : "none";
+        return true;
       },
       stop() {
         if (!open) return;

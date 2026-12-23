@@ -183,7 +183,14 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         let applied = false;
         let audible = id;
         let at = 0;
-        session.requeue((now) => {
+        // `currentPrepared` is committed only after requeue confirms the native mutation was
+        // applied. Without this split, a TOCTOU early-return in audio.native.ts leaves
+        // currentPrepared updated while the native queue stays unchanged, causing a state/audio
+        // desync: the display shows the new job's metadata while audio plays old clips.
+        // `at` and `audible` are still set directly so the outer loop can retry with the
+        // new audible recording when the plan returns null (recording not found in new job).
+        let pendingPrepared: Prepared | null = null;
+        const mutated = session.requeue((now) => {
           at = now;
           audible = old.at(now).itemId;
           let found = 0;
@@ -199,14 +206,17 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
             const length = Math.ceil((now + 1 + AHEAD_LOOP) / n) * n;
             upcoming = Array.from({ length: length - now - 1 }, (_, i) => p.clips[(next + i) % n]);
           }
-          currentPrepared = {
+          pendingPrepared = {
             ...p,
             clips: [...old.clips.slice(0, now + 1), ...upcoming],
             at: (i) => i < now ? old.at(i) : p.at(((next - 1 + i - now) % n + n) % n),
           };
-          applied = true;
           return upcoming;
         }, p.loop);
+        if (mutated && pendingPrepared) {
+          currentPrepared = pendingPrepared;
+          applied = true;
+        }
         if (applied) {
           set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(at) });
           return true;

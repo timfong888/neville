@@ -25,7 +25,10 @@ export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updat
  * Reads the clip the engine is on, asks `plan` what should follow it, and replaces what is behind it in
  * one step, without touching what is playing. `plan` returning null leaves the queue as it is.
  * With `loop` the engine then repeats the whole queue by itself, so no code of ours has to run (#828).
- */ requeue?(plan: (current: number) => string[] | null, loop: boolean): void };
+ * Returns true when the mutation was applied; returns void/undefined when an early-return guard
+ * fired and the native queue was left unchanged (so callers can avoid committing JS state for
+ * a mutation that did not happen).
+ */ requeue?(plan: (current: number) => string[] | null, loop: boolean): boolean | void };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {
