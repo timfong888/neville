@@ -114,7 +114,7 @@ export const audio: AudioSeam = {
         // Re-check currentIndex before each removal: the native engine runs on its own thread
         // and can advance past a track between our read of `at` and the removal loop.
         for (let i = list.trackCount - 1; i > at; i--) {
-          if (list.currentIndex >= i) break;
+          if (i === list.currentIndex) continue;
           list.remove(i);
         }
         for (const src of upcoming) list.add(src);
