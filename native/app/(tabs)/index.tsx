@@ -401,7 +401,7 @@ export default function HomeScreen() {
       if (start < 0) return buildLoopOneJob(item, bell);
       const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
       return sessionMode === "until-stopped"
-        ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))!
+        ? selectHomeJob(next, start, itemsWithAudio, playAll.job, () => playAll.jobAt(item.id))!
         : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
     };
     const ticket = ++retargetSeqRef.current;
@@ -612,7 +612,7 @@ export default function HomeScreen() {
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
     const isPaused = playingId === m.id && isStopped;
-    if (isPaused && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
+    if (isPaused && (retargetPendingRef.current !== 0 || !shouldRebuildOnResumeRef.current)) { nowPlaying.resume(); return; }
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
     const mode = loopMode ?? "all";
     if (mode === "one") { shouldRebuildOnResumeRef.current = false; void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell)); }

@@ -164,7 +164,7 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           if (!p) return null;
           // buildFrom writes shared blob names; null ready so the first-row path
           // does not play revoked URLs from the preloaded cache (mirrors jobFrom).
-          if (startId != null) ready = null;
+          if (startId != null) { ready = null; readyFrom.clear(); resolvedFrom.clear(); }
           if (!p.itemDurations || p.itemDurations.length === 0) {
             // No durations available (device error, file not measured): fall back to loop.
             return p;

@@ -118,7 +118,7 @@ export function LibraryRow({
               : isPaused
                 ? "Resumes playback"
                 : isPlaying
-                  ? "Keeps playback running"
+                  ? undefined
                   : "Plays the list from this recording"
         }
         accessibilityLabel={isPaused ? `${displayTitle(m.title)}, Paused` : isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}

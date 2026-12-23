@@ -215,9 +215,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (audible === id) break;
         id = audible;
       }
-      if (state.status !== "playing") return false;
-      await player.play(jobFor(id));
-      return true;
+      return false;
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */
     pause: () => void (state.status === "playing" && (session?.pause(), mc?.pause(), set({ status: "stopped-mid" }))),

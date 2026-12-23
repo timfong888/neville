@@ -108,6 +108,7 @@ export const audio: AudioSeam = {
         const at = list.currentIndex;
         const upcoming = plan(at);
         if (!upcoming) return;
+        if (list.currentIndex !== at) return;
         looping = loop;
         list.loop = loop ? "all" : "none";
         // Re-check currentIndex before each removal: the native engine runs on its own thread
