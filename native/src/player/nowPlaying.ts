@@ -51,7 +51,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   // Counts retargets, so only the last of several quick changes is applied.
   let retargets = 0;
   // A retarget asked for while the session was still preparing.
-  let waiting: ((itemId: string) => PlayJob) | null = null;
+  let waiting: { jobFor: (itemId: string) => PlayJob; resolve: (v: boolean) => void } | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
@@ -59,7 +59,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session?.stop();
     session = null;
     currentPrepared = null;
-    waiting = null;
+    waiting?.resolve(false); waiting = null;
     state = IDLE;
     set(patch);
   };
@@ -143,9 +143,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (p.music) mc?.start(2);
         else mc?.stop(1);
         if (waiting) {
-          const jobFor = waiting;
+          const { jobFor, resolve } = waiting;
           waiting = null;
-          void player.retarget(jobFor);
+          player.retarget(jobFor).then(resolve).catch(() => resolve(false));
         }
       } catch {
         if (mine === run) {
@@ -165,15 +165,23 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     async retarget(jobFor: (itemId: string) => PlayJob): Promise<boolean> {
       if (state.status === "idle") return true;
       const ticket = ++retargets;
-      if (state.status === "preparing") { waiting = jobFor; return true; }
+      if (state.status === "preparing") {
+        waiting?.resolve(false);
+        return new Promise<boolean>((resolve) => { waiting = { jobFor, resolve }; });
+      }
       const mine = run;
       let id = state.itemId;
+      let attempts = 0;
       for (;;) {
+        if (++attempts > 3) return false;
         const job = jobFor(id);
         const p = await job.prepare().catch(() => null);
         if (mine !== run || ticket !== retargets) return true;
         const old = currentPrepared;
-        if (!p || !old || !session?.requeue) return false;
+        if (!p || !old || !session?.requeue) {
+          if (state.status === "playing") break;
+          return false;
+        }
         let applied = false;
         let audible = id;
         let at = 0;
