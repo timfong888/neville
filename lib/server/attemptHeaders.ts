@@ -1,7 +1,7 @@
 // The reference headers every paid route puts on its replies (issues #292, #715). One copy, so the
 // three routes answer alike and a copied failure reference can name the deploy that answered.
 import { NextResponse } from "next/server";
-import { newAttemptId } from "@/lib/attemptId";
+import { newAttemptId, isValidAttemptId } from "@/lib/attemptId";
 import { BUILD } from "@/lib/server/build";
 import { captureEvent } from "@/lib/server/telemetry";
 import { failureRecorded } from "@/lib/server/failureMarker";
@@ -37,11 +37,13 @@ export async function attemptReply(req: Request, work: (attemptId: string) => Pr
     return withAttemptHeaders(await work(attemptId), attemptId);
   } catch (e) {
     // A crash is a creation failure too (#587). Codes only: the error's message can echo the body.
+    // Validate the header-supplied id before forwarding to PostHog — arbitrary header text must not reach telemetry.
+    const safeId = isValidAttemptId(attemptId) ? attemptId : undefined;
     captureEvent("server_error", {
       route: new URL(req.url).pathname.split("/").pop() ?? "",
       step: "server",
       reason: "unhandled_exception",
-      attempt_id: attemptId,
+      ...(safeId ? { attempt_id: safeId } : {}),
       ...(BUILD ? { build: BUILD } : {}),
     });
     throw e;

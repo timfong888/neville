@@ -5,6 +5,11 @@ import { newId } from "@/lib/library/model";
 /** Returns a new UUID v4 attempt ID. */
 export const newAttemptId = newId;
 
+const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Returns true when `id` is a canonical UUID v4 attempt ID. */
+export const isValidAttemptId = (id: string): boolean => ATTEMPT_ID_RE.test(id);
+
 /** "Reference 7F3A-91C2": first 8 hex chars of a UUID, uppercase, grouped. */
 export function shortRef(id: string): string {
   const h = id.replace(/-/g, "").slice(0, 8).toUpperCase();
