@@ -28,7 +28,8 @@ if [[ -z "$bt_path" ]]; then
   exit 0
 fi
 if [[ "$bt_path" != /usr/local/bin/bt ]]; then
-  sudo ln -sf "$bt_path" /usr/local/bin/bt
+  sudo ln -sf "$bt_path" /usr/local/bin/bt 2>/dev/null ||
+    export PATH="$(dirname "$bt_path"):$PATH"
 fi
 bt --version
 
