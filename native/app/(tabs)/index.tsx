@@ -498,12 +498,15 @@ export default function HomeScreen() {
     //            (b) repeat-one was active but the user cycled away while paused (session-limited), or
     //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
     //                until-stopped sessions where all modes produce a single-item job id.
+    // A pending retarget (retargetPendingRef !== 0) is fine: resume now and let retarget apply after.
     if (
       isStopped && loopMode !== null && np.itemId === hero?.id &&
-      !shouldRebuildOnResumeRef.current &&
-      retargetPendingRef.current === 0 && (
-        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+      !shouldRebuildOnResumeRef.current && (
+        retargetPendingRef.current !== 0 ||
+        (
+          !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+          !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+        )
       )
     ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
@@ -849,7 +852,7 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <View style={{ overflow: "visible" }}>
-                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
+                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : { color: tc.muted }]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
