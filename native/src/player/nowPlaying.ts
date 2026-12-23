@@ -23,9 +23,11 @@ export type NowPlayingState = {
   /** The id of the Library item that is currently audible. Single source of truth for highlight and bar. */
   itemId: string;
 };
-/** Fewest clips queued ahead when a session is retargeted to repeat. The engine then loops the queue by
- *  itself, so this only sets how rarely the clips already behind the listener come round again (#828). */
+/** Clips buffered ahead when a session is retargeted to repeat. No native loop is used after retarget
+ *  (the old-prefix clips before the current index would loop back incorrectly if the queue looped).
+ *  When the index reaches AHEAD_LOOP - REFILL_THRESHOLD, retarget re-runs to replenish the buffer. */
 const AHEAD_LOOP = 400;
+const REFILL_THRESHOLD = 50;
 
 const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" };
 
@@ -52,6 +54,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   let retargets = 0;
   // A retarget asked for while the session was still preparing.
   let waiting: { jobFor: (itemId: string) => PlayJob; resolve: (v: boolean) => void } | null = null;
+  // Auto-refill: when the index reaches refillAt, retarget with refillJobFor to extend the buffer.
+  let refillJobFor: ((itemId: string) => PlayJob) | null = null;
+  let refillAt: number | null = null;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
@@ -60,6 +65,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session = null;
     currentPrepared = null;
     waiting?.resolve(false); waiting = null;
+    refillJobFor = null; refillAt = null;
     state = IDLE;
     set(patch);
   };
@@ -100,6 +106,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           loop: p.loop,
           onState: (st) => {
             if (mine !== run) return;
+            if (refillAt !== null && st.index >= refillAt) {
+              refillAt = null;
+              const jf = refillJobFor; refillJobFor = null;
+              if (jf) void player.retarget(jf).catch(() => {});
+            }
             if (st.failed) {
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
               mc?.stop(1);
@@ -209,6 +220,12 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         }, p.loop);
         if (applied) {
           set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(at) });
+          if (p.loop) {
+            refillJobFor = jobFor;
+            refillAt = currentPrepared!.clips.length - REFILL_THRESHOLD;
+          } else {
+            refillJobFor = null; refillAt = null;
+          }
           return true;
         }
         // The recording changed while the job was being prepared: build one for the new recording.

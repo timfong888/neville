@@ -296,10 +296,10 @@ describe("native seam: requeue (#828)", () => {
     expect(list.pause).not.toHaveBeenCalled();
   });
 
-  it("with loop, leaves the engine's own playlist loop on", () => {
+  it("with loop, keeps the engine's own playlist loop off (auto-refill handles the buffer)", () => {
     const session = audio.open(["a", "gap"], { title: "t", onState: () => undefined });
     const list = h.lists[h.lists.length - 1] as unknown as { loop: string };
     session.requeue!(() => ["x"], true);
-    expect(list.loop).toBe("all");
+    expect(list.loop).toBe("none");
   });
 });

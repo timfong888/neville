@@ -245,7 +245,7 @@ describe("#828 (b) repeat never collapses the current-line panel", () => {
 });
 
 describe("#828 (c) off, all, one look different", () => {
-  it("all is bright, one is bright with a 1 badge, off is dimmed", async () => {
+  it("all is bright, one is bright with a 1 badge, off is muted (colour only, no extra opacity)", async () => {
     seedLibrary(["a", "b"]);
     const r = await mountHome();
     const badge = () => r.root.findAll((n) => n.props.testID === "loop-one-badge" && (n.type as unknown) === "Text");
@@ -258,7 +258,7 @@ describe("#828 (c) off, all, one look different", () => {
     expect(badge()).toHaveLength(1);
     await press(r, "Repeat: one");
     expect(glyphStyle(r).color).not.toBe(all.color);
-    expect(glyphStyle(r).opacity).toBeLessThan(1);
+    expect(glyphStyle(r).opacity ?? 1).toBe(1);
     expect(badge()).toHaveLength(0);
   });
 });
