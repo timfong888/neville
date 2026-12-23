@@ -302,11 +302,6 @@ export async function synthesize(opts: {
       }
       if (!res) return { ok: false, status: 504, message: "The voice service did not answer in time." };
       if (!res.ok) {
-        // A model that does not know `speed` may answer 400 or 422. Ask again without it.
-        if (withSpeed && (res.status === 400 || res.status === 422)) {
-          speedRefused = true;
-          continue;
-        }
         let message = `OpenRouter returned ${res.status}.`;
         try {
           const j = (await res.json()) as { error?: { message?: string } };
@@ -314,11 +309,20 @@ export async function synthesize(opts: {
         } catch {
           /* keep the generic message */
         }
+        // A content refusal cannot be fixed by removing speed — the content is the problem.
+        if (isContentRefusal(res.status, message)) {
+          return { ok: false, status: 502, message, refused: true };
+        }
+        // A model that does not know `speed` may answer 400 or 422. Ask again without it.
+        if (withSpeed && (res.status === 400 || res.status === 422)) {
+          speedRefused = true;
+          continue;
+        }
         return {
           ok: false,
           status: res.status === 402 ? 402 : 502,
           message,
-          refused: isContentRefusal(res.status, message),
+          refused: false,
         };
       }
       if (withSpeed) speedSent = true;

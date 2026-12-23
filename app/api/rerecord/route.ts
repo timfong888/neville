@@ -77,9 +77,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines, listenerName } = parsed.value;
-  const minorAgeLine = findMinorAgeLine(lines);
+  // Normalise plural forms ("16-year-olds", "sixteen years old") that findMinorAgeLine
+  // does not match directly (scriptStatesMinorAge handles these in generated scripts).
+  const normalizeAge = (l: string) =>
+    l.replace(/\byears(?=\s*[-–]?\s*old)/gi, "year").replace(/\bolds\b/gi, "old");
+  const minorAgeLine = findMinorAgeLine(lines.map(normalizeAge));
   if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
-  if (listenerName && findMinorAgeLine([listenerName]) !== null) {
+  if (listenerName && findMinorAgeLine([normalizeAge(listenerName)]) !== null) {
     return reply(attemptId, 422, {
       code: "not_recordable",
       error: "This script mentions someone under 18.",

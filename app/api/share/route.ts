@@ -110,10 +110,11 @@ export async function POST(req: Request) {
     }, { status: 422 });
   }
 
-  const check = await checkShareText(key, copy.lines);
+  const check = await checkShareText(key, copy.lines, copy.title);
   // Every paid check goes in the spend ledger.
   if (check.call) {
-    await record({ route: "share", kind: "vet", model: check.call.model, chars: copy.lines.join(" ").length, estUsd: check.call.costUsd, ok: check.call.answered, attempt_id: attemptId });
+    const checkChars = (copy.title ? copy.title.length + 1 : 0) + copy.lines.join(" ").length;
+    await record({ route: "share", kind: "vet", model: check.call.model, chars: checkChars, estUsd: check.call.costUsd, ok: check.call.answered, attempt_id: attemptId });
   }
   if (check.result === "flagged") {
     return NextResponse.json({ code: "not_shareable", error: "This one can't be shared publicly." }, { status: 422 });

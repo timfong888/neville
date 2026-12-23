@@ -250,7 +250,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
     let spent = adultScript.source === "model";
     // Checked before the lines are put anywhere a timeout answer could hand them back.
-    const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, adultScript.refrain]);
+    const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
     // Set before the first await so the runPaid deadline answer carries the script.
     if (!statesMinorAge && adultScript.source === "model") {
       state.scriptLines = adultScript.lines;
@@ -267,9 +267,9 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     }
     if (statesMinorAge) {
       log.warn("[script_minor_age]", { route: "manifest" });
-      await charged.refund();
+      const creditReturned = await charged.refund();
       if (!spent) await slot?.release();
-      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
@@ -356,14 +356,13 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-      await charged.refund();
-      const creditReturned = charged.left !== null && charged.left !== "unlimited";
+      const creditReturned = await charged.refund();
       const refused = speech?.refused === true;
       return reply(attemptId, refused ? 422 : 502, {
         code: refused ? "not_recordable" : "voice_failed",
         error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
         ...(creditReturned ? { creditReturned: true } : {}),
-        ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
+        ...(adultScript.source === "model" && !refused ? { lines: adultScript.lines } : {}),
       });
     }
     const usedVoice = resolveVoice(usedId);
@@ -416,7 +415,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
   // Checked before the lines are put anywhere a timeout answer could hand them back.
-  const statesMinorAge = scriptStatesMinorAge([...script.lines, script.refrain]);
+  const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
     if (ctx && !statesMinorAge) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
@@ -447,10 +446,10 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   }
   if (statesMinorAge) {
     log.warn("[script_minor_age]", { route: "manifest" });
-    await charged.refund();
+    const creditReturned = await charged.refund();
     // Exact mode calls no model, so nothing was paid for and the daily slot is given back.
     if (isExact) await slot?.release();
-    return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+    return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
   // The outer runPaid deadline already responded; this return is unreachable by the client but stops unnecessary
@@ -544,7 +543,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
       // The model's script was already written and vetted: the device voice
       // reads it instead of the general one. A template script is not sent.
-      ...(script.source === "model" ? { lines: script.lines } : {}),
+      // On a content refusal the script is not returned; the platform rejected it.
+      ...(script.source === "model" && !refused ? { lines: script.lines } : {}),
       // Why the template was used, when it was: the client can show a reason-specific note.
       ...(script.source === "template" && script.reason ? { reason: script.reason } : {}),
     });
