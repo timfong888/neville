@@ -621,6 +621,8 @@ export default function HomeScreen() {
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
     if (loopMode === null) return; // loop mode still loading from storage — wait for it
     const mode = loopMode;
+    // Cancel any in-flight retarget: a row tap is a new play intent, not a continuation.
+    if (retargetPendingRef.current !== 0) { retargetSeqRef.current++; retargetPendingRef.current = 0; }
     if (mode === "one") { shouldRebuildOnResumeRef.current = false; void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell)); }
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);

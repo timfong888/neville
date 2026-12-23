@@ -109,7 +109,6 @@ export const audio: AudioSeam = {
         const upcoming = plan(at);
         if (!upcoming) return;
         if (list.currentIndex !== at) return;
-        looping = loop;
         // Re-check currentIndex before each removal: the native engine runs on its own thread
         // and can advance past a track between our read of `at` and the removal loop.
         // Abort (don't append new clips) if the engine moves so stale clips never precede new ones.
@@ -121,6 +120,9 @@ export const audio: AudioSeam = {
         // without ever landing exactly on a checked index. Appending after a concurrent advance
         // creates a double-gap or stale-then-new sequence.
         if (list.currentIndex !== at) return;
+        // Only update looping after all guards pass: if any early return above fires, the queue
+        // was not modified and the flag must stay consistent with the unchanged queue state.
+        looping = loop;
         for (const src of upcoming) list.add(src);
         // Set loop after all clip mutations: some native queue implementations reset loop
         // mode when tracks are removed or added, so setting it last ensures it takes effect.
