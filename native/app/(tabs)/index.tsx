@@ -386,7 +386,7 @@ export default function HomeScreen() {
     const order: LoopMode[] = ["off", "all", "one"];
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
-    void loopStore.write(next).catch(() => {}); // retarget already queued; keep UI in sync with audio
+    void loopStore.write(next).catch(() => setLoopMode(loopMode));
     if (np.status === "idle" || !hero) return;
     // Built for whichever recording is audible when the job is ready, which may not be the hero.
     const jobFor = (itemId: string) => {
