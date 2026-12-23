@@ -279,11 +279,12 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     }
     if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
-      await charged.refund();
+      const creditReturned = await charged.refund();
       if (!spent) await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
         error: "The adult voice provider is not set up yet.",
+        ...(creditReturned ? { creditReturned } : {}),
       });
     }
     const routedVoice = { ...voice, ...explicitRoute.voice };
@@ -307,9 +308,10 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     const MAX_ADULT_TTS = 3;
     const chain = buildAdultVoiceChain(
       { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
-      // The dedicated route is policy-isolated: never send its input to an
-      // ordinary fallback provider after the dedicated provider fails.
-      explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
+      // Without the content vet, we can no longer distinguish explicit from non-explicit
+      // adult content. Use the configured adult fallback chain for all adult-route requests
+      // so a transient provider outage doesn't fail the whole request.
+      LIMITS.adultTtsFallback,
       MAX_ADULT_TTS,
     );
 
@@ -545,11 +547,12 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    await charged.refund();
+    const creditReturned = await charged.refund();
     const refused = speech?.refused === true;
     return reply(attemptId, refused ? 422 : 502, {
       code: refused ? "not_recordable" : "voice_failed",
       error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+      ...(creditReturned ? { creditReturned } : {}),
       // The model's script was already written and vetted: the device voice
       // reads it instead of the general one. A template script is not sent.
       // On a content refusal the script is not returned; the platform rejected it.
