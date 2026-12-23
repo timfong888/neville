@@ -34,4 +34,9 @@ describe("re-record request", () => {
   it("joined phrase takes precedence: split 'twenty' + 'two year old' reads as 22, not 2", () => {
     expect(findMinorAgeLine(["twenty", "two year old"])).toBeNull();
   });
+
+  it("catches plural forms split across lines ('sixteen years' / 'old')", () => {
+    expect(findMinorAgeLine(["I am sixteen years", "old and grateful"])).toBe(0);
+    expect(findMinorAgeLine(["I am 16 years", "old."])).toBe(0);
+  });
 });

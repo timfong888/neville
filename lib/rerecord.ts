@@ -64,23 +64,34 @@ const MINOR_AGE_RE = new RegExp(
 );
 
 
+// Normalises plural forms that MINOR_AGE_RE does not cover ("years old" → "year old",
+// "year-olds" → "year-old"). Applied after joining so a phrase split across adjacent
+// lines ("sixteen years" / "old …") is caught by the joined-text path.
+function normalizeYears(s: string): string {
+  return s.replace(/\byears(?=\s*[-–]?\s*old)/gi, "year").replace(/\bolds\b/gi, "old");
+}
+
 /**
  * Returns the 0-based index of the first line with a stated minor age (< 18) in
  * "N year old" / "N-year-old" form (words or digits). Only runs for ≤ 60-line scripts.
- * Also checks the space-joined text so a phrase split across adjacent lines is caught.
+ * Also checks the space-joined text so a phrase split across adjacent lines is caught,
+ * including plural forms like "sixteen years old" split across two lines.
  * Returns null when no minor-age phrase is found.
  */
 export function findMinorAgeLine(lines: string[]): number | null {
   if (lines.length > 60) return null;
   if (lines.length > 1) {
-    const joined = lines.join(" ");
-    if (MINOR_AGE_RE.test(joined)) {
-      let pos = 0;
-      const match = MINOR_AGE_RE.exec(joined);
+    // Normalize AFTER joining so "sixteen years\nold" collapses to "sixteen year old".
+    const normalizedJoined = normalizeYears(lines.join(" "));
+    if (MINOR_AGE_RE.test(normalizedJoined)) {
+      const match = MINOR_AGE_RE.exec(normalizedJoined);
       if (match) {
         const matchStart = match.index;
-        for (let i = 0; i < lines.length; i++) {
-          pos += lines[i]!.length + 1;
+        // Use normalized line lengths for position tracking since normalization can shorten strings.
+        const normalizedLines = lines.map(normalizeYears);
+        let pos = 0;
+        for (let i = 0; i < normalizedLines.length; i++) {
+          pos += normalizedLines[i]!.length + 1;
           if (pos > matchStart) return i;
         }
       }
@@ -88,9 +99,9 @@ export function findMinorAgeLine(lines: string[]): number | null {
     }
   }
   for (let i = 0; i < lines.length; i++) {
-    if (!MINOR_AGE_RE.test(lines[i]!)) continue;
+    if (!MINOR_AGE_RE.test(normalizeYears(lines[i]!))) continue;
     if (i > 0) {
-      const window = lines[i - 1] + " " + lines[i];
+      const window = normalizeYears(lines[i - 1] + " " + lines[i]);
       if (!MINOR_AGE_RE.test(window)) continue;
     }
     return i;
