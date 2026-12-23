@@ -3,7 +3,7 @@
 // navigators don't handle (they expect NAVIGATE); navigate fires NAVIGATE which
 // correctly selects the hidden library/[id] tab screen.
 //
-// RT-5: tapping a row calls router.navigate('/library/<id>'), not router.push
+// RT-5: a row's chevron (#829; the row tap before it) calls router.navigate('/library/<id>'), not router.push
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -122,18 +122,17 @@ describe("N516: Library row navigation", () => {
     mockPush.mockReset();
   });
 
-  it("RT-5: tapping a row calls router.navigate('/library/<id>'), not router.push", () => {
+  it("RT-5: a row's chevron calls router.navigate('/library/<id>'), not router.push", () => {
     let renderer!: ReturnType<typeof create>;
     act(() => {
       renderer = create(React.createElement(LibraryScreen));
     });
 
-    // LibraryRow's AnimatedPressable renders as "Pressable" with accessibilityRole="link".
-    // Session-mode chip Pressables don't have this role.
+    // Since #829 the row plays; the chevron beside it opens the recording.
     const rows = renderer.root.findAll(
       (n) =>
         n.type === "Pressable" &&
-        n.props.accessibilityRole === "link" &&
+        String(n.props.accessibilityLabel).startsWith("Open details for ") &&
         typeof n.props.onPress === "function",
     );
     expect(rows.length).toBeGreaterThan(0);

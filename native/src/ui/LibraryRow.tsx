@@ -80,6 +80,8 @@ export type LibraryRowProps = {
   isPlaying: boolean;
   isPaused: boolean;
   onPress: () => void;
+  /** Draws a trailing chevron that opens the recording; the row itself then plays (#829). */
+  onOpen?: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   rowRef?: ((r: React.ComponentRef<typeof Pressable> | null) => void) | null;
@@ -92,6 +94,7 @@ export function LibraryRow({
   isPlaying,
   isPaused,
   onPress,
+  onOpen,
   onMoveUp,
   onMoveDown,
   rowRef,
@@ -104,11 +107,22 @@ export function LibraryRow({
       <Pressable
         ref={rowRef}
         testID="library-item-row"
-        style={[s.row, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
+        style={[s.row, onOpen && m.hasAudio ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
-        accessibilityRole="link"
-        accessibilityLabel={isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
-        accessibilityState={{ selected: isPlaying }}
+        accessibilityRole={onOpen && m.hasAudio ? "button" : "link"}
+        accessibilityHint={
+          !onOpen
+            ? undefined
+            : !m.hasAudio
+              ? "Opens recording details"
+              : isPaused
+                ? "Resumes playback"
+                : isPlaying
+                  ? "Currently playing"
+                  : "Plays the list from this recording"
+        }
+        accessibilityLabel={isPaused ? `${displayTitle(m.title)}, Paused` : isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
+        accessibilityState={{ selected: isPlaying && !isPaused }}
         accessibilityActions={[
           { name: "moveUp", label: "Move up" },
           { name: "moveDown", label: "Move down" },
@@ -132,6 +146,15 @@ export function LibraryRow({
           )}
         </View>
       </Pressable>
+      {onOpen && m.hasAudio && (
+        // A sibling of the row, not a child, so VoiceOver reaches both controls.
+        // No-audio rows skip the chevron: the row tap already opens details there,
+        // so a second identical control would be redundant for VoiceOver users.
+        <Pressable style={s.openSlot} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open details for ${displayTitle(m.title)}`}>
+          {/* Drawn, not typed: a text glyph changes size and weight with the system font. */}
+          <View style={[s.chevron, { borderColor: colors.muted }]} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -140,6 +163,9 @@ const s = StyleSheet.create({
   rowWrap: { borderRadius: radius.md, width: "100%" },
   row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderRadius: radius.md },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  rowWithChevron: { paddingRight: 44 },
+  openSlot: { position: "absolute", top: 0, bottom: 0, right: 0, width: 44, alignItems: "center", justifyContent: "center" },
+  chevron: { width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: "45deg" }] },
   handleSlot: { width: 32, alignItems: "center" },
   tile: { width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 },
   tileInitial: { color: "rgba(255,255,255,0.9)", fontSize: 20, fontWeight: "700" },

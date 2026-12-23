@@ -145,8 +145,11 @@ const press = async (r: ReactTestRenderer, label: string) => {
   await act(async () => { node.props.onPress(); });
   await settle();
 };
-const loopLabel = (r: ReactTestRenderer) =>
-  r.root.find((n) => n.props.testID === "loop-label").props.children as string;
+const loopLabel = (r: ReactTestRenderer) => {
+  const matches = r.root.findAll((n) => typeof n.props.onPress === "function" && String(n.props.accessibilityLabel).startsWith("Repeat:"));
+  expect(matches).toHaveLength(1);
+  return matches[0].props.accessibilityLabel as string;
+};
 const lastOpen = (): FakeSession => {
   expect(h.opens.length, "the audio engine was never asked to open a session").toBeGreaterThan(0);
   return h.opens[h.opens.length - 1] as FakeSession;

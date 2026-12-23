@@ -20,13 +20,25 @@ export type PlayState = {
   loopWrap?: boolean;
 };
 
+/** A browser audio element authorized by the current user gesture. */
+export type AudioActivation = { ready: Promise<void>; cancel(): void };
+
 /** One playing session. `stop` also frees it and clears the lock screen. */
-export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updates the platform lock-screen/media-session title without stopping playback. */ updateTitle?(title: string): void };
+export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updates the platform lock-screen/media-session title without stopping playback. */ updateTitle?(title: string): void; /**
+ * Reads the clip the engine is on, asks `plan` what should follow it, and replaces what is behind it in
+ * one step, without touching what is playing. `plan` returning null leaves the queue as it is.
+ * With `loop` the engine then repeats the whole queue by itself, so no code of ours has to run (#828).
+ * Returns true when the mutation was applied; returns void/undefined when an early-return guard
+ * fired and the native queue was left unchanged (so callers can avoid committing JS state for
+ * a mutation that did not happen).
+ */ requeue?(plan: (current: number) => string[] | null, loop: boolean): boolean | void };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {
   /** Background playback and lock-screen mode. A no-op on the web. */
   configure(): Promise<void>;
+  /** Reserve an audio element during a user gesture before asynchronous preparation. */
+  activate?(): AudioActivation;
   /**
    * Writes audio bytes somewhere the player can read; returns its address.
    * Saving a name again replaces it. On the web an open session keeps the clip it was given.
@@ -48,7 +60,7 @@ export interface AudioSeam {
    * the session never ends by itself, and `stop` is the only way out.
    * One session at a time: opening one ends the one before it, which gets `ended` and `replaced`.
    */
-  open(srcs: string[], o: { title: string; loop?: boolean; onState(s: PlayState): void }): PlaySession;
+  open(srcs: string[], o: { title: string; loop?: boolean; onState(s: PlayState): void }, activation?: AudioActivation): PlaySession;
   /** How many sessions have opened so far. A caller that sees it change while it waits knows another session took over. */
   opened(): number;
 
