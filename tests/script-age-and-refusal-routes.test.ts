@@ -124,6 +124,25 @@ describe.each([["manifest", manifest], ["rerecord", rerecord]])("%s voice failur
   });
 });
 
+describe.each([["standard", false], ["adult", true]])("manifest %s refused script", (_tier, adult) => {
+  it("sends no script text back after a content refusal", async () => {
+    state.adult = adult;
+    state.lines = ["Zebra line one.", "Zebra line two."];
+    answers = [403];
+    const res = await manifest();
+    expect(res.status).toBe(422);
+    const raw = await res.text();
+    expect(JSON.parse(raw).code).toBe("not_recordable");
+    expect(raw).not.toContain("Zebra");
+  });
+
+  it("still sends the script when the voice only failed", async () => {
+    state.adult = adult;
+    answers = [500];
+    expect((await (await manifest()).json()).lines).toEqual(state.lines);
+  }, 15_000);
+});
+
 describe("manifest adult voice failures", () => {
   it.each<[number, number, string]>([[429, 502, "voice_failed"], [503, 502, "voice_failed"], [403, 422, "not_recordable"]])(
     "a %i answers %i %s",

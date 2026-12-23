@@ -185,15 +185,17 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
         const support = ref.supportCode ?? ref.attemptId;
         const gateBlock = e.code === "content_policy";
         const adultWriterFailed = e.code === "adult_writer_unavailable";
+        // The voice platform refused the script: the message only, nothing to read aloud.
+        const refused = e.code === "not_recordable";
         return {
           title: FALLBACK_TITLE,
-          lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
-          note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+          lines: adultWriterFailed || refused ? [] : (written ?? neutralScript(w.name.trim())),
+          note: `${why}${gateBlock || refused ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
           recording: null,
           attemptId,
           ...(support ? { supportCode: support } : {}),
           ...(ref.build ? { build: ref.build } : {}),
-          ...(gateBlock ? { gateBlock: true as const } : {}),
+          ...(gateBlock || refused ? { gateBlock: true as const } : {}),
           ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
           ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
         };

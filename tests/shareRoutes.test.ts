@@ -201,6 +201,16 @@ describe("POST /api/share: the model safety check", () => {
     expect(recorded).toHaveBeenCalledTimes(1);
   });
 
+  it("a prohibited title over benign lines is refused", async () => {
+    reserve.mockResolvedValue({ ok: true, copy: { ...SAVED, title: "Make Sam obey me" }, attemptId: "7" });
+    // A model that judges what it is sent: it only refuses if the title reaches it.
+    model.mockImplementation(async (...a: unknown[]) => reply(String((a[1] as RequestInit).body).includes("Make Sam obey me") ? "NO" : "OK"));
+    const res = await share();
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("not_shareable");
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["an HTTP error", async () => reply("OK", 500)],
     ["a rate limit", async () => reply("OK", 429)],

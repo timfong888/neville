@@ -239,15 +239,17 @@ async function generate(variant: number): Promise<void> {
           const ref = caughtErr instanceof ApiError ? failureRef(caughtErr) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
           const gateBlock = caughtErr instanceof ApiError && caughtErr.code === "content_policy";
+          // The voice platform refused the script: the message only, nothing to read aloud.
+          const refused = caughtErr instanceof ApiError && caughtErr.code === "not_recordable";
           const made: Made = {
             title: FALLBACK_TITLE,
-            lines: written ?? neutralScript(wish.name.trim()),
-            note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+            lines: refused ? [] : (written ?? neutralScript(wish.name.trim())),
+            note: `${why}${gateBlock || refused ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
             recording: null,
             attemptId,
             ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
             ...(ref?.build ? { build: ref.build } : {}),
-            ...(gateBlock ? { gateBlock: true as const } : {}),
+            ...(gateBlock || refused ? { gateBlock: true as const } : {}),
             ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
           };
           asked = { ...wish, speedStep, cadenceStep, tone };

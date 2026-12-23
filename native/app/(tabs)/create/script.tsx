@@ -278,7 +278,7 @@ export default function ReviewScript() {
         <Button
           label={needsRerecord ? "Re-record with my edits" : "Record this"}
           onPress={() => void recordThis()}
-          disabled={over > 0}
+          disabled={over > 0 || !editScript.trim()}
         />
         <Button small label="Write a new script" onPress={newVariation} />
       </View>

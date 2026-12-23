@@ -454,6 +454,16 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
     expect(refundCalls).toBe(1);
   });
 
+  it("voice content refusal: not_recordable, with no script text", async () => {
+    writeVizResult = SCRIPT;
+    speechResult = { ok: false, status: 403, message: "flagged", refused: true } as SpeechResult;
+    const res = await POST(deepenRequest("attempt-813-refused"));
+    expect(res.status).toBe(422);
+    const b = await body(res);
+    expect(b.code).toBe("not_recordable");
+    expect(b).not.toHaveProperty("lines");
+  });
+
   it("storage full, refund failed: creditReturned is false", async () => {
     currentUserResult = { id: "u1", email: "tim@test.com" };
     writeVizResult = SCRIPT;

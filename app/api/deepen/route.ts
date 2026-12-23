@@ -350,6 +350,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     speech = { ok: false, status: 504, message: eName };
   }
 
+  // Cleared before the next await: a refused script must not leave on a deadline answer either.
+  if (!speech.ok && speech.refused) state.scriptLines = undefined;
+
   const audioElapsedMs = Date.now() - audioStart;
   let voiceCostUsd: number | null = null;
   if (speech.ok) {

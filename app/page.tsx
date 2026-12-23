@@ -116,6 +116,8 @@ export default function DemoPage() {
   // The server's own script when only the voice failed: read by the device voice.
   const [fallback, setFallback] = useState<string[] | null>(null);
   const [note, setNote] = useState("");
+  // Why the voice platform refused the last script. Shown on the form: there is nothing to play.
+  const [refusal, setRefusal] = useState("");
   const attemptId = useRef("");
   const attemptBuild = useRef("");
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -407,6 +409,7 @@ export default function DemoPage() {
     attemptBuild.current = "";
     setStage("making");
     setNote("");
+    setRefusal("");
     setIdx(-1);
     let next: Made | null = null;
     let written: string[] | null = null;
@@ -414,6 +417,8 @@ export default function DemoPage() {
     // cannot loop, "build" when this recording could not be cut into a loop.
     let noLoop: "" | "voice" | "build" = "";
     let why = "";
+    // The voice platform refused the script: say so, and read nothing aloud.
+    let refused = false;
     let scriptReason: string | undefined;
     // Mix voices on: each new recording takes the next voice in the set.
     const mixing = readMixOn();
@@ -488,8 +493,9 @@ export default function DemoPage() {
               ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
-        const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string; code?: string; lines?: unknown } | null;
         why = j?.error ?? "Recording is not available just now.";
+        refused = j?.code === "not_recordable";
         written = scriptLines(j?.lines);
       }
     } catch {
@@ -498,6 +504,14 @@ export default function DemoPage() {
     if (run.current !== mine) {
       if (next) URL.revokeObjectURL(next.url);
       if (next?.saveUrl) URL.revokeObjectURL(next.saveUrl);
+      return;
+    }
+    if (refused) {
+      // No player: neither a script of theirs nor a general one is read aloud.
+      setMade(null);
+      setFallback(null);
+      setRefusal(why);
+      setStage("form");
       return;
     }
     if (next && mixing) {
@@ -709,6 +723,7 @@ export default function DemoPage() {
     setMade(null);
     setFallback(null);
     setNote("");
+    setRefusal("");
     writeCount(0);
     setUsed(0);
     setGate(false);
@@ -729,6 +744,11 @@ export default function DemoPage() {
           No sign-up. One tap. A short affirmation written and recorded for you.
         </p>
         <NevilleQuotesFade />
+        {refusal && (
+          <p className="banner" role="alert">
+            {refusal}
+          </p>
+        )}
         <div className="card">
           <label htmlFor="want">What is already yours?</label>
           <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>

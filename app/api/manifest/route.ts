@@ -62,6 +62,12 @@ function visitor(req: Request): string {
   );
 }
 
+/** Drops the script from anything a deadline answer could still hand back. */
+function withholdLines(state: PaidState, ctx?: { lines?: string[] }): void {
+  state.scriptLines = undefined;
+  if (ctx) ctx.lines = undefined;
+}
+
 // The app's one paid path: a wish in, a script and its recording out.
 // Nothing is stored. Guards are in lib/server/limits.ts. With PAYWALL_ENABLED=true it also needs
 // sign-in and one credit per recording (lib/server/paywall.ts, #168); a credit is given back if
@@ -342,6 +348,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
         s = { ok: false, status: 504, message: name };
       }
       log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
+      // Cleared before the next await: a refused script must not leave on a deadline answer either.
+      if (!s.ok && s.refused) withholdLines(state, ctx);
       if (s.ok) {
         await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
       } else {
@@ -520,6 +528,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       s = { ok: false, status: 504, message: name };
     }
     log.info("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
+    if (!s.ok && s.refused) withholdLines(state, ctx);
     if (s.ok) {
       await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId });
     } else {

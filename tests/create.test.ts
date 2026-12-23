@@ -242,3 +242,13 @@ describe("playlist button (#241)", () => {
     expect(LIBRARY_WEB_ROUTE).toBe("/library");
   });
 });
+
+describe("a script the voice platform refused (PR 813)", () => {
+  it("shows the refusal and gives nothing to read aloud", async () => {
+    const m = await makeManifestation(api(new ApiError("The voice platform cannot record this script.", 422, "not_recordable")), wish, true);
+    expect(m.note).toBe("The voice platform cannot record this script.");
+    expect(m.lines).toEqual([]);
+    expect(m.recording).toBeNull();
+    expect(m.gateBlock).toBe(true);
+  });
+});
