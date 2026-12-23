@@ -49,7 +49,6 @@ export function parseRerecord(body: unknown, maxChars: number): Parsed {
   };
 }
 
-
 // Digits 0–17 or word equivalents followed by "year old" / "year-old" in any spacing.
 // Words one–nine require a negative lookbehind so "twenty two year old" (age 22) is not matched.
 const _DECADE = "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\\s*[-–]?\\s*";

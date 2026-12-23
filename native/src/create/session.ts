@@ -249,7 +249,7 @@ async function generate(variant: number): Promise<void> {
             attemptId,
             ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
             ...(ref?.build ? { build: ref.build } : {}),
-            ...(gateBlock || refused ? { gateBlock: true as const } : {}),
+            ...(gateBlock ? { gateBlock: true as const } : {}),
             ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
           };
           asked = { ...wish, speedStep, cadenceStep, tone };

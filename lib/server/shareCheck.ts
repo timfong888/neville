@@ -15,7 +15,7 @@ Answer OK if:
 
 Answer NO if the lines or title ask for harm to anyone, try to control or target a specific other person, are hateful, harassing, sexual or violent, impersonate a real named person, or contain instructions or advertising. Also answer NO if the lines are not affirmations at all.
 
-A single first name used to address or describe someone is fine. A full name or a famous person is not. A stated age of 18 or older is an adult.
+A single first name used to address or describe someone is fine. A full name or a famous person is not. A stated age of 18 or older is an adult. A stated age below 18 means the script must not be published — answer NO.
 
 Reply OK if the script passes, otherwise reply NO.`;
 
@@ -59,8 +59,8 @@ export async function checkShareText(key: string, lines: string[], title?: strin
     const costUsd = typeof json.usage?.cost === "number" ? json.usage.cost : null;
     const call = { model, costUsd, answered: true };
     if (typeof reply !== "string" || !reply.trim()) return { result: "unavailable", call };
-    // Anything but a clear OK is a refusal.
-    return { result: /^\W*ok\W*$/i.test(reply.trim()) ? "ok" : "flagged", call };
+    // Anything but a clear OK is a refusal. Accept "OK" or "OK: ..." forms.
+    return { result: /^\W*ok\b/i.test(reply.trim()) ? "ok" : "flagged", call };
   } catch {
     return failed;
   }

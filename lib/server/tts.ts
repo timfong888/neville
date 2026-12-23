@@ -169,7 +169,11 @@ export function isContentRefusal(status: number, message: string): boolean {
   if (status === 451) return true;
   // 400, 403 and 422 also report a bad request or an access problem, so the
   // answer has to say that the text was the trouble.
-  if (status === 400 || status === 403 || status === 422) return /moderat|policy|safety|flagged|prohibit|inappropriate|disallowed|violat/i.test(message);
+  // Require "content" before ambiguous terms (policy, prohibit, violat) so access-control
+  // errors ("prohibited under your subscription", "policy violation: key expired") and
+  // parameter errors ("speed parameter is disallowed") are not misclassified.
+  if (status === 400 || status === 403 || status === 422)
+    return /moderat|safety|flagged|inappropriate|content.{0,20}(policy|prohibit|violat)/i.test(message);
   return false;
 }
 
@@ -309,14 +313,16 @@ export async function synthesize(opts: {
         } catch {
           /* keep the generic message */
         }
-        // A content refusal cannot be fixed by removing speed — the content is the problem.
-        if (isContentRefusal(res.status, message)) {
-          return { ok: false, status: 502, message, refused: true };
-        }
         // A model that does not know `speed` may answer 400 or 422. Ask again without it.
+        // Check speed FIRST: a parameter error (e.g. "speed is unsupported") may incidentally
+        // mention policy wording, which would otherwise falsely stop the loop on refused=true.
         if (withSpeed && (res.status === 400 || res.status === 422)) {
           speedRefused = true;
           continue;
+        }
+        // A content refusal cannot be fixed by removing speed — the content is the problem.
+        if (isContentRefusal(res.status, message)) {
+          return { ok: false, status: res.status, message, refused: true };
         }
         return {
           ok: false,
@@ -485,8 +491,15 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
     single(extra),
   ]);
   const sent = (first.sentChars ?? 0) + (end.sentChars ?? 0) + (refrain.sentChars ?? 0);
-  if (!first.ok) return { ...first, sentChars: sent };
-  if (!end.ok) return { ...end, sentChars: sent };
+  if (!first.ok || !end.ok) {
+    // Prefer a content refusal from any concurrent piece over an operational failure.
+    const refused = [first, end, refrain].find((r) => !r.ok && r.refused);
+    if (refused && !refused.ok) return { ...refused, sentChars: sent };
+    if (!first.ok) return { ...first, sentChars: sent };
+    if (!end.ok) return { ...end, sentChars: sent };
+  }
+  // A content refusal on the refrain must not be silently dropped.
+  if (!refrain.ok && refrain.refused) return { ...refrain, sentChars: sent };
   const rate = new DataView(first.audio).getUint32(24, true);
   const sameRate = (x: Extract<Speech, { ok: true }>) => x.mime === "audio/wav" && new DataView(x.audio).getUint32(24, true) === rate;
   if (first.mime !== "audio/wav" || !sameRate(end)) {
