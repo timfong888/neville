@@ -121,7 +121,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           const result = await buildFrom(prevPlayingId);
           // buildFrom writes shared blob names (player-loop-N); null ready so the
           // first-row path does not play revoked URLs from the preloaded cache.
-          if (result !== null) ready = null;
+          // Null unconditionally (mirrors jobStartingAt): even a null result means
+          // the generation check fired mid-build, so any resident ready is suspect.
+          ready = null;
           return result;
         },
       };
