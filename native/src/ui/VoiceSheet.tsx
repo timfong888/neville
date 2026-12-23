@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { VoiceSection } from "./VoiceSection";
@@ -32,17 +33,24 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
   useEffect(() => {
     if (visible) setSessionKey((k) => k + 1);
   }, [visible]);
-  const dragStart = useRef(0);
+  const insets = useSafeAreaInsets();
+  // null until a grant: a release on its own must not close the sheet.
+  const dragStart = useRef<number | null>(null);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={s.container}>
+      <View testID="voice-sheet-backdrop" style={[s.container, { backgroundColor: colors.overlay }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close voice settings" />
         <View testID="voice-sheet" style={[s.sheet, { backgroundColor: colors.nightRaised }]}>
           <View
             testID="voice-sheet-handle"
             onStartShouldSetResponder={() => true}
             onResponderGrant={(e) => { dragStart.current = e.nativeEvent.pageY; }}
-            onResponderRelease={(e) => { if (e.nativeEvent.pageY - dragStart.current >= DRAG_CLOSE_PT) onClose(); }}
+            onResponderRelease={(e) => {
+              const from = dragStart.current;
+              dragStart.current = null;
+              if (from !== null && e.nativeEvent.pageY - from >= DRAG_CLOSE_PT) onClose();
+            }}
+            onResponderTerminate={() => { dragStart.current = null; }}
           >
             <View style={[s.grabber, { backgroundColor: colors.border }]} accessibilityElementsHidden />
             <View style={s.header}>
@@ -57,7 +65,8 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
           </ScrollView>
           {footer ? <View style={s.footer}>{footer}</View> : null}
           <Pressable
-            style={[s.done, { borderTopColor: colors.line }]}
+            // Clear of the home indicator.
+            style={[s.done, { borderTopColor: colors.line, marginBottom: Math.max(insets.bottom, space.lg) }]}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Done"
@@ -82,6 +91,6 @@ const s = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   footer: { paddingHorizontal: space.lg, paddingBottom: space.sm },
   scrollBody: { paddingHorizontal: space.lg, paddingBottom: space.md },
-  done: { borderTopWidth: 1, paddingVertical: space.md, alignItems: "center", marginHorizontal: space.lg, marginBottom: space.lg },
+  done: { borderTopWidth: 1, paddingVertical: space.md, alignItems: "center", marginHorizontal: space.lg },
   doneText: { fontSize: 16, fontWeight: "600" },
 });
