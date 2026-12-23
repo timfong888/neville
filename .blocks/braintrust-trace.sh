@@ -21,6 +21,13 @@ if ! command -v bt >/dev/null 2>&1; then
     rm -f "$_bt_install_tmp"
     exit 0
   }
+  if [[ -n "${BT_INSTALLER_SHA256:-}" ]]; then
+    echo "${BT_INSTALLER_SHA256}  ${_bt_install_tmp}" | sha256sum -c - || {
+      echo "braintrust: installer checksum mismatch, tracing off"
+      rm -f "$_bt_install_tmp"
+      exit 0
+    }
+  fi
   bash "$_bt_install_tmp" --version "${BT_VERSION:-0.37.0}" || {
     echo "braintrust: CLI install failed, tracing off"
     rm -f "$_bt_install_tmp"
