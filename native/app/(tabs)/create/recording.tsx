@@ -54,7 +54,7 @@ export default function Recording() {
     doneBtn: { paddingVertical: space.md, alignItems: "center" as const, borderTopWidth: 1, borderTopColor: colors.border, marginTop: space.sm },
     doneTxt: { color: colors.violet, fontSize: 16, fontWeight: "600" as const },
     recordBtn: { backgroundColor: colors.violet, borderRadius: 12, paddingVertical: 14, alignItems: "center" as const },
-    recordBtnTxt: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
+    recordBtnTxt: { color: colors.accentInk, fontSize: 16, fontWeight: "600" as const },
     menuItem: { paddingVertical: 14 },
     menuTxt: { color: colors.text, fontSize: 17 },
     menuSep: { height: 1, backgroundColor: colors.border, marginVertical: space.sm },
@@ -419,7 +419,7 @@ export default function Recording() {
         voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
         footer={(voiceChanged || speedChanged || cadenceChanged) ? (
-          <Pressable style={r.recordBtn} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing} accessibilityRole="button" accessibilityLabel="Record with this voice">
+          <Pressable style={[r.recordBtn, playing && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing} accessibilityRole="button" accessibilityLabel="Record with this voice">
             <Text style={r.recordBtnTxt}>Record with this voice</Text>
           </Pressable>
         ) : null}
