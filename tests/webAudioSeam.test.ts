@@ -149,14 +149,18 @@ describe("web seam: requeue (#828)", () => {
     expect(states.at(-1)).toMatchObject({ ended: true });
   });
 
-  it("with loop, comes round the replaced queue by itself", async () => {
-    const session = audio.open(["blob:a", "blob:gap"], { title: "t", onState: () => undefined });
+  it("with loop=true, does not wrap back to old-prefix clips — session ends when buffer exhausts", async () => {
+    const states: PlayState[] = [];
+    const session = audio.open(["blob:a", "blob:gap"], { title: "t", onState: (s) => states.push(s) });
     const a = FakeAudio.all[0];
     session.play();
     await flush();
+    // Buffer approach: requeue replaces after current clip; looping is kept false so the
+    // old-prefix clips (blob:a here) are never looped back over (#828 P1).
     session.requeue!(() => ["blob:c"], true);
-    a.onended!();
-    a.onended!();
-    expect(a.src).toBe("blob:a");
+    a.onended!(); // advances to blob:c
+    expect(a.src).toBe("blob:c");
+    a.onended!(); // buffer exhausted, no loop back to old prefix
+    expect(states.at(-1)).toMatchObject({ ended: true });
   });
 });
