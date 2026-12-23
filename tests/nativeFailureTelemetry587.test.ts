@@ -1,4 +1,4 @@
-// #587: a re-record or Deepen the server never answered is reported by the app.
+// #587: a failed re-record or Deepen is reported by the app.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Manifestation } from "@/lib/library/model";
 
@@ -61,17 +61,12 @@ describe("#587 re-record", () => {
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error" }]]);
   });
 
-  it("reports a server answer that carries no recorded marker", async () => {
+  it("reports a server error answer", async () => {
     m.rerecord.mockRejectedValue(new ApiError("slow", 504, "timeout", undefined, { attemptId: "a" }));
     await rerecord("e");
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "timeout" }]]);
   });
 
-  it("stays quiet when the server says it recorded the failure", async () => {
-    m.rerecord.mockRejectedValue(new ApiError("no", 502, "voice_failed", undefined, { recorded: true }));
-    await rerecord("c");
-    expect(m.clientEvent).not.toHaveBeenCalled();
-  });
 });
 
 describe("#587 deepen", () => {

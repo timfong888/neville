@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
-import { markFailureRecorded, resetFailureMarks } from "@/lib/server/failureMarker";
+import { safeAttemptId } from "@/lib/attemptId";
 
 export type SafeProps = {
   source?: string;
@@ -41,10 +41,8 @@ function dedupKey(event: string, p: SafeProps): string | null {
   return `${p.attempt_id}\x00${p.step ?? ""}\x00${p.try ?? 0}\x00${event}`;
 }
 
-// Failures also carry a uuid derived from attempt+step+try (without event name): PostHog merges
-// events that share uuid+distinct_id, so both a server event and the client's attempt_failed
-// fallback for the same attempt+step+try count once, and a second serverless instance cannot
-// store the same failure twice.
+// Failures also carry a uuid derived from attempt+step+try, so a second serverless instance cannot
+// store the same failure twice. The app reports failures too; group by attempt_id to count attempts.
 const FAILURE_EVENTS = new Set(["script_failed", "voice_failed", "manifest_timeout", "adult_models_unavailable", "server_error", "attempt_failed"]);
 
 function uuidFrom(key: string): string {
@@ -53,13 +51,12 @@ function uuidFrom(key: string): string {
 }
 
 function failureUuidKey(p: SafeProps): string | null {
-  if (!p.attempt_id) return null;
-  // Excludes event name so server and client reports for the same attempt+step+try share a UUID.
+  if (!p.attempt_id || p.attempt_id === "unknown") return null;
   return `${p.attempt_id}\x00${p.step ?? ""}\x00${p.try ?? 0}`;
 }
 
 /** Clears dedup state between tests. */
-export function resetSentKeys(): void { sentKeys.clear(); resetFailureMarks(); }
+export function resetSentKeys(): void { sentKeys.clear(); }
 
 export function captureEvent(event: string, properties: SafeProps): void {
   const dk = dedupKey(event, properties);
@@ -69,18 +66,16 @@ export function captureEvent(event: string, properties: SafeProps): void {
   }
   const key = process.env.POSTHOG_KEY;
   if (!key) return;
-  // Mark as recorded before the async fetch so withAttemptHeaders can set X-Failure-Recorded
-  // on the response — the trade-off is that if PostHog is unreachable the client suppression
-  // still fires; the UUID dedup below prevents duplicate counting when both events arrive.
-  if (properties.attempt_id && FAILURE_EVENTS.has(event)) markFailureRecorded(properties.attempt_id);
-  const fuk = FAILURE_EVENTS.has(event) ? failureUuidKey(properties) : null;
+  // Sanitized after the dedup key, so two bad ids in one process do not swallow each other.
+  const sent = properties.attempt_id ? { ...properties, attempt_id: safeAttemptId(properties.attempt_id) } : properties;
+  const fuk = FAILURE_EVENTS.has(event) ? failureUuidKey(sent) : null;
   const uuid = fuk ? uuidFrom(fuk) : undefined;
   const work = Promise.resolve()
     .then(() =>
       fetch("https://us.i.posthog.com/capture/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties, ...(uuid ? { uuid } : {}) }),
+        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties: sent, ...(uuid ? { uuid } : {}) }),
         signal: AbortSignal.timeout(2000),
       }),
     )

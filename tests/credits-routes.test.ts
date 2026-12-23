@@ -312,9 +312,9 @@ describe("POST /api/manifest with the paywall on", () => {
     takeSlot.mockResolvedValue({ refusal: { status: 429, code: "limit", error: "Too many." }, release });
     expect((await callManifest()).status).toBe(429);
   });
-  it("returns 500 and never takes a slot when the sign-in lookup throws with the paywall on", async () => {
+  it("throws and never takes a slot when the sign-in lookup throws with the paywall on", async () => {
     lookupFails = true;
-    expect((await callManifest()).status).toBe(500);
+    await expect(callManifest()).rejects.toThrow("auth database down");
     expect(takeSlot).not.toHaveBeenCalled();
     expect(synth).not.toHaveBeenCalled();
     expect((await pg.query(`select count(*)::int as n from credit_ledger`)).rows[0]).toEqual({ n: 0 });
@@ -472,9 +472,9 @@ describe("POST /api/rerecord with the paywall on", () => {
     takeSlot.mockResolvedValue({ refusal: { status: 429, code: "limit", error: "Too many." }, release });
     expect((await callRerecord()).status).toBe(429);
   });
-  it("returns 500 and never takes a slot when the sign-in lookup throws with the paywall on", async () => {
+  it("throws and never takes a slot when the sign-in lookup throws with the paywall on", async () => {
     lookupFails = true;
-    expect((await callRerecord()).status).toBe(500);
+    await expect(callRerecord()).rejects.toThrow("auth database down");
     expect(takeSlot).not.toHaveBeenCalled();
     expect(synth).not.toHaveBeenCalled();
   });

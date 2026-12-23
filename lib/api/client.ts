@@ -44,8 +44,6 @@ export type CreditsResponse = {
 
 /** Safe fields retained from an unsuccessful API response. */
 export type ApiErrorData = {
-  /** True when the server sent a failure event for this attempt (X-Failure-Recorded). */
-  recorded?: boolean;
   code?: string;
   balance?: number;
   creditReturned?: boolean;
@@ -239,7 +237,6 @@ export function createApi(opts: ApiOptions) {
       ? j.attemptId
       : (res.headers.get("X-Attempt-Id") ?? undefined);
     const build = res.headers.get("X-Build") ?? undefined;
-    const recorded = res.headers.get("X-Failure-Recorded") === "1";
     const data = j
       ? {
           ...(typeof j.code === "string" ? { code: j.code } : {}),
@@ -249,7 +246,6 @@ export function createApi(opts: ApiOptions) {
           ...(supportCode ? { supportCode } : {}),
           ...(attemptId ? { attemptId } : {}),
           ...(build ? { build } : {}),
-          ...(recorded ? { recorded } : {}),
           ...(typeof j.reason === "string" && j.reason ? { reason: j.reason } : {}),
         }
       : undefined;

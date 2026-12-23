@@ -1,12 +1,11 @@
-// Tells the server about a failure it has not recorded itself (#587): the request got no answer,
-// an unrecorded one (a deadline, a proxy, the audio download), or the answer could not be saved
-// on the device. Codes only, never text.
+// Reports a failed re-record or Deepen (#587): no answer, a server error, or a result that could
+// not be saved on the device. The server may report it too; duplicates share an attempt_id. Codes only.
 import { ApiError } from "@/lib/api/client";
 
 export function reportUnanswered(route: "rerecord" | "deepen", attemptId: string, e: unknown, received = false): void {
   const answer = !received && e instanceof ApiError ? e : undefined;
-  // Quiet when the server recorded it, or refused a route request on purpose (4xx with our attempt id).
-  if (answer && (answer.data?.recorded || (answer.status < 500 && answer.data?.attemptId))) return;
+  // Quiet when the server refused a route request on purpose (4xx with our attempt id).
+  if (answer && answer.status < 500 && answer.data?.attemptId) return;
   const stage = received ? "save" : "network";
   const reason_code = received
     ? "save_error"

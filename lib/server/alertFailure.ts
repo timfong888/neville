@@ -1,5 +1,6 @@
 import "server-only";
 import { waitUntil } from "@vercel/functions";
+import { safeAttemptId } from "@/lib/attemptId";
 import { BUILD } from "@/lib/server/build";
 import { captureEvent } from "@/lib/server/telemetry";
 import { recordFailureDurable, todayUTC, type DaySummary } from "@/lib/server/failureStore";
@@ -62,6 +63,7 @@ export function alertFailure(kind: AlertKind, fields: SafeFields): void {
   const provider = fields.provider ?? providerOf(fields.model);
   const enriched = {
     ...fields,
+    ...(fields.attempt_id ? { attempt_id: safeAttemptId(fields.attempt_id) } : {}),
     step: fields.step ?? DEFAULTS[kind].step,
     reason: fields.reason ?? DEFAULTS[kind].reason,
     ...(provider ? { provider } : {}),

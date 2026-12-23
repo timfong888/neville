@@ -68,14 +68,6 @@ describe("#587 server failures", () => {
     expect(recordFailureDurable).toHaveBeenCalledWith("voice_failed:voice_provider_error", ID);
   });
 
-  it("marks a reply only when a failure event was sent for the attempt", async () => {
-    const req = new Request("https://neville.test/api/deepen", { method: "POST", headers: { "X-Attempt-Id": ID } });
-    const timedOut = async () => new Response("{}", { status: 504 });
-    expect((await attemptReply(req, timedOut)).headers.get("X-Failure-Recorded")).toBeNull();
-    alertFailure("voice_failed", { route: "deepen", attempt_id: ID });
-    expect((await attemptReply(req, timedOut)).headers.get("X-Failure-Recorded")).toBe("1");
-  });
-
   it("the same occurrence recorded twice is one stored event, across server instances too", async () => {
     alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
     alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
@@ -88,18 +80,27 @@ describe("#587 server failures", () => {
     expect(new Set(sent.map((s) => s.uuid)).size).toBe(1);
   });
 
-  it("an unhandled route error returns a stamped 500 with X-Failure-Recorded", async () => {
+  it("records an unhandled route error, then rethrows it", async () => {
     const req = new Request("https://neville.test/api/manifest", { method: "POST", headers: { "X-Attempt-Id": ID } });
-    const res = await attemptReply(req, async () => { throw new Error("I am secret wish text"); });
+    await expect(attemptReply(req, async () => { throw new Error("I am secret wish text"); })).rejects.toThrow("secret wish text");
     await flush();
-    expect(res.status).toBe(500);
-    expect(res.headers.get("X-Failure-Recorded")).toBe("1");
-    expect(res.headers.get("X-Attempt-Id")).toBe(ID);
     expect(sent).toHaveLength(1);
     expect(sent[0].event).toBe("server_error");
     expect(sent[0].properties).toEqual({ route: "manifest", step: "server", reason: "unhandled_exception", attempt_id: ID, build: "abcdef01" });
-    const body = await res.json();
-    expect(JSON.stringify(body)).not.toContain("secret wish text");
+  });
+
+  it("sends an email-shaped X-Attempt-Id as 'unknown', from a crash or an alert", async () => {
+    const email = "tim@example.com";
+    const req = new Request("https://neville.test/api/deepen", { method: "POST", headers: { "X-Attempt-Id": email } });
+    await expect(attemptReply(req, async (attemptId) => {
+      alertFailure("voice_failed", { route: "deepen", attempt_id: attemptId });
+      throw new Error("boom");
+    })).rejects.toThrow("boom");
+    await flush();
+    expect(sent.map((s) => s.properties.attempt_id)).toEqual(["unknown", "unknown"]);
+    expect(JSON.stringify(sent)).not.toContain("example.com");
+    expect(recordFailureDurable).toHaveBeenLastCalledWith("voice_failed:voice_provider_error", "unknown");
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("example.com");
   });
 });
 
