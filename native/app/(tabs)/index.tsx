@@ -617,7 +617,13 @@ export default function HomeScreen() {
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
     const isPaused = playingId === m.id && isStopped;
-    if (isPaused && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
+    if (isPaused) {
+      // Mode still loading: resume directly since no session settings are available yet.
+      if (loopMode === null) { if (!shouldRebuildOnResumeRef.current) nowPlaying.resume(); return; }
+      // Route through the same handler as the play button: it checks job-type mismatches and
+      // shouldRebuildOnResumeRef so a changed session setting is applied even on a row tap.
+      handlePlayPause(); return;
+    }
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
     if (loopMode === null) return; // loop mode still loading from storage — wait for it
     const mode = loopMode;
