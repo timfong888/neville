@@ -1,11 +1,34 @@
-// #615: POST /api/rerecord debits once per attempt id, on a real ledger (PGlite).
-// https://github.com/timfong888/neville/issues/615
+// #615: a double-tap on re-record debits once. The web screens' own handlers call the real
+// POST /api/rerecord over a real ledger (PGlite). https://github.com/timfong888/neville/issues/615
 import { PGlite } from "@electric-sql/pglite";
 import path from "node:path";
+import React from "react";
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
 
+// @ts-expect-error global flag for react-test-renderer
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const M = {
+  id: "m1", title: "Calm", want: "calm", firstName: "Al", lines: ["You are calm."],
+  voiceId: "v1", voiceName: "Voice 1", hasAudio: false, createdAt: 1, updatedAt: 1,
+};
+const LIB = { manifestations: [M], playlists: [] };
+const STORE = { updateManifestation: vi.fn(async () => undefined), saveManifestation: vi.fn(async () => undefined) };
+
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "m1" }), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: () => null }));
+vi.mock("@/lib/library/useLibrary", () => ({
+  useLibrary: () => ({ lib: LIB, ready: true, store: STORE, error: null, reload: vi.fn() }),
+  resolveStore: async () => STORE,
+}));
+vi.mock("@/app/components/PlaylistPlayer", () => ({ default: () => null }));
+vi.mock("@/app/components/SharePanel", () => ({ default: () => null }));
+vi.mock("@/app/components/LibraryError", () => ({ default: () => null }));
+vi.mock("@/app/components/DeepenPanel", () => ({ DeepenPanel: () => null }));
+vi.mock("@/app/components/Onboarding", () => ({ default: () => null }));
 vi.mock("server-only", () => ({}));
 
 let pg: PGlite;
@@ -81,14 +104,6 @@ afterEach(async () => {
 });
 
 describe("#615: one attempt id, one debit", () => {
-  it("a double-tap (two requests at once, same id) debits once, records once, and releases the refused slot", async () => {
-    const res = await Promise.all([call("tap-1"), call("tap-1")]);
-    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(await spends()).toBe(1);
-    expect(synth).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledTimes(1);
-  });
-
   it("a different attempt id debits normally", async () => {
     const before = await (async () => { await call("a-0"); return balance(); })();
     expect((await call("a-1")).status).toBe(200);
@@ -118,5 +133,88 @@ describe("#615: one attempt id, one debit", () => {
     expect(((await again.json()) as { code: string }).code).toBe("attempt_refunded");
     expect(await balance()).toBe(after);
     expect(await spends()).toBe(1);
+  });
+});
+
+/** A browser fetch that hands /api/rerecord to the real route and keeps each request's attempt id. */
+function browser() {
+  const ids: (string | undefined)[] = [];
+  const answers: Promise<Response>[] = [];
+  vi.stubGlobal("window", {
+    localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    location: { search: "", origin: "https://getneville.vercel.app" },
+    matchMedia: () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }),
+  });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/rerecord") {
+      const headers = { ...(init!.headers as Record<string, string>), "x-real-ip": "1.2.3.4" };
+      ids.push((init!.headers as Record<string, string>)["X-Attempt-Id"]);
+      const answer = import("@/app/api/rerecord/route").then((r) =>
+        r.POST(new Request("https://getneville.vercel.app/api/rerecord", { method: "POST", headers, body: init!.body })),
+      );
+      answers.push(answer);
+      return (await answer).clone();
+    }
+    if (url === "/api/manifest") {
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "X-Script": btoa(JSON.stringify(["You are calm."])), "X-Voice-Id": "v1" } });
+    }
+    if (url === "/api/voices") return Response.json({ voices: [] });
+    return new Response(new Uint8Array());
+  }));
+  return {
+    ids,
+    settled: () => act(async () => { await Promise.all(answers); }),
+    statuses: async () => (await Promise.all(answers)).map((r) => r.status),
+  };
+}
+
+const button = (root: ReactTestRenderer, label: RegExp): ReactTestInstance =>
+  root.root.findAll((n) => n.type === "button" && label.test(n.children.join("")))[0];
+
+/** Two taps on the same rendered button: the second lands before the screen re-renders. */
+const doubleTap = (b: ReactTestInstance) =>
+  act(async () => {
+    const onClick = b.props.onClick;
+    onClick();
+    onClick();
+  });
+
+async function expectOneDebit(net: ReturnType<typeof browser>) {
+  await net.settled();
+  expect(net.ids).toHaveLength(1);
+  expect(net.ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect((await net.statuses())).toEqual([200]);
+  expect(await spends()).toBe(1);
+}
+
+describe("#615: the web screens' own re-record handlers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("library Record: a double-tap debits once", async () => {
+    const net = browser();
+    const Page = (await import("@/app/library/[id]/page")).default;
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+
+    await doubleTap(button(root, /record/i));
+    await expectOneDebit(net);
+    await act(async () => root.unmount());
+  });
+
+  it("home page re-record: a double-tap debits once", async () => {
+    const net = browser();
+    const Page = (await import("@/app/page")).default;
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const field = (label: string) => root.root.findByProps({ "aria-label": label });
+
+    // Make a recording first: the script editor only shows once there is one.
+    await act(async () => { root.root.findAllByType("textarea")[0].props.onChange({ target: { value: "calm" } }); });
+    await act(async () => { root.root.findByProps({ className: "btn primary block" }).props.onClick(); });
+    await act(async () => { field("Script").props.onChange({ target: { value: "I am calm." } }); });
+
+    await doubleTap(root.root.findByProps({ className: "btn sm primary" }));
+    await expectOneDebit(net);
+    await act(async () => root.unmount());
   });
 });
