@@ -104,3 +104,14 @@ it("832-8: the Recording screen disables the voice controls during playback and 
   const sheet = src.slice(src.indexOf("<VoiceSheet"), src.indexOf("{/* More menu */}"));
   expect(sheet).toContain("disabled={playing || rerecording}");
 });
+
+it("832-9: the handle refuses to give up the responder during a drag", async () => {
+  const s = await render(<VoiceSheet {...base} onClose={() => {}} />);
+  const handle = s.getByTestId("voice-sheet-handle");
+  const mayTerminate = () => handle.props.onResponderTerminationRequest() as boolean;
+  expect(mayTerminate()).toBe(true);
+  await fireEvent(handle, "responderGrant", { nativeEvent: { pageY: 100 } });
+  expect(mayTerminate()).toBe(false);
+  await fireEvent(handle, "responderRelease", { nativeEvent: { pageY: 105 } });
+  expect(mayTerminate()).toBe(true);
+});

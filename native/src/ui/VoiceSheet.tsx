@@ -44,7 +44,8 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
           <View
             testID="voice-sheet-handle"
             onStartShouldSetResponder={() => true}
-            onResponderTerminationRequest={() => dragStart.current !== null}
+            // Refuse to hand the responder to another gesture mid-drag.
+            onResponderTerminationRequest={() => dragStart.current === null}
             onResponderGrant={(e) => { dragStart.current = e.nativeEvent.pageY; }}
             onResponderRelease={(e) => {
               const from = dragStart.current;
