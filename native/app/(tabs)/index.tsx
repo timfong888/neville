@@ -386,7 +386,7 @@ export default function HomeScreen() {
     const order: LoopMode[] = ["off", "all", "one"];
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
-    void loopStore.write(next).catch(() => setLoopMode(loopMode));
+    void loopStore.write(next).catch(() => {}); // retarget already queued; keep UI in sync with audio
     if (np.status === "idle" || !hero) return;
     // Built for whichever recording is audible when the job is ready, which may not be the hero.
     const jobFor = (itemId: string) => {
@@ -398,18 +398,23 @@ export default function HomeScreen() {
       }
       // The list carries on from that recording.
       const start = itemsWithAudio.findIndex((m) => m.id === item.id);
-      if (start < 0) return buildLoopOneJob(item, bell);
-      const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
+      // Item removed from library during retarget: fall back to full playlist in the target mode.
+      if (start < 0) {
+        return sessionMode === "until-stopped"
+          ? playAll.job
+          : buildSessionJob(sessionMode, sessionLoops, sessionTarget);
+      }
       return sessionMode === "until-stopped"
         ? selectHomeJob(next, start, itemsWithAudio, playAll.job, () => playAll.jobAt(item.id))!
-        : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
+        : buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, item.id);
     };
     const ticket = ++retargetSeqRef.current;
     retargetPendingRef.current = ticket;
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      shouldRebuildOnResumeRef.current = !applied;
+      // Preserve a pending rebuild set by a concurrent session-config change.
+      shouldRebuildOnResumeRef.current = !applied || shouldRebuildOnResumeRef.current;
     }).catch(() => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;

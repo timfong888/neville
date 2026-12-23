@@ -161,9 +161,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       return {
         ...job,
         prepare: async () => {
-          // Null ready before buildFrom starts copying shared blob names, so a concurrent
+          // Null ready before buildFrom/buildAt starts copying shared blob names, so a concurrent
           // first-row prepare() cannot reuse a cache that is about to be overwritten (mirrors jobFrom).
-          if (startId != null) { ready = null; readyFrom.clear(); resolvedFrom.clear(); }
+          if (startId != null || atId != null) { ready = null; readyFrom.clear(); resolvedFrom.clear(); }
           const p = atId != null ? await buildAt(atId) : startId != null ? await buildFrom(startId) : await current();
           if (!p) return null;
           if (!p.itemDurations || p.itemDurations.length === 0) {

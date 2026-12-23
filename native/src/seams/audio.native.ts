@@ -113,8 +113,9 @@ export const audio: AudioSeam = {
         list.loop = loop ? "all" : "none";
         // Re-check currentIndex before each removal: the native engine runs on its own thread
         // and can advance past a track between our read of `at` and the removal loop.
+        // Abort (don't append new clips) if the engine moves so stale clips never precede new ones.
         for (let i = list.trackCount - 1; i > at; i--) {
-          if (i === list.currentIndex) continue;
+          if (i === list.currentIndex) return;
           list.remove(i);
         }
         for (const src of upcoming) list.add(src);
