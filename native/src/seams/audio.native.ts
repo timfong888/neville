@@ -108,11 +108,15 @@ export const audio: AudioSeam = {
         const at = list.currentIndex;
         const upcoming = plan(at);
         if (!upcoming) return;
+        // Abort if the native engine advanced between the snapshot and the removal loop.
+        // looping/list.loop must not be mutated before this guard: a spurious abort would leave
+        // the loop flag inconsistent with the actual queue.
+        if (list.currentIndex !== at) return;
         looping = loop;
         // Keep list.loop = "none": the caller buffers AHEAD_LOOP clips and auto-refills via retarget,
         // so the native queue never needs to loop back over the old-prefix clips before `at`.
         list.loop = "none";
-        // Abort if the native engine advanced between the snapshot and the removal loop.
+        // Second abort: guard against engine advance during the list.loop assignment.
         if (list.currentIndex !== at) return;
         // Only clips behind the current one are removed, which the engine does without a rebuild.
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);

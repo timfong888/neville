@@ -64,7 +64,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session?.stop();
     session = null;
     currentPrepared = null;
-    waiting?.resolve(false); waiting = null;
+    waiting?.resolve(false);
+    waiting = null;
     refillJobFor = null; refillAt = null;
     state = IDLE;
     set(patch);
@@ -187,7 +188,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (++attempts > 3) return false;
         const job = jobFor(id);
         const p = await job.prepare().catch(() => null);
-        if (mine !== run || ticket !== retargets) return true;
+        if (mine !== run || ticket !== retargets) return false;
         const old = currentPrepared;
         // A job that cannot be prepared leaves the audio as it is: repeat never stops or restarts it.
         if (!p || !old || !session?.requeue) return false;
@@ -210,10 +211,13 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
             const length = Math.ceil((now + 1 + AHEAD_LOOP) / n) * n;
             upcoming = Array.from({ length: length - now - 1 }, (_, i) => p.clips[(next + i) % n]);
           }
+          // Eagerly resolve old.at for indices 0..now to break the O(N) closure chain
+          // that grows each time retarget is called without a full stop.
+          const oldAt = Array.from({ length: now + 1 }, (_, i) => old.at(i));
           currentPrepared = {
             ...p,
             clips: [...old.clips.slice(0, now + 1), ...upcoming],
-            at: (i) => (i <= now ? old.at(i) : p.at((next - 1 + i - now) % n)),
+            at: (i) => (i <= now ? oldAt[i] : p.at((next - 1 + i - now) % n)),
           };
           applied = true;
           return upcoming;

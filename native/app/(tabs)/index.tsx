@@ -494,11 +494,12 @@ export default function HomeScreen() {
     //                until-stopped sessions where all modes produce a single-item job id.
     if (
       isStopped && loopMode !== null && np.itemId === hero?.id &&
-      (retargetPendingRef.current !== 0 || (
-        !shouldRebuildOnResumeRef.current &&
-        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
-      ))
+      !shouldRebuildOnResumeRef.current && (
+        retargetPendingRef.current !== 0 || (
+          !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+          !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+        )
+      )
     ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
     shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
