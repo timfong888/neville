@@ -611,7 +611,7 @@ export default function HomeScreen() {
     if (!m.hasAudio) { router.navigate(`/library/${m.id}`); return; }
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
-    if (playingId === m.id && isStopped) { nowPlaying.resume(); return; }
+    if (playingId === m.id && isStopped && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
     shouldRebuildOnResumeRef.current = false;
     if (sessionMode === "until-stopped") { void playItemWithMode(m); return; }
     const mode = loopMode ?? "all";
@@ -619,7 +619,7 @@ export default function HomeScreen() {
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
       if (at < 0) return; // item no longer in list (concurrent library sync)
-      void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, at > 0 ? m.id : undefined));
+      void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, m.id));
     }
   };
   // Rows are memoised, so they reach the latest handler through a ref.

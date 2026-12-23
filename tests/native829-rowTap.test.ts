@@ -323,17 +323,32 @@ describe("#831 review: the start comes from the saved order", () => {
 });
 
 describe("#831 review: a paused row", () => {
-  it("resumes even when the mode was changed elsewhere while paused", async () => {
+  it("resumes when no settings changed while paused", async () => {
     seedLibrary(["a", "b"]);
     h.kv.set(LOOP_KEY, "one");
     const r = await mountHome();
     await press(r, "B");
     await act(async () => { nowPlaying.pause(); });
-    await act(async () => { control(r, "Loops").props.onPress(); });
-    await settle();
     await press(r, "B, Paused");
     expect(h.opens).toHaveLength(1);
     expect(nowPlaying.state().status).toBe("playing");
+  });
+
+  it("applies new loop mode when cycleLoop ran while paused and retarget did not apply", async () => {
+    seedLibrary(["a", "b"]);
+    h.kv.set(LOOP_KEY, "one");
+    const r = await mountHome();
+    await press(r, "B");
+    await act(async () => { nowPlaying.pause(); });
+    // Cycle "one" → "off"; fake session has no requeue so retarget returns false,
+    // setting shouldRebuildOnResumeRef. Tapping the row must rebuild, not resume stale.
+    await act(async () => { control(r, "Loops").props.onPress(); });
+    await settle();
+    await press(r, "B, Paused");
+    expect(h.opens).toHaveLength(2);
+    expect(nowPlaying.state().status).toBe("playing");
+    expect(recordings()[0]).toBe("uri-b");
+    expect(lastOpen().o.loop).toBe(false);
   });
 });
 
