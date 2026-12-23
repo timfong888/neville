@@ -21,13 +21,13 @@ if ! command -v bt >/dev/null 2>&1; then
     rm -f "$_bt_install_tmp"
     exit 0
   }
-  if [[ -n "${BT_INSTALLER_SHA256:-}" ]]; then
-    echo "${BT_INSTALLER_SHA256}  ${_bt_install_tmp}" | sha256sum -c - || {
-      echo "braintrust: installer checksum mismatch, tracing off"
-      rm -f "$_bt_install_tmp"
-      exit 0
-    }
-  fi
+  # Default hash for install.sh at BT_VERSION 0.37.0; override with BT_INSTALLER_SHA256.
+  _bt_expected_sha="${BT_INSTALLER_SHA256:-8d244cbc75f66e08d968592000c2d3fe9da50e38ca6643a5002e2e01d76f0f6a}"
+  echo "${_bt_expected_sha}  ${_bt_install_tmp}" | sha256sum -c - || {
+    echo "braintrust: installer checksum mismatch, tracing off"
+    rm -f "$_bt_install_tmp"
+    exit 0
+  }
   bash "$_bt_install_tmp" --version "${BT_VERSION:-0.37.0}" || {
     echo "braintrust: CLI install failed, tracing off"
     rm -f "$_bt_install_tmp"
@@ -36,15 +36,21 @@ if ! command -v bt >/dev/null 2>&1; then
   rm -f "$_bt_install_tmp"
 fi
 
-# The installer uses ~/.local/bin. The agent's hooks need bt on the system PATH.
-bt_path="$(command -v bt || find "$HOME" -maxdepth 4 -type f -name bt -perm -u+x 2>/dev/null | head -n 1 || true)"
+# The installer places bt in ~/.local/bin. Only look there to avoid symlinking
+# an untrusted file that happens to be named bt elsewhere in $HOME.
+bt_path="$(command -v bt || { [[ -x "$HOME/.local/bin/bt" ]] && echo "$HOME/.local/bin/bt"; } || true)"
 if [[ -z "$bt_path" ]]; then
   echo "braintrust: CLI not found after install, tracing off"
   exit 0
 fi
 if [[ "$bt_path" != /usr/local/bin/bt ]]; then
-  sudo ln -sf "$bt_path" /usr/local/bin/bt 2>/dev/null ||
-    export PATH="$(dirname "$bt_path"):$PATH"
+  sudo ln -sf "$bt_path" /usr/local/bin/bt 2>/dev/null || {
+    _bt_dir="$(dirname "$bt_path")"
+    export PATH="$_bt_dir:$PATH"
+    # Persist the PATH change so hooks and later processes in this session find bt.
+    grep -qF "$_bt_dir" "$HOME/.bashrc" 2>/dev/null ||
+      echo "export PATH=\"$_bt_dir:\$PATH\"" >> "$HOME/.bashrc"
+  }
 fi
 bt --version || true
 
