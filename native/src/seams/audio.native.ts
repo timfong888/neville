@@ -118,6 +118,10 @@ export const audio: AudioSeam = {
           if (i === list.currentIndex) return;
           list.remove(i);
         }
+        // Re-check after all removals: the engine may have advanced from `at` during the loop
+        // without ever landing exactly on a checked index. Appending after a concurrent advance
+        // creates a double-gap or stale-then-new sequence.
+        if (list.currentIndex !== at) return;
         for (const src of upcoming) list.add(src);
       },
       stop() {

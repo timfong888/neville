@@ -617,7 +617,7 @@ export default function HomeScreen() {
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
     const isPaused = playingId === m.id && isStopped;
-    if (isPaused && (retargetPendingRef.current !== 0 || !shouldRebuildOnResumeRef.current)) { nowPlaying.resume(); return; }
+    if (isPaused && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
     if (loopMode === null) return; // loop mode still loading from storage — wait for it
     const mode = loopMode;
