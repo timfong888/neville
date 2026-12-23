@@ -109,16 +109,12 @@ export const audio: AudioSeam = {
         const upcoming = plan(at);
         if (!upcoming) return null;
         // Abort if the native engine advanced between the snapshot and the removal loop.
-        // looping/list.loop must not be mutated before this guard: a spurious abort would leave
-        // the loop flag inconsistent with the actual queue.
+        if (list.currentIndex !== at) return null;
+        // Second check before mutating loop flags: both guards must pass before any mutation so a
+        // spurious abort never leaves looping/list.loop inconsistent with the actual queue.
         if (list.currentIndex !== at) return null;
         looping = loop;
         list.loop = "none";
-        // Second abort: the native playlist runs on a separate thread, so currentIndex can
-        // advance at any point — including between synchronous JS statements. Single-threaded
-        // JS cannot interleave here, but the underlying native engine can. This guard ensures
-        // the removal loop targets a still-valid snapshot.
-        if (list.currentIndex !== at) return null;
         // Remove clips after the current one (backward to avoid index shifts).
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
         for (const src of upcoming) list.add(src);
@@ -129,7 +125,7 @@ export const audio: AudioSeam = {
         // removing `at` clips the current clip is at index 0.
         for (let i = at; i > 0; i--) {
           // After removing `at - i` prefix clips, currentIndex should be `i`.
-          if (list.currentIndex !== i) return false; // engine advanced; fall back to buffer mode
+          if (list.currentIndex !== i) { looping = false; return false; } // engine advanced; fall back to buffer mode
           list.remove(0);
         }
         list.loop = "all";

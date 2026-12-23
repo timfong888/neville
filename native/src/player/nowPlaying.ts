@@ -226,6 +226,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         let pendingPrepared: typeof currentPrepared = null;
         let audible = id;
         let at = 0;
+        // Values captured inside the callback, used after requeue returns in native-loop mode.
+        let cbNext = 0; let cbN = 0; let cbOldEntry: ReturnType<Prepared['at']> | null = null;
         const requeueResult = session.requeue((now) => {
           at = now;
           audible = old.at(now).itemId;
@@ -235,6 +237,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           // Where the clip after the current one sits in the new job.
           const next = found + (now % 2 === 1 ? 2 : 1);
           const n = p.clips.length;
+          cbNext = next; cbN = n; cbOldEntry = old.at(now);
           let upcoming = p.clips.slice(next);
           if (p.loop) {
             // The queue is made a whole number of passes long, so where the clips behind the current one
@@ -256,8 +259,24 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         // Only commit currentPrepared and state when the queue was actually updated.
         const applied = requeueResult !== null && pendingPrepared !== null;
         if (applied) {
+          if (requeueResult === true && p.loop) {
+            // Native looping: prefix was removed so native index 0 is now the current clip.
+            // Rebuild pendingPrepared without the old prefix so onState indices align with the
+            // native queue. Size to a whole number of rotation passes (cbN clips) so the
+            // playlist loop wraps at the right boundary.
+            const n = cbN; const next = cbNext; const curEntry = cbOldEntry!;
+            const nativeQueueSize = Math.ceil(AHEAD_LOOP / n) * n;
+            const nativeUpcoming = Array.from({ length: nativeQueueSize - 1 }, (_, i) => p.clips[(next + i) % n]);
+            pendingPrepared = {
+              ...p,
+              clips: [old.clips[at], ...nativeUpcoming],
+              at: (i) => i === 0 ? curEntry : p.at((next + i - 1) % n),
+            };
+          }
           currentPrepared = pendingPrepared;
-          set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(at) });
+          // After native prefix removal the current clip is at native index 0; use that for display.
+          const displayAt = requeueResult === true ? 0 : at;
+          set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(displayAt) });
           if (p.loop && requeueResult !== true) {
             // Buffer mode (web or native fallback): schedule auto-refill.
             refillJobFor = jobFor;
@@ -273,6 +292,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (audible === id) break;
         id = audible;
       }
+      // Guard against a concurrent session replacement before calling player.play.
+      if (mine !== run) return false;
       if (state.status !== "playing") return false;
       await player.play(jobFor(id));
       return true;
