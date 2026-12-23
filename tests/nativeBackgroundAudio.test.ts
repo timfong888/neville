@@ -289,10 +289,17 @@ describe("native seam: requeue (#828)", () => {
   it("removes only the clips behind the current one, appends, and turns native looping off", () => {
     const session = audio.open(["a", "gap", "b", "gap"], { title: "t", loop: true, onState: () => undefined });
     const list = h.lists[h.lists.length - 1] as unknown as { sources: string[]; loop: string; pause: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
-    session.requeue!(() => ["x"]);
+    session.requeue!(() => ["x"], false);
     expect(list.sources).toEqual(["a", "x"]);
     expect(list.remove.mock.calls.every(([i]) => (i as number) > 0)).toBe(true);
     expect(list.loop).toBe("none");
     expect(list.pause).not.toHaveBeenCalled();
+  });
+
+  it("with loop, leaves the engine's own playlist loop on", () => {
+    const session = audio.open(["a", "gap"], { title: "t", onState: () => undefined });
+    const list = h.lists[h.lists.length - 1] as unknown as { loop: string };
+    session.requeue!(() => ["x"], true);
+    expect(list.loop).toBe("all");
   });
 });

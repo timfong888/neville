@@ -52,7 +52,7 @@ export const audio: AudioSeam = {
     opened++;
     current?.();
     const list = createAudioPlaylist({ sources: srcs, loop: o.loop ? "all" : "none", updateInterval: 500 });
-    // Turned off by `requeue`, which replaces what follows the current clip.
+    // Set again by `requeue`, which replaces what follows the current clip.
     let looping = Boolean(o.loop);
     const meta = { title: o.title, artist: ARTIST };
     const opts = { showSeekBackward: false, showSeekForward: false };
@@ -103,20 +103,16 @@ export const audio: AudioSeam = {
         meta.title = title;
         try { list.setActiveForLockScreen(true, meta, opts); } catch {}
       },
-      requeue(plan) {
+      requeue(plan, loop) {
         if (!open) return;
         const at = list.currentIndex;
         const upcoming = plan(at);
         if (!upcoming) return;
-        looping = false;
-        list.loop = "none";
+        looping = loop;
+        list.loop = loop ? "all" : "none";
         // Only clips behind the current one are removed, which the engine does without a rebuild.
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
         for (const src of upcoming) list.add(src);
-      },
-      append(more) {
-        if (!open) return;
-        for (const src of more) list.add(src);
       },
       stop() {
         if (!open) return;

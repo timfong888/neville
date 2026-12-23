@@ -139,7 +139,7 @@ describe("web seam: requeue (#828)", () => {
     await flush();
     const src = a.src;
     const plays = a.play.mock.calls.length;
-    session.requeue!(() => ["blob:c"]);
+    session.requeue!(() => ["blob:c"], false);
     expect(a.src).toBe(src);
     expect(a.play.mock.calls.length).toBe(plays);
     expect(a.pause).not.toHaveBeenCalled();
@@ -147,5 +147,16 @@ describe("web seam: requeue (#828)", () => {
     expect(a.src).toBe("blob:c");
     a.onended!();
     expect(states.at(-1)).toMatchObject({ ended: true });
+  });
+
+  it("with loop, comes round the replaced queue by itself", async () => {
+    const session = audio.open(["blob:a", "blob:gap"], { title: "t", onState: () => undefined });
+    const a = FakeAudio.all[0];
+    session.play();
+    await flush();
+    session.requeue!(() => ["blob:c"], true);
+    a.onended!();
+    a.onended!();
+    expect(a.src).toBe("blob:a");
   });
 });

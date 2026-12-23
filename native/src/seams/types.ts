@@ -24,8 +24,8 @@ export type PlayState = {
 export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updates the platform lock-screen/media-session title without stopping playback. */ updateTitle?(title: string): void; /**
  * Reads the clip the engine is on, asks `plan` what should follow it, and replaces what is behind it in
  * one step, without touching what is playing. `plan` returning null leaves the queue as it is.
- * A replaced queue no longer loops by itself (#828).
- */ requeue?(plan: (current: number) => string[] | null): void; /** Adds clips at the end of the queue. */ append?(more: string[]): void };
+ * With `loop` the engine then repeats the whole queue by itself, so no code of ours has to run (#828).
+ */ requeue?(plan: (current: number) => string[] | null, loop: boolean): void };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {
