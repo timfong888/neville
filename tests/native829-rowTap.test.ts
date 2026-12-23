@@ -360,3 +360,43 @@ describe("#831 review: the chevron is an icon", () => {
     expect(chevron.findAll((n) => (n.type as unknown) === "Text")).toHaveLength(0);
   });
 });
+
+describe("#831 review: buildSessionJob path (non-until-stopped sessions)", () => {
+  it("loops session: tapping a mid-list row starts the playlist from that recording", async () => {
+    seedLibrary(["a", "b", "c"]);
+    h.state.session = "loops";
+    const r = await mountHome();
+    await press(r, "B");
+    expect(recordings()[0]).toBe("uri-b");
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "b" });
+  });
+
+  it("loops session, off mode: tapping a row starts the playlist from that recording without looping", async () => {
+    seedLibrary(["a", "b", "c"]);
+    h.state.session = "loops";
+    h.kv.set(LOOP_KEY, "off");
+    const r = await mountHome();
+    await press(r, "B");
+    expect(recordings()[0]).toBe("uri-b");
+    expect(lastOpen().o.loop).toBe(false);
+  });
+
+  it("time session: tapping a mid-list row starts the playlist from that recording", async () => {
+    seedLibrary(["a", "b", "c"]);
+    h.state.session = "time";
+    const r = await mountHome();
+    await press(r, "C");
+    expect(recordings()[0]).toBe("uri-c");
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "c" });
+  });
+
+  it("loops session: tapping a recording not in the list does nothing", async () => {
+    seedLibrary(["a", "b"]);
+    h.state.session = "loops";
+    const r = await mountHome();
+    h.state.manifestations = h.state.manifestations.slice(0, 1);
+    await press(r, "B");
+    expect(h.opens).toHaveLength(0);
+    expect(nowPlaying.state().status).toBe("idle");
+  });
+});
