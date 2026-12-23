@@ -36,7 +36,6 @@ jest.mock("react-native-safe-area-context", () => ({
 jest.mock("../reference", () => ({ referenceText: () => "ref" }));
 jest.mock("../ui/CopyCode", () => ({ CopyCode: () => null }));
 jest.mock("../ui/PlayOptions", () => ({ PlayOptions: () => null }));
-jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }) }));
 jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
