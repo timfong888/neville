@@ -30,7 +30,7 @@ if ! command -v bt >/dev/null 2>&1; then
 fi
 
 # The installer uses ~/.local/bin. The agent's hooks need bt on the system PATH.
-bt_path="$(command -v bt || find "$HOME" -maxdepth 4 -type f -name bt -perm -u+x 2>/dev/null | head -n 1)"
+bt_path="$(command -v bt || find "$HOME" -maxdepth 4 -type f -name bt -perm -u+x 2>/dev/null | head -n 1 || true)"
 if [[ -z "$bt_path" ]]; then
   echo "braintrust: CLI not found after install, tracing off"
   exit 0
@@ -41,8 +41,9 @@ if [[ "$bt_path" != /usr/local/bin/bt ]]; then
 fi
 bt --version || true
 
+_repo_tag="$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||' || echo unknown)"
 for agent in claude codex; do
-  bt trace enable "$agent" --project "$project" --tag blocks,neville ||
+  bt trace enable "$agent" --project "$project" --tag "blocks,${_repo_tag}" ||
     echo "braintrust: could not enable $agent tracing"
-  bt trace doctor "$agent" || true
+  bt trace doctor "$agent" || echo "braintrust: doctor check failed for $agent"
 done
