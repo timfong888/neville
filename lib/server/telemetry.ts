@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
-import { safeAttemptId } from "@/lib/attemptId";
+import { safeAttemptId } from "@/lib/attemptIdCheck";
 
 export type SafeProps = {
   source?: string;

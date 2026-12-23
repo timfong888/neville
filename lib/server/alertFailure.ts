@@ -1,6 +1,6 @@
 import "server-only";
 import { waitUntil } from "@vercel/functions";
-import { safeAttemptId } from "@/lib/attemptId";
+import { safeAttemptId } from "@/lib/attemptIdCheck";
 import { BUILD } from "@/lib/server/build";
 import { captureEvent } from "@/lib/server/telemetry";
 import { recordFailureDurable, todayUTC, type DaySummary } from "@/lib/server/failureStore";
