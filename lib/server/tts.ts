@@ -160,6 +160,19 @@ async function mapLimit<T, R>(
   return out;
 }
 
+/**
+ * True only when the platform turned down the script itself, so another voice
+ * or another try cannot help. Rate limits, bad keys, unknown voices, timeouts
+ * and server errors are operational: the caller may fall back or try again.
+ */
+export function isContentRefusal(status: number, message: string): boolean {
+  if (status === 451) return true;
+  // OpenRouter answers 403 for flagged input, and also for a spent key.
+  if (status === 403) return !/\b(?:key|limit|quota|credits?)\b/i.test(message);
+  if (status === 400 || status === 422) return /moderat|policy|safety|flagged|prohibit|inappropriate|disallowed|violat/i.test(message);
+  return false;
+}
+
 type Piece =
   | { ok: true; audio: ArrayBuffer; contentType: string | null; id: string | null }
   | { ok: false; status: number; message: string; refused?: boolean };
@@ -305,7 +318,7 @@ export async function synthesize(opts: {
           ok: false,
           status: res.status === 402 ? 402 : 502,
           message,
-          refused: res.status !== 402 && res.status >= 400 && res.status < 500,
+          refused: isContentRefusal(res.status, message),
         };
       }
       if (withSpeed) speedSent = true;

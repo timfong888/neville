@@ -11,7 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { findMinorAgeLine, minorAgeResponse } from "@/lib/rerecord";
+import { findMinorAgeLine, minorAgeResponse, scriptStatesMinorAge } from "@/lib/rerecord";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -238,11 +238,20 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const script = scriptResult.script;
   // Set scriptLines before the first await so the outer runPaid deadline carries the
   // script even if it fires during a later record() call.
-  if (script.source === "model") state.scriptLines = script.lines;
+  // Checked before the lines are put anywhere a timeout answer could hand them back.
+  const statesMinorAge = scriptStatesMinorAge([...script.lines, script.refrain]);
+  if (!statesMinorAge && script.source === "model") state.scriptLines = script.lines;
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
+
+  if (statesMinorAge) {
+    log.warn("[script_minor_age]", { route: "deepen" });
+    // The writer was paid for, so the daily slot stays counted.
+    const creditReturned = await charged.refund();
+    return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+  }
 
   let routedVoice = voice;
   let voiceRoute: "standard" | "adult" = "standard";
@@ -344,7 +353,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, refused ? 422 : 502, {
       code: refused ? "not_recordable" : "voice_failed",
-      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now.",
+      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
       creditReturned,
       ...(script.source === "model" ? { lines: script.lines } : {}),
     });

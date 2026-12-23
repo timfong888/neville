@@ -1,6 +1,6 @@
 # Content safety: what we rely on
 
-Neville does not send scripts to a separate model vet before recording them. The one model check left is on public share links (below). Before a route reserves a slot, charges a credit, or starts a writer or voice call, it blocks stated ages below 18 in `N year old` or `N-year-old` form from the request text. Adult content and the adult voice require the account allowlist. An allowlisted adult request fails closed when the dedicated adult voice is not configured. A platform refusal stops voice fallback, returns a clear message, and refunds the credit.
+Neville does not send scripts to a separate model vet before recording them. The one model check left is on public share links (below). Before a route reserves a slot, charges a credit, or starts a writer or voice call, it blocks stated ages below 18 in `N year old` or `N-year-old` form from the request text. Manifest and Deepen also check the generated script (the plural `years old` too) before any of it is spoken, and refuse it with a refund. Adult content and the adult voice require the account allowlist. An allowlisted adult request fails closed when the dedicated adult voice is not configured. A platform content refusal stops voice fallback, returns a clear message, and refunds the credit; rate limits, timeouts and server errors are failures the user can retry.
 
 | Scenario | Today | Platform covers | What we keep |
 | --- | --- | --- | --- |

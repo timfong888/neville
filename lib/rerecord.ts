@@ -99,6 +99,21 @@ export function findMinorAgeLine(lines: string[]): number | null {
   return null;
 }
 
+/**
+ * The stated-age check for a generated script, run before any of it is spoken
+ * or returned to the client. Same age patterns as findMinorAgeLine, but it also
+ * reads the plural forms ("sixteen years old", "16-year-olds"), and it checks a
+ * script of any length (findMinorAgeLine gives up above 60 lines).
+ */
+export function scriptStatesMinorAge(lines: string[]): boolean {
+  const singular = lines.map((l) => l.replace(/\byears(?=\s*[-–]?\s*old)/gi, "year").replace(/\bolds\b/gi, "old"));
+  // Windows overlap by one line so a phrase split between two lines is still seen.
+  for (let i = 0; i < singular.length; i += 59) {
+    if (findMinorAgeLine(singular.slice(i, i + 60)) !== null) return true;
+  }
+  return false;
+}
+
 export function minorAgeResponse(lineIndex: number) {
   return {
     code: "not_recordable",

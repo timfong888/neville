@@ -455,3 +455,23 @@ describe("synthesize with format:pcm (Orpheus, #289)", () => {
     expect(out.pauseMs).toBeLessThan(300_000);
   });
 });
+
+describe("isContentRefusal", () => {
+  it.each<[number, string, boolean]>([
+    [403, "Your input was flagged by moderation.", true],
+    [400, "The text violates our usage policy.", true],
+    [422, "Rejected by the safety system.", true],
+    [451, "Unavailable.", true],
+    [403, "Key limit exceeded.", false],
+    [400, "Unknown voice.", false],
+    [401, "Invalid API key.", false],
+    [404, "No such model.", false],
+    [408, "Request timeout.", false],
+    [429, "Rate limit exceeded.", false],
+    [500, "Internal error.", false],
+    [503, "Overloaded.", false],
+  ])("%i %s -> %s", async (status, message, refused) => {
+    const { isContentRefusal } = await import("@/lib/server/tts");
+    expect(isContentRefusal(status, message)).toBe(refused);
+  });
+});
