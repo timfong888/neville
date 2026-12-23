@@ -23,11 +23,12 @@ const h = vi.hoisted(() => {
         srcs, o, stops: 0, at: 0, queue: [...srcs], loop: Boolean(o.loop),
         play: () => {}, pause: () => {},
         stop: () => { s.stops++; },
-        requeue: (plan: (current: number) => string[] | null, loop: boolean) => {
+        requeue: (plan: (current: number) => string[] | null, loop: boolean): boolean | null => {
           const upcoming = plan(s.at);
-          if (!upcoming) return;
+          if (!upcoming) return null;
           s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
           s.loop = loop;
+          return loop;
         },
       };
       opens.push(s);

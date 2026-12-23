@@ -129,7 +129,7 @@ export const audio: AudioSeam = {
         // Web uses buffer mode (looping = false) so the player never wraps back to old-prefix
         // clips before `at`. The caller supplies AHEAD_LOOP clips and auto-refills via retarget.
         looping = false;
-        const dropped = queue.splice(at + 1, queue.length, ...upcoming);
+        const dropped = queue.splice(at + 1, Infinity, ...upcoming);
         hold(upcoming);
         // Release any dropped URLs that are no longer anywhere in the queue.
         const inQueue = new Set(queue);

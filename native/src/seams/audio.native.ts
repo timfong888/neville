@@ -110,9 +110,6 @@ export const audio: AudioSeam = {
         if (!upcoming) return null;
         // Abort if the native engine advanced between the snapshot and the removal loop.
         if (list.currentIndex !== at) return null;
-        // Second check before mutating loop flags: both guards must pass before any mutation so a
-        // spurious abort never leaves looping/list.loop inconsistent with the actual queue.
-        if (list.currentIndex !== at) return null;
         looping = loop;
         list.loop = "none";
         // Remove clips after the current one (backward to avoid index shifts).
