@@ -3,7 +3,8 @@
 # Does nothing unless BRAINTRUST_API_KEY is set in the Blocks environment variables.
 # Never fails the session: every step only warns.
 # Traces include prompts, tool inputs and outputs and file contents. To stop the
-# pilot, delete the BRAINTRUST_API_KEY variable in Blocks.
+# pilot, delete the BRAINTRUST_API_KEY variable in Blocks. New sessions then stay
+# untraced; a session already running keeps tracing until it ends.
 set -eo pipefail
 
 if [[ -z "${BRAINTRUST_API_KEY:-}" ]]; then
