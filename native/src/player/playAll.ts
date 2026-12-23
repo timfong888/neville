@@ -137,12 +137,13 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
         ...job,
         empty: "Playback stopped because your library changed.",
         prepare: async () => {
-          const result = await buildFrom(prevPlayingId);
-          // buildFrom writes shared blob names (player-loop-N); null ready so the
-          // first-row path does not play revoked URLs from the preloaded cache.
-          // Null unconditionally (mirrors jobStartingAt): even a null result means
-          // the generation check fired mid-build, so any resident ready is suspect.
+          // Null ready before buildFrom starts copying shared blob names (mirrors buildAt /
+          // jobFixed). A concurrent first-row prepare() that runs between here and when
+          // buildFrom finishes must not reuse a cache whose URLs are being replaced.
           ready = null;
+          readyFrom.clear();
+          resolvedFrom.clear();
+          const result = await buildFrom(prevPlayingId);
           return result;
         },
       };

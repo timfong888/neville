@@ -212,7 +212,18 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           return true;
         }
         // The recording changed while the job was being prepared: build one for the new recording.
-        if (audible === id) break;
+        if (audible === id) {
+          // The prepared job does not hold the audible recording. Contract: while playing, replace
+          // the session outright so the new job takes effect; while paused the caller rebuilds at
+          // the next Play. Guard matches the in-loop guard: a concurrent row-tap (mine !== run)
+          // or a newer retarget (ticket !== retargets) is already handling things.
+          if (mine === run && ticket === retargets && state.status === "playing") {
+            const prepared = p;
+            void player.play({ ...job, prepare: async () => prepared });
+            return true;
+          }
+          break;
+        }
         id = audible;
       }
       return false;
