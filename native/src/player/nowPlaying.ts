@@ -2,7 +2,7 @@
 // going while the listener moves between screens. A screen starts a job and reads the state; leaving the
 // screen changes nothing. Framework-free; the audio seam is passed in.
 import type { MusicController } from "./musicPlayer";
-import type { AudioSeam, PlaySession } from "../seams/types";
+import type { AudioActivation, AudioSeam, PlaySession } from "../seams/types";
 
 export type NowPlayingState = {
   status: "idle" | "preparing" | "playing" | "stopped-mid";
@@ -38,10 +38,11 @@ export const isActive = (s: NowPlayingState) => s.status === "playing" || s.stat
 /** @deprecated use isActive */
 export const showsBar = isActive;
 
-export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened">, mc?: MusicController) {
+export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "opened" | "activate">, mc?: MusicController) {
   let state = IDLE;
   const subs = new Set<() => void>();
   let session: PlaySession | null = null;
+  let activation: AudioActivation | null = null;
   // Counts starts and stops, so a report from a session that was replaced or stopped is ignored.
   let run = 0;
   let wrapPending: ReturnType<typeof setTimeout> | null = null;
@@ -58,6 +59,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
     session?.stop();
     session = null;
+    activation?.cancel();
+    activation = null;
     currentPrepared = null;
     waiting?.resolve(false); waiting = null;
     state = IDLE;
@@ -70,6 +73,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     async play(job: PlayJob) {
       end();
       const mine = run;
+      const start = activation = audio.activate?.() ?? null;
       const seen = audio.opened();
       const attemptId = `${job.id}:${mine}`;
       let failLogged = false;
@@ -90,6 +94,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           logFail("no_audio");
           return end({ id: job.id, note: job.empty });
         }
+        await start?.ready;
+        if (mine !== run) return;
+        if (audio.opened() !== seen) { mc?.stop(1); return end(); }
         // Last index from onState; used to detect wrap transitions (index changes during false).
         let lastOnStateIndex: number | null = null;
         // Wrap-detect: same logic as audio.native — 50 ms window to confirm wrap vs. real pause.
@@ -135,7 +142,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
             }
             lastOnStateIndex = st.index;
           },
-        });
+        }, start ?? undefined);
+        activation = null;
         session = s;
         currentPrepared = p;
         set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
