@@ -54,16 +54,18 @@ it("832-3: close button, drag down and back all dismiss", async () => {
   const onClose = jest.fn();
   const s = await render(<VoiceSheet {...base} onClose={onClose} />);
   await fireEvent.press(s.getByLabelText("Close"));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  onClose.mockClear();
   const handle = s.getByTestId("voice-sheet-handle");
   await fireEvent(handle, "responderGrant", { nativeEvent: { pageY: 100 } });
   await fireEvent(handle, "responderRelease", { nativeEvent: { pageY: 105 } });
-  expect(onClose).toHaveBeenCalledTimes(1); // a tap is not a drag
+  expect(onClose).not.toHaveBeenCalled(); // a small drag (< 40 pt) is not a close gesture
   await fireEvent(handle, "responderGrant", { nativeEvent: { pageY: 100 } });
   await fireEvent(handle, "responderRelease", { nativeEvent: { pageY: 200 } });
-  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(onClose).toHaveBeenCalledTimes(1);
   const modal = s.getByTestId("voice-sheet-modal");
   await act(async () => { modal.props.onRequestClose(); }); // Android back / web Escape
-  expect(onClose).toHaveBeenCalledTimes(3);
+  expect(onClose).toHaveBeenCalledTimes(2);
 });
 
 it("832-4: the Recording screen uses this sheet, with the re-record action pinned", async () => {
