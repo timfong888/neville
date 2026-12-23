@@ -23,7 +23,7 @@ deletes data.
 
 SonarCloud is off (Tim, 2026-12-17). Its check, comments and duplication results never block.
 
-CodeAnt review is not part of the gate ([orchestrator story 4](https://github.com/timfong888/orchestrator/issues/317), 2026-12-23). Its risk assessments and approval-agent verdicts are advisory only.
+CodeAnt review is not part of the gate ([orchestrator #317](https://github.com/timfong888/orchestrator/issues/317), 2026-12-23). Its risk assessments and approval-agent verdicts are advisory only.
 
 Always flag loss of saved data or paid work, a wrong charge, a lockout, or a broken
 ticket requirement at P0/P1 as appropriate. Cosmetic findings and P3 findings do
