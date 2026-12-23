@@ -103,27 +103,38 @@ export const audio: AudioSeam = {
         meta.title = title;
         try { list.setActiveForLockScreen(true, meta, opts); } catch {}
       },
-      requeue(plan, loop) {
-        if (!open) return;
+      requeue(plan, loop): boolean | null {
+        if (!open) return null;
         const at = list.currentIndex;
         const upcoming = plan(at);
-        if (!upcoming) return;
+        if (!upcoming) return null;
         // Abort if the native engine advanced between the snapshot and the removal loop.
         // looping/list.loop must not be mutated before this guard: a spurious abort would leave
         // the loop flag inconsistent with the actual queue.
-        if (list.currentIndex !== at) return;
+        if (list.currentIndex !== at) return null;
         looping = loop;
-        // Keep list.loop = "none": the caller buffers AHEAD_LOOP clips and auto-refills via retarget,
-        // so the native queue never needs to loop back over the old-prefix clips before `at`.
         list.loop = "none";
         // Second abort: the native playlist runs on a separate thread, so currentIndex can
         // advance at any point — including between synchronous JS statements. Single-threaded
         // JS cannot interleave here, but the underlying native engine can. This guard ensures
         // the removal loop targets a still-valid snapshot.
-        if (list.currentIndex !== at) return;
-        // Only clips behind the current one are removed, which the engine does without a rebuild.
+        if (list.currentIndex !== at) return null;
+        // Remove clips after the current one (backward to avoid index shifts).
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
         for (const src of upcoming) list.add(src);
+        if (!loop) return false;
+        // For looping: remove the old prefix clips so the native engine loops only over the new
+        // clips starting from the current recording, without wrapping back to old recordings.
+        // Always remove index 0: each removal shifts subsequent clips down by one, so after
+        // removing `at` clips the current clip is at index 0.
+        for (let i = at; i > 0; i--) {
+          // After removing `at - i` prefix clips, currentIndex should be `i`.
+          if (list.currentIndex !== i) return false; // engine advanced; fall back to buffer mode
+          list.remove(0);
+        }
+        list.loop = "all";
+        looping = true;
+        return true;
       },
       stop() {
         if (!open) return;

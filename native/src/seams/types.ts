@@ -25,7 +25,10 @@ export type PlaySession = { play(): void; pause(): void; stop(): void; /** Updat
  * Reads the clip the engine is on, asks `plan` what should follow it, and replaces what is behind it in
  * one step, without touching what is playing. `plan` returning null leaves the queue as it is.
  * With `loop` the engine then repeats the whole queue by itself, so no code of ours has to run (#828).
- */ requeue?(plan: (current: number) => string[] | null, loop: boolean): void };
+ * Returns true when the native engine loop was enabled (prefix clips removed, list.loop = "all"),
+ * false when the queue was updated but no native looping (web buffer mode or non-looping session),
+ * or null when the queue was not updated (plan returned null or a native race guard fired).
+ */ requeue?(plan: (current: number) => string[] | null, loop: boolean): boolean | null };
 
 /** What the app needs from the platform's audio. */
 export interface AudioSeam {

@@ -121,18 +121,13 @@ export const audio: AudioSeam = {
         const ms = media();
         if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
       },
-      requeue(plan: (current: number) => string[] | null, _loop: boolean) {
-        if (!open) return;
+      requeue(plan: (current: number) => string[] | null, _loop: boolean): boolean | null {
+        if (!open) return null;
         const at = index;
         const upcoming = plan(at);
-        if (!upcoming) return;
-        // Keep false: caller buffers AHEAD_LOOP clips and auto-refills via retarget,
-        // so the web queue never needs to loop back over the old-prefix clips before `at`.
-        // Asymmetry vs. native: if the buffer is exhausted before an auto-refill fires, the
-        // web player (looping still true from the initial open) would wrap back to index 0
-        // (old-prefix clips). Native avoids this because list.loop is set to "none". The
-        // REFILL_THRESHOLD is sized large enough that the auto-refill fires well before
-        // exhaustion, so this path is not expected to be reached in practice.
+        if (!upcoming) return null;
+        // Web uses buffer mode (looping = false) so the player never wraps back to old-prefix
+        // clips before `at`. The caller supplies AHEAD_LOOP clips and auto-refills via retarget.
         looping = false;
         const dropped = queue.splice(at + 1, queue.length, ...upcoming);
         hold(upcoming);
@@ -147,6 +142,7 @@ export const audio: AudioSeam = {
           if (n > 0) inUse.set(u, n);
           else { inUse.delete(u); if (stale.delete(u)) URL.revokeObjectURL(u); }
         }
+        return false; // buffer mode: caller manages repeat via auto-refill
       },
       stop() {
         if (!open) return;

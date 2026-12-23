@@ -1077,7 +1077,6 @@ const s = StyleSheet.create({
   transportGlyph: { fontSize: 20 },
   loopBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   loopLoading: { opacity: 0.2 },
-  loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },

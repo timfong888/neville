@@ -114,11 +114,26 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
               const savedRefillAt = refillAt;
               refillAt = null;
               const jf = refillJobFor; refillJobFor = null;
-              if (jf) void player.retarget(jf).catch(() => {
-                console.warn("[auto_refill_failed]", JSON.stringify({ attemptId }));
-                refillAt = savedRefillAt;
-                refillJobFor = jf;
-              });
+              if (jf) {
+                const savedRefillSeq = refillSeq;
+                void player.retarget(jf).then((ok) => {
+                  // Restore the refill schedule when retarget returns false (prepare failed or
+                  // recording not found) so a later status update can retry. Only restore if no
+                  // user retarget fired concurrently (would have set refillJobFor itself).
+                  if (!ok && retargets === savedRefillSeq + 1 && refillAt === null) {
+                    refillAt = savedRefillAt;
+                    refillJobFor = jf;
+                    refillSeq = retargets;
+                  }
+                }).catch(() => {
+                  console.warn("[auto_refill_failed]", JSON.stringify({ attemptId }));
+                  if (retargets === savedRefillSeq + 1 && refillAt === null) {
+                    refillAt = savedRefillAt;
+                    refillJobFor = jf;
+                    refillSeq = retargets;
+                  }
+                });
+              }
             }
             if (st.failed) {
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
@@ -208,10 +223,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         const old = currentPrepared;
         // A job that cannot be prepared leaves the audio as it is: repeat never stops or restarts it.
         if (!p || !old || !session?.requeue) return false;
-        let applied = false;
+        let pendingPrepared: typeof currentPrepared = null;
         let audible = id;
         let at = 0;
-        session.requeue((now) => {
+        const requeueResult = session.requeue((now) => {
           at = now;
           audible = old.at(now).itemId;
           let found = 0;
@@ -230,21 +245,26 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           // Eagerly resolve old.at for indices 0..now to break the O(N) closure chain
           // that grows each time retarget is called without a full stop.
           const oldAt = Array.from({ length: now + 1 }, (_, i) => old.at(i));
-          currentPrepared = {
+          pendingPrepared = {
             ...p,
             clips: [...old.clips.slice(0, now + 1), ...upcoming],
             at: (i) => (i <= now ? oldAt[i] : p.at((next - 1 + i - now) % n)),
           };
-          applied = true;
           return upcoming;
         }, p.loop);
+        // requeueResult === null means the native queue was not updated (guard fired or recording not found).
+        // Only commit currentPrepared and state when the queue was actually updated.
+        const applied = requeueResult !== null && pendingPrepared !== null;
         if (applied) {
+          currentPrepared = pendingPrepared;
           set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(at) });
-          if (p.loop) {
+          if (p.loop && requeueResult !== true) {
+            // Buffer mode (web or native fallback): schedule auto-refill.
             refillJobFor = jobFor;
             refillAt = currentPrepared!.clips.length - REFILL_THRESHOLD;
             refillSeq = retargets;
           } else {
+            // Native looping active (requeueResult === true) or non-looping: no auto-refill needed.
             refillJobFor = null; refillAt = null; refillSeq = 0;
           }
           return true;

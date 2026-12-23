@@ -34,7 +34,7 @@ vi.mock("expo-audio", () => ({
       destroy: vi.fn(),
       loop: "all",
       get trackCount() { return this.sources.length; },
-      remove: vi.fn((i: number) => void list.sources.splice(i, 1)),
+      remove: vi.fn((i: number) => { list.sources.splice(i, 1); if (i < list.currentIndex) list.currentIndex--; }),
       add: vi.fn((src: string) => void list.sources.push(src)),
       setActiveForLockScreen: vi.fn(),
       clearLockScreenControls: vi.fn(),
@@ -296,10 +296,27 @@ describe("native seam: requeue (#828)", () => {
     expect(list.pause).not.toHaveBeenCalled();
   });
 
-  it("with loop, keeps the engine's own playlist loop off (auto-refill handles the buffer)", () => {
+  it("with loop and no prefix clips, sets engine loop to all for indefinite background repeat", () => {
     const session = audio.open(["a", "gap"], { title: "t", onState: () => undefined });
     const list = h.lists[h.lists.length - 1] as unknown as { loop: string };
     session.requeue!(() => ["x"], true);
-    expect(list.loop).toBe("none");
+    expect(list.loop).toBe("all");
+  });
+
+  it("with loop and prefix clips, removes prefix and sets engine loop to all", () => {
+    // Simulate currentIndex = 2 by advancing the playlist through "a" and "gap".
+    const onState = vi.fn();
+    const session = audio.open(["a", "gap", "b", "gap", "c", "gap"], { title: "t", loop: true, onState });
+    const list = h.lists[h.lists.length - 1] as unknown as { sources: string[]; loop: string; currentIndex: number; remove: ReturnType<typeof vi.fn> };
+    // Advance to index 2 ("b").
+    list.currentIndex = 2;
+    session.requeue!(() => ["new"], true);
+    // After requeue: prefix clips (a, gap) at indices 0–1 should be removed,
+    // trailing clips (gap, c, gap at 3–5) removed, "new" appended, then loop = "all".
+    expect(list.loop).toBe("all");
+    // The remove calls include forward-removal of trailing (3,4,5→backward) and then prefix (index 0 twice).
+    const removed = list.remove.mock.calls.map(([i]) => i as number);
+    // Prefix clips are removed as index 0 (since each shifts subsequent clips down).
+    expect(removed.filter((i) => i === 0).length).toBe(2); // 2 prefix clips
   });
 });
