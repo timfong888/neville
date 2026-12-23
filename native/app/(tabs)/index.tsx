@@ -412,10 +412,15 @@ export default function HomeScreen() {
     };
     const ticket = ++retargetSeqRef.current;
     retargetPendingRef.current = ticket;
+    // Capture the session epoch so the callback can distinguish a failed retarget
+    // (needs a rebuild flag) from a session change (new session already built in the new mode).
+    const epoch = nowPlaying.epoch();
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      if (!applied) shouldRebuildOnResumeRef.current = true;
+      // Skip when the session changed under us (epoch incremented): the new session was
+      // built with the current mode and doesn't need a rebuild flag on resume.
+      if (!applied && nowPlaying.epoch() === epoch) shouldRebuildOnResumeRef.current = true;
     }).catch(() => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;

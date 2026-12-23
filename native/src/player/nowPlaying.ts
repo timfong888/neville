@@ -76,6 +76,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   const player = {
     state: () => state,
     subscribe: (fn: () => void) => (subs.add(fn), () => void subs.delete(fn)),
+    /** Session identity counter — increments each time a session starts or stops.
+     *  Callers can compare before and after an async retarget to detect a session change. */
+    epoch: () => run,
     /** Replaces whatever is playing with this job. */
     async play(job: PlayJob) {
       end();

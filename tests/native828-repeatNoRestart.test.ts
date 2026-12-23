@@ -398,6 +398,33 @@ describe("#830 review: a change still being prepared", () => {
     expect(nowPlaying.state().itemId).toBe("c");
     expect(new Set(upcoming())).toEqual(new Set(["uri-c"]));
   });
+
+  it("session change while retarget pending does not set rebuild flag on the new session", async () => {
+    // Regression guard: when nowPlaying.play() is called (e.g. tapping a recording item)
+    // while a retarget is in flight, retarget returns false (mine !== run). Without the
+    // epoch check, cycleLoop's .then would set shouldRebuildOnResumeRef on the new session,
+    // causing Resume to restart audio instead of continuing.
+    const r = await playingSecond();
+    await act(async () => { nowPlaying.pause(); });
+    const release = hold(); // block audio lookups — retarget stays pending
+    await press(r, "Repeat: all"); // triggers retarget (held)
+    // Start a new session directly (like tapping a recording, which calls playItemWithMode
+    // without clearing shouldRebuildOnResumeRef)
+    const direct = { id: "b", title: "B", route: "/library", empty: "empty",
+      prepare: async () => ({ clips: ["uri-b", "gap:b"], loop: false,
+        at: () => ({ title: "B", position: 1, total: 1, itemId: "b" }) }) };
+    await act(async () => { void nowPlaying.play(direct); });
+    await settle();
+    expect(h.opens).toHaveLength(2); // new session opened
+    // Release the hold: retarget sees mine !== run, returns false.
+    // With the epoch fix, the false result does NOT set shouldRebuildOnResumeRef.
+    await release();
+    // Pause the new session and resume — should resume, not restart.
+    await act(async () => { nowPlaying.pause(); });
+    await press(r, "Resume");
+    expect(h.opens).toHaveLength(2); // no third session opened — resumed correctly
+    expect(session().stops).toBe(0);
+  });
 });
 
 describe("#830 review: the new job does not hold the audible recording", () => {
