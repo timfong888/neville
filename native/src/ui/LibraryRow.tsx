@@ -109,7 +109,7 @@ export function LibraryRow({
         testID="library-item-row"
         style={[s.row, onOpen && m.hasAudio ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
-        accessibilityRole={onOpen ? "button" : "link"}
+        accessibilityRole={onOpen && m.hasAudio ? "button" : "link"}
         accessibilityHint={
           !onOpen
             ? undefined

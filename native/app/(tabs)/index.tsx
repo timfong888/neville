@@ -611,7 +611,8 @@ export default function HomeScreen() {
     if (!m.hasAudio) { router.navigate(`/library/${m.id}`); return; }
     // The row already audible is left alone, not started over.
     if (playingId === m.id && isPlaying) return;
-    if (playingId === m.id && isStopped && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
+    const isPaused = playingId === m.id && isStopped;
+    if (isPaused && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
     shouldRebuildOnResumeRef.current = false;
     if (sessionMode === "until-stopped") { void playItemWithMode(m); return; }
     const mode = loopMode ?? "all";
