@@ -5,7 +5,6 @@ import { markFailureRecorded, resetFailureMarks } from "@/lib/server/failureMark
 
 export type SafeProps = {
   source?: string;
-  reason_code?: string;
   route?: string;
   reason?: string;
   model?: string | null;

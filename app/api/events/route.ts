@@ -91,7 +91,7 @@ export async function POST(req: Request) {
     // Write under a client-only namespace so the privileged daily triage reader
     // (app/api/admin/triage) can exclude these entries and forged events cannot
     // open GitHub issues. The dashboard still counts them separately.
-    const work = recordFailureDurable(`client:${route ?? "manifest_network"}:${reason}`, attemptId ?? "unknown").catch(() => {});
+    const work = recordFailureDurable(`client:${route ?? "unknown"}:${reason}`, attemptId ?? "unknown").catch(() => {});
     try {
       waitUntil(work);
     } catch {}
