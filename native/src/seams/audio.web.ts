@@ -121,19 +121,14 @@ export const audio: AudioSeam = {
         const ms = media();
         if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
       },
-      requeue(plan: (current: number) => string[] | null) {
+      requeue(plan: (current: number) => string[] | null, loop: boolean) {
         if (!open) return;
         const at = index;
         const upcoming = plan(at);
         if (!upcoming) return;
-        looping = false;
+        looping = loop;
         queue.splice(at + 1, queue.length, ...upcoming);
         hold(upcoming);
-      },
-      append(more: string[]) {
-        if (!open) return;
-        queue.push(...more);
-        hold(more);
       },
       stop() {
         if (!open) return;

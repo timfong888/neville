@@ -20,14 +20,15 @@ const h = vi.hoisted(() => {
     open: (srcs: string[], o: { title: string; loop?: boolean; onState(s: unknown): void }) => {
       count++;
       const s = {
-        srcs, o, stops: 0, at: 0, queue: [...srcs],
+        srcs, o, stops: 0, at: 0, queue: [...srcs], loop: Boolean(o.loop),
         play: () => {}, pause: () => {},
         stop: () => { s.stops++; },
-        requeue: (plan: (current: number) => string[] | null) => {
+        requeue: (plan: (current: number) => string[] | null, loop: boolean) => {
           const upcoming = plan(s.at);
-          if (upcoming) s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
+          if (!upcoming) return;
+          s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
+          s.loop = loop;
         },
-        append: (more: string[]) => { s.queue.push(...more); },
       };
       opens.push(s);
       return s;
@@ -286,6 +287,53 @@ describe("#828 (e) the icon states its mode to VoiceOver", () => {
   });
 });
 
+/** The recordings the engine plays by itself over the next `count` clips, with no status reaching JS
+ *  (the app suspended). "" once the queue has ended. */
+const unattended = (count: number) => {
+  const { queue, loop, at } = session() as unknown as { queue: string[]; loop: boolean; at: number };
+  return Array.from({ length: count }, (_, k) => {
+    const i = at + 1 + k;
+    return loop || i < queue.length ? queue[i % queue.length] : "";
+  }).filter((s) => !s.startsWith("gap:"));
+};
+
+describe("#830 review: a repeating session does not depend on JS to keep going", () => {
+  it("all: the list comes round in order for good", async () => {
+    const r = await playingSecond();
+    for (const label of ["Repeat: all", "Repeat: one", "Repeat: off"]) await press(r, label);
+    const heard = unattended(3000);
+    expect(heard).toHaveLength(1500);
+    heard.forEach((src, i) => expect(src, `recording ${i}`).toBe(`uri-${"cab"[i % 3]}`));
+  });
+
+  it("one, from the first recording: only that recording, for good", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    await press(r, "Play");
+    await press(r, "Repeat: all");
+    const heard = unattended(3000);
+    expect(heard).toHaveLength(1500);
+    expect(new Set(heard)).toEqual(new Set(["uri-a"]));
+  });
+
+  it("one, from mid-list: hours of that recording, and the engine never runs out", async () => {
+    const r = await playingSecond();
+    await press(r, "Repeat: all");
+    expect(new Set(unattended(400))).toEqual(new Set(["uri-b"]));
+    const heard = unattended(3000);
+    expect(heard).not.toContain("");
+    // Only the clips already behind the listener at the change come round again.
+    expect(heard.filter((s) => s !== "uri-b").length).toBeLessThan(10);
+  });
+
+  it("off: the queue ends", async () => {
+    const r = await playingSecond();
+    await press(r, "Repeat: all");
+    await press(r, "Repeat: one");
+    expect(unattended(3000)).toContain("");
+  });
+});
+
 /** Holds every audio lookup until the returned function is called. */
 function hold() {
   let open!: () => void;
@@ -297,8 +345,8 @@ function hold() {
   };
 }
 
-describe("#830 review: refill keeps the repeat sequence", () => {
-  it("after many refills the clip heard is still the recording shown", async () => {
+describe("#830 review: a long queue keeps the repeat sequence", () => {
+  it("hundreds of clips on, the clip heard is still the recording shown", async () => {
     seedLibrary(["a", "b"]);
     const r = await mountHome();
     await press(r, "Play");
