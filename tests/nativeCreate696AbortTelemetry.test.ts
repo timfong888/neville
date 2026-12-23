@@ -4,6 +4,7 @@
 // is undefined and api.clientEvent is never called.
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
+import { ApiError } from "@/lib/api/client";
 
 const mockManifest = vi.fn();
 const mockClientEvent = vi.fn().mockResolvedValue(undefined);
@@ -105,6 +106,21 @@ describe("PR-696 P1: watchdog AbortError — supportCode and telemetry", () => {
       "attempt_failed",
       expect.objectContaining({ reason_code: "timeout", route: "manifest", stage: "network" }),
     );
+  });
+
+  it("reports server failures with codes only, including paywall timeouts", async () => {
+    for (const [status, code, reason] of [[503, "unavailable", "server_error"], [504, "timeout", "timeout"]] as const) {
+      mockManifest.mockRejectedValueOnce(new ApiError("private script text", status, code));
+      createFn();
+      await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+        attempt_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        route: "manifest", stage: "network", reason_code: reason,
+      }));
+      expect(mockClientEvent).toHaveBeenCalledTimes(1);
+      mockClientEvent.mockClear();
+      leaveFn();
+      clearPaywallErrorFn();
+    }
   });
 
   it("does not fire attempt_failed clientEvent on a successful request", async () => {

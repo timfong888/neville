@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/api/client";
 export function reportUnanswered(route: "rerecord" | "deepen", attemptId: string, e: unknown, received = false): void {
   const answer = !received && e instanceof ApiError ? e : undefined;
   // Quiet when the server refused a route request on purpose (4xx with our attempt id).
-  if (answer && answer.status < 500 && answer.data?.attemptId) return;
+  if (answer && answer.status < 500 && answer.data?.attemptId && !(route === "deepen" && answer.status === 422 && answer.code === "writer_error")) return;
   const stage = received ? "save" : "network";
   const reason_code = received
     ? "save_error"

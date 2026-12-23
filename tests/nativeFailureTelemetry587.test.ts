@@ -92,6 +92,12 @@ describe("#587 deepen", () => {
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error" }]]);
   });
 
+  it("reports a writer failure even when the server supplied an attempt ID", async () => {
+    m.deepen.mockRejectedValue(new ApiError("private script text", 422, "writer_error", undefined, { attemptId: "a" }));
+    startDeepen(params);
+    await vi.waitFor(() => expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error" }]]));
+  });
+
   it("stays quiet on a deliberate refusal", async () => {
     m.deepen.mockRejectedValue(new ApiError("none left", 402, "no_credits", undefined, { attemptId: "a" }));
     startDeepen(params);
