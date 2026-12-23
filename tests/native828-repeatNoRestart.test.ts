@@ -413,6 +413,17 @@ describe("#830 review: the new job does not hold the audible recording", () => {
     expect(session().srcs[0]).toBe("uri-z");
   });
 
+  it.each([
+    ["finds no audio", async () => null],
+    ["fails", async () => { throw new Error("lookup"); }],
+  ])("while playing, a new job that %s leaves the audio alone", async (_name, prepare) => {
+    await nowPlaying.play(job("a"));
+    await expect(nowPlaying.retarget(() => ({ ...job("a"), prepare }))).resolves.toBe(false);
+    expect(h.opens).toHaveLength(1);
+    expect(session().stops).toBe(0);
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "a" });
+  });
+
   it("while paused, leaves the session and reports the miss", async () => {
     await nowPlaying.play(job("a"));
     nowPlaying.pause();
