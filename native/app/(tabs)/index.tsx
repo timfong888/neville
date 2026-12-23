@@ -398,6 +398,7 @@ export default function HomeScreen() {
       }
       // The list carries on from that recording.
       const start = itemsWithAudio.findIndex((m) => m.id === item.id);
+      if (start < 0) return buildLoopOneJob(item, bell);
       const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
       return sessionMode === "until-stopped"
         ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))!
@@ -408,8 +409,11 @@ export default function HomeScreen() {
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      // Not applied only while paused: the next Play builds the queue for the mode now shown.
       shouldRebuildOnResumeRef.current = !applied;
+    }).catch(() => {
+      if (retargetSeqRef.current !== ticket) return;
+      retargetPendingRef.current = 0;
+      shouldRebuildOnResumeRef.current = true;
     });
   }, [loopMode, np.status, hero, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
