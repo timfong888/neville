@@ -79,8 +79,6 @@ it("832-5: the backdrop dims the screen behind the sheet", async () => {
   expect(flat(s.getByTestId("voice-sheet-backdrop")).backgroundColor).toBe("rgba(0,0,0,0.6)");
 });
 
-afterEach(() => { mockBottom = 0; });
-
 it.each([[34, 34], [0, 16]])("832-6: a bottom inset of %i leaves %i under Done", async (bottom, expected) => {
   mockBottom = bottom;
   const s = await render(<VoiceSheet {...base} onClose={() => {}} />);
