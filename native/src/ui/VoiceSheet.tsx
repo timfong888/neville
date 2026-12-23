@@ -44,6 +44,7 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
           <View
             testID="voice-sheet-handle"
             onStartShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
             onResponderGrant={(e) => { dragStart.current = e.nativeEvent.pageY; }}
             onResponderRelease={(e) => {
               const from = dragStart.current;
