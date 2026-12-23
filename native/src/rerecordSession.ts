@@ -66,13 +66,15 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
   let received = false;
   try {
     const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
-    received = true;
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }
 
-    // May have navigated away while in flight; still update state.
-    if (session.id !== id) return;
+    // Another item took over the session while in flight: this paid recording is dropped, so report it.
+    if (session.id !== id) {
+      reportUnanswered("rerecord", attemptId, undefined, true);
+      return;
+    }
 
     const balance = r.creditsBalance !== undefined ? r.creditsBalance : null;
     dispatch(id, { type: "server_charged", balance });
@@ -102,6 +104,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }), // server field 'starts' maps to manifest field 'lineStarts'
       ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
+    received = true;
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
     if (session.id !== id) return;

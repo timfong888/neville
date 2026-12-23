@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
+import { markFailureRecorded, resetFailureMarks } from "@/lib/server/failureMarker";
 
 export type SafeProps = {
   source?: string;
@@ -51,9 +52,10 @@ function uuidFrom(key: string): string {
 }
 
 /** Clears dedup state between tests. */
-export function resetSentKeys(): void { sentKeys.clear(); }
+export function resetSentKeys(): void { sentKeys.clear(); resetFailureMarks(); }
 
 export function captureEvent(event: string, properties: SafeProps): void {
+  if (properties.attempt_id && FAILURE_EVENTS.has(event)) markFailureRecorded(properties.attempt_id);
   const dk = dedupKey(event, properties);
   if (dk) {
     if (sentKeys.has(dk)) return;

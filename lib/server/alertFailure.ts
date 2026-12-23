@@ -69,5 +69,5 @@ export function alertFailure(kind: AlertKind, fields: SafeFields): void {
   };
   console.error("[ALERT]", kind, JSON.stringify(enriched));
   captureEvent(kind, enriched);
-  accountFailureThreshold(kind, { reason: fields.reason, attempt_id: fields.attempt_id });
+  accountFailureThreshold(kind, { reason: enriched.reason, attempt_id: fields.attempt_id });
 }

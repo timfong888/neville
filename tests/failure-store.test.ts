@@ -167,8 +167,8 @@ describe("alertFailure enrichment (regression)", () => {
     if (mockWaitUntil.mock.calls[0]) await mockWaitUntil.mock.calls[0][0];
     const today = new Date().toISOString().slice(0, 10);
     const mem = failureSummaryMemory();
-    // The store key uses `kind:reason` — reason defaults to "unknown" when absent
-    const entry = mem[today]?.["voice_failed:unknown"];
+    // The store key uses `kind:reason` — reason is the same default PostHog gets when absent
+    const entry = mem[today]?.["voice_failed:voice_provider_error"];
     expect(entry?.count).toBe(1);
     expect(entry?.sampleIds).toContain("req_42");
   });

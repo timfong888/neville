@@ -15,7 +15,7 @@ import { BUILD } from "@/lib/server/build";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
-const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error", "save_error"]);
+const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error", "save_error", "server_error"]);
 const KNOWN_ROUTES = new Set(["manifest", "deepen", "rerecord"]);
 const KNOWN_STAGES = new Set(["network", "settings", "save"]);
 const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
     // Write under a client-only namespace so the privileged daily triage reader
     // (app/api/admin/triage) can exclude these entries and forged events cannot
     // open GitHub issues. The dashboard still counts them separately.
-    const work = recordFailureDurable(`client:manifest_network:${reason}`, attemptId ?? "unknown").catch(() => {});
+    const work = recordFailureDurable(`client:${route ?? "manifest"}_network:${reason}`, attemptId ?? "unknown").catch(() => {});
     try {
       waitUntil(work);
     } catch {}

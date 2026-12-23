@@ -54,8 +54,21 @@ describe("#587 re-record", () => {
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error" }]]);
   });
 
-  it("stays quiet when the server answered, since the server records it", async () => {
-    m.rerecord.mockRejectedValue(new ApiError("no", "voice_failed", 502));
+  it("reports a paid recording dropped because another item took over", async () => {
+    m.rerecord.mockImplementation(async () => { initSession("other", false); return reply; });
+    await rerecord("d");
+    expect(m.save).not.toHaveBeenCalled();
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error" }]]);
+  });
+
+  it("reports a server answer that carries no recorded marker", async () => {
+    m.rerecord.mockRejectedValue(new ApiError("slow", 504, "timeout", undefined, { attemptId: "a" }));
+    await rerecord("e");
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "timeout" }]]);
+  });
+
+  it("stays quiet when the server says it recorded the failure", async () => {
+    m.rerecord.mockRejectedValue(new ApiError("no", 502, "voice_failed", undefined, { recorded: true }));
     await rerecord("c");
     expect(m.clientEvent).not.toHaveBeenCalled();
   });
@@ -69,8 +82,23 @@ describe("#587 deepen", () => {
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "network_error" }]]);
   });
 
-  it("stays quiet when the server answered", async () => {
-    m.deepen.mockRejectedValue(new ApiError("no", "voice_failed", 502));
+  it("reports a paid result that could not be saved", async () => {
+    m.deepen.mockResolvedValue(reply);
+    m.keepAndSave.mockResolvedValue({ ok: false, reason: "disk full" });
+    startDeepen(params);
+    await wait();
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "save", reason_code: "save_error" }]]);
+  });
+
+  it.each([401, 404])("reports a failed audio download (%i, no attempt header)", async (status) => {
+    m.deepen.mockRejectedValue(new ApiError("Not found.", status, undefined, undefined, {}));
+    startDeepen(params);
+    await wait();
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error" }]]);
+  });
+
+  it("stays quiet on a deliberate refusal", async () => {
+    m.deepen.mockRejectedValue(new ApiError("none left", 402, "no_credits", undefined, { attemptId: "a" }));
     startDeepen(params);
     await wait();
     expect(m.clientEvent).not.toHaveBeenCalled();

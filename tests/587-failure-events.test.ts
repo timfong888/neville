@@ -9,6 +9,8 @@ vi.mock("@/lib/server/failureStore", () => ({
   todayUTC: () => "2026-01-01",
 }));
 
+import { recordFailureDurable } from "@/lib/server/failureStore";
+
 const ID = "aaaaaaaa-bbbb-4bbb-8bbb-000000000001";
 type Sent = { uuid?: string; event: string; properties: Record<string, unknown> };
 let sent: Sent[] = [];
@@ -59,6 +61,21 @@ describe("#587 server failures", () => {
     expect(sent[0].properties.reason).toEqual(expect.any(String));
   });
 
+  it("buckets the failure under the reason PostHog received", async () => {
+    vi.mocked(recordFailureDurable).mockClear();
+    alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+    await flush();
+    expect(recordFailureDurable).toHaveBeenCalledWith("voice_failed:voice_provider_error", ID);
+  });
+
+  it("marks a reply only when a failure event was sent for the attempt", async () => {
+    const req = new Request("https://neville.test/api/deepen", { method: "POST", headers: { "X-Attempt-Id": ID } });
+    const timedOut = async () => new Response("{}", { status: 504 });
+    expect((await attemptReply(req, timedOut)).headers.get("X-Failure-Recorded")).toBeNull();
+    alertFailure("voice_failed", { route: "deepen", attempt_id: ID });
+    expect((await attemptReply(req, timedOut)).headers.get("X-Failure-Recorded")).toBe("1");
+  });
+
   it("the same occurrence recorded twice is one stored event, across server instances too", async () => {
     alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
     alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
@@ -86,6 +103,12 @@ describe("#587 client events carry codes only", () => {
     await post({ event: "attempt_failed", attempt_id: ID, route: "rerecord", stage: "network", reason_code: "network_error" });
     await flush();
     expect(sent[0].properties).toMatchObject({ source: "client", attempt_id: ID, route: "rerecord", step: "network", reason: "network_error", build: "abcdef01" });
+  });
+
+  it("counts a client failure under its own route", async () => {
+    vi.mocked(recordFailureDurable).mockClear();
+    await post({ event: "attempt_failed", attempt_id: ID, route: "deepen", reason_code: "server_error" });
+    expect(recordFailureDurable).toHaveBeenCalledWith("client:deepen_network:server_error", ID);
   });
 
   it("drops free text in every field", async () => {
