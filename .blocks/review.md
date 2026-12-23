@@ -8,7 +8,7 @@ pass the review.
 The merge gate is:
 
 - Routine changes: green required CI and no open P0/P1.
-- Changes to charging, credits, paywall, sign-in, secret handling, or a data
+- **Gated review** — changes to charging, credits, paywall, sign-in, secret handling, or a data
   migration: the routine gate plus an independent PASS on the exact head SHA and
   an `@codeant-ai review` on that SHA. A new commit voids the PASS.
 
@@ -23,7 +23,7 @@ deletes data.
 
 SonarCloud is off (Tim, 2026-12-17). Its check, comments and duplication results never block.
 
-CodeAnt gates only the gated review above ([orchestrator #317](https://github.com/timfong888/orchestrator/issues/317), 2026-12-23). Its risk assessments and approval-agent verdicts are advisory only.
+CodeAnt participates only in the gated review above; its risk assessments and approval-agent verdicts are advisory and do not gate merges ([orchestrator #317](https://github.com/timfong888/orchestrator/issues/317), 2026-12-23).
 
 Always flag loss of saved data or paid work, a wrong charge, a lockout, or a broken
 ticket requirement at P0/P1 as appropriate. Cosmetic findings and P3 findings do
