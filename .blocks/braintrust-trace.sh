@@ -15,7 +15,7 @@ project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
 
 if ! command -v bt >/dev/null 2>&1; then
   _bt_install_tmp="$(mktemp)" || { echo "braintrust: mktemp failed, tracing off"; exit 0; }
-  curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 \
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
     https://bt.dev/cli/install.sh -o "$_bt_install_tmp" || {
     echo "braintrust: CLI download failed, tracing off"
     rm -f "$_bt_install_tmp"

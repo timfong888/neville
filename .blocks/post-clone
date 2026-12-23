@@ -10,4 +10,4 @@ npm ci --no-audit --no-fund
 npm ci --prefix native --no-audit --no-fund || echo "native install failed; run: npm ci --prefix native"
 
 # Coding-agent tracing pilot. A no-op without BRAINTRUST_API_KEY.
-bash .blocks/braintrust-trace.sh || echo "braintrust: setup failed, continuing"
+bash "$(dirname "$0")/braintrust-trace.sh" || echo "braintrust: setup failed, continuing"
