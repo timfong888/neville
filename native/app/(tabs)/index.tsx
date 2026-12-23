@@ -401,30 +401,34 @@ export default function HomeScreen() {
       if (start < 0) {
         // Item not found (removed or not loaded). Start from position 0 so the mode is
         // semantically correct (off/all) rather than looping a single item forever.
+        // Fallback null-prepare job: retarget bails with false → rebuild on next Resume.
         return sessionMode === "until-stopped"
-          ? (selectHomeJob(next, 0, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? buildLoopOneJob(item, bell))
+          ? (selectHomeJob(next, 0, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? { id: item.id, title: item.title || "Neville", route: `/library/${item.id}`, empty: "No audio for this recording.", prepare: async () => null })
           : buildSessionJob(sessionMode, sessionLoops, sessionTarget, null);
       }
       const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
       return sessionMode === "until-stopped"
-        ? (selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? buildLoopOneJob(item, bell))
+        ? (selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? { id: item.id, title: item.title || "Neville", route: `/library/${item.id}`, empty: "No audio for this recording.", prepare: async () => null })
         : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
     };
     const ticket = ++retargetSeqRef.current;
     retargetPendingRef.current = ticket;
     // Capture the session epoch so the callback can distinguish a failed retarget
     // (needs a rebuild flag) from a session change (new session already built in the new mode).
+    // Deferred retargets (queued while status=preparing) always run on the new session that
+    // play() opens — the epoch will have changed, but the retarget was for that new session,
+    // so a failure still needs the rebuild flag regardless of epoch.
     const epoch = nowPlaying.epoch();
+    const wasDeferred = np.status === "preparing";
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      // Skip when the session changed under us (epoch incremented): the new session was
-      // built with the current mode and doesn't need a rebuild flag on resume.
-      if (!applied && nowPlaying.epoch() === epoch) shouldRebuildOnResumeRef.current = true;
+      // Skip epoch check for deferred retargets: they always run on the new session.
+      if (!applied && (wasDeferred || nowPlaying.epoch() === epoch)) shouldRebuildOnResumeRef.current = true;
     }).catch(() => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      shouldRebuildOnResumeRef.current = true;
+      if (nowPlaying.epoch() === epoch) shouldRebuildOnResumeRef.current = true;
     });
   }, [loopMode, np.status, hero, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
@@ -492,6 +496,10 @@ export default function HomeScreen() {
       void nowPlaying.play(queueJob);
       return;
     }
+    // Pre-check the URI before calling play() to avoid ending the running session when
+    // the recording's audio file is missing (play() calls end() synchronously).
+    const uri = await library.audioUri(item.id).catch(() => null);
+    if (!uri) return;
     void nowPlaying.play(buildLoopOneJob(item, bell));
   }, [loopMode, itemsWithAudio, bell]);
   playItemWithModeRef.current = playItemWithMode;

@@ -228,7 +228,12 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (ticket !== retargets) return true;
         const old = currentPrepared;
         // A job that cannot be prepared leaves the audio as it is: repeat never stops or restarts it.
-        if (!p || !old || !session?.requeue) return false;
+        if (!p || !old || !session?.requeue) {
+          // Re-arm the auto-refill trigger so the existing loop does not silently drain.
+          // By this point ticket === retargets (the check above returned early if superseded).
+          if (refillAt !== null) refillSeq = ticket;
+          return false;
+        }
         let pendingPrepared: typeof currentPrepared = null;
         let audible = id;
         let at = 0;
@@ -302,7 +307,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
       if (mine !== run) return false;
       if (state.status !== "playing") return false;
       await player.play(jobFor(id));
-      return true;
+      // player.play() is void; check state to detect prepare failures that left audio idle.
+      // Cast to NowPlayingState["status"] to escape CFA narrowing from the guard above.
+      return (state.status as NowPlayingState["status"]) !== "idle";
     },
     /** Pauses playback, retaining position → stopped-mid state. UI "Stop" action. */
     pause: () => void (state.status === "playing" && (session?.pause(), mc?.pause(), set({ status: "stopped-mid" }))),

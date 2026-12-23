@@ -460,3 +460,30 @@ describe("#830 review: the new job does not hold the audible recording", () => {
     expect(nowPlaying.state().status).toBe("stopped-mid");
   });
 });
+
+describe("#830 review: buffer-mode at() is correct after a mid-list retarget (requeue returns false)", () => {
+  // The fake always returns false from requeue (buffer mode, no native prefix removal).
+  // Verify that pendingPrepared.at() maps indices correctly when at > 0 (mid-list position).
+
+  it("atIndex maps the current and next clips correctly from a mid-list position", async () => {
+    // playingSecond: items [a, b, c], session at index 2 (recording "b")
+    const r = await playingSecond();
+    // Retarget to a looping single-item job for whichever recording is audible.
+    // jobFor receives "b" (current itemId) and returns a 2-clip loop for it.
+    const applied = await nowPlaying.retarget((id) => ({
+      id: `loop-${id}`, title: id, route: `/library/${id}`, empty: "",
+      prepare: async () => ({
+        clips: [`uri-${id}`, `gap:${id}`],
+        loop: true,
+        at: (_i: number) => ({ title: id, position: 1, total: 1, itemId: id }),
+      }),
+    }));
+    // requeue returns false (buffer mode); but requeueResult !== null so applied = true.
+    expect(applied).toBe(true);
+    // Buffer-mode pendingPrepared: clips[0..2] from old job, the rest from new job.
+    // at(2) uses oldAt[2] = old.at(2) = { itemId: "b" }.
+    expect(nowPlaying.atIndex(2)).toMatchObject({ itemId: "b" }); // current clip unchanged
+    // at(3) uses new job's at formula: { itemId: "b" } (the loop-b job).
+    expect(nowPlaying.atIndex(3)).toMatchObject({ itemId: "b" }); // next clip from new job
+  });
+});

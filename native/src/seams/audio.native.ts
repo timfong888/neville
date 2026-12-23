@@ -113,7 +113,12 @@ export const audio: AudioSeam = {
         looping = loop;
         list.loop = "none";
         // Remove clips after the current one (backward to avoid index shifts).
-        for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
+        // Re-check currentIndex each iteration: the native engine can advance on a background
+        // thread between removals, and removing the currently-playing clip causes audio errors.
+        for (let i = list.trackCount - 1; i > at; i--) {
+          if (list.currentIndex !== at) { looping = false; return false; }
+          list.remove(i);
+        }
         for (const src of upcoming) list.add(src);
         if (!loop) return false;
         // For looping: remove the old prefix clips so the native engine loops only over the new
