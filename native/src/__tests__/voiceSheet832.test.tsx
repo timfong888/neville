@@ -79,11 +79,12 @@ it("832-5: the backdrop dims the screen behind the sheet", async () => {
   expect(flat(s.getByTestId("voice-sheet-backdrop")).backgroundColor).toBe("rgba(0,0,0,0.6)");
 });
 
+afterEach(() => { mockBottom = 0; });
+
 it.each([[34, 34], [0, 16]])("832-6: a bottom inset of %i leaves %i under Done", async (bottom, expected) => {
   mockBottom = bottom;
   const s = await render(<VoiceSheet {...base} onClose={() => {}} />);
   expect(flat(s.getByLabelText("Done")).marginBottom).toBe(expected);
-  mockBottom = 0;
 });
 
 it("832-7: a release with no grant, or after a finished drag, does not close", async () => {
@@ -98,8 +99,8 @@ it("832-7: a release with no grant, or after a finished drag, does not close", a
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it("832-8: the Recording screen disables the voice controls during playback", () => {
+it("832-8: the Recording screen disables the voice controls during playback and re-recording", () => {
   const src = readFileSync(join(__dirname, "../../app/(tabs)/create/recording.tsx"), "utf8");
   const sheet = src.slice(src.indexOf("<VoiceSheet"), src.indexOf("{/* More menu */}"));
-  expect(sheet).toContain("disabled={playing}\n");
+  expect(sheet).toContain("disabled={playing || rerecording}");
 });
