@@ -107,7 +107,7 @@ export function LibraryRow({
       <Pressable
         ref={rowRef}
         testID="library-item-row"
-        style={[s.row, onOpen ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
+        style={[s.row, onOpen && m.hasAudio ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
         onPress={onPress}
         accessibilityRole={onOpen ? "button" : "link"}
         accessibilityHint={
@@ -118,7 +118,7 @@ export function LibraryRow({
               : isPaused
                 ? "Resumes playback"
                 : isPlaying
-                  ? undefined
+                  ? "Currently playing"
                   : "Plays the list from this recording"
         }
         accessibilityLabel={isPaused ? `${displayTitle(m.title)}, Paused` : isPlaying ? `${displayTitle(m.title)}, Playing` : displayTitle(m.title)}
@@ -146,8 +146,10 @@ export function LibraryRow({
           )}
         </View>
       </Pressable>
-      {onOpen && (
+      {onOpen && m.hasAudio && (
         // A sibling of the row, not a child, so VoiceOver reaches both controls.
+        // No-audio rows skip the chevron: the row tap already opens details there,
+        // so a second identical control would be redundant for VoiceOver users.
         <Pressable style={s.openSlot} onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open details for ${displayTitle(m.title)}`}>
           {/* Drawn, not typed: a text glyph changes size and weight with the system font. */}
           <View style={[s.chevron, { borderColor: colors.muted }]} />
