@@ -23,8 +23,11 @@ const h = vi.hoisted(() => {
         srcs, o, stops: 0, at: 0, queue: [...srcs],
         play: () => {}, pause: () => {},
         stop: () => { s.stops++; },
-        index: () => s.at,
-        requeue: (after: number, upcoming: string[]) => { s.queue = [...s.queue.slice(0, after + 1), ...upcoming]; },
+        requeue: (plan: (current: number) => string[] | null) => {
+          const upcoming = plan(s.at);
+          if (upcoming) s.queue = [...s.queue.slice(0, s.at + 1), ...upcoming];
+        },
+        append: (more: string[]) => { s.queue.push(...more); },
       };
       opens.push(s);
       return s;
@@ -38,6 +41,8 @@ const h = vi.hoisted(() => {
   const state = {
     manifestations: [] as Manifestation[],
     uris: {} as Record<string, string | null>,
+    /** While set, audio lookups wait for it: a job stays in preparation. */
+    gate: null as Promise<void> | null,
   };
   return { opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
 });
@@ -46,7 +51,7 @@ vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
 vi.mock("@/native/src/seams/library", () => ({
   library: {
     load: async () => ({ manifestations: h.state.manifestations }),
-    audioUri: async (id: string) => h.state.uris[id] ?? null,
+    audioUri: async (id: string) => { await h.state.gate; return h.state.uris[id] ?? null; },
     subscribe: (fn: () => void) => { h.libSubs.add(fn); return () => void h.libSubs.delete(fn); },
   },
 }));
@@ -167,6 +172,7 @@ beforeEach(() => {
   h.resetCount();
   h.kv.clear();
   h.libSubs.clear();
+  h.state.gate = null;
   nowPlaying.stop();
   playAll.reset();
 });
@@ -277,5 +283,93 @@ describe("#828 (e) the icon states its mode to VoiceOver", () => {
       expect(loopButton(r).props.accessibilityLabel).toBe(`Repeat: ${mode}`);
       await press(r, `Repeat: ${mode}`);
     }
+  });
+});
+
+/** Holds every audio lookup until the returned function is called. */
+function hold() {
+  let open!: () => void;
+  h.state.gate = new Promise<void>((r) => (open = r));
+  return async () => {
+    h.state.gate = null;
+    await act(async () => { open(); });
+    await settle();
+  };
+}
+
+describe("#830 review: refill keeps the repeat sequence", () => {
+  it("after many refills the clip heard is still the recording shown", async () => {
+    seedLibrary(["a", "b"]);
+    const r = await mountHome();
+    await press(r, "Play");
+    for (const label of ["Repeat: all", "Repeat: one", "Repeat: off"]) await press(r, label);
+    for (let i = 1; i < 260; i++) {
+      await reach(i);
+      const expected = Math.floor(i / 2) % 2 === 0 ? "a" : "b";
+      expect(session().queue[i - (i % 2)], `clip ${i}`).toBe(`uri-${expected}`);
+      expect(nowPlaying.state().itemId, `clip ${i}`).toBe(expected);
+    }
+  });
+});
+
+describe("#830 review: a change still being prepared", () => {
+  it("Resume during the retarget resumes the paused session", async () => {
+    const r = await playingSecond();
+    await act(async () => { nowPlaying.pause(); });
+    const release = hold();
+    await press(r, "Repeat: all");
+    await press(r, "Resume");
+    expect(h.opens).toHaveLength(1);
+    expect(nowPlaying.state().status).toBe("playing");
+    await release();
+    expect(h.opens).toHaveLength(1);
+    expect(session().stops).toBe(0);
+    expect(new Set(upcoming())).toEqual(new Set(["uri-b"]));
+  });
+
+  it("repeat pressed while Play is preparing applies to the prepared recording", async () => {
+    seedLibrary(["a", "b", "c"]);
+    const r = await mountHome();
+    playAll.reset();
+    const release = hold();
+    await press(r, "Play");
+    expect(nowPlaying.state().status).toBe("preparing");
+    await press(r, "Repeat: all");
+    await release();
+    expect(h.opens).toHaveLength(1);
+    expect(new Set(upcoming())).toEqual(new Set(["uri-a"]));
+  });
+
+  it("repeat one follows the recording that is audible when the job is ready", async () => {
+    const r = await playingSecond();
+    const release = hold();
+    await press(r, "Repeat: all");
+    await reach(4);
+    await release();
+    expect(h.opens).toHaveLength(1);
+    expect(nowPlaying.state().itemId).toBe("c");
+    expect(new Set(upcoming())).toEqual(new Set(["uri-c"]));
+  });
+});
+
+describe("#830 review: the new job does not hold the audible recording", () => {
+  const job = (id: string) => ({
+    id, title: id, route: "/library", empty: "empty",
+    prepare: async () => ({ clips: [`uri-${id}`, "gap"], loop: false, at: () => ({ title: id, position: 1, total: 1, itemId: id }) }),
+  });
+
+  it("while playing, rebuilds with the new job", async () => {
+    await nowPlaying.play(job("a"));
+    await expect(nowPlaying.retarget(() => job("z"))).resolves.toBe(true);
+    expect(h.opens).toHaveLength(2);
+    expect(session().srcs[0]).toBe("uri-z");
+  });
+
+  it("while paused, leaves the session and reports the miss", async () => {
+    await nowPlaying.play(job("a"));
+    nowPlaying.pause();
+    await expect(nowPlaying.retarget(() => job("z"))).resolves.toBe(false);
+    expect(h.opens).toHaveLength(1);
+    expect(nowPlaying.state().status).toBe("stopped-mid");
   });
 });

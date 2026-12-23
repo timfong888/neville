@@ -103,14 +103,20 @@ export const audio: AudioSeam = {
         meta.title = title;
         try { list.setActiveForLockScreen(true, meta, opts); } catch {}
       },
-      index: () => list.currentIndex,
-      requeue(after, upcoming) {
+      requeue(plan) {
         if (!open) return;
+        const at = list.currentIndex;
+        const upcoming = plan(at);
+        if (!upcoming) return;
         looping = false;
         list.loop = "none";
         // Only clips behind the current one are removed, which the engine does without a rebuild.
-        for (let i = list.trackCount - 1; i > after; i--) list.remove(i);
+        for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
         for (const src of upcoming) list.add(src);
+      },
+      append(more) {
+        if (!open) return;
+        for (const src of more) list.add(src);
       },
       stop() {
         if (!open) return;

@@ -139,7 +139,7 @@ describe("web seam: requeue (#828)", () => {
     await flush();
     const src = a.src;
     const plays = a.play.mock.calls.length;
-    session.requeue!(0, ["blob:c"]);
+    session.requeue!(() => ["blob:c"]);
     expect(a.src).toBe(src);
     expect(a.play.mock.calls.length).toBe(plays);
     expect(a.pause).not.toHaveBeenCalled();

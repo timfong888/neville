@@ -376,6 +376,9 @@ export default function HomeScreen() {
   // Set by the session-config effect when the config changes while audio is not playing. Forces
   // handlePlayPause to build a fresh job instead of resuming the stale one.
   const shouldRebuildOnResumeRef = useRef(false);
+  // The retarget still being prepared, 0 when none. Resume carries on the paused session meanwhile.
+  const retargetPendingRef = useRef(0);
+  const retargetSeqRef = useRef(0);
 
   // #828: the button changes what follows. It never starts, stops or restarts what is playing.
   const cycleLoop = useCallback(() => {
@@ -384,23 +387,30 @@ export default function HomeScreen() {
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
-    // Don't retarget while the session is still preparing — hero may be from the fallback and wrong.
-    if (np.status === "idle" || np.status === "preparing" || !hero) return;
-    // If paused, signal that Resume should rebuild rather than resuming the stale job.
-    if (np.status === "stopped-mid") shouldRebuildOnResumeRef.current = true;
-    if (next === "one") {
-      void nowPlaying.retarget(sessionMode === "until-stopped"
-        ? buildLoopOneJob(hero, bell)
-        : buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
-      return;
-    }
-    // The list carries on from the recording now playing.
-    const start = itemsWithAudio.findIndex((m) => m.id === hero.id);
-    const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
-    const job = sessionMode === "until-stopped"
-      ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))
-      : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
-    if (job) void nowPlaying.retarget(job);
+    if (np.status === "idle" || !hero) return;
+    // Built for whichever recording is audible when the job is ready, which may not be the hero.
+    const jobFor = (itemId: string) => {
+      const item = itemsWithAudio.find((m) => m.id === itemId) ?? hero;
+      if (next === "one") {
+        return sessionMode === "until-stopped"
+          ? buildLoopOneJob(item, bell)
+          : buildRepeatOneJob(item, sessionMode, sessionLoops, sessionTarget, bell);
+      }
+      // The list carries on from that recording.
+      const start = itemsWithAudio.findIndex((m) => m.id === item.id);
+      const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
+      return sessionMode === "until-stopped"
+        ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))!
+        : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
+    };
+    const ticket = ++retargetSeqRef.current;
+    retargetPendingRef.current = ticket;
+    void nowPlaying.retarget(jobFor).then((applied) => {
+      if (retargetSeqRef.current !== ticket) return;
+      retargetPendingRef.current = 0;
+      // Not applied only while paused: the next Play builds the queue for the mode now shown.
+      shouldRebuildOnResumeRef.current = !applied;
+    });
   }, [loopMode, np.status, hero, itemsWithAudio, sessionMode, sessionLoops, sessionTarget, bell]);
 
   // ── streak ─────────────────────────────────────────────────────────────────
@@ -480,9 +490,11 @@ export default function HomeScreen() {
     //                until-stopped sessions where all modes produce a single-item job id.
     if (
       isStopped && loopMode !== null && np.itemId === hero?.id &&
-      !shouldRebuildOnResumeRef.current &&
-      !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-      !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+      (retargetPendingRef.current !== 0 || (
+        !shouldRebuildOnResumeRef.current &&
+        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
+      ))
     ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
     shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job

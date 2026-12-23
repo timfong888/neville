@@ -53,6 +53,14 @@ export const audio: AudioSeam = {
     const mine = [...new Set(queue)];
     for (const u of mine) inUse.set(u, (inUse.get(u) ?? 0) + 1);
     let index = 0;
+    /** Counts clips added after the start, so `stop` frees them with the rest. */
+    const hold = (urls: string[]) => {
+      for (const u of urls) {
+        if (mine.includes(u)) continue;
+        mine.push(u);
+        inUse.set(u, (inUse.get(u) ?? 0) + 1);
+      }
+    };
     let open = true;
     // What the listener asked for. The element also pauses by itself at the end of each clip.
     let want = false;
@@ -113,16 +121,19 @@ export const audio: AudioSeam = {
         const ms = media();
         if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
       },
-      index: () => index,
-      requeue(after: number, upcoming: string[]) {
+      requeue(plan: (current: number) => string[] | null) {
         if (!open) return;
+        const at = index;
+        const upcoming = plan(at);
+        if (!upcoming) return;
         looping = false;
-        queue.splice(after + 1, queue.length, ...upcoming);
-        for (const u of upcoming) {
-          if (mine.includes(u)) continue;
-          mine.push(u);
-          inUse.set(u, (inUse.get(u) ?? 0) + 1);
-        }
+        queue.splice(at + 1, queue.length, ...upcoming);
+        hold(upcoming);
+      },
+      append(more: string[]) {
+        if (!open) return;
+        queue.push(...more);
+        hold(more);
       },
       stop() {
         if (!open) return;
