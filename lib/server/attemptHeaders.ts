@@ -46,9 +46,8 @@ export async function attemptReply(req: Request, work: (attemptId: string) => Pr
       ...(safeId ? { attempt_id: safeId } : {}),
       ...(BUILD ? { build: BUILD } : {}),
     });
-    // Return a stamped response so withAttemptHeaders can set X-Failure-Recorded.
-    // Rethrowing would skip withAttemptHeaders entirely, leaving the 500 without the
-    // header, which causes the client to also fire attempt_failed — a double-event.
-    return reply(attemptId, 500, { error: "server_error" });
+    // Rethrow: a crash must stay a crash to the caller (a failed sign-in lookup never becomes a reply).
+    // The framework's 500 carries no X-Failure-Recorded, so the client may also report attempt_failed.
+    throw e;
   }
 }
