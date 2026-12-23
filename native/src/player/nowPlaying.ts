@@ -202,7 +202,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           currentPrepared = {
             ...p,
             clips: [...old.clips.slice(0, now + 1), ...upcoming],
-            at: (i) => (i < now ? old.at(i) : p.at((next - 1 + i - now) % n)),
+            at: (i) => (i <= now ? old.at(i) : p.at((next - 1 + i - now) % n)),
           };
           applied = true;
           return upcoming;

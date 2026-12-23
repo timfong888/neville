@@ -110,6 +110,8 @@ export const audio: AudioSeam = {
         if (!upcoming) return;
         looping = loop;
         list.loop = loop ? "all" : "none";
+        // Abort if the native engine advanced between the snapshot and the removal loop.
+        if (list.currentIndex !== at) return;
         // Only clips behind the current one are removed, which the engine does without a rebuild.
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);
         for (const src of upcoming) list.add(src);

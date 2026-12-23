@@ -401,7 +401,7 @@ export default function HomeScreen() {
       if (start < 0) return buildLoopOneJob(item, bell);
       const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
       return sessionMode === "until-stopped"
-        ? selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id))!
+        ? (selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? buildLoopOneJob(item, bell))
         : buildSessionJob(sessionMode, sessionLoops, sessionTarget, prevId);
     };
     const ticket = ++retargetSeqRef.current;

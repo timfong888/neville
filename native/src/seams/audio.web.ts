@@ -127,8 +127,19 @@ export const audio: AudioSeam = {
         const upcoming = plan(at);
         if (!upcoming) return;
         looping = loop;
-        queue.splice(at + 1, queue.length, ...upcoming);
+        const dropped = queue.splice(at + 1, queue.length, ...upcoming);
         hold(upcoming);
+        // Release any dropped URLs that are no longer anywhere in the queue.
+        const inQueue = new Set(queue);
+        for (const u of dropped) {
+          if (inQueue.has(u)) continue;
+          const idx = mine.indexOf(u);
+          if (idx < 0) continue;
+          mine.splice(idx, 1);
+          const n = (inUse.get(u) ?? 1) - 1;
+          if (n > 0) inUse.set(u, n);
+          else { inUse.delete(u); if (stale.delete(u)) URL.revokeObjectURL(u); }
+        }
       },
       stop() {
         if (!open) return;
