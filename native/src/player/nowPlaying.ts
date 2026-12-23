@@ -123,14 +123,17 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
                   // Restore the refill schedule when retarget returns false (prepare failed or
                   // recording not found) so a later status update can retry. Only restore if no
                   // user retarget fired concurrently (would have set refillJobFor itself).
-                  if (!ok && retargets === savedRefillSeq + 1 && refillAt === null) {
+                  // Also check mine === run: if the session ended and a new one started, end()
+                  // cleared refillAt/refillJobFor but did not reset retargets, so the epoch-
+                  // unguarded check would restore the old refill into the replacement session.
+                  if (!ok && mine === run && retargets === savedRefillSeq + 1 && refillAt === null) {
                     refillAt = savedRefillAt;
                     refillJobFor = jf;
                     refillSeq = retargets;
                   }
                 }).catch(() => {
                   console.warn("[auto_refill_failed]", JSON.stringify({ attemptId }));
-                  if (retargets === savedRefillSeq + 1 && refillAt === null) {
+                  if (mine === run && retargets === savedRefillSeq + 1 && refillAt === null) {
                     refillAt = savedRefillAt;
                     refillJobFor = jf;
                     refillSeq = retargets;
