@@ -39,7 +39,7 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
   return (
     <Modal testID="voice-sheet-modal" visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View testID="voice-sheet-backdrop" style={[s.container, { backgroundColor: colors.overlay }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close voice settings" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
         <View testID="voice-sheet" style={[s.sheet, { backgroundColor: colors.nightRaised }]}>
           <View
             testID="voice-sheet-handle"
@@ -58,7 +58,7 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
             <View style={s.header}>
               <Text accessibilityRole="header" style={[s.title, { color: colors.text }]}>Voice</Text>
               <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={s.close}>
-                <Text style={[s.closeText, { color: colors.text }]}>✕</Text>
+                <Text style={[s.closeText, { color: colors.text }]}>×</Text>
               </Pressable>
             </View>
           </View>
