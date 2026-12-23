@@ -614,7 +614,8 @@ export default function HomeScreen() {
     const isPaused = playingId === m.id && isStopped;
     if (isPaused && (retargetPendingRef.current !== 0 || !shouldRebuildOnResumeRef.current)) { nowPlaying.resume(); return; }
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
-    const mode = loopMode ?? "all";
+    if (loopMode === null) return; // loop mode still loading from storage — wait for it
+    const mode = loopMode;
     if (mode === "one") { shouldRebuildOnResumeRef.current = false; void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell)); }
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
