@@ -90,7 +90,7 @@ const s = StyleSheet.create({
   closeText: { fontSize: 20 },
   // Shrink to fit, never flex: 1 — a zero basis collapses inside a max-height sheet.
   scroll: { flexGrow: 0, flexShrink: 1 },
-  footer: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+  footer: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm },
   scrollBody: { paddingHorizontal: space.lg, paddingBottom: space.md },
   done: { borderTopWidth: 1, paddingVertical: space.md, alignItems: "center", marginHorizontal: space.lg },
   doneText: { fontSize: 16, fontWeight: "600" },
