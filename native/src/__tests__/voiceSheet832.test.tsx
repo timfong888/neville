@@ -25,6 +25,8 @@ const base = {
 };
 const flat = (node: { props: { style?: unknown } }) => StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 
+afterEach(() => { mockBottom = 0; });
+
 /** True when `node` sits inside the element with `testID`. */
 function inside(node: any, testID: string): boolean {
   for (let n = node; n; n = n.parent) if (n.props.testID === testID) return true;
