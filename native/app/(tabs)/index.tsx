@@ -613,13 +613,13 @@ export default function HomeScreen() {
     if (playingId === m.id && isPlaying) return;
     const isPaused = playingId === m.id && isStopped;
     if (isPaused && !shouldRebuildOnResumeRef.current) { nowPlaying.resume(); return; }
-    shouldRebuildOnResumeRef.current = false;
-    if (sessionMode === "until-stopped") { void playItemWithMode(m); return; }
+    if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
     const mode = loopMode ?? "all";
-    if (mode === "one") void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell));
+    if (mode === "one") { shouldRebuildOnResumeRef.current = false; void nowPlaying.play(buildRepeatOneJob(m, sessionMode, sessionLoops, sessionTarget, bell)); }
     else {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
       if (at < 0) return; // item no longer in list (concurrent library sync)
+      shouldRebuildOnResumeRef.current = false;
       void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, m.id));
     }
   };
@@ -637,9 +637,8 @@ export default function HomeScreen() {
     const ids = next.map((m) => m.id);
     if (ids.join(",") === allItemsRef.current.map((m) => m.id).join(",")) return;
     setSavedOrder(ids);
-    // Written first (the store takes it at once), so anything rebuilt on reset reads the new order.
-    void writeOrder(kv, ids);
-    playAll.reset();
+    // Chain reset so it always sees the persisted order, even if the store write is async.
+    void writeOrder(kv, ids).then(() => playAll.reset());
   }, []);
 
   const renderRow = useCallback((m: Manifestation, index: number, dragHandle?: ReactNode) => {
@@ -650,16 +649,14 @@ export default function HomeScreen() {
       const next = reorder(allItemsRef.current, index, index - 1);
       const ids = next.map((x) => x.id);
       setSavedOrder(ids);
-      void writeOrder(kv, ids);
-      playAll.reset();
+      void writeOrder(kv, ids).then(() => playAll.reset());
     };
     const moveDown = () => {
       if (index === allItemsRef.current.length - 1) return;
       const next = reorder(allItemsRef.current, index, index + 1);
       const ids = next.map((x) => x.id);
       setSavedOrder(ids);
-      void writeOrder(kv, ids);
-      playAll.reset();
+      void writeOrder(kv, ids).then(() => playAll.reset());
     };
     return (
       <LibraryRow
@@ -871,10 +868,13 @@ export default function HomeScreen() {
                     hitSlop={12}
                     disabled={loopMode === null}
                   >
-                    <View style={{ overflow: "visible" }}>
+                    <View style={{ overflow: "visible", alignItems: "center" }}>
                       <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
+                      )}
+                      {loopMode !== null && (
+                        <Text testID="loop-label" style={[s.loopModeLabel, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : { color: tc.muted }]}>{loopMode}</Text>
                       )}
                     </View>
                   </Pressable>
@@ -1099,6 +1099,7 @@ const s = StyleSheet.create({
   loopLoading: { opacity: 0.2 },
   loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
+  loopModeLabel: { fontSize: 8, fontWeight: "600", lineHeight: 10, marginTop: 1 },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
