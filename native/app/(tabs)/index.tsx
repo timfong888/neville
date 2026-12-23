@@ -409,7 +409,7 @@ export default function HomeScreen() {
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      shouldRebuildOnResumeRef.current = !applied;
+      if (!applied) shouldRebuildOnResumeRef.current = true;
     }).catch(() => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
