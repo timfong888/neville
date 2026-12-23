@@ -42,13 +42,21 @@ function dedupKey(event: string, p: SafeProps): string | null {
   return `${p.attempt_id}\x00${p.step ?? ""}\x00${p.try ?? 0}\x00${event}`;
 }
 
-// Failures also carry a uuid derived from the same key: PostHog merges events that share uuid, name,
-// distinct_id and UTC day, so a second serverless instance cannot store the same failure twice.
+// Failures also carry a uuid derived from attempt+step+try (without event name): PostHog merges
+// events that share uuid+distinct_id, so both a server event and the client's attempt_failed
+// fallback for the same attempt+step+try count once, and a second serverless instance cannot
+// store the same failure twice.
 const FAILURE_EVENTS = new Set(["script_failed", "voice_failed", "manifest_timeout", "adult_models_unavailable", "server_error", "attempt_failed"]);
 
 function uuidFrom(key: string): string {
   const h = createHash("sha256").update(key).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function failureUuidKey(p: SafeProps): string | null {
+  if (!p.attempt_id) return null;
+  // Excludes event name so server and client reports for the same attempt+step+try share a UUID.
+  return `${p.attempt_id}\x00${p.step ?? ""}\x00${p.try ?? 0}`;
 }
 
 /** Clears dedup state between tests. */
@@ -62,15 +70,18 @@ export function captureEvent(event: string, properties: SafeProps): void {
   }
   const key = process.env.POSTHOG_KEY;
   if (!key) return;
-  // Only mark as recorded when the event will actually be queued — avoids suppressing the
-  // client's attempt_failed in staging/misconfigured previews where no event is ever sent.
+  // Mark as recorded before the async fetch so withAttemptHeaders can set X-Failure-Recorded
+  // on the response — the trade-off is that if PostHog is unreachable the client suppression
+  // still fires; the UUID dedup below prevents duplicate counting when both events arrive.
   if (properties.attempt_id && FAILURE_EVENTS.has(event)) markFailureRecorded(properties.attempt_id);
+  const fuk = FAILURE_EVENTS.has(event) ? failureUuidKey(properties) : null;
+  const uuid = fuk ? uuidFrom(fuk) : undefined;
   const work = Promise.resolve()
     .then(() =>
       fetch("https://us.i.posthog.com/capture/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties, ...(dk && FAILURE_EVENTS.has(event) ? { uuid: uuidFrom(dk) } : {}) }),
+        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties, ...(uuid ? { uuid } : {}) }),
         signal: AbortSignal.timeout(2000),
       }),
     )

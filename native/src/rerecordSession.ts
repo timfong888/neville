@@ -103,8 +103,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }), // server field 'starts' maps to manifest field 'lineStarts'
       ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
-    received = true;
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
+    received = true;
 
     if (session.id !== id) return;
     dispatch(id, { type: "server_done" });

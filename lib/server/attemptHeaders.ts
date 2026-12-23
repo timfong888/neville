@@ -39,8 +39,10 @@ export async function attemptReply(req: Request, work: (attemptId: string) => Pr
     // A crash is a creation failure too (#587). Codes only: the error's message can echo the body.
     // Validate the header-supplied id before forwarding to PostHog — arbitrary header text must not reach telemetry.
     const safeId = isValidAttemptId(attemptId) ? attemptId : undefined;
+    let route = "";
+    try { route = new URL(req.url).pathname.split("/").pop() ?? ""; } catch { /* relative or malformed URL */ }
     captureEvent("server_error", {
-      route: new URL(req.url).pathname.split("/").pop() ?? "",
+      route,
       step: "server",
       reason: "unhandled_exception",
       ...(safeId ? { attempt_id: safeId } : {}),

@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     ...(attemptId ? { attempt_id: attemptId } : {}),
     ...(route ? { route } : {}),
     ...(BUILD ? { build: BUILD } : {}),
-    ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason, reason_code: reason } : {}),
+    ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason } : {}),
   });
   if (event === "attempt_failed") {
     // Write under a client-only namespace so the privileged daily triage reader
