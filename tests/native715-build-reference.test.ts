@@ -11,7 +11,7 @@ import { makeManifestation } from "@/lib/create";
 import { transition, type RerecordState } from "@/lib/rerecordState";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: { manifest: vi.fn(), rerecord: vi.fn(), deepen: vi.fn() } }));
+const { apiMock } = vi.hoisted(() => ({ apiMock: { manifest: vi.fn(), rerecord: vi.fn(), deepen: vi.fn(), clientEvent: vi.fn().mockResolvedValue(undefined) } }));
 const signedIn = { enabled: true as const, user: { id: "u1", name: "Tim", email: "t@test.com", image: null } };
 const resolved = <T,>(v: T) => vi.fn().mockResolvedValue(v);
 
