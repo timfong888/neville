@@ -77,9 +77,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
   const { lines, listenerName } = parsed.value;
-  const ageCheckLines = listenerName ? [...lines, listenerName] : lines;
-  const minorAgeLine = findMinorAgeLine(ageCheckLines);
+  const minorAgeLine = findMinorAgeLine(lines);
   if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
+  if (listenerName && findMinorAgeLine([listenerName]) !== null) {
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: "The listener name has a stated age under 18. Remove it and try again.",
+    });
+  }
 
   let voice = resolveVoice(parsed.value.voiceId);
   const requestedVoice = voice;

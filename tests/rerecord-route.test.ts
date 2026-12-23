@@ -358,6 +358,9 @@ describe("POST /api/rerecord", () => {
     const res = await POST(req({ lines: ["You are calm and at ease."], voiceId: null, listenerName: "My 15 year old" }));
     expect(res.status).toBe(422);
     expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+    const j = await res.json() as { code: string; hint: string };
+    expect(j.code).toBe("not_recordable");
+    expect(j.hint).toContain("listener name");
   });
 });
 
