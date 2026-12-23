@@ -51,6 +51,6 @@ export async function attemptReply(req: Request, work: (attemptId: string) => Pr
     // Return a stamped 500 so withAttemptHeaders sets X-Failure-Recorded.
     // Rethrowing would skip withAttemptHeaders; the framework-generated 500 carries no header,
     // so the native client would also fire attempt_failed — counting the same crash twice in PostHog.
-    return reply(safeId ?? attemptId, 500, { error: "server_error" });
+    return reply(safeId ?? newAttemptId(), 500, { error: "server_error" });
   }
 }

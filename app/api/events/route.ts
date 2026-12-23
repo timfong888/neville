@@ -11,6 +11,7 @@ import { captureEvent } from "@/lib/server/telemetry";
 import { recordFailureDurable } from "@/lib/server/failureStore";
 import { redisEnv } from "@/lib/server/redis";
 import { BUILD } from "@/lib/server/build";
+import { isValidAttemptId } from "@/lib/attemptId";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,6 @@ const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
 const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error", "save_error", "server_error"]);
 const KNOWN_ROUTES = new Set(["manifest", "deepen", "rerecord"]);
 const KNOWN_STAGES = new Set(["network", "settings", "save"]);
-const ATTEMPT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IP_RATE_LIMIT = 20; // max events per IP per 60-second window (all event types)
 const MAX_BODY_BYTES = 2048; // 2 KB cap — all fields in this endpoint are short strings
 
@@ -77,7 +77,7 @@ export async function POST(req: Request) {
   // property is either an allowlisted code or a UUID. Anything else is dropped.
   const code = (value: unknown, known: Set<string>): string | undefined =>
     typeof value === "string" && known.has(value) ? value : undefined;
-  const attemptId = typeof b.attempt_id === "string" && ATTEMPT_ID_RE.test(b.attempt_id) ? b.attempt_id : undefined;
+  const attemptId = typeof b.attempt_id === "string" && isValidAttemptId(b.attempt_id) ? b.attempt_id : undefined;
   const route = code(b.route, KNOWN_ROUTES);
   const reason = code(b.reason_code, KNOWN_REASON_CODES) ?? "network";
   captureEvent(event, {
