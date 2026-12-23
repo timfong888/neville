@@ -398,7 +398,13 @@ export default function HomeScreen() {
       }
       // The list carries on from that recording.
       const start = itemsWithAudio.findIndex((m) => m.id === item.id);
-      if (start < 0) return buildLoopOneJob(item, bell);
+      if (start < 0) {
+        // Item not found (removed or not loaded). Start from position 0 so the mode is
+        // semantically correct (off/all) rather than looping a single item forever.
+        return sessionMode === "until-stopped"
+          ? (selectHomeJob(next, 0, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? buildLoopOneJob(item, bell))
+          : buildSessionJob(sessionMode, sessionLoops, sessionTarget, null);
+      }
       const prevId = start > 0 ? itemsWithAudio[start - 1].id : null;
       return sessionMode === "until-stopped"
         ? (selectHomeJob(next, start, itemsWithAudio, playAll.job, (id) => playAll.jobFrom(id)) ?? buildLoopOneJob(item, bell))

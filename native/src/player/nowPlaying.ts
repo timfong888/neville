@@ -57,6 +57,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
   // Auto-refill: when the index reaches refillAt, retarget with refillJobFor to extend the buffer.
   let refillJobFor: ((itemId: string) => PlayJob) | null = null;
   let refillAt: number | null = null;
+  // Snapshot of `retargets` when refillAt was last scheduled. If a user retarget increments
+  // `retargets` after scheduling but before the threshold fires, skip the refill to avoid
+  // invalidating the in-flight user retarget.
+  let refillSeq = 0;
   const set = (p: Partial<NowPlayingState>) => ((state = { ...state, ...p }), subs.forEach((f) => f()));
   const end = (patch: Partial<NowPlayingState> = {}) => {
     run++;
@@ -64,9 +68,8 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
     session?.stop();
     session = null;
     currentPrepared = null;
-    waiting?.resolve(false);
-    waiting = null;
-    refillJobFor = null; refillAt = null;
+    waiting?.resolve(false); waiting = null;
+    refillJobFor = null; refillAt = null; refillSeq = 0;
     state = IDLE;
     set(patch);
   };
@@ -107,7 +110,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           loop: p.loop,
           onState: (st) => {
             if (mine !== run) return;
-            if (refillAt !== null && st.index >= refillAt) {
+            if (refillAt !== null && st.index >= refillAt && retargets === refillSeq) {
               refillAt = null;
               const jf = refillJobFor; refillJobFor = null;
               if (jf) void player.retarget(jf).catch(() => {});
@@ -188,7 +191,10 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         if (++attempts > 3) return false;
         const job = jobFor(id);
         const p = await job.prepare().catch(() => null);
-        if (mine !== run || ticket !== retargets) return false;
+        // Session changed under us: treat as not applied so callers can rebuild.
+        // A newer ticket superseded this one: the newer retarget will apply it.
+        if (mine !== run) return false;
+        if (ticket !== retargets) return true;
         const old = currentPrepared;
         // A job that cannot be prepared leaves the audio as it is: repeat never stops or restarts it.
         if (!p || !old || !session?.requeue) return false;
@@ -227,8 +233,9 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           if (p.loop) {
             refillJobFor = jobFor;
             refillAt = currentPrepared!.clips.length - REFILL_THRESHOLD;
+            refillSeq = retargets;
           } else {
-            refillJobFor = null; refillAt = null;
+            refillJobFor = null; refillAt = null; refillSeq = 0;
           }
           return true;
         }
