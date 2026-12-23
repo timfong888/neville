@@ -36,7 +36,7 @@ it("832-1: the header and close control are outside the scroll area and the shee
   expect(inside(s.getByLabelText("Close"), "voice-sheet-scroll")).toBe(false);
   expect(s.getByRole("header")).toBeTruthy();
   const max = flat(s.getByTestId("voice-sheet")).maxHeight as string;
-  expect(parseInt(max, 10)).toBeLessThanOrEqual(90);
+  expect(max).toBe("88%");
 });
 
 it("832-2: the voice list scrolls inside its own area", async () => {
