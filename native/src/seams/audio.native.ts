@@ -116,7 +116,10 @@ export const audio: AudioSeam = {
         // Keep list.loop = "none": the caller buffers AHEAD_LOOP clips and auto-refills via retarget,
         // so the native queue never needs to loop back over the old-prefix clips before `at`.
         list.loop = "none";
-        // Second abort: guard against engine advance during the list.loop assignment.
+        // Second abort: the native playlist runs on a separate thread, so currentIndex can
+        // advance at any point — including between synchronous JS statements. Single-threaded
+        // JS cannot interleave here, but the underlying native engine can. This guard ensures
+        // the removal loop targets a still-valid snapshot.
         if (list.currentIndex !== at) return;
         // Only clips behind the current one are removed, which the engine does without a rebuild.
         for (let i = list.trackCount - 1; i > at; i--) list.remove(i);

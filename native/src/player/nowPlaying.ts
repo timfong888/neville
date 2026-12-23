@@ -115,6 +115,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
               refillAt = null;
               const jf = refillJobFor; refillJobFor = null;
               if (jf) void player.retarget(jf).catch(() => {
+                console.warn("[auto_refill_failed]", JSON.stringify({ attemptId }));
                 refillAt = savedRefillAt;
                 refillJobFor = jf;
               });
@@ -198,6 +199,11 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         // Session changed under us: treat as not applied so callers can rebuild.
         // A newer ticket superseded this one: the newer retarget will apply it.
         if (mine !== run) return false;
+        // A newer user retarget superseded this one; it will apply the buffer change itself.
+        // Returning true here is safe: the newer ticket holds the latest jobFor, so the buffer
+        // will be updated. Auto-refills cannot take this branch by mistake because refillSeq
+        // is snapshotted at scheduling time — any user retarget that increments `retargets`
+        // also makes refillSeq !== retargets, so the auto-refill is skipped at the threshold.
         if (ticket !== retargets) return true;
         const old = currentPrepared;
         // A job that cannot be prepared leaves the audio as it is: repeat never stops or restarts it.

@@ -128,6 +128,11 @@ export const audio: AudioSeam = {
         if (!upcoming) return;
         // Keep false: caller buffers AHEAD_LOOP clips and auto-refills via retarget,
         // so the web queue never needs to loop back over the old-prefix clips before `at`.
+        // Asymmetry vs. native: if the buffer is exhausted before an auto-refill fires, the
+        // web player (looping still true from the initial open) would wrap back to index 0
+        // (old-prefix clips). Native avoids this because list.loop is set to "none". The
+        // REFILL_THRESHOLD is sized large enough that the auto-refill fires well before
+        // exhaustion, so this path is not expected to be reached in practice.
         looping = false;
         const dropped = queue.splice(at + 1, queue.length, ...upcoming);
         hold(upcoming);
