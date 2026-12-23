@@ -167,9 +167,9 @@ async function mapLimit<T, R>(
  */
 export function isContentRefusal(status: number, message: string): boolean {
   if (status === 451) return true;
-  // OpenRouter answers 403 for flagged input, and also for a spent key.
-  if (status === 403) return !/\b(?:key|limit|quota|credits?)\b/i.test(message);
-  if (status === 400 || status === 422) return /moderat|policy|safety|flagged|prohibit|inappropriate|disallowed|violat/i.test(message);
+  // 400, 403 and 422 also report a bad request or an access problem, so the
+  // answer has to say that the text was the trouble.
+  if (status === 400 || status === 403 || status === 422) return /moderat|policy|safety|flagged|prohibit|inappropriate|disallowed|violat/i.test(message);
   return false;
 }
 

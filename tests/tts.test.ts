@@ -12,6 +12,7 @@ let failOn: string | null = null;
 /** How many more times a request for `failOn` gets a 500 before it succeeds. */
 let failTimes = Infinity;
 let failStatus = 500;
+let failMessage = "boom";
 /** A request for this input gets 4.2 MB of silence back: too long for one response. */
 let bigOn: string | null = null;
 /** When set, an atomic request gets speech back: 0.6 s of tone per line with 0.8 s of silence between. */
@@ -31,7 +32,7 @@ beforeAll(async () => {
       seen.push(body);
       if (failOn && body.input === failOn && failTimes > 0) {
         failTimes--;
-        res.writeHead(failStatus, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "boom" } }));
+        res.writeHead(failStatus, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: failMessage } }));
         return;
       }
       if (refuseSpeed && "speed" in body) {
@@ -166,6 +167,7 @@ describe("synthesize with pauses", () => {
   it("does not retry a platform refusal and marks it as final", async () => {
     failOn = "You are calm.";
     failStatus = 403;
+    failMessage = "Your input was flagged by moderation.";
     const synthesize = await load();
     const out = await synthesize({
       key: "k", model: "heygen/heygen-voice-1-turbo", voice: "nadine",
@@ -173,6 +175,7 @@ describe("synthesize with pauses", () => {
     });
     failOn = null;
     failStatus = 500;
+    failMessage = "boom";
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.refused).toBe(true);
     expect(seen.filter((b) => b.input === "You are calm.")).toHaveLength(1);
@@ -463,6 +466,7 @@ describe("isContentRefusal", () => {
     [422, "Rejected by the safety system.", true],
     [451, "Unavailable.", true],
     [403, "Key limit exceeded.", false],
+    [403, "OpenRouter returned 403.", false],
     [400, "Unknown voice.", false],
     [401, "Invalid API key.", false],
     [404, "No such model.", false],
