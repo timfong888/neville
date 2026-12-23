@@ -36,14 +36,14 @@ if ! command -v bt >/dev/null 2>&1; then
   rm -f "$_bt_install_tmp"
 fi
 
-# The installer places bt in ~/.local/bin. Only look there to avoid symlinking
-# an untrusted file that happens to be named bt elsewhere in $HOME.
+# A bt already on PATH is used as it is. Only the installer's own copy in
+# ~/.local/bin is ever linked with sudo or added to PATH.
 bt_path="$(command -v bt || { [[ -x "$HOME/.local/bin/bt" ]] && echo "$HOME/.local/bin/bt"; } || true)"
 if [[ -z "$bt_path" ]]; then
   echo "braintrust: CLI not found after install, tracing off"
   exit 0
 fi
-if [[ "$bt_path" != /usr/local/bin/bt ]]; then
+if [[ "$bt_path" == "$HOME/.local/bin/bt" ]]; then
   sudo ln -sf "$bt_path" /usr/local/bin/bt 2>/dev/null || {
     _bt_dir="$(dirname "$bt_path")"
     export PATH="$_bt_dir:$PATH"
