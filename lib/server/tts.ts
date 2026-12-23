@@ -346,7 +346,9 @@ export async function synthesize(opts: {
       if (!piece.ok) break;
     }
   }
-  const failed = pieces.find((p) => p && !p.ok);
+  // Prefer a content refusal over an operational failure: concurrent in-flight lines may
+  // finish after the first failure halts new work; if any returned refused, surface that.
+  const failed = pieces.find((p) => p && !p.ok && p.refused) ?? pieces.find((p) => p && !p.ok);
   // Requests already sent (retries included) are still reported for the ledger.
   if (failed && !failed.ok) return { ...failed, sentChars };
   const done = pieces as Extract<Piece, { ok: true }>[];

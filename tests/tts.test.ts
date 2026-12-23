@@ -13,6 +13,8 @@ let failOn: string | null = null;
 let failTimes = Infinity;
 let failStatus = 500;
 let failMessage = "boom";
+/** A request for this input is immediately refused with a 403 content-moderation response. */
+let refuseOn: string | null = null;
 /** A request for this input gets 4.2 MB of silence back: too long for one response. */
 let bigOn: string | null = null;
 /** When set, an atomic request gets speech back: 0.6 s of tone per line with 0.8 s of silence between. */
@@ -30,6 +32,10 @@ beforeAll(async () => {
       const body = JSON.parse(raw);
       if (atomicDelayMs && String(body.input).includes("[pause]")) await new Promise((r) => setTimeout(r, atomicDelayMs));
       seen.push(body);
+      if (refuseOn && body.input === refuseOn) {
+        res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Your input was flagged by moderation." } }));
+        return;
+      }
       if (failOn && body.input === failOn && failTimes > 0) {
         failTimes--;
         res.writeHead(failStatus, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: failMessage } }));
@@ -456,6 +462,26 @@ describe("synthesize with format:pcm (Orpheus, #289)", () => {
     if (!out.ok) return;
     // pauses were shrunk to fit under the 4 MB cap
     expect(out.pauseMs).toBeLessThan(300_000);
+  });
+
+  it("surfaces refused=true when a concurrent line is refused while an earlier line fails operationally", async () => {
+    // Line 0 ("Breathe in.") → 500 operational failure.
+    // Line 1 ("You are calm.") → 403 content refusal, in flight concurrently.
+    // Without the fix, pieces.find(p => !p.ok) would return line 0 (refused:false).
+    failOn = "Breathe in.";
+    failStatus = 500;
+    failMessage = "boom";
+    refuseOn = "You are calm.";
+    const synthesize = await load();
+    const out = await synthesize({
+      key: "k", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara",
+      text: lines.join("\n\n"), lines, pauseMs: 1000, format: "pcm",
+    });
+    failOn = null;
+    refuseOn = null;
+    failTimes = Infinity;
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.refused).toBe(true);
   });
 });
 
