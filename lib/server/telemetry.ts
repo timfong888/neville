@@ -55,7 +55,6 @@ function uuidFrom(key: string): string {
 export function resetSentKeys(): void { sentKeys.clear(); resetFailureMarks(); }
 
 export function captureEvent(event: string, properties: SafeProps): void {
-  if (properties.attempt_id && FAILURE_EVENTS.has(event)) markFailureRecorded(properties.attempt_id);
   const dk = dedupKey(event, properties);
   if (dk) {
     if (sentKeys.has(dk)) return;
@@ -63,6 +62,9 @@ export function captureEvent(event: string, properties: SafeProps): void {
   }
   const key = process.env.POSTHOG_KEY;
   if (!key) return;
+  // Only mark as recorded when the event will actually be queued — avoids suppressing the
+  // client's attempt_failed in staging/misconfigured previews where no event is ever sent.
+  if (properties.attempt_id && FAILURE_EVENTS.has(event)) markFailureRecorded(properties.attempt_id);
   const work = Promise.resolve()
     .then(() =>
       fetch("https://us.i.posthog.com/capture/", {

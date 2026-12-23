@@ -77,4 +77,24 @@ describe("captureEvent", () => {
     expect(() => captureEvent("manifest_timeout", { route: "manifest" })).not.toThrow();
     await new Promise((r) => setTimeout(r, 20));
   });
+
+  it("does not mark failure as recorded when POSTHOG_KEY is absent", async () => {
+    delete process.env.POSTHOG_KEY;
+    const { captureEvent, resetSentKeys } = await freshModule();
+    const { failureRecorded, resetFailureMarks } = await import("@/lib/server/failureMarker");
+    resetSentKeys();
+    resetFailureMarks();
+    captureEvent("script_failed", { attempt_id: "aabbccdd-1122-4000-8abc-aabbccddee00", route: "manifest" });
+    expect(failureRecorded("aabbccdd-1122-4000-8abc-aabbccddee00")).toBe(false);
+  });
+
+  it("marks failure as recorded only when POSTHOG_KEY is present", async () => {
+    process.env.POSTHOG_KEY = "phc_testkey";
+    const { captureEvent, resetSentKeys } = await freshModule();
+    const { failureRecorded, resetFailureMarks } = await import("@/lib/server/failureMarker");
+    resetSentKeys();
+    resetFailureMarks();
+    captureEvent("script_failed", { attempt_id: "aabbccdd-1122-4000-8abc-aabbccddee01", route: "manifest" });
+    expect(failureRecorded("aabbccdd-1122-4000-8abc-aabbccddee01")).toBe(true);
+  });
 });

@@ -88,10 +88,13 @@ describe("#587 server failures", () => {
     expect(new Set(sent.map((s) => s.uuid)).size).toBe(1);
   });
 
-  it("an unhandled route error is recorded and still thrown", async () => {
+  it("an unhandled route error returns a stamped 500 with X-Failure-Recorded", async () => {
     const req = new Request("https://neville.test/api/manifest", { method: "POST", headers: { "X-Attempt-Id": ID } });
-    await expect(attemptReply(req, async () => { throw new Error("I am secret wish text"); })).rejects.toThrow();
+    const res = await attemptReply(req, async () => { throw new Error("I am secret wish text"); });
     await flush();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("X-Failure-Recorded")).toBe("1");
+    expect(res.headers.get("X-Attempt-Id")).toBe(ID);
     expect(sent).toHaveLength(1);
     expect(sent[0].event).toBe("server_error");
     expect(sent[0].properties).toEqual({ route: "manifest", step: "server", reason: "unhandled_exception", attempt_id: ID, build: "abcdef01" });
@@ -108,7 +111,7 @@ describe("#587 client events carry codes only", () => {
   it("counts a client failure under its own route", async () => {
     vi.mocked(recordFailureDurable).mockClear();
     await post({ event: "attempt_failed", attempt_id: ID, route: "deepen", reason_code: "server_error" });
-    expect(recordFailureDurable).toHaveBeenCalledWith("client:deepen_network:server_error", ID);
+    expect(recordFailureDurable).toHaveBeenCalledWith("client:deepen:server_error", ID);
   });
 
   it("drops free text in every field", async () => {
