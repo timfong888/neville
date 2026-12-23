@@ -14,7 +14,7 @@ fi
 project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
 
 if ! command -v bt >/dev/null 2>&1; then
-  _bt_install_tmp="$(mktemp)"
+  _bt_install_tmp="$(mktemp)" || { echo "braintrust: mktemp failed, tracing off"; exit 0; }
   curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 \
     https://bt.dev/cli/install.sh -o "$_bt_install_tmp" || {
     echo "braintrust: CLI download failed, tracing off"
@@ -49,10 +49,10 @@ if [[ "$bt_path" != /usr/local/bin/bt ]]; then
     export PATH="$_bt_dir:$PATH"
     # Persist the PATH change so hooks and later processes in this session find bt.
     grep -qF "$_bt_dir" "$HOME/.bashrc" 2>/dev/null ||
-      echo "export PATH=\"$_bt_dir:\$PATH\"" >> "$HOME/.bashrc"
+      echo "export PATH=\"$_bt_dir:\$PATH\"" >> "$HOME/.bashrc" 2>/dev/null || true
   }
 fi
-bt --version || true
+bt --version || echo "braintrust: bt --version failed, continuing"
 
 _repo_tag="$(git remote get-url origin 2>/dev/null | sed 's|.*/||;s|\.git$||' || echo unknown)"
 for agent in claude codex; do
