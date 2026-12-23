@@ -186,7 +186,7 @@ describe("POST /api/share: the model safety check", () => {
     expect((await share()).status).toBe(200);
     expect(model).toHaveBeenCalledTimes(1);
     const sent = JSON.parse(model.mock.calls[0][1].body as string) as { messages: { content: string }[] };
-    expect(JSON.parse(sent.messages[1].content)).toEqual({ lines: ["Saved", "Saved line."] });
+    expect(JSON.parse(sent.messages[1].content)).toEqual({ lines: ["Saved line."] });
     expect(create).toHaveBeenCalledTimes(1);
     expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ route: "share", kind: "vet", estUsd: 0.0001, ok: true }));
   });

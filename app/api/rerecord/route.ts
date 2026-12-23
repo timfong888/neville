@@ -147,6 +147,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
+  captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
+
   const explicitRoute = explicitVoiceRoute({
     allowlistedAdult: isAdult,
     providerId: LIMITS.adultExplicitTtsProvider,

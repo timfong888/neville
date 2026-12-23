@@ -3,7 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
-import { findMinorAgeLine, minorAgeResponse, scriptStatesMinorAge } from "@/lib/rerecord";
+import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
@@ -106,7 +106,16 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
   }
   const minorAgeLine = findMinorAgeLine([want, name].filter(Boolean));
-  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
+  if (minorAgeLine !== null) {
+    const isNameField = !!name && minorAgeLine === 1;
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: isNameField
+        ? "The listener name has a stated age under 18. Remove it and try again."
+        : "Your wish has a stated age under 18. Remove it and try again.",
+    });
+  }
 
   // The browser sends only an id. The model and voice come from the config.
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
@@ -348,10 +357,12 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
       await charged.refund();
+      const creditReturned = charged.left !== null && charged.left !== "unlimited";
       const refused = speech?.refused === true;
       return reply(attemptId, refused ? 422 : 502, {
         code: refused ? "not_recordable" : "voice_failed",
         error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+        ...(creditReturned ? { creditReturned: true } : {}),
         ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
       });
     }
@@ -527,9 +538,10 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
     await charged.refund();
-    return reply(attemptId, 502, {
-      code: "voice_failed",
-      error: "The voice could not be recorded just now. Please try again.",
+    const refused = speech?.refused === true;
+    return reply(attemptId, refused ? 422 : 502, {
+      code: refused ? "not_recordable" : "voice_failed",
+      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
       // The model's script was already written and vetted: the device voice
       // reads it instead of the general one. A template script is not sent.
       ...(script.source === "model" ? { lines: script.lines } : {}),

@@ -103,17 +103,17 @@ export async function POST(req: Request) {
 
   const minorAgeLine = findMinorAgeLine([copy.title, ...copy.lines]);
   if (minorAgeLine !== null) {
+    await withTx((db) => releaseShareAttempt(db, user.id, attemptId)).catch(() => {});
     return NextResponse.json({
       code: "not_shareable",
       error: "This one cannot be shared because it mentions someone under 18.",
     }, { status: 422 });
   }
 
-  const checked = [copy.title, ...copy.lines];
-  const check = await checkShareText(key, checked);
+  const check = await checkShareText(key, copy.lines);
   // Every paid check goes in the spend ledger.
   if (check.call) {
-    await record({ route: "share", kind: "vet", model: check.call.model, chars: checked.join(" ").length, estUsd: check.call.costUsd, ok: check.call.answered, attempt_id: attemptId });
+    await record({ route: "share", kind: "vet", model: check.call.model, chars: copy.lines.join(" ").length, estUsd: check.call.costUsd, ok: check.call.answered, attempt_id: attemptId });
   }
   if (check.result === "flagged") {
     return NextResponse.json({ code: "not_shareable", error: "This one can't be shared publicly." }, { status: 422 });

@@ -120,7 +120,7 @@ describe.each([["manifest", manifest], ["rerecord", rerecord]])("%s voice failur
     answers = [403, "ok"];
     const res = await call();
     expect(models).toHaveLength(1);
-    expect((await res.json()).code).toBe(route === "rerecord" ? "not_recordable" : "voice_failed");
+    expect((await res.json()).code).toBe("not_recordable");
   });
 });
 

@@ -11,7 +11,6 @@ export const PUBLIC_FIGURE_SEEDS: readonly string[] = [
   "Bono", "Oprah", "Liberace", "Fabio", "Cher",
 ];
 
-
 export type RerecordInput = { lines: string[]; voiceId: string | null; speedStep: string | null; cadenceStep: string | null; tone: string | null; listenerName: string | null };
 
 export type Parsed = { ok: true; value: RerecordInput } | { ok: false; error: string };

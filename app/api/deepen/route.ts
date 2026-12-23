@@ -11,7 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { findMinorAgeLine, minorAgeResponse, scriptStatesMinorAge } from "@/lib/rerecord";
+import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -135,7 +135,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
   }
   const minorAgeLine = findMinorAgeLine([want, focus, name].filter(Boolean));
-  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
+  if (minorAgeLine !== null) {
+    const isNameField = name !== null && minorAgeLine === 2;
+    const isFocusField = !isNameField && minorAgeLine === 1;
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: isNameField
+        ? "The listener name has a stated age under 18. Remove it and try again."
+        : isFocusField
+        ? "The focus has a stated age under 18. Remove it and try again."
+        : "Your wish has a stated age under 18. Remove it and try again.",
+    });
+  }
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
