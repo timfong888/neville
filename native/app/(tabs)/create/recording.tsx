@@ -421,7 +421,7 @@ export default function Recording() {
       <VoiceSheet
         visible={voiceOpen} onClose={() => setVoiceOpen(false)}
         voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
-        disabled={playing}
+        disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
         footer={(voiceChanged || speedChanged || cadenceChanged) ? (
           <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel="Record with this voice">

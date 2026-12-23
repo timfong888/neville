@@ -61,7 +61,7 @@ it("832-3: close button, drag down and back all dismiss", async () => {
   await fireEvent(handle, "responderGrant", { nativeEvent: { pageY: 100 } });
   await fireEvent(handle, "responderRelease", { nativeEvent: { pageY: 200 } });
   expect(onClose).toHaveBeenCalledTimes(2);
-  const [modal] = s.container.queryAll((n) => n.type === "Modal");
+  const modal = s.getByTestId("voice-sheet-modal");
   await act(async () => { modal.props.onRequestClose(); }); // Android back / web Escape
   expect(onClose).toHaveBeenCalledTimes(3);
 });

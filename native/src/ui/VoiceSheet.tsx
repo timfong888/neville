@@ -37,7 +37,7 @@ export function VoiceSheet({ visible, onClose, footer, ...voiceProps }: Props) {
   // null until a grant: a release on its own must not close the sheet.
   const dragStart = useRef<number | null>(null);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal testID="voice-sheet-modal" visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View testID="voice-sheet-backdrop" style={[s.container, { backgroundColor: colors.overlay }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close voice settings" />
         <View testID="voice-sheet" style={[s.sheet, { backgroundColor: colors.nightRaised }]}>
