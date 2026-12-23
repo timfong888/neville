@@ -77,5 +77,4 @@ describe("captureEvent", () => {
     expect(() => captureEvent("manifest_timeout", { route: "manifest" })).not.toThrow();
     await new Promise((r) => setTimeout(r, 20));
   });
-
 });
