@@ -14,11 +14,19 @@ fi
 project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
 
 if ! command -v bt >/dev/null 2>&1; then
-  curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 https://bt.dev/cli/install.sh |
-    bash -s -- --version "${BT_VERSION:-0.37.0}" || {
-    echo "braintrust: CLI install failed, tracing off"
+  _bt_install_tmp="$(mktemp)"
+  curl --proto '=https' --tlsv1.2 -fsSL --max-time 15 \
+    https://bt.dev/cli/install.sh -o "$_bt_install_tmp" || {
+    echo "braintrust: CLI download failed, tracing off"
+    rm -f "$_bt_install_tmp"
     exit 0
   }
+  bash "$_bt_install_tmp" -- --version "${BT_VERSION:-0.37.0}" || {
+    echo "braintrust: CLI install failed, tracing off"
+    rm -f "$_bt_install_tmp"
+    exit 0
+  }
+  rm -f "$_bt_install_tmp"
 fi
 
 # The installer uses ~/.local/bin. The agent's hooks need bt on the system PATH.
