@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
@@ -46,6 +46,8 @@ export default function ReviewScript() {
   // generate() completed (non-paywall path). The useEffect below syncs when c.made populates.
   const [editScript, setEditScript] = useState(() => editScriptFromMade(c.made));
   const [rerecording, setRerecording] = useState(false);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
   // Reset to show GeneratingFailedScreen whenever a new failed result arrives
   const [showFailed, setShowFailed] = useState(true);
@@ -182,13 +184,14 @@ export default function ReviewScript() {
     : null;
 
   const recordThis = async () => {
-    if (rerecording) return;
+    if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!needsRerecord) {
       router.push("/create/recording");
       return;
     }
     if (!lines.length || over > 0) return;
+    rrLock.current = true;
     setRerecording(true);
     setRrStatus(null);
     // This re-record's own attempt id, sent with the request: a failure with no answer (network, timeout)
@@ -206,6 +209,7 @@ export default function ReviewScript() {
         refused: apiCode === "not_recordable",
       });
     } finally {
+      rrLock.current = false;
       setRerecording(false);
     }
   };

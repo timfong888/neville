@@ -1,0 +1,58 @@
+/**
+ * #615: a double-tap on the Recording screen's "Record with this voice" sends one request.
+ * https://github.com/timfong888/neville/issues/615
+ */
+import React from "react";
+import { act, fireEvent, render } from "@testing-library/react-native";
+
+const mockState = {
+  making: false, gate: false, used: 0, savedId: "",
+  made: { title: "Neville", lines: ["I am calm."], attemptId: "a1", recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1" } },
+  voiceId: "v1", voiceName: "Voice 1", speedStep: "slower", cadenceStep: "natural",
+};
+
+jest.mock("expo-router", () => ({
+  Redirect: () => null,
+  Stack: { Screen: () => null },
+  useRouter: () => ({ back: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn() }),
+}));
+jest.mock("../create/session", () => ({ canSpeak: () => true, updateMade: jest.fn(), useCreate: () => mockState }));
+// Auto-play ends at once, so the screen is idle when the taps land.
+jest.mock("../create/playback", () => ({
+  play: (_m: unknown, h: { onEnd: () => void }) => (h.onEnd(), { stop: () => {}, active: () => false }),
+}));
+jest.mock("../api", () => ({ api: { rerecord: jest.fn(() => new Promise(() => {})) } }));
+jest.mock("@/lib/api/client", () => ({ ApiError: class ApiError extends Error {} }));
+jest.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true }));
+jest.mock("../accountStore", () => ({ useAccount: () => ({}) }));
+jest.mock("../player/bellStore", () => ({ useBell: () => false, setBell: jest.fn() }));
+jest.mock("../player/musicStore", () => ({ useMusic: () => null, MUSIC_ENABLED: false }));
+jest.mock("../seams/music", () => ({ musicPlayer: {} }));
+jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: { h1: {} } }) }));
+jest.mock("../theme", () => ({ space: {} }));
+jest.mock("../reference", () => ({ referenceText: () => "ref" }));
+jest.mock("../ui/CopyCode", () => ({ CopyCode: () => null }));
+jest.mock("../ui/PlayOptions", () => ({ PlayOptions: () => null }));
+jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
+jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
+jest.mock("../ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+jest.mock("../create/ui", () => ({ Button: () => null, Gate: () => null, useCreateStyles: () => ({}) }));
+
+import Recording from "../../app/(tabs)/create/recording";
+import { api } from "../api";
+
+it("#615: a double-tap on Record with this voice sends one request with one attempt id", async () => {
+  const screen = await render(<Recording />);
+  // A different voice from the recording's offers the re-record button.
+  mockState.voiceId = "v2";
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Voice: Voice 1" })); });
+  const record = screen.getByRole("button", { name: "Record with this voice" });
+  await act(async () => {
+    fireEvent.press(record);
+    fireEvent.press(record);
+  });
+
+  const calls = (api.rerecord as jest.Mock).mock.calls;
+  expect(calls).toHaveLength(1);
+  expect(calls[0][2].attemptId).toMatch(/^[0-9a-f-]{36}$/);
+});

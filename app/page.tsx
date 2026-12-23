@@ -129,6 +129,8 @@ export default function DemoPage() {
   // Script editing + re-record state.
   const [editScript, setEditScript] = useState("");
   const [rrRunning, setRrRunning] = useState(false);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
   const [rrError, setRrError] = useState("");
   const [prevMade, setPrevMade] = useState<Made | null>(null);
   // Voice and pace for re-record. Initialized from the recording; changing here updates the label.
@@ -532,16 +534,17 @@ export default function DemoPage() {
   };
 
   const rerecordEdit = async () => {
-    if (rrRunning) return;
+    if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length || !made) return;
+    rrLock.current = true;
     stop();
     setRrRunning(true);
     setRrError("");
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
         body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {
@@ -589,6 +592,7 @@ export default function DemoPage() {
     } catch {
       setRrError("The recording could not be made just now.");
     } finally {
+      rrLock.current = false;
       setRrRunning(false);
     }
   };
