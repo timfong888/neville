@@ -376,7 +376,7 @@ export default function HomeScreen() {
   // Set by the session-config effect when the config changes while audio is not playing. Forces
   // handlePlayPause to build a fresh job instead of resuming the stale one.
   const shouldRebuildOnResumeRef = useRef(false);
-  // The retarget still being prepared, 0 when none. Resume carries on the paused session meanwhile.
+  // The retarget still being prepared, 0 when none. Play while pending builds a fresh job instead of resuming.
   const retargetPendingRef = useRef(0);
   const retargetSeqRef = useRef(0);
 
@@ -500,11 +500,10 @@ export default function HomeScreen() {
     //                until-stopped sessions where all modes produce a single-item job id.
     if (
       isStopped && loopMode !== null && np.itemId === hero?.id &&
-      !shouldRebuildOnResumeRef.current && (
-        retargetPendingRef.current !== 0 || (
-          !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-          !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
-        )
+      !shouldRebuildOnResumeRef.current &&
+      retargetPendingRef.current === 0 && (
+        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
+        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
       )
     ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
@@ -850,7 +849,7 @@ export default function HomeScreen() {
                     disabled={loopMode === null}
                   >
                     <View style={{ overflow: "visible" }}>
-                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : { color: tc.muted }]}>↺</Text>
+                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}

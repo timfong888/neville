@@ -111,9 +111,13 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           onState: (st) => {
             if (mine !== run) return;
             if (refillAt !== null && st.index >= refillAt && retargets === refillSeq) {
+              const savedRefillAt = refillAt;
               refillAt = null;
               const jf = refillJobFor; refillJobFor = null;
-              if (jf) void player.retarget(jf).catch(() => {});
+              if (jf) void player.retarget(jf).catch(() => {
+                refillAt = savedRefillAt;
+                refillJobFor = jf;
+              });
             }
             if (st.failed) {
               if (wrapPending) { clearTimeout(wrapPending); wrapPending = null; }
