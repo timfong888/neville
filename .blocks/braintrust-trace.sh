@@ -16,14 +16,18 @@ project="${BRAINTRUST_TRACE_PROJECT:-coding-agents}"
 
 if ! command -v bt >/dev/null 2>&1; then
   _bt_install_tmp="$(mktemp)" || { echo "braintrust: mktemp failed, tracing off"; exit 0; }
+  # Fetch the versioned release installer itself, not the bt.dev bootstrap, which
+  # downloads and runs it unchecked. It verifies the bt archive's own checksum.
+  _bt_version="${BT_VERSION:-0.37.0}"
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-time 15 \
-    https://bt.dev/cli/install.sh -o "$_bt_install_tmp" || {
+    "https://github.com/braintrustdata/bt/releases/download/v${_bt_version}/bt-installer.sh" \
+    -o "$_bt_install_tmp" || {
     echo "braintrust: CLI download failed, tracing off"
     rm -f "$_bt_install_tmp"
     exit 0
   }
-  # Default hash for install.sh at BT_VERSION 0.37.0; override with BT_INSTALLER_SHA256.
-  _bt_expected_sha="${BT_INSTALLER_SHA256:-8d244cbc75f66e08d968592000c2d3fe9da50e38ca6643a5002e2e01d76f0f6a}"
+  # Hash of bt-installer.sh for 0.37.0. Changing BT_VERSION needs BT_INSTALLER_SHA256 too.
+  _bt_expected_sha="${BT_INSTALLER_SHA256:-d3cb9911dc18166897b8692f56d78b76a360ef9be09f1e575daac7fdc33f189a}"
   echo "${_bt_expected_sha}  ${_bt_install_tmp}" | sha256sum -c - || {
     echo "braintrust: installer checksum mismatch, tracing off"
     rm -f "$_bt_install_tmp"
@@ -32,7 +36,7 @@ if ! command -v bt >/dev/null 2>&1; then
   # Pin the destination, so the copy linked below is the one installed here.
   env -u BT_INSTALL_DIR -u CARGO_DIST_FORCE_INSTALL_DIR -u BT_UNMANAGED_INSTALL \
     XDG_BIN_HOME="$HOME/.local/bin" \
-    bash "$_bt_install_tmp" --version "${BT_VERSION:-0.37.0}" || {
+    bash "$_bt_install_tmp" || {
     echo "braintrust: CLI install failed, tracing off"
     rm -f "$_bt_install_tmp"
     exit 0
