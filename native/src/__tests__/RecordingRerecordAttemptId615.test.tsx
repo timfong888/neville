@@ -111,6 +111,9 @@ jest.mock("@/lib/create", () => ({ LIBRARY_TAB_ROUTE: "/library", playlistLabel:
 jest.mock("@/lib/prompt", () => ({ CLOSING: "Session complete." }));
 jest.mock("@/lib/music", () => ({ MUSIC_TRACKS: [] }));
 jest.mock("../theme", () => ({ space: { sm: 8, md: 12, lg: 16, xl: 20 }, radius: { sm: 8, md: 12, lg: 16, pill: 999 } }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+}));
 jest.mock("../appearanceContext", () => ({
   useTheme: () => ({
     type: "dark",

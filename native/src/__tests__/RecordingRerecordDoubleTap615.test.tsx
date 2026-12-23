@@ -30,6 +30,9 @@ jest.mock("../player/musicStore", () => ({ useMusic: () => null, MUSIC_ENABLED: 
 jest.mock("../seams/music", () => ({ musicPlayer: {} }));
 jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: { h1: {} } }) }));
 jest.mock("../theme", () => ({ space: {}, radius: { sm: 8, md: 12, lg: 16, pill: 999 } }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+}));
 jest.mock("../reference", () => ({ referenceText: () => "ref" }));
 jest.mock("../ui/CopyCode", () => ({ CopyCode: () => null }));
 jest.mock("../ui/PlayOptions", () => ({ PlayOptions: () => null }));
