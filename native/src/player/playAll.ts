@@ -93,8 +93,9 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
     const items = await d.load(() => mine !== gen);
     const idx = items.findIndex((i) => i.id === itemId);
     const p = mine === gen && idx >= 0 ? await buildFrom(idx > 0 ? items[idx - 1].id : null, items) : null;
-    // The copies above replaced the shared blob names, so the build made ahead is stale.
-    ready = null;
+    // Only evict the preloaded cache when a build actually ran and replaced shared blob names.
+    // idx < 0 means the item left the library; no blob URLs were replaced, so ready stays valid.
+    if (p !== null) ready = null;
     return p;
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
