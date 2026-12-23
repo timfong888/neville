@@ -227,7 +227,6 @@ export default function Recording() {
     if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length) return;
-    rrLock.current = true;
     stop();
     setRerecording(true);
     setRrError("");
@@ -237,6 +236,7 @@ export default function Recording() {
     // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
     const attemptId = newAttemptId();
     try {
+      rrLock.current = true;
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
       setPrevMade(snapshot);

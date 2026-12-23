@@ -168,8 +168,11 @@ function browser() {
   };
 }
 
-const button = (root: ReactTestRenderer, label: RegExp): ReactTestInstance =>
-  root.root.findAll((n) => n.type === "button" && label.test(n.children.join("")))[0];
+const button = (root: ReactTestRenderer, label: RegExp): ReactTestInstance => {
+  const found = root.root.findAll((n) => n.type === "button" && label.test(n.children.join("")))[0];
+  expect(found).toBeDefined();
+  return found!;
+};
 
 /** Two taps on the same rendered button: the second lands before the screen re-renders. */
 const doubleTap = (b: ReactTestInstance) =>
@@ -213,7 +216,7 @@ describe("#615: the web screens' own re-record handlers", () => {
     await act(async () => { root.root.findByProps({ className: "btn primary block" }).props.onClick(); });
     await act(async () => { field("Script").props.onChange({ target: { value: "I am calm." } }); });
 
-    await doubleTap(root.root.findByProps({ className: "btn sm primary" }));
+    await doubleTap(root.root.findByProps({ "aria-label": "Re-record" }));
     await expectOneDebit(net);
     await act(async () => root.unmount());
   });

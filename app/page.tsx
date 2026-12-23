@@ -537,11 +537,11 @@ export default function DemoPage() {
     if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length || !made) return;
-    rrLock.current = true;
     stop();
     setRrRunning(true);
     setRrError("");
     try {
+      rrLock.current = true;
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
@@ -1076,7 +1076,7 @@ export default function DemoPage() {
           )}
           {(editEnablesRerecord(lines, editScript) || rrVoiceId !== initRrVoiceId) && (
             <div className="controls">
-              <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || charOverage(editScript) > 0}>
+              <button className="btn sm primary" aria-label="Re-record" onClick={() => void rerecordEdit()} disabled={playing || charOverage(editScript) > 0}>
                 {rrButtonLabel(editEnablesRerecord(lines, editScript), rrVoiceId !== initRrVoiceId, rrVoiceName, false, "", false, "")}
               </button>
               {prevMade && (

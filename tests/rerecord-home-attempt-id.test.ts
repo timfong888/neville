@@ -4,14 +4,15 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Set up browser globals that page.tsx reads before any module loads.
 // In Vitest's node environment these are absent; without them the page throws on render.
-(globalThis as unknown as Record<string, unknown>).window = globalThis;
-(globalThis as unknown as Record<string, unknown>).localStorage = {
+// vi.stubGlobal registers the original value so vi.unstubAllGlobals() can restore it.
+vi.stubGlobal("window", globalThis);
+vi.stubGlobal("localStorage", {
   getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {},
-};
-(globalThis as unknown as Record<string, unknown>).location = {
+});
+vi.stubGlobal("location", {
   search: "", origin: "http://localhost", href: "http://localhost/",
   hostname: "localhost", pathname: "/",
-};
+});
 
 import React from "react";
 import { act, create } from "react-test-renderer";
