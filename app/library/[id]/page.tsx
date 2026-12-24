@@ -1,6 +1,7 @@
 "use client";
 
 import LibraryError from "@/app/components/LibraryError";
+import EditableTitle from "@/app/components/EditableTitle";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useReducer, useRef, useState } from "react";
@@ -220,7 +221,9 @@ export default function ManifestationPage() {
       <p className="small">
         <Link href="/library">← My manifestations</Link>
       </p>
-      <h1>{m.title}</h1>
+      <EditableTitle title={m.title} disabled={editing || isRecording} onSave={async (title) => {
+        await store.updateManifestation({ ...m, title, updatedAt: Date.now() });
+      }} />
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 
       {!editing && (

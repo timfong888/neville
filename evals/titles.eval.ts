@@ -7,10 +7,11 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { TitleResult } from "@/lib/server/titleWriter";
+import { writeScript } from "@/lib/server/writer";
 
 vi.mock("server-only", () => ({}));
 
-const KEY = process.env.OPENROUTER_API_KEY ?? "";
+const KEY = process.env.OPENROUTER_API_KEY ?? "sk-or-proxy-injected";
 
 const HAIKU_MODEL = "anthropic/claude-haiku-5.5";
 const GROK_MODEL = "x-ai/grok-4.6";
@@ -248,6 +249,43 @@ function summarise(runs: Run[], model: string): string {
 }
 
 const RESULTS: Run[] = [];
+
+describe("issue #538: titles from real script generation", () => {
+  it("gives at least nine of ten wishes a first-person belief title", async () => {
+    const wishes = [
+      "I want to wake up energized",
+      "I want to sleep deeply through the night",
+      "I want to feel confident speaking in public",
+      "I want a loving relationship",
+      "I want to feel at home in my body",
+      "I want my business to thrive",
+      "I want to finish writing my book",
+      "I want financial freedom",
+      "I want to feel calm each day",
+      "I want to run a marathon",
+    ];
+    const fallbackIds = new Set<string>();
+    const warn = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      if (args[0] === "[title_fallback]" && typeof args[1] === "string") {
+        const event = JSON.parse(args[1]) as { attempt_id?: string };
+        if (event.attempt_id) fallbackIds.add(event.attempt_id);
+      }
+    });
+    try {
+      const results = await Promise.all(wishes.map(async (want, index) => {
+        const attemptId = `eval-538-${index}-${Date.now()}`;
+        return { want, attemptId, script: await writeScript({ key: KEY, want, name: "", variant: 0, attemptId }) };
+      }));
+      const failures = results.filter(({ script, attemptId }) =>
+        script.source !== "model" || !script.title || fallbackIds.has(attemptId) ||
+        !/^(?:I\b|my\b.+\b(?:is|are)\b)/i.test(script.title),
+      );
+      expect(results.length - failures.length, failures.map(({ want, script }) => `${want}: ${script.title ?? script.source}`).join("\n")).toBeGreaterThanOrEqual(9);
+    } finally {
+      warn.mockRestore();
+    }
+  }, 120_000);
+});
 
 describe("AT-1 (397): title eval – 20 scripts, Haiku 5.5 vs grok-4.6", () => {
   for (let i = 0; i < SAMPLE_SCRIPTS.length; i++) {

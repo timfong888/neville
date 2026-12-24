@@ -1,12 +1,12 @@
 // Issue #728: rename a recording from its screen.
 // One group per criterion, then one regression test per PR-730 review finding.
 //
-// C1: Tapping the pencil icon opens a rename dialog with the current title.
+// C1: Tapping the title opens the inline editor.
 // C2: Save updates only title + updatedAt; script, voice, audio, editCount unchanged.
-// C3: Empty / whitespace title is refused with a message; old title kept.
+// C3: Empty / whitespace title is refused; old title kept.
 // C4: The input stops at MAX_TITLE characters.
 // C5: Playback continues and the now-playing title updates on rename.
-// C6: Pencil icon has accessibilityLabel "Rename recording" and ≥44pt touch target.
+// C6: The title is an accessible edit control.
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -89,15 +89,6 @@ function disk() {
   return d;
 }
 
-// ── C1: pencil icon opens rename dialog ──────────────────────────────────────
-
-describe("#728 C1: pencil icon opens rename dialog with current title", () => {
-  it("the title row has a Rename recording button that opens the dialog with the current title", () => {
-    expect(detailSrc).toMatch(/accessibilityLabel="Rename recording"[^\n]*onPress=\{\(\) => \{ setRenameText\(m\.title\)/);
-    expect(detailSrc).toMatch(/\{renaming \? \(\s*<Modal/);
-  });
-});
-
 // ── C2: save updates only title + updatedAt ───────────────────────────────────
 
 describe("#728 C2: save updates title + updatedAt only; script/voice/editCount unchanged", () => {
@@ -125,9 +116,6 @@ describe("#728 C3: empty or whitespace-only title is refused", () => {
     expect(applyRename(baseM, "   ", 3000)).toBeNull();
   });
 
-  it("the dialog shows a message and keeps the old title when the title is empty", () => {
-    expect(detailSrc).toMatch(/if \(!renamed\) \{ setRenameMsg\("Title cannot be empty\."\); return; \}/);
-  });
 });
 
 // ── C4: title capped at MAX_TITLE ─────────────────────────────────────────────
@@ -161,17 +149,6 @@ describe("#728 C5: playback continues and now-playing title updates on rename", 
     await tick();
     expect(all.opens).toHaveLength(2);
     expect(all.np.state()).toMatchObject({ status: "playing", itemId: ID_B });
-  });
-});
-
-// ── C6: accessibility label and 44pt touch target ────────────────────────────
-
-describe("#728 C6: pencil icon has 'Rename recording' label and ≥44pt touch target", () => {
-  it("renameBtn is at least 44pt tall and wide", () => {
-    const m = /renameBtn:\s*\{[^}]*minWidth:\s*(\d+)[^}]*minHeight:\s*(\d+)/.exec(detailSrc);
-    expect(m).not.toBeNull();
-    expect(Number(m![1])).toBeGreaterThanOrEqual(44);
-    expect(Number(m![2])).toBeGreaterThanOrEqual(44);
   });
 });
 

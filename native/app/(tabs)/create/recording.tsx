@@ -3,7 +3,8 @@ import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, Tex
 import { CopyCode } from "../../../src/ui/CopyCode";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
-import { LIBRARY_TAB_ROUTE, playlistLabel } from "@/lib/create";
+import { FALLBACK_TITLE, LIBRARY_TAB_ROUTE, playlistLabel } from "@/lib/create";
+import { MAX_TITLE, cleanTitle } from "@/lib/library/model";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
 import { useAccount } from "../../../src/accountStore";
 import { CLOSING } from "@/lib/prompt";
@@ -101,9 +102,11 @@ export default function Recording() {
   const [editingScript, setEditingScript] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Tap-to-rename (coordinates with PR 546)
   const [renamingTitle, setRenamingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(made?.title ?? "");
+  const [titleError, setTitleError] = useState("");
+  const [titleSaving, setTitleSaving] = useState(false);
+  const titleEditing = useRef(false);
 
   const prevLinesRef = useRef<string[]>(made?.lines ?? []);
   useEffect(() => {
@@ -113,11 +116,21 @@ export default function Recording() {
     prevLinesRef.current = made.lines;
   }, [made]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const commitRename = () => {
-    const t = titleDraft.trim();
-    if (t && made && t !== made.title) void renameRecording(t);
-    else if (!t && made) setTitleDraft(made.title);
+  const commitRename = async () => {
+    if (!titleEditing.current) return;
+    titleEditing.current = false;
     setRenamingTitle(false);
+    const t = cleanTitle(titleDraft);
+    if (!t || !made || t === made.title) return;
+    setTitleSaving(true);
+    try {
+      await renameRecording(t);
+      setTitleError("");
+    } catch (e) {
+      setTitleError(e instanceof Error ? e.message : "Could not save title.");
+    } finally {
+      setTitleSaving(false);
+    }
   };
 
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
@@ -321,18 +334,28 @@ export default function Recording() {
             onChangeText={setTitleDraft}
             onBlur={commitRename}
             onSubmitEditing={commitRename}
+            onKeyPress={({ nativeEvent }) => {
+              if (nativeEvent.key === "Escape") {
+                titleEditing.current = false;
+                setRenamingTitle(false);
+              }
+            }}
             autoFocus
+            selectTextOnFocus
+            maxLength={MAX_TITLE}
             returnKeyType="done"
             style={[ty.h1, { borderBottomWidth: 1, borderBottomColor: colors.accentText, paddingBottom: 2 }]}
           />
         ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Edit title" onPress={() => setRenamingTitle(true)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit title" disabled={titleSaving} onPress={() => { setTitleDraft(made.title); setTitleError(""); titleEditing.current = true; setRenamingTitle(true); }}>
             <View style={r.titleRow}>
-              <Text accessibilityRole="header" style={[ty.h1, { flex: 1 }]}>{titleDraft || made.title}</Text>
+              <Text accessibilityRole="header" style={[ty.h1, { flex: 1 }]}>{made.title}</Text>
               <Text style={r.titlePencil} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">✏</Text>
             </View>
           </Pressable>
         )}
+        {made.title === FALLBACK_TITLE ? <Text style={s.muted}>Tap the title to rename this recording.</Text> : null}
+        {titleError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{titleError}</Text> : null}
         <Text style={s.line}>{c.voiceName} · {resolveSpeed(c.speedStep).label}</Text>
 
         {/* Progress */}

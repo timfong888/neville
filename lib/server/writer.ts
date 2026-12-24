@@ -120,6 +120,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Adds an "I AM..." title to a finished model script after the name pass.
   // Falls back to a built-in clause if the title call fails or returns bad output.
   const addIAmTitle = async (s: Script): Promise<Script> => {
+    if (s.title) return s;
     const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
     const left = deadline - Date.now();
     if (!titleModel || left < 1) return s;
@@ -427,9 +428,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
-        let titleForScript: string | undefined;
+        let titleForScript = titleParts?.title ?? undefined;
         const titleLeft = deadline - Date.now();
-        if (adultTitleModel && titleLeft > 0) {
+        if (!titleForScript && adultTitleModel && titleLeft > 0) {
           const { title: t } = await generateIAmTitle({
             key: opts.key,
             lines,
