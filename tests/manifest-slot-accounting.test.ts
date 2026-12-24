@@ -1,8 +1,8 @@
 // Slot accounting: after a paid call (writer or voice), a voice failure must
 // NOT release the slot. Failures before any paid call DO release the slot.
 import { createServer, type Server } from "node:http";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import limits from "@/config/limits.json";
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
+import { testSlotAccounting } from "./helpers/slot-accounting";
 
 vi.mock("server-only", () => ({}));
 
@@ -73,30 +73,10 @@ const from = (ip: string) =>
     body: JSON.stringify({ want: "I am calm" }),
   });
 
-describe("manifest slot accounting after spend", () => {
-  it("paid writer ran then voice fails → slot NOT released", async () => {
-    const ip = "10.99.0.1";
-    for (let i = 0; i < limits.perIpPerDay - 1; i++) {
-      expect((await POST(from(ip))).status).toBe(200);
-    }
-    speechFails = true;
-    const failRes = await POST(from(ip));
-    expect(failRes.status).toBe(502);
-    speechFails = false;
-    const nextRes = await POST(from(ip));
-    expect(nextRes.status).toBe(429);
-  });
-
-  it("failure before any paid call (kill switch) → slot released", async () => {
-    const ip = "10.99.0.2";
-    for (let i = 0; i < limits.perIpPerDay - 1; i++) {
-      expect((await POST(from(ip))).status).toBe(200);
-    }
-    process.env.SPEECH_ENABLED = "false";
-    const failRes = await POST(from(ip));
-    expect(failRes.status).toBe(503);
-    delete process.env.SPEECH_ENABLED;
-    const nextRes = await POST(from(ip));
-    expect(nextRes.status).toBe(200);
-  });
+testSlotAccounting({
+  route: "manifest",
+  post: (request) => POST(request),
+  request: from,
+  setSpeechFails: (fails) => { speechFails = fails; },
+  ips: ["10.99.0.1", "10.99.0.2"],
 });

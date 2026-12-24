@@ -3,6 +3,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import limits from "@/config/limits.json";
+import { testSlotAccounting } from "./helpers/slot-accounting";
 
 vi.mock("server-only", () => ({}));
 
@@ -441,37 +442,14 @@ describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () =
 
 // ─── Slot accounting after spend ─────────────────────────────────────────────
 
-describe("rerecord slot accounting after spend", () => {
-  const from = (ip: string, body: unknown = script) =>
-    new Request("http://localhost/api/rerecord", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": ip },
-      body: JSON.stringify(body),
-    });
-
-  it("voice fails after a paid voice call → slot NOT released", async () => {
-    const ip = "10.88.0.1";
-    for (let i = 0; i < limits.perIpPerDay - 1; i++) {
-      expect((await POST(from(ip))).status).toBe(200);
-    }
-    speechFails = true;
-    const failRes = await POST(from(ip));
-    expect(failRes.status).toBe(502);
-    speechFails = false;
-    const nextRes = await POST(from(ip));
-    expect(nextRes.status).toBe(429);
-  });
-
-  it("failure before any paid call (kill switch) → slot released", async () => {
-    const ip = "10.88.0.2";
-    for (let i = 0; i < limits.perIpPerDay - 1; i++) {
-      expect((await POST(from(ip))).status).toBe(200);
-    }
-    process.env.SPEECH_ENABLED = "false";
-    const failRes = await POST(from(ip));
-    expect(failRes.status).toBe(503);
-    delete process.env.SPEECH_ENABLED;
-    const nextRes = await POST(from(ip));
-    expect(nextRes.status).toBe(200);
-  });
+testSlotAccounting({
+  route: "rerecord",
+  post: (request) => POST(request),
+  request: (ip) => new Request("http://localhost/api/rerecord", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": ip },
+    body: JSON.stringify(script),
+  }),
+  setSpeechFails: (fails) => { speechFails = fails; },
+  ips: ["10.88.0.1", "10.88.0.2"],
 });
