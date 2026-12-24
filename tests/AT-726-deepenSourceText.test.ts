@@ -1,6 +1,6 @@
 /**
  * Unit tests for deepenSourceText (issue #726).
- * Verifies the helper correctly picks lines over want and slices long scripts.
+ * Verifies the helper picks the current script and preserves valid long scripts.
  */
 import { describe, expect, it } from "vitest";
 import { deepenSourceText, MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/model";
@@ -27,7 +27,13 @@ describe("deepenSourceText", () => {
     expect(deepenSourceText(m)).toBe("A short script.");
   });
 
-  it("MAX_DEEPEN_SOURCE_CHARS is 8000", () => {
-    expect(MAX_DEEPEN_SOURCE_CHARS).toBe(8000);
+  it("preserves all 40 maximum-length lines and their separators", () => {
+    const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
+    expect(deepenSourceText({ lines, want: "wish" })).toBe(lines.join(" "));
+    expect(lines.join(" ").length).toBe(MAX_DEEPEN_SOURCE_CHARS);
+  });
+
+  it("falls back to the wish for whitespace-only lines", () => {
+    expect(deepenSourceText({ lines: [" ", "\t"], want: "original wish" })).toBe("original wish");
   });
 });

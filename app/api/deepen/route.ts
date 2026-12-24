@@ -28,7 +28,7 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -121,7 +121,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  const maxSource = (LIMITS as Record<string, unknown>).maxDeepenSourceChars as number | undefined ?? LIMITS.maxWantChars;
+  const maxSource = body.sourceScript === true ? MAX_DEEPEN_SOURCE_CHARS : LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
   if (!want || want.length > maxSource) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxSource} characters.` });
   }
@@ -224,12 +224,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
   });
   let fallbackVet: Vet | undefined;
+  let usedFallback = false;
   if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && body.sourceScript === true && !state.timedOut) {
     const lines = deepenFallback(want, durationMinutes);
     if (lines) {
       fallbackVet = await vetScript(key, lines, isAdult, name || undefined);
       if (fallbackVet.ok && !state.timedOut) {
         scriptResult = { ok: true, script: { lines, source: "template", refrain: DEFAULT_REFRAIN } };
+        usedFallback = true;
       }
     }
   }
@@ -425,11 +427,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
+  // A source-script fallback is delivered free. Do not fulfil this spend, even when
+  // the refund write fails: reconciliation must still be able to return the credit.
+  if (usedFallback) await charged.refund();
+
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(script.lines),
+    "X-Script-Lines": encodeURIComponent(JSON.stringify(script.lines)),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
@@ -444,7 +450,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Variation-Parent": parentId,
     "X-Variation-Focus": varReq.focus,
     "X-Variation-Duration": String(durationMinutes),
-    ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
+    ...(!usedFallback && charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
     // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
     // violated invariant omits headers rather than propagating a 500.
@@ -463,7 +469,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     },
   };
 
-  if (!state.timedOut) await charged.fulfil(storedReply);
+  if (!state.timedOut && !usedFallback) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, deepenSourceText, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
-import { readStarts, readEnds } from "@/lib/api/client";
+import { readStarts, readEnds, readDeepenScript } from "@/lib/api/client";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { readToneChoice } from "@/lib/deliveryStore";
@@ -126,7 +126,7 @@ export function DeepenPanel({
         setMsg("");
         return;
       }
-      const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
+      const lines = readDeepenScript(res.headers.get("X-Script-Lines"));
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
       // picker-hidden dedicated adult voice, which resolveVoice would swap for the default.

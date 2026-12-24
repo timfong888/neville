@@ -5,7 +5,7 @@
  * 1. want = m.lines.join(" "), not m.want, when lines differ from want.
  * 2. DeepenState.wish holds the recording's title, not the want text.
  * 3. When lines = [], fall back to m.want.
- * 4. When joined lines > MAX_DEEPEN_SOURCE_CHARS, slice to that limit.
+ * 4. Full-length valid scripts are preserved.
  *
  * These tests fail without the fix (DeepenPanel sent m.want and displayed want on the wait screen).
  */
@@ -103,7 +103,7 @@ const EMPTY_LINES_RECORDING = {
 };
 
 import { DeepenPanel } from "@/native/src/components/DeepenPanel";
-import { MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/model";
+import { MAX_LINE, MAX_LINES } from "@/lib/library/model";
 
 function findButtonByLabel(root: ReturnType<typeof create>, label: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -162,17 +162,25 @@ describe("AT-726-3: empty lines fall back to m.want", () => {
   });
 });
 
-// ── Criterion 4: long scripts are sliced ────────────────────────────────────
-
-describe("AT-726-4: long scripts are sliced to MAX_DEEPEN_SOURCE_CHARS", () => {
-  it("startDeepen receives want sliced to exactly MAX_DEEPEN_SOURCE_CHARS", () => {
-    const longLine = "A".repeat(MAX_DEEPEN_SOURCE_CHARS + 500);
-    const longRecording = { ...EDITED_RECORDING, id: "m3", lines: [longLine] };
+describe("AT-726-4: full-length scripts", () => {
+  it("startDeepen receives all valid lines and separators", () => {
+    const lines = Array.from({ length: MAX_LINES }, (_, i) => String(i % 10).repeat(MAX_LINE));
+    const longRecording = { ...EDITED_RECORDING, id: "m3", lines };
     let root!: ReturnType<typeof create>;
     act(() => { root = create(React.createElement(DeepenPanel, { m: longRecording })); });
     openAndCreate(root);
 
     const params = mockStartDeepen.mock.calls[0][0];
-    expect(params.want.length).toBe(MAX_DEEPEN_SOURCE_CHARS);
+    expect(params.want).toBe(lines.join(" "));
+    expect(params.sourceScript).toBe(true);
+  });
+
+  it("uses the wish for whitespace-only lines", () => {
+    let root!: ReturnType<typeof create>;
+    act(() => { root = create(React.createElement(DeepenPanel, { m: { ...EDITED_RECORDING, lines: [" ", "\t"] } })); });
+    openAndCreate(root);
+    const params = mockStartDeepen.mock.calls[0][0];
+    expect(params.want).toBe(EDITED_RECORDING.want);
+    expect(params.sourceScript).toBe(false);
   });
 });

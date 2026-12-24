@@ -28,9 +28,10 @@ type VizResult =
   | { ok: false; reason: "no_model" | "withheld" | "word_budget" };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
+let writerWant = "";
 
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async () => writeVizResult,
+  writeVisualizationScript: async (input: { want: string }) => { writerWant = input.want; return writeVizResult; },
 }));
 let vetOk = true;
 vi.mock("@/lib/server/vet", () => ({
@@ -251,6 +252,18 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
   });
 });
 
+it("passes a full 40-line source script to the writer", async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
+  const want = lines.join(" ");
+  const res = await POST(new Request("http://localhost/api/deepen", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    body: JSON.stringify({ parentId: "parent-uuid-1", want, focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: true }),
+  }));
+  expect(res.status).not.toBe(400);
+  expect(writerWant).toBe(want);
+});
+
 describe("current-script fallback", () => {
   function request(sourceScript: boolean, durationMinutes: number) {
     return new Request("http://localhost/api/deepen", {
@@ -259,16 +272,25 @@ describe("current-script fallback", () => {
       body: JSON.stringify({ parentId: "parent-uuid-1", want: "You enjoy your peaceful garden. Your flowers bloom in the morning.", focus: "I am calm", voiceId: "bram", durationMinutes, sourceScript }),
     });
   }
-  it.each([3, 5])("uses the vetted source at the %i minute budget, charging once", async (duration) => {
+  it.each([3, 5])("delivers the vetted source at the %i minute budget and refunds", async (duration) => {
     const res = await POST(request(true, duration));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Script-Source")).toBe("template");
-    const lines = JSON.parse(res.headers.get("X-Script-Lines")!);
+    const lines = JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines")!));
     expect(lines.join(" ")).toContain("peaceful garden");
     expect(lines.join(" ").split(/\s+/).length).toBeGreaterThanOrEqual(duration * 120 * 0.85);
     expect(chargeCalls).toBe(1);
-    expect(refundCalls).toBe(0);
-    expect(fulfilCalls).toBe(1);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+    expect(res.headers.get("X-Credits-Left")).toBeNull();
+  });
+  it("delivers fallback without fulfilling when refund fails", async () => {
+    refundResult = false;
+    const res = await POST(request(true, 3));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Script-Source")).toBe("template");
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
   });
   it("refunds when source vetting rejects", async () => {
     vetOk = false;
@@ -325,6 +347,20 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
 });
 
 
+describe("script header delivery", () => {
+  it.each([100_000, 8_600_000])("round-trips unicode for %i-byte audio", async (bytes) => {
+    const lines = ["You feel café warmth — 安らぎ 🌸.", "Your breath is steady."];
+    writeVizResult = {
+      ok: true,
+      script: { lines, refrain: "I am calm", source: "model", model: "m", costUsd: 0 },
+    };
+    speechResult = speechOf(bytes);
+    const res = await POST(deepenRequest());
+    expect(res.status).toBe(200);
+    expect(JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines")!))).toEqual(lines);
+  });
+});
+
 // ── AT-5: audio over the response cap is stored and named, not sent ──────────
 
 describe("AT-5: audio over the response cap is stored, and the reply says where (issue #540)", () => {
@@ -344,7 +380,7 @@ describe("AT-5: audio over the response cap is stored, and the reply says where 
     expect(fulfilCalls).toBe(1);
     expect(refundCalls).toBe(0);
     // The script still travels in the headers, as it does for inline audio.
-    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toHaveLength(3);
+    expect(JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines") ?? "[]"))).toHaveLength(3);
   });
 
   it("a guest: the file gets a guest key and the reply has no audioKey to adopt", async () => {

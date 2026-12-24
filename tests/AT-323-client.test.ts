@@ -3,9 +3,23 @@
 // AT-6: fails on main (makeManifestation currently auto-shows neutralScript for any error).
 
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, createApi } from "@/lib/api/client";
 import { makeManifestation } from "@/lib/create";
 import type { Made } from "@/lib/create";
+
+it("decodes Unicode Deepen script headers in the API client", async () => {
+  const lines = ["Café ☀️", "穏やかな朝", "100% calm"];
+  const api = createApi({
+    baseUrl: "https://example.com",
+    fetch: async () => new Response(new Uint8Array([1]), {
+      headers: { "content-type": "audio/wav", "X-Script-Lines": encodeURIComponent(JSON.stringify(lines)) },
+    }),
+  });
+  const result = await api.deepen({
+    parentId: "parent", want: "wish", focus: "I am calm", name: "Sam", voiceId: "v1", durationMinutes: 5,
+  });
+  expect(result.lines).toEqual(lines);
+});
 
 const ADULT_WISH = "intimate evening with my wife";
 
