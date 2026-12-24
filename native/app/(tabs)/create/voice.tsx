@@ -24,7 +24,7 @@ export default function VoicePicker() {
   const { settings: saved } = useSettings();
   const { playing, error, toggle, stop, clearError } = useSample();
   const [note, setNote] = useState("");
-  const { voices, defaultId, ready } = useVoices();
+  const { voices, defaultId, ready, error: voicesError, stale } = useVoices();
   useEffect(() => void load(), []);
   const isDefault = c.voiceId === saved.voiceId;
 
@@ -55,7 +55,10 @@ export default function VoicePicker() {
         {isDefault ? null : <Button small label="Make this my default" onPress={() => void makeDefault()} />}
       </View>
       <View accessibilityRole="radiogroup" accessibilityLabel="Voice" style={s.list}>
-        {!ready && <Text style={type.muted}>Loading voices…</Text>}
+        {!ready && !voicesError && <Text style={type.muted}>Loading voices…</Text>}
+        {voicesError && <Text style={type.muted}>No voices available right now.</Text>}
+        {stale && !voicesError && filteredVoices.length > 0 && <Text style={type.muted}>Could not refresh voices — showing last known list.</Text>}
+        {ready && !voicesError && filteredVoices.length === 0 && <Text style={type.muted}>No voices match — try All.</Text>}
         {filteredVoices.map((v) => (
           <OptionRow
             key={v.id}

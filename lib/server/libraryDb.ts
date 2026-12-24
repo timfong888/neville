@@ -39,7 +39,7 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   const m = await db.query(
     `select m.id, m.title, m.description, m.first_name, m.created_at, m.updated_at,
             m.parent_id, m.focus, m.duration_minutes, m.edit_count, m.tone,
-            r.script, r.voice_id, r.voice_name, r.audio_key
+            r.script, r.voice_id, r.voice_name, r.audio_key, r.line_starts, r.line_ends
        from manifestation m
        left join lateral (
          select * from rendition where manifestation_id = m.id order by created_at desc limit 1
@@ -78,6 +78,8 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
         ...(durationMinutes !== undefined ? { durationMinutes } : {}),
         ...(r.edit_count !== null && r.edit_count !== undefined ? { editCount: Number(r.edit_count) } : {}),
         ...(typeof r.tone === "string" && TONE_IDS.has(r.tone) ? { tone: r.tone as ToneId } : {}),
+        ...cleanTimingArray(r.line_starts, (Array.isArray(r.script) ? r.script : []).length, "lineStarts"),
+        ...cleanTimingArray(r.line_ends, (Array.isArray(r.script) ? r.script : []).length, "lineEnds"),
       };
     }),
     playlists: p.rows.map((r) => ({
@@ -119,7 +121,25 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
     ...(typeof r.focus === "string" && r.focus ? { focus: r.focus.slice(0, MAX_FOCUS) } : {}),
     ...(durationMinutes !== undefined ? { durationMinutes } : {}),
     ...(typeof r.tone === "string" && TONE_IDS.has(r.tone) ? { tone: r.tone as ToneId } : {}),
+    ...cleanTimingArray(r.lineStarts, lines.length, "lineStarts"),
+    ...cleanTimingArray(r.lineEnds, lines.length, "lineEnds"),
   };
+}
+
+function isFiniteShare(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+}
+
+function cleanTimingArray(raw: unknown, count: number, key: "lineStarts" | "lineEnds"): { lineStarts?: number[] } | { lineEnds?: number[] } {
+  if (
+    Array.isArray(raw) &&
+    raw.length === count &&
+    raw.every(isFiniteShare) &&
+    raw.every((n: number, i: number) => i === 0 || n >= raw[i - 1])
+  ) {
+    return { [key]: raw as number[] } as { lineStarts?: number[] } | { lineEnds?: number[] };
+  }
+  return {};
 }
 
 /**
@@ -169,9 +189,10 @@ export async function putManifestation(
   const next = audio ?? keep;
   await db.query(`delete from rendition where manifestation_id = $1`, [m.id]);
   await db.query(
-    `insert into rendition (manifestation_id, script, voice_id, voice_name, audio_key, audio_mime, audio_bytes)
-     values ($1, $2::jsonb, $3, $4, $5, $6, $7)`,
-    [m.id, JSON.stringify(m.lines), m.voiceId, m.voiceName, next?.key ?? null, next?.mime ?? null, next ? (next.bytes ?? 0) : 0],
+    `insert into rendition (manifestation_id, script, voice_id, voice_name, audio_key, audio_mime, audio_bytes, line_starts, line_ends)
+     values ($1, $2::jsonb, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)`,
+    [m.id, JSON.stringify(m.lines), m.voiceId, m.voiceName, next?.key ?? null, next?.mime ?? null, next ? (next.bytes ?? 0) : 0,
+     m.lineStarts ? JSON.stringify(m.lineStarts) : null, m.lineEnds ? JSON.stringify(m.lineEnds) : null],
   );
   return old.rows.map((r) => r.audio_key).filter((k): k is string => typeof k === "string" && k !== next?.key);
 }

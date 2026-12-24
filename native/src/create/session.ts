@@ -200,7 +200,7 @@ async function generate(variant: number): Promise<void> {
             title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
             lines: r.lines,
             note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}) },
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
             ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
             attemptId: r.attemptId ?? attemptId,
             ...(r.build ? { build: r.build } : {}),
@@ -214,6 +214,12 @@ async function generate(variant: number): Promise<void> {
 
         const pe = detectPaywallError(caughtErr, true);
         if (pe) {
+          // The server refused a signed-out listener before any work: that tap was not a creation,
+          // so the device's free count goes back, and two refusals never show the used-up gate.
+          if (pe.type === "sign_in" && !isSignedIn(currentView().account) && state.used > 0) {
+            set({ used: state.used - 1 });
+            write(FREE_STORAGE_KEY, String(state.used));
+          }
           set({ making: false, paywallError: pe });
           return;
         }
@@ -374,9 +380,10 @@ export function reset(): void {
 
 /**
  * Replaces the recording in `made` after a re-record on the recording screen.
- * Also updates the saved library item when `savedId` is set.
+ * Also updates the saved library item when `savedId` is set. Timing belongs to the
+ * audio, so it is replaced with the new one's, or cleared when there is none.
  */
-export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[]): Promise<void> {
+export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[]): Promise<void> {
   const made = state.made;
   if (!made) return;
   const used = resolveVoice(voiceId);
@@ -388,7 +395,9 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       mime,
       voiceId: used.id,
       voiceName: used.name,
-      starts: made.recording?.starts ?? [],
+      starts: starts ?? lineStarts(lines),
+      ...(starts ? { audioStarts: starts } : {}),
+      ...(lineEnds ? { audioEnds: lineEnds } : {}),
     },
     tone: state.tone,
     speedStep: state.speedStep,
@@ -399,7 +408,7 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
     const existing = await library.get(state.savedId);
     if (existing) {
       await library.save(
-        { ...existing, lines, voiceId: used.id, voiceName: used.name, hasAudio: true, updatedAt: Date.now(), recordedAt: Date.now(), hasUnrecordedEdit: false },
+        { ...existing, lines, voiceId: used.id, voiceName: used.name, hasAudio: true, updatedAt: Date.now(), recordedAt: Date.now(), hasUnrecordedEdit: false, lineStarts: starts, lineEnds },
         { bytes: new Uint8Array(audio), mime },
       );
     }

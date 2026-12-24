@@ -39,6 +39,7 @@ beforeAll(async () => {
     "db/migrations/007_edit_count.sql",
     "db/migrations/008_edit_events.sql",
     "db/migrations/009_manifestation_tone.sql",
+    "db/migrations/010_rendition_timing.sql",
   ]) {
     await pg.exec(readFileSync(f, "utf8"));
   }
