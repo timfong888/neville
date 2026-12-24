@@ -403,3 +403,116 @@ describe("AT-3: crossfade scheduler", () => {
     vi.useRealTimers();
   });
 });
+
+// ── AT-6: music_pauses_per_session logged once at stop (#373) ──────────────
+describe("AT-6: music_pauses_per_session metric (#373)", () => {
+  let spy: ReturnType<typeof vi.spyOn<typeof console, "info">>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    spy = vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    spy.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("logs the pause count once at stop, and the count matches actual pause() calls", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+
+    mp.start(0);
+    await r.finish(0);
+    mp.pause();
+    mp.resume();
+    mp.pause();
+    mp.stop(1);
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(1);
+    const metric = JSON.parse(logs[0][1]);
+    expect(metric.pauses).toBe(2);
+  });
+
+  it("resets the counter for each new session", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+
+    // Session 1: 1 pause
+    mp.start(0);
+    await r.finish(0);
+    mp.pause();
+    mp.stop(1);
+
+    // pauseCount was already reset to 0 by the preceding stop() call; the fadingOut→cancel path does not reset it
+    mp.start(0);
+    mp.stop(1);
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(2);
+    expect(JSON.parse(logs[0][1]).pauses).toBe(1);
+    expect(JSON.parse(logs[1][1]).pauses).toBe(0);
+  });
+
+  it("does not log when stop() is a no-op (not in session)", () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.stop(1);
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(0);
+  });
+
+  it("does not flush the metric on a guest start() call; the count is preserved until stop()", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+
+    // Session 1: 2 pauses, then start() is called again without stop() first.
+    // The second start() is a guest call (hasSession already true) and returns 0 —
+    // it does not replace the session or flush the pause metric.
+    mp.start(0);
+    await r.finish(0);
+    mp.pause();
+    mp.resume();
+    mp.pause();
+    const guestTok = mp.start(0); // guest: session already active
+
+    expect(guestTok).toBe(0); // confirms no session replacement occurred
+    const logsBeforeStop = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logsBeforeStop).toHaveLength(0); // metric not flushed; accumulates until stop()
+
+    // The count is preserved and logged when the real owner eventually stops.
+    mp.stop(1);
+    const logsAfterStop = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logsAfterStop).toHaveLength(1);
+    expect(JSON.parse(logsAfterStop[0][1]).pauses).toBe(2);
+  });
+
+  it("logs the metric when stop() is called with the matching owner token", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+    const ownerToken = mp.start(0);
+    expect(ownerToken).toBeGreaterThan(0); // start() must return a positive sessionId, not 0 (guest) or undefined
+    await r.finish(0);
+
+    mp.stop(1, ownerToken);
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(1);
+  });
+
+  it("does not log when stop() is called with a non-matching owner token", async () => {
+    const r = rigMusic();
+    const mp = makeMusicPlayer(r.engine);
+    mp.setTarget(track());
+    const ownerToken = mp.start(0);
+    await r.finish(0);
+
+    mp.stop(1, ownerToken + 1); // wrong token: guard should block the log
+
+    const logs = spy.mock.calls.filter(([tag]) => tag === "[music_pauses_per_session]");
+    expect(logs).toHaveLength(0);
+  });
+});

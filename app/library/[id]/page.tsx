@@ -3,17 +3,18 @@
 import LibraryError from "@/app/components/LibraryError";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import PlaylistPlayer from "@/app/components/PlaylistPlayer";
 import SharePanel from "@/app/components/SharePanel";
-import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines } from "@/lib/library/model";
+import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines, withRecordingTiming } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
+import { newAttemptId } from "@/lib/attemptId";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, readStarts, readEnds } from "@/lib/api/client";
 import { CURATED_VOICE_IDS, SPEED_OPTIONS, CADENCE_OPTIONS, resolveSpeed, resolveCadence, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 
 export default function ManifestationPage() {
@@ -31,6 +32,8 @@ export default function ManifestationPage() {
   const [rrVoiceId, setRrVoiceId] = useState("");
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(resolveSpeed(undefined).id);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(undefined).id);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
 
   useEffect(() => {
     if (m && !editing) {
@@ -67,6 +70,7 @@ export default function ManifestationPage() {
 
   /** Records `base`'s script with the selected voice/speed/cadence and stores it. */
   const rerecord = async (base: Manifestation) => {
+    if (rrLock.current) return;
     dispatch({ type: "record_tap" });
     // If guard rejected, do nothing (double-tap).
     // We read the latest state from rrState after dispatch, but React batches,
@@ -75,10 +79,11 @@ export default function ManifestationPage() {
     if (after.status !== "recording") return;
 
     const selectedVoiceId = rrVoiceId || voice.id;
+    rrLock.current = true;
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
         body: JSON.stringify({ lines: base.lines, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
       });
       if (!res.ok) {
@@ -113,10 +118,12 @@ export default function ManifestationPage() {
       dispatch({ type: "server_charged", balance: creditsBalanceHeader });
 
       const used = resolveVoice(res.headers.get("X-Voice-Id"));
+      const lineStarts = readStarts(res.headers.get("X-Line-Starts"), base.lines.length);
+      const lineEnds = readEnds(res.headers.get("X-Line-Ends"), base.lines.length);
       const blob = await res.blob();
       try {
         await store.updateManifestation(
-          { ...base, voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
+          { ...withRecordingTiming(base, lineStarts, lineEnds), voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
           blob,
         );
       } catch {
@@ -128,6 +135,8 @@ export default function ManifestationPage() {
       const reason = e instanceof ApiError ? e.message : "The recording could not be made just now.";
       const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
       dispatch({ type: "server_failed", reason, creditReturned });
+    } finally {
+      rrLock.current = false;
     }
   };
 
@@ -138,7 +147,7 @@ export default function ManifestationPage() {
       return;
     }
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
-    const next = { ...m, title: t, lines: newLines, updatedAt: Date.now(), editCount };
+    const next = { ...(scriptChanged ? withRecordingTiming(m) : m), title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
       const confirmedEditCount = await store.updateManifestation(next, scriptChanged ? null : undefined);
       if (scriptChanged && confirmedEditCount !== undefined) next.editCount = confirmedEditCount;

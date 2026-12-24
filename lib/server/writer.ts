@@ -173,21 +173,23 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   let vividCandidate: Script | null = null;
   let vividReasons: string[] = [];
   let vividNote: string | undefined;
+  let hasRetriedFp = false;
   try {
     const models = await scriptModels(deadline - Date.now());
-    // Up to two tries within the time box (config/limits.json scriptTimeoutMs). A model that is rate-limited or down
-    // (429, 5xx) hands over to the next configured model; a reply that is
-    // unusable (too thin, or a stock phrase) is asked again for fresh wording.
-    // The caller may reserve a separate window for speech.
-    let m = 0;
-    // Bumped only after an unusable reply, so a handover after a rate limit
-    // still asks for the version the listener chose.
+    // Try every configured model in order (#251, #337). A model that is
+    // rate-limited, down, or returns an unusable reply hands over to the
+    // next model. Per-model time slicing ensures one slow model cannot
+    // starve the rest of the budget.
     let variant = opts.variant;
-    for (let i = 0; i < 2 && m < models.length; i++) {
+    for (let m = 0; m < models.length; ) {
       const left = deadline - Date.now();
-      if (i > 0 && left < limits.scriptTimeoutMs / 5) break;
-      attempt = i + 1;
+      if (m > 0 && left < timeoutMs / 5) break;
+      attempt = m + 1;
       model = models[m];
+      const tryTimeout = Math.min(
+        limits.scriptTryTimeoutMs,
+        Math.floor(left / Math.max(1, models.length - m)),
+      );
       let res: Response;
       try {
         res = await fetch(`${OPENROUTER}/chat/completions`, {
@@ -207,11 +209,11 @@ export async function writeScript(opts: { key: string; want: string; name: strin
               },
             ],
           }),
-          signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs, left)),
+          signal: AbortSignal.timeout(tryTimeout),
         });
       } catch (e) {
         failure = classify(e);
-        m++; // timed out or dropped: try the next model
+        m++;
         continue;
       }
       if (!res.ok) {
@@ -226,10 +228,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       try {
         json = await res.json();
       } catch (e) {
-        // The abort signal stays live while the body is read: a slow reply that
-        // times out here hands over to the next model like one that never started.
         failure = classify(e);
-        if (failure.reason !== "timeout") return template();
         m++;
         continue;
       }
@@ -237,24 +236,27 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
       const rawLines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
-      // One-pass phrase repair: split any line > MAX_PHRASE_WORDS at clause boundaries.
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") {
         cost += json.usage.cost;
         priced = true;
       }
       if (lines) {
-        // Post-check: no first-person speaker words, no thank-you phrases (#255).
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
         if (fpIssue || tyIssue) {
-          if (i === 0) {
-            // First failure: regenerate once.
+          if (m + 1 < models.length) {
+            failure = { reason: "unusable_reply", status: res.status };
+            m++;
+            variant++;
+            continue;
+          }
+          if (!hasRetriedFp) {
+            hasRetriedFp = true;
             failure = { reason: "unusable_reply", status: res.status };
             variant++;
             continue;
           }
-          // Second failure: apply deterministic pronoun transform, strip remaining thank-you lines.
           const transformed = pronounTransform(lines);
           lines = transformed.filter(l => !thankYouIn([l]));
           if (!lines.length) {
@@ -273,7 +275,6 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         };
         if (vr.pass) return finalizeScript(result);
         if (!vividCandidate) {
-          // First content-valid script failed vividness; retry once with reasons.
           vividCandidate = result;
           vividReasons = vr.reasons;
           vividNote = vr.reasons.join(",");
@@ -282,17 +283,24 @@ export async function writeScript(opts: { key: string; want: string; name: strin
           variant++;
           continue;
         }
-        // Second attempt also failed; return the script with fewer issues.
         console.log("[vividness_second_fail]", JSON.stringify({ reasons: vr.reasons }));
-        return finalizeScript(vr.reasons.length <= vividReasons.length ? result : vividCandidate);
+        if (vr.reasons.length < vividReasons.length) {
+          vividCandidate = result;
+          vividReasons = vr.reasons;
+          vividNote = vr.reasons.join(",");
+        }
+        failure = { reason: "unusable_reply", status: res.status };
+        m++;
+        variant++;
+        continue;
       }
       failure = { reason: "unusable_reply", status: res.status };
+      m++;
       variant++;
     }
     if (vividCandidate) return finalizeScript(vividCandidate);
     return template();
   } catch (e) {
-    // The abort signal stays live while the body is read, so a timeout can surface here too.
     failure = classify(e);
     return template();
   }

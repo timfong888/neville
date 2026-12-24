@@ -53,6 +53,7 @@ vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
 vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
 vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers/native-screen-mocks")).currentLinePanelMock);
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 
 vi.mock("react-native-safe-area-context", async () => (await import("./helpers/native-screen-mocks")).safeAreaContextMock);

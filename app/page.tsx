@@ -14,9 +14,9 @@ import { readVoiceChoice, writeVoiceChoice } from "@/lib/voiceStore";
 import { advanceMix, peekMixVoice, readMixOn } from "@/lib/voiceMixStore";
 import { readCadenceStepChoice, readPaceChoice, readSpeedStepChoice, readToneChoice, writeSpeedStepChoice, writeCadenceStepChoice } from "@/lib/deliveryStore";
 import { SPEED_OPTIONS, CADENCE_OPTIONS, type SpeedStep, type CadenceStep } from "@/lib/voice/options";
-import type { ServerVoice, VoicesResponse } from "@/lib/api/client";
+import { readStarts, readEnds, type ServerVoice, type VoicesResponse } from "@/lib/api/client";
 import { REPEAT_MINUTES } from "@/lib/repetition";
-import { composeSession, scriptOnly } from "@/lib/repetitionClient";
+import { composeSession, savedRecording, scriptOnly, scriptTiming, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
 import { startingDraft, writeDraft } from "@/lib/draftStore";
 import { lineStarts } from "@/lib/audio";
@@ -51,23 +51,17 @@ type Made = {
   /** 2–5 word title from the model, via X-Title. Absent for templates and fallbacks. */
   title?: string;
   starts?: number[];
+  ends?: number[];
   /** Programming mode (#77): the script alone, without the loop, for Save. */
   saveUrl?: string;
   saveLines?: string[];
+  /** Script-only timing for Save when session timing covers the full loop. */
+  saveStarts?: number[];
+  saveEnds?: number[];
   /** Programming mode: where the voice speaks, so the long session is not decoded again. */
   speech?: Segment[];
 };
 
-/** The server's line start times, if present and sound; null makes the page estimate instead. */
-function readStarts(header: string | null, count: number): number[] | undefined {
-  try {
-    const v = JSON.parse(header ?? "null");
-    const ok = Array.isArray(v) && v.length === count && v.every((n) => typeof n === "number" && n >= 0 && n <= 1);
-    return ok ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function readCount(): number {
   try {
@@ -135,6 +129,8 @@ export default function DemoPage() {
   // Script editing + re-record state.
   const [editScript, setEditScript] = useState("");
   const [rrRunning, setRrRunning] = useState(false);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
   const [rrError, setRrError] = useState("");
   const [prevMade, setPrevMade] = useState<Made | null>(null);
   // Voice and pace for re-record. Initialized from the recording; changing here updates the label.
@@ -463,6 +459,7 @@ export default function DemoPage() {
         const refrainB64 = res.headers.get("X-Refrain");
         const refrain = refrainB64 ? new TextDecoder().decode(Uint8Array.from(atob(refrainB64), (c) => c.charCodeAt(0))) : "";
         const allStarts = refrain ? readStarts(res.headers.get("X-Line-Starts"), made.length + 1) : undefined;
+        const allEnds = refrain ? readEnds(res.headers.get("X-Line-Ends"), made.length + 1) : undefined;
         const session =
           refrain && allStarts
             ? await composeSession({ audio, scriptLines: made, starts: allStarts, refrain, minutes: repeatMin, bellOn }).catch(() => null)
@@ -475,12 +472,22 @@ export default function DemoPage() {
         const plain =
           !session && refrain && allStarts ? await scriptOnly(audio, allStarts[made.length]).catch(() => null) : null;
         next = session
-          ? { ...base, lines: session.lines, url: session.url, starts: session.starts, saveUrl: session.saveUrl, saveLines: made, speech: session.speech }
+          ? {
+              ...base,
+              lines: session.lines,
+              url: session.url,
+              starts: session.starts,
+              saveUrl: session.saveUrl,
+              saveLines: made,
+              speech: session.speech,
+              ...(allStarts ? scriptTiming(allStarts, allEnds, made.length) : {}),
+            }
           : {
               ...base,
               lines: made,
               url: plain ?? URL.createObjectURL(audio),
-              starts: plain && allStarts ? allStarts.slice(0, made.length).map((x) => x / allStarts[made.length]) : readStarts(res.headers.get("X-Line-Starts"), made.length),
+              starts: plain && allStarts ? trimmedShares(allStarts, made.length, allStarts[made.length]) : readStarts(res.headers.get("X-Line-Starts"), made.length),
+              ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
         const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;
@@ -527,16 +534,17 @@ export default function DemoPage() {
   };
 
   const rerecordEdit = async () => {
-    if (rrRunning) return;
+    if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length || !made) return;
+    rrLock.current = true;
     stop();
     setRrRunning(true);
     setRrError("");
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
         body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {
@@ -553,9 +561,12 @@ export default function DemoPage() {
         url: newUrl,
         voiceId: usedVoice.id,
         voiceName: usedVoice.name,
-        starts: undefined,
+        starts: readStarts(res.headers.get("X-Line-Starts"), lines.length),
+        ends: readEnds(res.headers.get("X-Line-Ends"), lines.length),
         saveLines: undefined,
         saveUrl: undefined,
+        saveStarts: undefined,
+        saveEnds: undefined,
         speech: undefined,
       };
       // Keep the old URL alive so Undo can restore it; revocation happens on undo or on
@@ -573,7 +584,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(newUrl)).blob();
           await store.saveManifestation(
-            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now() },
+            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}), ...(newMade.ends ? { lineEnds: newMade.ends } : {}) },
             audio,
           );
         } catch { /* library save failure is non-fatal: in-memory audio still plays */ }
@@ -581,6 +592,7 @@ export default function DemoPage() {
     } catch {
       setRrError("The recording could not be made just now.");
     } finally {
+      rrLock.current = false;
       setRrRunning(false);
     }
   };
@@ -597,9 +609,10 @@ export default function DemoPage() {
       void (async () => {
         try {
           const store = await resolveStore();
-          const audio = await (await fetch(old.url)).blob();
+          const kept = savedRecording(old);
+          const audio = await (await fetch(kept.url)).blob();
           await store.saveManifestation(
-            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now() },
+            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(kept.starts ? { lineStarts: kept.starts } : {}), ...(kept.ends ? { lineEnds: kept.ends } : {}) },
             audio,
           );
         } catch { /* non-fatal */ }
@@ -657,7 +670,8 @@ export default function DemoPage() {
     if (saving || savedId) return;
     setSaving(true);
     try {
-      const audio = made ? await (await fetch(made.saveUrl ?? made.url)).blob() : null;
+      const kept = made ? savedRecording(made) : null;
+      const audio = kept ? await (await fetch(kept.url)).blob() : null;
       const now = Date.now();
       const id = newId();
       await (await resolveStore()).saveManifestation(
@@ -674,6 +688,8 @@ export default function DemoPage() {
           hasAudio: !!audio,
           createdAt: now,
           updatedAt: now,
+          ...(kept?.starts ? { lineStarts: kept.starts } : {}),
+          ...(kept?.ends ? { lineEnds: kept.ends } : {}),
         },
         audio,
       );
@@ -870,7 +886,7 @@ export default function DemoPage() {
             <p className="small muted">{nextVoice.name} keeps its own pace; pauses are adjustable.</p>
           )}
           <div className="row">
-            <span className="small muted">Cadence</span>
+            <span className="small muted">Pauses</span>
             {CADENCE_OPTIONS.map((o) => (
               <button
                 key={o.id}
@@ -1041,7 +1057,7 @@ export default function DemoPage() {
             {SPEED_OPTIONS.map((o) => (
               <button key={o.id} type="button" className={`chip${speedStep === o.id ? " active" : ""}`} aria-pressed={speedStep === o.id} onClick={() => setSpeedStep(o.id as SpeedStep)}>{o.label}</button>
             ))}
-            <span className="small muted">Cadence:</span>
+            <span className="small muted">Pauses:</span>
             {CADENCE_OPTIONS.map((o) => (
               <button key={o.id} type="button" className={`chip${cadenceStep === o.id ? " active" : ""}`} aria-pressed={cadenceStep === o.id} onClick={() => setCadenceStep(o.id as CadenceStep)}>{o.label}</button>
             ))}
