@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
     keep: async (_name: string, src: string) => src,
     duration: async (_src?: unknown) => 60,
   };
+  const music = { start: vi.fn(() => 1), stop: vi.fn(), pause: vi.fn(), resume: vi.fn() };
   const kv = new Map<string, string>();
   const libSubs = new Set<() => void>();
   const state = {
@@ -46,7 +47,7 @@ const h = vi.hoisted(() => {
     /** While set, audio lookups wait for it: a job stays in preparation. */
     gate: null as Promise<void> | null,
   };
-  return { opens, audio, kv, libSubs, state, resetCount: () => { count = 0; } };
+  return { opens, audio, music, kv, libSubs, state, resetCount: () => { count = 0; } };
 });
 
 vi.mock("@/native/src/seams/audio", () => ({ audio: h.audio }));
@@ -69,13 +70,13 @@ vi.mock("@/native/src/player/nowPlayingStore", async () => {
   const { makeNowPlaying } = await import("@/native/src/player/nowPlaying");
   const { makePlayAll } = await import("@/native/src/player/playAll");
   const { libraryRecordings } = await import("@/native/src/player/copies");
-  const nowPlaying = makeNowPlaying(h.audio);
+  const nowPlaying = makeNowPlaying(h.audio, h.music);
   const playAll = makePlayAll({
     save: (n, b, m) => h.audio.save(n, b, m),
     load: (gone) => libraryRecordings(gone),
     bell: async () => false,
     duration: (src) => h.audio.duration(src),
-    music: false,
+    music: true,
   });
   return { nowPlaying, playAll, useNowPlaying: () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state) };
 });
@@ -108,7 +109,7 @@ vi.mock("@/lib/quoteStyle", async () => (await import("./helpers/native-screen-m
 vi.mock("@/lib/quoteCycle", async () => (await import("./helpers/native-screen-mocks")).quoteCycleMock);
 vi.mock("@/native/src/create/saveRecovery", () => ({ usePendingSaves: () => ({ failed: 0, busy: false }), replayPendingSaves: vi.fn() }));
 vi.mock("@/native/src/player/bellStore", () => ({ useBell: () => false, setBell: vi.fn() }));
-vi.mock("@/native/src/player/musicStore", () => ({ MUSIC_ENABLED: false }));
+vi.mock("@/native/src/player/musicStore", () => ({ MUSIC_ENABLED: true }));
 vi.mock("@/native/src/ui/Button", () => ({ Button: "Button" }));
 vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
 vi.mock("@/native/src/ui/PlayOptions", () => ({ PlayOptions: "PlayOptions" }));
@@ -183,7 +184,14 @@ afterEach(() => { mounted?.unmount(); mounted = null; });
 describe("#828 (a) repeat never interrupts or restarts audio", () => {
   it("cycling while playing keeps one session, never stopped", async () => {
     const r = await playingSecond();
+    expect(h.music.start).toHaveBeenCalled();
+    h.music.stop.mockClear();
+    h.music.pause.mockClear();
+    h.music.start.mockClear();
     for (const label of ["Repeat: all", "Repeat: one", "Repeat: off"]) await press(r, label);
+    expect(h.music.stop).not.toHaveBeenCalled();
+    expect(h.music.pause).not.toHaveBeenCalled();
+    expect(h.music.start).not.toHaveBeenCalled();
     expect(h.opens).toHaveLength(1);
     expect(session().stops).toBe(0);
     expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "b", index: 2 });
@@ -238,9 +246,10 @@ describe("#828 (b) repeat never collapses the current-line panel", () => {
   it("the panel stays through the whole cycle", async () => {
     const r = await playingSecond();
     expect(panels(r)).toHaveLength(1);
+    const panel = panels(r)[0];
     for (const label of ["Repeat: all", "Repeat: one", "Repeat: off"]) {
       await press(r, label);
-      expect(panels(r)).toHaveLength(1);
+      expect(panels(r)).toEqual([panel]);
     }
   });
 });
@@ -268,9 +277,12 @@ describe("#828 (d) no text label", () => {
   it("shows no 'Repeat: …' text in any mode", async () => {
     seedLibrary(["a", "b"]);
     const r = await mountHome();
-    const texts = () => r.root.findAll((n) => (n.type as unknown) === "Text" && [n.props.children].flat().join("").startsWith("Repeat"));
-    for (const label of ["Repeat: all", "Repeat: one", "Repeat: off"]) {
-      expect(texts()).toHaveLength(0);
+    for (const [label, expected] of [
+      ["Repeat: all", ["↺"]],
+      ["Repeat: one", ["↺", "1"]],
+      ["Repeat: off", ["↺"]],
+    ] as const) {
+      expect(loopButton(r).findAll((n) => (n.type as unknown) === "Text").map((n) => n.props.children)).toEqual(expected);
       await press(r, label);
     }
   });

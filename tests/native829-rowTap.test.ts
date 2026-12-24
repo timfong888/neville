@@ -179,6 +179,14 @@ describe("#829 (a) tapping a row plays the list from that recording", () => {
     expect(lastOpen().o.loop).toBe(true);
     expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "b" });
     expect(h.navigate).not.toHaveBeenCalled();
+
+    const session = lastOpen();
+    await act(async () => {
+      session.o.onState({ playing: true, index: session.srcs.indexOf("uri-c"), ended: false });
+    });
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: "c" });
+    expect(control(r, "C, Playing")).toBeDefined();
+    expect(h.opens).toHaveLength(1);
   });
 
   it("off: starts at the tapped row and stops after one pass", async () => {
@@ -217,6 +225,14 @@ describe("#829 (a) tapping a row plays the list from that recording", () => {
     await press(r, "B");
     expect(h.opens).toHaveLength(0);
     expect(h.navigate).toHaveBeenCalledWith("/library/b");
+
+    h.navigate.mockClear();
+    const chevrons = r.root.findAll((n) => n.props.accessibilityLabel === "Open details" && typeof n.props.onPress === "function");
+    expect(chevrons).toHaveLength(2);
+    expect(chevrons[1].props.accessibilityHint).toBe("Opens B");
+    await act(async () => { chevrons[1].props.onPress(); });
+    expect(h.navigate).toHaveBeenCalledWith("/library/b");
+    expect(h.opens).toHaveLength(0);
   });
 });
 
@@ -224,7 +240,9 @@ describe("#829 (b) a separate chevron opens the recording", () => {
   it("navigates to that recording and plays nothing", async () => {
     seedLibrary(["a", "b"]);
     const r = await mountHome();
-    await press(r, "Open details for B");
+    const chevrons = r.root.findAll((n) => n.props.accessibilityLabel === "Open details" && typeof n.props.onPress === "function");
+    expect(chevrons).toHaveLength(2);
+    await act(async () => { chevrons[1].props.onPress(); });
     expect(h.navigate).toHaveBeenCalledWith("/library/b");
     expect(h.opens).toHaveLength(0);
   });
@@ -261,7 +279,7 @@ describe("#829 (e) both controls are labelled", () => {
     seedLibrary(["a"]);
     const r = await mountHome();
     expect(control(r, "A").props).toMatchObject({ accessibilityRole: "button", accessibilityHint: "Plays the list from this recording" });
-    expect(control(r, "Open details for A").props.accessibilityRole).toBe("button");
+    expect(control(r, "Open details").props.accessibilityRole).toBe("button");
   });
 });
 
@@ -356,7 +374,7 @@ describe("#831 review: the chevron is an icon", () => {
   it("draws no text character", async () => {
     seedLibrary(["a"]);
     const r = await mountHome();
-    const chevron = control(r, "Open details for A");
+    const chevron = control(r, "Open details");
     expect(chevron.findAll((n) => (n.type as unknown) === "Text")).toHaveLength(0);
   });
 });

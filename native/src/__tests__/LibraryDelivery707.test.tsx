@@ -347,4 +347,5 @@ it("#829: the detail screen has no 'Play list from here' button", async () => {
 
   expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
   expect(screen.queryByText("Play list from here")).toBeNull();
+  expect(screen.queryByText("Play the list from here")).toBeNull();
 });

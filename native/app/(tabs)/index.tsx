@@ -887,9 +887,6 @@ export default function HomeScreen() {
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
-                      {loopMode !== null && (
-                        <Text testID="loop-label" style={[s.loopModeLabel, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : { color: tc.muted }]}>{loopMode}</Text>
-                      )}
                     </View>
                   </Pressable>
 
@@ -1113,7 +1110,6 @@ const s = StyleSheet.create({
   loopLoading: { opacity: 0.2 },
   loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
-  loopModeLabel: { fontSize: 8, fontWeight: "600", lineHeight: 10, marginTop: 1 },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
