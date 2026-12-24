@@ -328,9 +328,8 @@ export async function synthesize(opts: {
   const ids = done.map((p) => p.id).filter((x): x is string => Boolean(x));
   const speedApplied = speedSent && !speedRefused;
   let chunks = done.map((p) => p.audio);
-  // MP3 voices (Kokoro, Fish) keep the provider's own level: there is no MP3
-  // decoder here. Normalising them is #40. The default voice and the voice mix
-  // are PCM voices, so they all arrive at the same loudness.
+  // Non-PCM voices keep the provider's own level: there is no MP3 decoder here.
+  // kokoro-af-heart and three Fish voices now request PCM via config/voices.json (#40).
   if (!pcm) return { ok: true, audio: chunks[0], mime: "audio/mpeg", requests: parts.length, sentChars, ids, speedApplied };
 
   let rate = pcmRate(model, done[0].contentType);

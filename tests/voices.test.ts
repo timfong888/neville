@@ -36,6 +36,17 @@ describe("voice descriptions", () => {
   });
 });
 
+describe("PCM format for Kokoro and Fish (#40)", () => {
+  it("Kokoro and Fish voices request PCM so they go through the normalisation pipeline", () => {
+    const ids = ["kokoro-af-heart", "fish-drama-3", "fish-s2-1-pro-free", "fish-s2-1-pro"];
+    for (const id of ids) {
+      const v = config.voices.find((x: { id: string }) => x.id === id) as { id: string; format?: string };
+      expect(v, id).toBeDefined();
+      expect(v.format, `${id} should have format:pcm`).toBe("pcm");
+    }
+  });
+});
+
 describe("atomic flag (#76)", () => {
   it("flags only Gemini voices as atomic", () => {
     for (const v of ENABLED_VOICES) if (v.atomic) expect(v.model).toMatch(/^google\/gemini/);

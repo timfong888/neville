@@ -233,10 +233,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
-  // For the dedicated adult route, look up the synthesis format from ALL_VOICES so the
-  // candidate's PCM metadata is available even when it is picker-hidden (enabled: false).
-  const synthFormat =
-    explicitRoute.voiceRoute === "adult" ? ALL_VOICES.find((v) => v.id === voice.id)?.format : undefined;
+  // Look up the synthesis format from ALL_VOICES so PCM metadata is available even when
+  // a voice is picker-hidden (enabled: false). Guard removed: all voice routes need this.
+  const synthFormat = ALL_VOICES.find((v) => v.id === voice.id)?.format;
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
