@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { safeAttemptId } from "@/lib/attemptIdCheck";
-import { telemetryIdentity } from "@/lib/server/attemptHeaders";
+import { telemetryIdentity } from "@/lib/server/telemetryIdentity";
 
 export type SafeProps = {
   source?: string;

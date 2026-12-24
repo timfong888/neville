@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 vi.mock("server-only", () => ({}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
-vi.mock("@/lib/server/attemptHeaders", async (importOriginal) => ({
+vi.mock("@/lib/server/telemetryIdentity", async (importOriginal) => ({
   ...(await importOriginal() as Record<string, unknown>),
   telemetryIdentity: () => "account-1",
 }));

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const mockWaitUntil = vi.fn();
 vi.mock("@vercel/functions", () => ({ waitUntil: mockWaitUntil }));
-vi.mock("@/lib/server/attemptHeaders", async (importOriginal) => ({
+vi.mock("@/lib/server/telemetryIdentity", async (importOriginal) => ({
   ...(await importOriginal() as Record<string, unknown>),
   telemetryIdentity: () => "account-1",
 }));

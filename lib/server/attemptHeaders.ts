@@ -1,27 +1,20 @@
 // The reference headers every paid route puts on its replies (issues #292, #715). One copy, so the
 // three routes answer alike and a copied failure reference can name the deploy that answered.
-import { AsyncLocalStorage } from "node:async_hooks";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/accounts";
 import type { SignedIn } from "@/lib/server/accounts";
 import { newAttemptId } from "@/lib/attemptId";
 import { BUILD } from "@/lib/server/build";
 import { captureEvent } from "@/lib/server/telemetry";
-
-const identities = new AsyncLocalStorage<string | null>();
+import { runWithTelemetryIdentity } from "@/lib/server/telemetryIdentity";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-/** Identity is scoped to the request, including asynchronous helper work. */
-export function telemetryIdentity(): string | null {
-  return identities.getStore() ?? null;
-}
 
 export async function withTelemetryIdentity<T>(req: Request, work: () => Promise<T>): Promise<T> {
   let user: SignedIn | null = null;
   try { user = await currentUser(req); } catch { /* Telemetry must not affect the request. */ }
   const anonymousId = req.headers.get("X-Neville-Anonymous-Id");
   const identity = user?.id || (anonymousId && UUID.test(anonymousId) ? anonymousId.toLowerCase() : null);
-  return identities.run(identity, work);
+  return runWithTelemetryIdentity(identity, work);
 }
 
 /** Every reply names the build in X-Build, so a copied failure reference says which build answered. */

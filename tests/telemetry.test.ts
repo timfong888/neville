@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
-vi.mock("@/lib/server/attemptHeaders", () => ({ telemetryIdentity: () => "account-1" }));
+vi.mock("@/lib/server/telemetryIdentity", () => ({ telemetryIdentity: () => "account-1" }));
 
 async function freshModule() {
   vi.resetModules();
