@@ -2,6 +2,7 @@
 // the outer try/catch must set supportCode on `made` and emit attempt_failed.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
+import { expectStaleNetworkFailure } from "./createStaleNetwork";
 
 const mockManifest = vi.fn();
 const mockClientEvent = vi.fn().mockResolvedValue(undefined);
@@ -80,20 +81,7 @@ describe("Create failure telemetry without paywall", () => {
   });
 
   it("reports a network failure after leaving without changing the current state", async () => {
-    const first = Promise.withResolvers<never>();
-    mockManifest.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new TypeError("offline"));
-    expect(createFn()).toBe(true);
-    await vi.waitFor(() => expect(mockManifest).toHaveBeenCalledTimes(1));
-    const attemptId = mockManifest.mock.calls[0][1].attemptId;
-    leaveFn();
-    const stateAfterLeaving = getCreateState();
-
-    first.reject(new TypeError("offline"));
-    await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledOnce());
-    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
-      attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "network_error",
-    });
-    expect(getCreateState()).toEqual(stateAfterLeaving);
+    await expectStaleNetworkFailure(mockManifest, mockClientEvent, createFn, leaveFn, getCreateState, true);
   });
 });
 

@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
 import { ApiError } from "@/lib/api/client";
+import { expectStaleNetworkFailure } from "./createStaleNetwork";
 
 const mockManifest = vi.fn();
 const mockClientEvent = vi.fn().mockResolvedValue(undefined);
@@ -127,20 +128,7 @@ describe("PR-696 P1: watchdog AbortError — supportCode and telemetry", () => {
   });
 
   it("reports a network failure after leaving exactly once without changing state", async () => {
-    const first = Promise.withResolvers<never>();
-    mockManifest.mockReturnValueOnce(first.promise);
-    expect(createFn()).toBe(true);
-    await vi.waitFor(() => expect(mockManifest).toHaveBeenCalledTimes(1));
-    const attemptId = mockManifest.mock.calls[0][1].attemptId;
-    leaveFn();
-    const stateAfterLeaving = getCreateState();
-
-    first.reject(new TypeError("offline"));
-    await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledOnce());
-    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
-      attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "network_error",
-    });
-    expect(getCreateState()).toEqual(stateAfterLeaving);
+    await expectStaleNetworkFailure(mockManifest, mockClientEvent, createFn, leaveFn, getCreateState, false);
   });
 
   it("reports server failures with codes only, including paywall timeouts", async () => {
