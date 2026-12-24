@@ -154,9 +154,7 @@ describe("AT-4 stale-mode restart guard", () => {
     renderer.unmount();
   });
 
-  it("DOES restart when switching to Until stopped from Loops while single-item is playing", () => {
-    // Start on "loops". User explicitly selects "Until stopped".
-    // Before fix: the else-if guard skipped play() when sessionMode === "until-stopped".
+  it("restarts indefinitely when switching from Loops to infinity while playing", () => {
     modeOverride.v = "loops";
 
     let renderer!: ReturnType<typeof create>;
@@ -164,10 +162,30 @@ describe("AT-4 stale-mode restart guard", () => {
 
     expect(mockPlay).not.toHaveBeenCalled(); // restore path — guard blocks initial fire
 
-    const untilStoppedChip = renderer.root.find((n) => n.props.accessibilityLabel === "Until stopped");
-    act(() => { untilStoppedChip.props.onPress(); });
-
+    const timeChip = renderer.root.find((n) => n.props.accessibilityLabel === "Time");
+    act(() => { timeChip.props.onPress(); });
+    mockPlay.mockClear();
+    const infinityChip = renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback");
+    act(() => { infinityChip.props.onPress(); });
+ 
     expect(mockPlay).toHaveBeenCalledTimes(1);
+    renderer.unmount();
+  });
+
+  it("shows a legacy until-stopped preference as the selected infinity time option", () => {
+    modeOverride.v = "until-stopped";
+    let renderer!: ReturnType<typeof create>;
+    act(() => { renderer = create(React.createElement(HomeScreen)); });
+
+    const time = renderer.root.find((n) => n.props.accessibilityLabel === "Time");
+    const infinity = renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback");
+    expect(time.props.accessibilityState.selected).toBe(true);
+    expect(infinity.props.accessibilityState.selected).toBe(true);
+    expect(renderer.root.findAll((n) => n.props.accessibilityLabel === "Until stopped")).toHaveLength(0);
+    const finite = renderer.root.find((n) => n.props.accessibilityLabel === "10 minutes");
+    act(() => { finite.props.onPress(); });
+    expect(renderer.root.find((n) => n.props.accessibilityLabel === "10 minutes").props.accessibilityState.selected).toBe(true);
+    expect(renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback").props.accessibilityState.selected).toBe(false);
     renderer.unmount();
   });
 

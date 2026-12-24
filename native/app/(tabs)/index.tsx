@@ -1012,22 +1012,23 @@ export default function HomeScreen() {
             <Text style={[ms.sheetTitle, { color: tc.text }]}>Playback options</Text>
             <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20, marginBottom: space.xs }}>Session length</Text>
             <View style={ms.optRow}>
-              {(["until-stopped", "loops", "time"] as const).map((m) => (
+              {(["loops", "time"] as const).map((m) => (
                 <Pressable
                   key={m}
                   accessibilityRole="radio"
-                  accessibilityLabel={m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}
-                  accessibilityState={{ selected: sessionMode === m }}
-                  style={[ms.chip, { borderColor: tc.line }, sessionMode === m && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
+                  accessibilityLabel={m === "loops" ? "Loops" : "Time"}
+                  accessibilityState={{ selected: m === "time" ? sessionMode !== "loops" : sessionMode === m }}
+                  style={[ms.chip, { borderColor: tc.line }, (m === "time" ? sessionMode !== "loops" : sessionMode === m) && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
                   onPress={() => {
+                    if (m === "time" && sessionMode === "until-stopped") return;
                     if (m !== sessionMode) userChangedSessionRef.current = true;
                     setSessionMode(m);
                     void sessionStore.writeMode(m);
                     if (m === "loops") void sessionStore.writeTarget(sessionLoops);
-                    else if (m === "time") void sessionStore.writeTarget(sessionTarget);
+                    else void sessionStore.writeTarget(sessionTarget);
                   }}
                 >
-                  <Text style={[ms.chipText, { color: tc.text }]}>{m === "until-stopped" ? "Until stopped" : m === "loops" ? "Loops" : "Time"}</Text>
+                  <Text style={[ms.chipText, { color: tc.text }]}>{m === "loops" ? "Loops" : "Time"}</Text>
                 </Pressable>
               ))}
             </View>
@@ -1045,16 +1046,35 @@ export default function HomeScreen() {
                 </View>
               </View>
             )}
-            {sessionMode === "time" && (
+            {sessionMode !== "loops" && (
               <View style={[ms.optRow, { marginTop: space.sm }]}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel="Infinite playback"
+                  accessibilityState={{ selected: sessionMode === "until-stopped" }}
+                  style={[ms.chip, { borderColor: tc.line }, sessionMode === "until-stopped" && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
+                  onPress={() => {
+                    if (sessionMode !== "until-stopped") userChangedSessionRef.current = true;
+                    setSessionMode("until-stopped");
+                    void sessionStore.writeMode("until-stopped");
+                  }}
+                >
+                  <Text style={[ms.chipText, { color: tc.text }]}>∞</Text>
+                </Pressable>
                 {TIME_OPTIONS.map((t) => (
                   <Pressable
                     key={t}
                     accessibilityRole="radio"
                     accessibilityLabel={`${t} minutes`}
-                    accessibilityState={{ selected: sessionTarget === t }}
-                    style={[ms.chip, { borderColor: tc.line }, sessionTarget === t && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
-                    onPress={() => { if (t !== sessionTarget) userChangedSessionRef.current = true; setSessionTarget(t); void sessionStore.writeTarget(t); }}
+                    accessibilityState={{ selected: sessionMode === "time" && sessionTarget === t }}
+                    style={[ms.chip, { borderColor: tc.line }, sessionMode === "time" && sessionTarget === t && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
+                    onPress={() => {
+                      if (sessionMode !== "time" || t !== sessionTarget) userChangedSessionRef.current = true;
+                      setSessionMode("time");
+                      setSessionTarget(t);
+                      void sessionStore.writeMode("time");
+                      void sessionStore.writeTarget(t);
+                    }}
                   >
                     <Text style={[ms.chipText, { color: tc.text }]}>{t}m</Text>
                   </Pressable>
