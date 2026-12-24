@@ -22,7 +22,12 @@ const ONE_RECORDING = {
 vi.mock("watch-connectivity", () => ({
   getWatchState: vi.fn().mockReturnValue(UNSUPPORTED),
   sendFileToWatch: vi.fn().mockReturnValue(false),
+  sendUserInfoToWatch: vi.fn().mockReturnValue(true),
   onWatchStateChange: vi.fn().mockReturnValue(() => {}),
+}));
+
+vi.mock("@/native/src/player/watchMusicFile", () => ({
+  watchMusicFile: vi.fn(),
 }));
 
 vi.mock("@/native/src/seams/library", () => ({

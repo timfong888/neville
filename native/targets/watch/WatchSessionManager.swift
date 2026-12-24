@@ -227,7 +227,8 @@ final class WatchSessionManager: NSObject, ObservableObject {
             next = current
         } else if index + 1 < receivedFiles.count {
             next = receivedFiles[index + 1]
-        } else if settings.loop == "all", let first = receivedFiles.first {
+        } else if (settings.loop == "all" || settings.sessionMode == "loops" || settings.sessionMode == "time"),
+                  let first = receivedFiles.first {
             next = first
         } else {
             stop()
