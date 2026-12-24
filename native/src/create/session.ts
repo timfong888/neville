@@ -45,7 +45,7 @@ export type CreateState = {
   savedId: string;
   /** Set when a paywall signal is received (402, 401, or 504 with paywall on). */
   paywallError: PaywallError | null;
-  /** Whether to use the person's exact words or enhance with AI. */
+  /** Whether to translate the person's words or make the script longer. */
   scriptMode: ScriptMode;
 };
 
