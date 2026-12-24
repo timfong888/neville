@@ -23,6 +23,7 @@ type Native = {
   addListener(event: "onWatchStateChange", listener: (state: WatchState) => void): EventSubscription;
   isAvailable(): boolean;
   state(): WatchState;
+  takeMusicChoices(): string[];
   sendFile(fileUri: string, metadata: Record<string, string> | null): boolean;
   sendUserInfo(info: Record<string, string>): boolean;
 };
@@ -40,6 +41,11 @@ export function isWatchAvailable(): boolean {
 /** The session's current state. Cheap; safe to poll. */
 export function getWatchState(): WatchState {
   return native?.state() ?? UNSUPPORTED;
+}
+
+/** Drains selections received from the watch, including those received before JS subscribed. */
+export function takeWatchMusicChoices(): string[] {
+  return native?.takeMusicChoices() ?? [];
 }
 
 /**

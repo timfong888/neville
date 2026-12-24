@@ -19,12 +19,19 @@ final class WatchSessionManager: NSObject, ObservableObject {
     @Published var isPaused = false
     @Published var status: String = ""
 
+    private struct MusicOption: Codable {
+        var id: String
+        var title: String
+        var file: String?
+    }
+
     private struct Settings: Codable {
         var loop: String = "all"
         var sessionMode: String = "until-stopped"
         var sessionTarget: Double = 1
         var musicFile: String? = nil
         var musicGain: Float = 1
+        var musicOptions: [MusicOption] = []
         // nil means settings have not specified an order; an empty array is intentional.
         var playlist: [String]? = nil
 
@@ -37,6 +44,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
             sessionTarget = try values.decodeIfPresent(Double.self, forKey: .sessionTarget) ?? 1
             musicFile = try values.decodeIfPresent(String.self, forKey: .musicFile)
             musicGain = try values.decodeIfPresent(Float.self, forKey: .musicGain) ?? 1
+            musicOptions = try values.decodeIfPresent([MusicOption].self, forKey: .musicOptions) ?? []
             playlist = try values.decodeIfPresent([String].self, forKey: .playlist)
         }
     }
@@ -47,7 +55,9 @@ final class WatchSessionManager: NSObject, ObservableObject {
     private let musicURL: URL
     private let titlesKey = "recordingTitles"
     private let settingsKey = "watchSettings"
-    private var settings: Settings
+    @Published private var settings: Settings
+    private let phoneMusicKey = "watchPhoneMusicFile"
+    private let pendingMusicKey = "watchPendingMusicChoice"
     private var playbackGeneration = 0
     private var completedLoops = 0
     private var loopStartName: String?
@@ -84,6 +94,52 @@ final class WatchSessionManager: NSObject, ObservableObject {
     private var titles: [String: String] {
         get { (UserDefaults.standard.dictionary(forKey: titlesKey) as? [String: String]) ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: titlesKey) }
+    }
+
+    var musicTitle: String {
+        settings.musicOptions.first { $0.file == settings.musicFile }?.title
+            ?? (settings.musicFile == nil ? "Off" : "Background music")
+    }
+
+    var canCycleMusic: Bool { !settings.musicOptions.isEmpty }
+
+    func cycleMusic() {
+        let options = settings.musicOptions
+        guard !options.isEmpty else { return }
+        let current = options.firstIndex { $0.file == settings.musicFile }
+        let next = options[current.map { ($0 + 1) % options.count } ?? 0]
+        settings.musicFile = next.file
+        saveSettings()
+        UserDefaults.standard.set(next.id, forKey: pendingMusicKey)
+        sendPendingMusicChoice()
+        updateMusicForSelection()
+    }
+
+    private func sendPendingMusicChoice() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              let choice = UserDefaults.standard.string(forKey: pendingMusicKey) else { return }
+        WCSession.default.transferUserInfo(["musicChoice": choice])
+    }
+
+    private func saveSettings() {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: settingsKey)
+        }
+    }
+
+    private func updateMusicForSelection() {
+        guard currentlyPlaying != nil else { return }
+        guard musicIsAvailable else {
+            musicPlayer?.stop()
+            musicPlayer = nil
+            status = "Waiting for background music to sync."
+            return
+        }
+        if !startMusic(paused: isPaused) {
+            status = "Could not play background music."
+        } else {
+            status = ""
+        }
     }
 
     func togglePlaylist() {
@@ -222,7 +278,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
     private func startMusic(paused: Bool = false) -> Bool {
         musicPlayer?.stop()
         musicPlayer = nil
-        guard let name = settings.musicFile else { return true }
+        guard settings.musicGain > 0, let name = settings.musicFile else { return true }
         guard isBasename(name) else { return false }
         do {
             let music = try AVAudioPlayer(contentsOf: musicURL.appendingPathComponent(name))
@@ -243,7 +299,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
     }
 
     private var musicIsAvailable: Bool {
-        guard let name = settings.musicFile else { return true }
+        guard settings.musicGain > 0, let name = settings.musicFile else { return true }
         return isBasename(name) && FileManager.default.fileExists(atPath: musicURL.appendingPathComponent(name).path)
     }
 
@@ -394,7 +450,11 @@ final class WatchSessionManager: NSObject, ObservableObject {
 extension WatchSessionManager: WCSessionDelegate {
     func session(_ session: WCSession,
                  activationDidCompleteWith activationState: WCSessionActivationState,
-                 error: Error?) {}
+                 error: Error?) {
+        if activationState == .activated {
+            DispatchQueue.main.async { self.sendPendingMusicChoice() }
+        }
+    }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if let json = userInfo["watchSettings"] as? String,
@@ -402,8 +462,25 @@ extension WatchSessionManager: WCSessionDelegate {
            let updated = try? JSONDecoder().decode(Settings.self, from: data) {
             DispatchQueue.main.async {
                 let oldMusic = self.settings.musicFile
-                self.settings = updated
-                UserDefaults.standard.set(data, forKey: self.settingsKey)
+                let oldGain = self.settings.musicGain
+                let phoneMusic = updated.musicFile ?? ""
+                let previousPhoneMusic = UserDefaults.standard.string(forKey: self.phoneMusicKey)
+                let pendingChoice = UserDefaults.standard.string(forKey: self.pendingMusicKey)
+                let acknowledged = pendingChoice.flatMap { choice in
+                    updated.musicOptions.first { $0.id == choice }
+                }.map { $0.file == updated.musicFile } ?? false
+                var merged = updated
+                if pendingChoice != nil && !acknowledged {
+                    merged.musicFile = oldMusic
+                } else if pendingChoice == nil, let previousPhoneMusic, previousPhoneMusic == phoneMusic {
+                    merged.musicFile = oldMusic
+                }
+                if acknowledged {
+                    UserDefaults.standard.removeObject(forKey: self.pendingMusicKey)
+                }
+                UserDefaults.standard.set(phoneMusic, forKey: self.phoneMusicKey)
+                self.settings = merged
+                self.saveSettings()
                 self.reloadFiles()
                 if !self.playlistIsComplete && !self.allowsIncompletePlaylist {
                     if self.currentlyPlaying != nil { self.stop() }
@@ -411,15 +488,10 @@ extension WatchSessionManager: WCSessionDelegate {
                 } else if let current = self.currentlyPlaying {
                     if !self.receivedFiles.contains(current) {
                         self.stop()
-                    } else if !self.musicIsAvailable {
-                        self.stop()
-                        self.status = "Waiting for background music to sync."
-                    } else if oldMusic != updated.musicFile && !self.startMusic(paused: self.isPaused) {
-                        self.stop()
-                        self.status = "Could not play background music."
+                    } else if oldMusic != self.settings.musicFile || (oldGain > 0) != (self.settings.musicGain > 0) {
+                        self.updateMusicForSelection()
                     } else {
                         self.musicPlayer?.volume = min(1, max(0, updated.musicGain))
-                        if self.isPaused { self.musicPlayer?.pause() }
                     }
                 } else {
                     self.status = ""

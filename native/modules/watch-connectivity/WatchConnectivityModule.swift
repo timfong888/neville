@@ -41,6 +41,10 @@ public class WatchConnectivityModule: Module {
             WatchConnectivityModule.snapshot()
         }
 
+        Function("takeMusicChoices") { () -> [String] in
+            WatchConnectivityDelegate.shared.takeMusicChoices()
+        }
+
         // Queues `fileUri` for delivery to the watch. `metadata` (string values only) rides along and
         // is read by the watch's WCSessionDelegate. Returns true when the transfer was *queued*; delivery
         // is reported later through `onWatchStateChange` (see `finished` in the snapshot).
@@ -110,6 +114,16 @@ private final class WatchConnectivityDelegate: NSObject, WCSessionDelegate {
 
     var onChange: (() -> Void)?
     private(set) var finished: [[String: Any]] = []
+    private var musicChoices: [String] = []
+    private let musicChoicesLock = NSLock()
+
+    func takeMusicChoices() -> [String] {
+        musicChoicesLock.lock()
+        defer { musicChoicesLock.unlock() }
+        let choices = musicChoices
+        musicChoices.removeAll()
+        return choices
+    }
 
     func session(_ session: WCSession,
                  activationDidCompleteWith activationState: WCSessionActivationState,
@@ -130,8 +144,15 @@ private final class WatchConnectivityDelegate: NSObject, WCSessionDelegate {
     /// The watch received the bytes but could not keep them (full disk, failed move). It reports that here,
     /// after the system's successful didFinish, so the newest result for the file is the failure.
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        guard let file = userInfo["receiveFailed"] as? String else { return }
-        record(file: file, ok: false, error: userInfo["error"] as? String)
+        if let choice = userInfo["musicChoice"] as? String {
+            musicChoicesLock.lock()
+            musicChoices.append(choice)
+            musicChoicesLock.unlock()
+            notify()
+        }
+        if let file = userInfo["receiveFailed"] as? String {
+            record(file: file, ok: false, error: userInfo["error"] as? String)
+        }
     }
 
     private func record(file: String, ok: Bool, error: String?) {

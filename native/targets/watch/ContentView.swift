@@ -5,7 +5,16 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack {
+                Button {
+                    sessionManager.cycleMusic()
+                } label: {
+                    Label("Music: \(sessionManager.musicTitle)", systemImage: "music.note")
+                        .font(.caption)
+                }
+                .disabled(!sessionManager.canCycleMusic)
+
+                Group {
                 if sessionManager.receivedFiles.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "arrow.down.to.phone")
@@ -55,6 +64,7 @@ struct ContentView: View {
                                 .listRowBackground(Color.clear)
                         }
                     }
+                }
                 }
             }
             .navigationTitle("Neville")
