@@ -16,7 +16,7 @@ function findingsTable(findings) {
   const escape = value => String(value ?? '').replace(/\|/g, '&#124;').replace(/[\r\n]/g, ' ');
   const rows = [...groups.values()]
     .sort((a, b) => JSON.stringify([a.name, a.version, a.ecosystem]).localeCompare(JSON.stringify([b.name, b.version, b.ecosystem]), 'en'))
-    .map(g => `| ${escape(g.name)} (${escape(g.ecosystem)}) | ${escape(g.version)} | ${escape(g.severity)} | ${[...g.ids.values()].sort().map(id => `[${escape(id)}](https://osv.dev/vulnerability/${encodeURIComponent(id)})`).join(', ')} |`);
+    .map(g => `| ${escape(g.name)} (${escape(g.ecosystem)}) | ${escape(g.version)} | ${escape(g.severity)} | ${[...g.ids.values()].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map(id => `[${escape(id)}](https://osv.dev/vulnerability/${encodeURIComponent(id)})`).join(', ')} |`);
   return [START, '| Package | Version | Worst severity | Advisory IDs |', '|---|---|---|---|', ...rows, END].join('\n');
 }
 
