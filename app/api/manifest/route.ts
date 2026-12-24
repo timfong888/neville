@@ -7,6 +7,7 @@ import { DEFAULT_REFRAIN, addNameToExactLines, exactLines, splitPhraseLines, wis
 import { translateWish, TRANSLATE_MODEL } from "@/lib/translate";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
+import { classifyScript } from "@/lib/adult/outputGate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
@@ -19,7 +20,7 @@ import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } fr
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
-import { vetScript } from "@/lib/server/vet";
+import { vetScript, type Vet } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -204,6 +205,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
 
   // Script generation may use this window only. Speech has its own fixed window.
   let writeScriptTimeoutMs = SCRIPT_BUDGET_MS;
+  let exactWasTranslated = false;
+  let exactVet: Vet | undefined;
 
   async function buildExactScript(w: string, n: string): Promise<Script> {
     try {
@@ -215,6 +218,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       for (const s of translated.lines) if (s.length > refrain.length) refrain = s;
       if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
       if (translated.source === "model") {
+        exactWasTranslated = true;
         const translateChars = translated.lines.join(" ").length;
         try {
           await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
@@ -228,6 +232,35 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       const { lines, refrain } = exactLines(w, n);
       return { lines, source: "exact", refrain, title: displayTitle(toYouStatement(w)) };
     }
+  }
+
+  const translationKey = key;
+  const translationCharge = charged;
+
+  // Model translation is generated text, not trusted user input. Check everything
+  // that can be spoken, including the optional refrain, before either voice path.
+  async function vetExactTranslation(script: Script): Promise<Response | null> {
+    if (!exactWasTranslated) return null;
+    const spoken = [...script.lines, script.refrain];
+    const outputGate = adultGate(spoken.join(" "), name);
+    if (!outputGate.allowed) {
+      log.info("[adult_gate_block]", { reason: outputGate.reason, class: "adult_gate", route: "manifest" });
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", reason: outputGate.guidance, error: outputGate.guidance });
+    }
+    if (classifyScript(spoken).verdict === "refuse") {
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+    }
+    exactVet = await vetScript(translationKey, spoken, true, name || undefined);
+    for (const call of exactVet.modelCalls) {
+      await record({ route: "manifest", kind: "vet", model: call.model, chars: spoken.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
+    }
+    if (!exactVet.ok) {
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+    }
+    return null;
   }
 
   if (isAdult) {
@@ -259,6 +292,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       }
     }
     if (adultScript !== undefined) {
+      const exactRefusal = await vetExactTranslation(adultScript);
+      if (exactRefusal) return exactRefusal;
       // Set scriptLines before the first await so the outer runPaid deadline carries the
       // script even if it fires during vetScript or a subsequent record() call.
       if (adultScript.source === "model") state.scriptLines = adultScript.lines;
@@ -269,10 +304,12 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       // only obtains the explicit marker for voice routing; an unavailable or
       // conservative classification must not change a generated script's path.
       const vetStart = Date.now();
-      const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
+      const scriptVet = exactVet ?? await vetScript(key, adultScript.lines, true, name || undefined);
       log.info("[vet_stage]", { stage: "vet", attempt_id: attemptId, model: "model" in scriptVet ? scriptVet.model : null, ok: scriptVet.ok, explicit: scriptVet.ok ? scriptVet.explicit : null, ms: Date.now() - vetStart });
-      for (const call of scriptVet.modelCalls) {
-        await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
+      if (!exactVet) {
+        for (const call of scriptVet.modelCalls) {
+          await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
+        }
       }
       const explicitRoute = explicitVoiceRoute({
         allowlistedAdult: true,
@@ -424,6 +461,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
+  const exactRefusal = await vetExactTranslation(script);
+  if (exactRefusal) return exactRefusal;
   if (script.source === "model") {
     if (ctx) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
