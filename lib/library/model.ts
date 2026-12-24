@@ -164,11 +164,11 @@ export function defaultFocus(title: string): string {
 }
 
 /** Max chars the Deepen route accepts as source text (longer than the Create route's maxWantChars). */
-export const MAX_DEEPEN_SOURCE_CHARS = 8000;
+export const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * MAX_LINE + MAX_LINES - 1;
 
-/** The text Deepen sends as `want`: the recording's current script, not its original wish. Falls back to `want` when lines are empty. Sliced to MAX_DEEPEN_SOURCE_CHARS. */
+/** The current script, or the original wish when the script is empty or whitespace-only. */
 export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {
-  const source = m.lines?.length ? m.lines.join(" ") : m.want;
+  const source = m.lines.some((line) => line.trim()) ? m.lines.join(" ") : m.want;
   return source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
 }
 
