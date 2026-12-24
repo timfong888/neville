@@ -63,11 +63,11 @@ type Made = {
 };
 
 
-function readCount(): number {
+function readCount(fallback = 0): number {
   try {
     return Number(window.localStorage.getItem("nv_free") ?? "0") || 0;
   } catch {
-    return 0;
+    return fallback;
   }
 }
 function writeCount(n: number) {
@@ -419,8 +419,9 @@ export default function DemoPage() {
     }
     if (!next) {
       if (operationalFailure) {
-        setUsed(used);
-        writeCount(used);
+        const remaining = Math.max(0, readCount(used + 1) - 1);
+        setUsed(remaining);
+        writeCount(remaining);
       }
       setMade(null);
       setEditScript("");

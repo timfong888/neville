@@ -78,6 +78,25 @@ describe("web Create after a refused script", () => {
     await act(async () => root.unmount());
   });
 
+  it("retains another tab's counted recording when an attempt fails", async () => {
+    window.localStorage.clear();
+    const { promise: pending, resolve: finish } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", vi.fn((url: unknown) =>
+      String(url) === "/api/manifest" ? pending : Promise.resolve(Response.json({ voices: [] })),
+    ));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    window.localStorage.setItem("nv_free", "2");
+    await act(async () => { finish(Response.json({ code: "voice_failed" }, { status: 502 })); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    await act(async () => root.unmount());
+  });
+
   it("counts delivered recordings towards the signup gate", async () => {
     window.localStorage.clear();
     vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
