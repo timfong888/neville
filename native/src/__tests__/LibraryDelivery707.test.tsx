@@ -75,7 +75,7 @@ jest.mock("../seams/kv", () => ({
 }));
 jest.mock("../player/nowPlayingStore", () => ({
   nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn(), atIndex: jest.fn() },
-  playAll: { jobFrom: jest.fn() },
+  playAll: { jobFrom: jest.fn(), jobStartingAt: jest.fn(() => ({ prepare: jest.fn(() => Promise.resolve(null)) })), subscribe: jest.fn(() => () => {}) },
   useNowPlaying: () => ({ id: null, status: "idle", progress: 0, index: 0, loop: false, total: 0 }),
 }));
 jest.mock("../player/copies", () => ({ inOrder: jest.fn() }));
@@ -337,4 +337,15 @@ it("N761-7: hero subtitle uses recordedAt when present, not updatedAt", async ()
   const updatedLabel = new Date(updatedAt).toLocaleDateString();
   expect(screen.queryByText(new RegExp(recordedLabel))).not.toBeNull();
   expect(screen.queryByText(new RegExp(updatedLabel))).toBeNull();
+});
+
+// ── #829 (c) ──────────────────────────────────────────────────────────────────
+
+it("#829: the detail screen has no 'Play list from here' button", async () => {
+  const screen = await render(<LibraryDetail />);
+  await act(async () => {});
+
+  expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
+  expect(screen.queryByText("Play list from here")).toBeNull();
+  expect(screen.queryByText("Play the list from here")).toBeNull();
 });

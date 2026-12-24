@@ -50,6 +50,11 @@ export const parseBell = (v: string | null | undefined): boolean => (v === "off"
 /** The Player has Off and One. "All" starts from the Library, so a stored All (PR 158) reads as Off. */
 export const playerLoop = (v: string | null | undefined): LoopMode => (parseLoop(v) === "one" ? "one" : "off");
 
+/** Home has Off, All, and One (#812). An old stored value that is not a known mode
+ *  reads as "all", the smart default, so an upgrade never leaves the listener stuck. */
+export const homeLoop = (v: string | null | undefined): LoopMode =>
+  v === "off" ? "off" : v === "one" ? "one" : "all";
+
 export function makeLoopStore(kv: KV) {
   return {
     async read(): Promise<LoopMode> {

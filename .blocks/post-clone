@@ -8,3 +8,6 @@ npm ci --no-audit --no-fund
 # vitest project and jest. Not fatal, so a slow or offline Expo install never blocks a
 # session that only touches the server; run it by hand if it was skipped.
 npm ci --prefix native --no-audit --no-fund || echo "native install failed; run: npm ci --prefix native"
+
+# Coding-agent tracing pilot. A no-op without BRAINTRUST_API_KEY.
+bash .blocks/braintrust-trace.sh || echo "braintrust: setup failed, continuing"
