@@ -102,6 +102,7 @@ export function DeepenPanel({
     startDeepen({
       parentId: m.id,
       want: deepenSourceText(m),
+      sourceScript: m.lines.some((line) => line.trim().length > 0),
       sourceTitle: m.title,
       focus: normFocus,
       name: m.firstName,

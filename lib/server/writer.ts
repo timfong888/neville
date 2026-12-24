@@ -544,6 +544,7 @@ export async function writeVisualizationScript(opts: {
   relaxed?: boolean;
   attemptId?: string;
   voiceId?: string;
+  timeoutMs?: number;
   /** True when the caller is an allowlisted adult-tier user: uses adultScriptModels. */
   isAdult?: boolean;
 }): Promise<VisualizationScriptResult> {
@@ -579,21 +580,23 @@ export async function writeVisualizationScript(opts: {
   };
 
   try {
-    const models = await (opts.isAdult ? adultScriptModels() : scriptModels());
+    const deadline = started + Math.min(limits.scriptTimeoutMs, opts.timeoutMs ?? limits.scriptTimeoutMs);
+    const models = await (opts.isAdult ? adultScriptModels(deadline - Date.now()) : scriptModels(deadline - Date.now()));
     if (!models.length) return fail();
-    const deadline = Date.now() + limits.scriptTimeoutMs;
     let m = 0;
-    // True when the previous try on this model failed word_budget; next try gets a stronger length note.
-    let wordBudgetRetryPending = false;
+    let wordBudgetRetryPending: "short" | "long" | null = null;
+    const modelWeight = (id: string) =>
+      id.startsWith("x-ai/grok-") || id.startsWith("nousresearch/hermes-") ? 2 : 1;
     for (let i = 0; m < models.length; i++) {
       const left = deadline - Date.now();
-      if (m > 0 && left < limits.scriptTimeoutMs / 5) break;
+      if (left < 1) break;
       model = models[m];
-      // Per-try clean time slice: divide the remaining budget evenly among the remaining models so
-      // a slow or large model cannot consume the entire budget and starve the others.
+      // Larger models need more time to produce a long visualization, while
+      // each remaining model retains a share of the same overall deadline.
+      const remainingWeight = models.slice(m).reduce((sum, id) => sum + modelWeight(id), 0);
       const tryTimeout = Math.min(
         limits.scriptTryTimeoutMs * 2,
-        Math.floor(left / Math.max(1, models.length - m)),
+        Math.max(1, Math.floor(left * modelWeight(model) / remainingWeight)),
       );
       const tryStart = Date.now();
       let res: Response;
@@ -618,7 +621,9 @@ export async function writeVisualizationScript(opts: {
                   wordBudget,
                   variant,
                   toneNote: opts.toneNote,
-                  ...(wordBudgetRetryPending ? { lengthNote: `Write at least ${minWords} words to reach the full ${wordBudget}-word target.` } : {}),
+                  ...(wordBudgetRetryPending ? { lengthNote: wordBudgetRetryPending === "short"
+                    ? `Write at least ${minWords} words to reach the full ${wordBudget}-word target.`
+                    : `Write no more than ${maxWords} words, aiming for ${wordBudget} words.` } : {}),
                 }),
               },
             ],
@@ -630,7 +635,7 @@ export async function writeVisualizationScript(opts: {
         const ms = Date.now() - tryStart;
         tries.push({ model, ms, outcome: failure.reason });
         console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms }));
-        wordBudgetRetryPending = false;
+        wordBudgetRetryPending = null;
         m++;
         continue;
       }
@@ -644,7 +649,7 @@ export async function writeVisualizationScript(opts: {
         const ms = Date.now() - tryStart;
         tries.push({ model, ms, outcome: `http_${res.status}` });
         console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "http_status", status: res.status, ms }));
-        if (res.status === 429 || res.status >= 500) { wordBudgetRetryPending = false; m++; continue; }
+        if (res.status === 429 || res.status >= 500) { wordBudgetRetryPending = null; m++; continue; }
         return fail();
       }
       let json: WriterReply;
@@ -654,7 +659,7 @@ export async function writeVisualizationScript(opts: {
         tries.push({ model, ms, outcome: failure.reason });
         console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms }));
         if (failure.reason !== "timeout") return fail();
-        wordBudgetRetryPending = false;
+        wordBudgetRetryPending = null;
         m++;
         continue;
       }
@@ -680,7 +685,7 @@ export async function writeVisualizationScript(opts: {
           tries.push({ model, ms, outcome: "output_gate" });
           console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms }));
           failure = { reason: "output_gate" };
-          wordBudgetRetryPending = false;
+          wordBudgetRetryPending = null;
           if (m + 1 < models.length) { m++; variant++; continue; }
           return fail();
         }
@@ -695,7 +700,7 @@ export async function writeVisualizationScript(opts: {
           tries.push({ model, ms, outcome: unusableReason });
           failure = { reason: "unusable_reply" };
           variant++;
-          wordBudgetRetryPending = false;
+          wordBudgetRetryPending = null;
           if (m + 1 < models.length) {
             // More models available: move to the next one.
             m++;
@@ -714,13 +719,13 @@ export async function writeVisualizationScript(opts: {
           tries.push({ model, ms, outcome: "word_budget" });
           failure = { reason: "unusable_reply" };
           if (!wordBudgetRetryPending) {
-            // First word_budget on this model: retry once with a stronger length instruction.
-            wordBudgetRetryPending = true;
+            // Retry once with an instruction matching the direction of the miss.
+            wordBudgetRetryPending = wordCount < minWords ? "short" : "long";
             variant++;
             continue; // same m, next i
           }
           // Already retried for word_budget; move to the next model.
-          wordBudgetRetryPending = false;
+          wordBudgetRetryPending = null;
           if (m + 1 < models.length) {
             m++;
             variant++;
@@ -738,7 +743,7 @@ export async function writeVisualizationScript(opts: {
             console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
             tries.push({ model, ms, outcome: "output_gate_final" });
             failure = { reason: "output_gate" };
-            wordBudgetRetryPending = false;
+            wordBudgetRetryPending = null;
             if (m + 1 < models.length) { m++; variant++; continue; }
             return fail();
           }
@@ -765,12 +770,12 @@ export async function writeVisualizationScript(opts: {
       tries.push({ model, ms, outcome: unusableReason });
       failure = { reason: "unusable_reply" };
       if (unusableReason === "word_budget" && !wordBudgetRetryPending) {
-        // First word_budget on this model: retry once with a stronger length instruction.
-        wordBudgetRetryPending = true;
+        // First short reply on this model: retry once with a stronger length instruction.
+        wordBudgetRetryPending = "short";
         variant++;
         continue;
       }
-      wordBudgetRetryPending = false;
+      wordBudgetRetryPending = null;
       m++;
       variant++;
     }

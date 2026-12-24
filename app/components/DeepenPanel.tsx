@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, deepenSourceText, normaliseFocus } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { readStarts, readEnds } from "@/lib/api/client";
@@ -44,10 +44,11 @@ export function DeepenPanel({
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
   const [dupeUsed, setDupeUsed] = useState(false);
+  const [fallbackId, setFallbackId] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
-  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
+  const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio; fallback: boolean } | null>(null);
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; cleared on success or cancel.
   const attemptIdRef = useRef<string | null>(null);
@@ -70,15 +71,16 @@ export function DeepenPanel({
     // If a previous API call already returned audio but the local save failed,
     // retry the save only — do not hit the API again.
     if (pendingRef.current) {
-      const { variation, audio } = pendingRef.current;
+      const { variation, audio, fallback } = pendingRef.current;
       try {
         setMsg("Saving…");
         await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         attemptIdRef.current = null;
-        setOpen(false);
+        setPendingState(false);
         setMsg("");
-        onDone?.(variation.id);
+        if (fallback) setFallbackId(variation.id);
+        else { setOpen(false); onDone?.(variation.id); }
       } catch (e) {
         setError(saveFailure(e, store.kind));
         setMsg("");
@@ -98,7 +100,8 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           parentId: m.id,
-          want: m.want,
+          want: deepenSourceText(m),
+          sourceScript: m.lines.some((line) => line.trim().length > 0),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
@@ -174,15 +177,16 @@ export function DeepenPanel({
       };
       // From here the recording exists and is paid for: if the save fails, the next
       // click retries only the save (above), never a new generation.
-      pendingRef.current = { variation, audio };
+      const fallback = res.headers.get("X-Script-Source") === "template";
+      pendingRef.current = { variation, audio, fallback };
       setPendingState(true);
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
       attemptIdRef.current = null;
       setPendingState(false);
-      setOpen(false);
       setMsg("");
-      onDone?.(variation.id);
+      if (fallback) setFallbackId(variation.id);
+      else { setOpen(false); onDone?.(variation.id); }
     } catch (e) {
       setError(pendingRef.current ? saveFailure(e, store.kind) : "Could not create the variation. Please try again.");
       setMsg("");
@@ -190,6 +194,15 @@ export function DeepenPanel({
       setLoading(false);
     }
   };
+
+  if (fallbackId) {
+    return (
+      <div className="card" role="status">
+        <p>We couldn't create a new variation, so this recording uses your existing script instead.</p>
+        <button className="btn primary" onClick={() => { setFallbackId(null); setOpen(false); onDone?.(fallbackId); }}>Open recording</button>
+      </div>
+    );
+  }
 
   if (!open) {
     return (

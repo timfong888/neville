@@ -79,6 +79,32 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
+it("sends the current script and identifies it as a script", async () => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const { store } = fakeStore("account");
+  const { root } = await render(store);
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe("You rise with the morning.");
+  expect(body.sourceScript).toBe(true);
+});
+
+it("explains a fallback before opening the saved recording, including after a save retry", async () => {
+  const reply = storedReply(true);
+  reply.headers.set("X-Script-Source", "template");
+  fetchMock.mockResolvedValueOnce(reply);
+  const { store, save } = fakeStore("account");
+  save.mockRejectedValueOnce(new Error("save failed"));
+  const { root, onDone } = await render(store);
+  await create_(root);
+  await create_(root, "Try again");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(text(root)).toContain("uses your existing script instead");
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => { button(root, "Open recording").props.onClick(); });
+  expect(onDone).toHaveBeenCalledWith(save.mock.calls[1][0].id);
+});
+
 
 it.each([true, false])("shows the voice refusal, with the no-charge confirmation only for creditReturned=%s", async (creditReturned) => {
   const error = "The voice platform cannot record this script.";

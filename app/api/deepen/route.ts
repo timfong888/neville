@@ -13,7 +13,9 @@ import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { writerFailure } from "@/lib/server/writerFailure";
 import { voiceFailure } from "@/lib/server/voiceFailure";
-import { vetScript } from "@/lib/server/vet";
+import { vetScript, type Vet } from "@/lib/server/vet";
+import { deepenFallback } from "@/lib/server/deepenFallback";
+import { DEFAULT_REFRAIN } from "@/lib/prompt";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -98,6 +100,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     tone?: unknown;
     speedStep?: unknown;
     cadenceStep?: unknown;
+    sourceScript?: unknown;
   };
   try {
     body = await req.json();
@@ -137,7 +140,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // speedStep / cadenceStep override the pace/tone computed values, matching the Create route pattern.
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const baseDigest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const digest = body.sourceScript === true ? createHash("sha256").update(`${baseDigest}:source-script`).digest("hex") : baseDigest;
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -216,9 +220,21 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
-  const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+  const writerMs = Math.max(0, (state.deadlineAt ?? started + 290_000) - Date.now() - 5_000);
+  if (writerMs === 0) return timeoutAnswer(state);
+  let scriptResult = await writeVisualizationScript({
+    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
   });
+  let fallbackVet: Vet | undefined;
+  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && body.sourceScript === true && !state.timedOut) {
+    const lines = deepenFallback(want, durationMinutes);
+    if (lines) {
+      fallbackVet = await vetScript(key, lines, isAdult, name || undefined);
+      if (fallbackVet.ok && !state.timedOut) {
+        scriptResult = { ok: true, script: { lines, source: "template", refrain: DEFAULT_REFRAIN } };
+      }
+    }
+  }
 
   if (!scriptResult.ok) {
     // `creditReturned` reports what refund() did, not what it tried: it is false when every
@@ -269,7 +285,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
+    const scriptVet = fallbackVet ?? await vetScript(key, script.lines, true, name || undefined);
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
