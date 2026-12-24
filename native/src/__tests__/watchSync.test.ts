@@ -2,9 +2,10 @@
 // Mocks the three seams (watch-connectivity, library, kv) so the logic
 // can be exercised without a native iOS build.
 
-import { getWatchState, sendFileToWatch, sendUserInfoToWatch } from "watch-connectivity";
+import { getWatchState, onWatchStateChange, sendFileToWatch, sendUserInfoToWatch } from "watch-connectivity";
+import { waitFor } from "@testing-library/react-native";
 import type { Library } from "@/lib/library/model";
-import { syncToWatch, _resetInflight } from "../watchSync";
+import { syncToWatch, startWatchSync, _resetInflight } from "../watchSync";
 import { makeLoopStore } from "../player/loop";
 import { makeSessionStore } from "../player/sessionStore";
 import { makeMusicStore } from "../player/music";
@@ -80,6 +81,69 @@ beforeEach(() => {
 });
 
 describe("watch playback settings", () => {
+  it("forces transfers when a watch becomes available, but not on ordinary callbacks", async () => {
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, paired: false, installed: false });
+    mockKvGet.mockImplementation(async (key: string) => ({
+      nv_music: "rise",
+      "watch.musicDelivered": "watch-music-rise.mp3",
+      "watch.delivered": JSON.stringify({ r1: "session-1.m4a" }),
+    } as Record<string, string>)[key] ?? null);
+    startWatchSync();
+    const callback = (onWatchStateChange as jest.Mock).mock.calls[0][0];
+    mockGetWatchState.mockReturnValue(ACTIVE_STATE);
+    callback(ACTIVE_STATE);
+    await waitFor(() => expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String)));
+    expect(mockSendFile).toHaveBeenCalledWith("file:///music/watch-music-rise.mp3", { kind: "music" });
+    expect(mockSendFile).toHaveBeenCalledWith("file:///recordings/session-1.m4a", expect.objectContaining({ id: "r1" }));
+
+    mockSendFile.mockClear();
+    mockKvSet.mockClear();
+    callback(ACTIVE_STATE);
+    await waitFor(() => expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String)));
+    expect(mockSendFile).not.toHaveBeenCalled();
+  });
+
+  it("force resends settings and delivered music with ten recordings in saved order", async () => {
+    const order = Array.from({ length: 10 }, (_, i) => `r${9 - i}`);
+    const values: Record<string, string> = {
+      nvn_playlist_order: JSON.stringify(order),
+      nv_music: "rise",
+      "watch.musicDelivered": "watch-music-rise.mp3",
+    };
+    mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
+    mockLoad.mockResolvedValue({
+      manifestations: Array.from({ length: 10 }, (_, i) => ({
+        id: `r${i}`, title: `Recording ${i}`, hasAudio: true, createdAt: i, updatedAt: i,
+      })),
+      playlists: [],
+    } as unknown as Library);
+    mockAudioUri.mockImplementation(async (id: string) => `file:///recordings/${id}.m4a`);
+    await syncToWatch();
+    mockSendFile.mockClear();
+    mockSendUserInfo.mockClear();
+    await syncToWatch(true);
+    const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
+    expect(settings.playlist).toEqual(order.map((id) => `${id}.m4a`));
+    expect(mockSendFile).toHaveBeenCalledWith("file:///music/watch-music-rise.mp3", { kind: "music" });
+  });
+
+  it("only notifies on saved preferences, except music's live in-memory setting", async () => {
+    const changed = jest.fn();
+    const off = subscribeWatchSettings(changed);
+    mockKvSet.mockResolvedValue(false);
+    try {
+      await makeLoopStore(kv).write("one");
+      await makeSessionStore(kv).writeMode("time");
+      await makeSessionStore(kv).writeTarget(10);
+      await writeOrder(kv, ["r1"]);
+      expect(changed).not.toHaveBeenCalled();
+      await makeMusicStore(kv).write({ choice: "rise" });
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+  });
+
   it("notifies sync after each relevant preference write", async () => {
     const changed = jest.fn();
     const off = subscribeWatchSettings(changed);

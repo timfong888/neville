@@ -25,7 +25,6 @@ const KEY_PENDING_REMOVALS = "watch.pendingRemovals";
 const KEY_LAST_SYNCED = "watch.lastSynced";
 /** Most recent failure description, cleared after a clean sync. */
 const KEY_FAILURE_REASON = "watch.failureReason";
-const KEY_SETTINGS = "watch.settings";
 const KEY_MUSIC_DELIVERED = "watch.musicDelivered";
 
 /** WCSession activation finishes well under a second; the later tries cover a watch that wakes up slowly. */
@@ -51,6 +50,8 @@ let _inFlight = false;
 let _pendingForce = false;
 // A non-forced call (e.g. a state-change callback mid-loop) coalesced into a follow-up cycle.
 let _pendingNonForced = false;
+// Resend after each launch, and whenever the paired app becomes available again.
+let sentSettings: string | null = null;
 
 /** One sync cycle. Syncs every recording with audio, sends removals, publishes summary. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
@@ -97,8 +98,8 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
       loop: homeLoop(loop), sessionMode: mode, sessionTarget: parseSessionTarget(targetValue, mode),
       musicFile, musicGain: musicGain(parseVolume(volumeValue)) * DUCK_GAIN, playlist,
     });
-    if (settings !== await kv.get(KEY_SETTINGS) && sendUserInfoToWatch({ watchSettings: settings })) {
-      await kv.set(KEY_SETTINGS, settings);
+    if ((force || settings !== sentSettings) && sendUserInfoToWatch({ watchSettings: settings })) {
+      sentSettings = settings;
     }
 
     if (choice !== "none" && musicFile) {
@@ -111,7 +112,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
         delivered = null;
         await kv.remove(KEY_MUSIC_DELIVERED);
       }
-      if (delivered !== musicFile && !state.pendingFiles.includes(musicFile) && (!result || force)) {
+      if ((force || delivered !== musicFile) && !state.pendingFiles.includes(musicFile) && (!result || force)) {
         try {
           const uri = await watchMusicFile(choice);
           sendFileToWatch(uri, { kind: "music" });
@@ -257,6 +258,7 @@ export function _resetInflight(): void {
   _inFlight = false;
   _pendingForce = false;
   _pendingNonForced = false;
+  sentSettings = null;
   failed.clear();
   view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 }
@@ -276,7 +278,15 @@ export function startWatchSync(): void {
       .catch(() => {});
   };
   attempt(0);
-  onWatchStateChange(run);
+  let previousState = getWatchState();
+  onWatchStateChange((state) => {
+    const wasAvailable = previousState.paired && previousState.installed;
+    const isAvailable = state.paired && state.installed;
+    if (state.paired !== previousState.paired || state.installed !== previousState.installed) sentSettings = null;
+    previousState = state;
+    if (isAvailable && !wasAvailable) void syncToWatch(true).catch(() => {});
+    else run();
+  });
   AppState.addEventListener("change", (s) => {
     if (s === "active") run();
   });

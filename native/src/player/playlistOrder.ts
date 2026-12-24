@@ -19,7 +19,7 @@ export async function readOrder(kv: KV): Promise<string[]> {
 
 export async function writeOrder(kv: KV, ids: string[]): Promise<boolean> {
   const saved = await kv.set(ORDER_KEY, JSON.stringify(ids));
-  watchSettingsChanged();
+  if (saved) watchSettingsChanged();
   return saved;
 }
 

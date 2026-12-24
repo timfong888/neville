@@ -64,7 +64,7 @@ export function makeLoopStore(kv: KV) {
     /** False when the device refused the write. */
     async write(mode: LoopMode): Promise<boolean> {
       const saved = await kv.set(LOOP_KEY, mode);
-      watchSettingsChanged();
+      if (saved) watchSettingsChanged();
       return saved;
     },
   };

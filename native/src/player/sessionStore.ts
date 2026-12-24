@@ -38,12 +38,12 @@ export function makeSessionStore(kv: KV) {
     },
     async writeMode(mode: SessionMode): Promise<boolean> {
       const saved = await kv.set(SESSION_MODE_KEY, mode);
-      watchSettingsChanged();
+      if (saved) watchSettingsChanged();
       return saved;
     },
     async writeTarget(target: number): Promise<boolean> {
       const saved = await kv.set(SESSION_TARGET_KEY, String(target));
-      watchSettingsChanged();
+      if (saved) watchSettingsChanged();
       return saved;
     },
   };
