@@ -35,14 +35,18 @@ struct ContentView: View {
                             )
                         }
                         ForEach(sessionManager.receivedFiles, id: \.self) { url in
-                            Text(sessionManager.title(for: url))
-                                .font(.caption)
-                                .lineLimit(2)
-                                .listRowBackground(
-                                    sessionManager.currentlyPlaying == url
-                                        ? Color.accentColor.opacity(0.2)
-                                        : Color.clear
-                                )
+                            Button {
+                                sessionManager.play(url)
+                            } label: {
+                                Text(sessionManager.title(for: url))
+                                    .font(.caption)
+                                    .lineLimit(2)
+                            }
+                            .listRowBackground(
+                                sessionManager.currentlyPlaying == url
+                                    ? Color.accentColor.opacity(0.2)
+                                    : Color.clear
+                            )
                         }
                         if !sessionManager.status.isEmpty {
                             Text(sessionManager.status)

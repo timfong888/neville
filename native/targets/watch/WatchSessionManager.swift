@@ -43,7 +43,9 @@ final class WatchSessionManager: NSObject, ObservableObject {
     private var playbackGeneration = 0
     private var completedLoops = 0
     private var elapsedRecordingTime: TimeInterval = 0
-    private var pendingNext: URL?
+    private var pendingNext = false
+    private var pendingCompletion: Bool?
+    private var allowsIncompletePlaylist = false
 
     override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -59,6 +61,10 @@ final class WatchSessionManager: NSObject, ObservableObject {
         try? FileManager.default.createDirectory(at: storageURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: musicURL, withIntermediateDirectories: true)
         reloadFiles()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(audioRouteChanged),
+            name: AVAudioSession.routeChangeNotification, object: nil
+        )
         activateSession()
     }
 
@@ -74,33 +80,55 @@ final class WatchSessionManager: NSObject, ObservableObject {
     func togglePlaylist() {
         if currentlyPlaying != nil {
             if isPaused {
-                isPaused = false
-                musicPlayer?.play()
-                if let next = pendingNext {
-                    scheduleNext(next)
-                } else {
-                    player?.play()
-                }
+                activatePlayback(resuming: true)
             } else {
-                isPaused = true
-                playbackGeneration += 1
-                player?.pause()
-                musicPlayer?.pause()
+                pausePlayback()
             }
             return
         }
-        stop()
         guard playlistIsComplete else {
             status = "Waiting for playlist recordings to sync."
             return
         }
-        guard let url = receivedFiles.first else { return }
+        guard let url = playlistFiles.first else { return }
+        start(url, allowingIncompletePlaylist: false)
+    }
+
+    func play(_ url: URL) {
+        start(url, allowingIncompletePlaylist: true)
+    }
+
+    private func start(_ url: URL, allowingIncompletePlaylist: Bool) {
+        stop()
+        allowsIncompletePlaylist = allowingIncompletePlaylist
+        guard receivedFiles.contains(url) else { return }
         guard musicIsAvailable else {
             status = "Waiting for background music to sync."
             return
         }
         completedLoops = 0
         elapsedRecordingTime = 0
+        activatePlayback(starting: url)
+    }
+
+    private func pausePlayback() {
+        isPaused = true
+        playbackGeneration += 1
+        player?.pause()
+        musicPlayer?.pause()
+    }
+
+    @objc private func audioRouteChanged(_ notification: Notification) {
+        DispatchQueue.main.async {
+            guard self.currentlyPlaying != nil, !self.isPaused,
+                  !self.hasAudioOutput(AVAudioSession.sharedInstance()) else { return }
+            self.pausePlayback()
+            self.status = "Connect Bluetooth headphones to play."
+        }
+    }
+
+    private func activatePlayback(starting url: URL? = nil, resuming: Bool = false) {
+        playbackGeneration += 1
         let generation = playbackGeneration
         let session = AVAudioSession.sharedInstance()
         do {
@@ -115,11 +143,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.playbackGeneration == generation else { return }
                 guard success, self.hasAudioOutput(session) else {
-                    self.stop()
+                    if !resuming { self.stop() }
                     self.status = "Connect Bluetooth headphones to play."
                     return
                 }
-                guard self.playlistIsComplete, self.receivedFiles.contains(url) else {
+                guard (self.allowsIncompletePlaylist || self.playlistIsComplete),
+                      url.map({ self.receivedFiles.contains($0) }) ?? (self.currentlyPlaying != nil) else {
                     self.stop()
                     self.status = "Waiting for playlist recordings to sync."
                     return
@@ -129,12 +158,31 @@ final class WatchSessionManager: NSObject, ObservableObject {
                     self.status = "Waiting for background music to sync."
                     return
                 }
-                guard self.startMusic() else {
-                    self.stop()
-                    self.status = "Could not play background music."
-                    return
+                if resuming {
+                    self.isPaused = false
+                    self.status = ""
+                    if let musicPlayer = self.musicPlayer, !musicPlayer.play() {
+                        self.stop()
+                        self.status = "Could not play background music."
+                        return
+                    }
+                    if let completion = self.pendingCompletion {
+                        self.pendingCompletion = nil
+                        self.finishRecording(successfully: completion)
+                    } else if self.pendingNext {
+                        self.scheduleNext()
+                    } else if self.player?.play() != true {
+                        self.stop()
+                        self.status = "Could not start playback."
+                    }
+                } else {
+                    guard self.startMusic() else {
+                        self.stop()
+                        self.status = "Could not play background music."
+                        return
+                    }
+                    if let url { self.playRecording(url) }
                 }
-                self.playRecording(url)
             }
         }
     }
@@ -161,7 +209,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func startMusic() -> Bool {
+    private func startMusic(paused: Bool = false) -> Bool {
         musicPlayer?.stop()
         musicPlayer = nil
         guard let name = settings.musicFile else { return true }
@@ -170,7 +218,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
             let music = try AVAudioPlayer(contentsOf: musicURL.appendingPathComponent(name))
             music.numberOfLoops = -1
             music.volume = min(1, max(0, settings.musicGain))
-            guard music.play() else { return false }
+            guard paused ? music.prepareToPlay() : music.play() else { return false }
             musicPlayer = music
             return true
         } catch {
@@ -189,6 +237,16 @@ final class WatchSessionManager: NSObject, ObservableObject {
         return isBasename(name) && FileManager.default.fileExists(atPath: musicURL.appendingPathComponent(name).path)
     }
 
+    private var playlistFiles: [URL] {
+        guard let playlist = settings.playlist else { return receivedFiles }
+        let byName = Dictionary(uniqueKeysWithValues: receivedFiles.map { ($0.lastPathComponent, $0) })
+        var seen = Set<String>()
+        return playlist.compactMap { name in
+            guard seen.insert(name).inserted else { return nil }
+            return byName[name]
+        }
+    }
+
     private var playlistIsComplete: Bool {
         guard let playlist = settings.playlist else { return true }
         let available = Set(receivedFiles.map { $0.lastPathComponent })
@@ -203,17 +261,23 @@ final class WatchSessionManager: NSObject, ObservableObject {
         musicPlayer = nil
         currentlyPlaying = nil
         isPaused = false
-        pendingNext = nil
+        pendingNext = false
+        pendingCompletion = nil
+        allowsIncompletePlaylist = false
         status = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func advance() {
-        guard let current = currentlyPlaying, let index = receivedFiles.firstIndex(of: current) else {
+        guard let current = currentlyPlaying else {
             stop()
             return
         }
-        let wraps = settings.loop == "one" || index == receivedFiles.count - 1
+        var seen = Set<String>()
+        let names = (settings.playlist ?? receivedFiles.map { $0.lastPathComponent })
+            .filter { seen.insert($0).inserted }
+        let index = names.firstIndex(of: current.lastPathComponent)
+        let wraps = settings.loop == "one" || (index != nil && index == names.count - 1)
         if wraps {
             completedLoops += 1
             if settings.sessionMode == "loops", settings.sessionTarget > 0,
@@ -225,14 +289,25 @@ final class WatchSessionManager: NSObject, ObservableObject {
         let next: URL
         if settings.loop == "one" {
             next = current
-        } else if index + 1 < receivedFiles.count {
-            next = receivedFiles[index + 1]
-        } else if (settings.loop == "all" || settings.sessionMode == "loops" || settings.sessionMode == "time"),
-                  let first = receivedFiles.first {
-            next = first
         } else {
-            stop()
-            return
+            let nextName: String?
+            if let index, index + 1 < names.count {
+                nextName = names[index + 1]
+            } else if index == nil || settings.loop == "all" || settings.sessionMode == "loops" || settings.sessionMode == "time" {
+                nextName = names.first
+            } else {
+                nextName = nil
+            }
+            guard let nextName else {
+                stop()
+                return
+            }
+            guard let available = receivedFiles.first(where: { $0.lastPathComponent == nextName }) else {
+                stop()
+                status = "Waiting for playlist recordings to sync."
+                return
+            }
+            next = available
         }
         if settings.sessionMode == "time", settings.sessionTarget > 0 {
             // Match the phone's fixed-time rule, including its four-second inter-item gap.
@@ -241,27 +316,27 @@ final class WatchSessionManager: NSObject, ObservableObject {
                 status = "Could not read the next recording."
                 return
             }
-            if elapsedRecordingTime + 4 + duration > settings.sessionTarget * 60 {
+            if elapsedRecordingTime + 4 + duration >= settings.sessionTarget * 60 {
                 stop()
                 return
             }
             elapsedRecordingTime += 4
         }
-        pendingNext = next
-        scheduleNext(next)
+        pendingNext = false
+        playRecording(next)
     }
 
-    private func scheduleNext(_ next: URL) {
+    private func scheduleNext() {
+        pendingNext = true
         let generation = playbackGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            guard let self, self.playbackGeneration == generation else { return }
-            guard self.playlistIsComplete, self.receivedFiles.contains(next) else {
+            guard let self, self.playbackGeneration == generation, !self.isPaused else { return }
+            guard self.playlistIsComplete || self.allowsIncompletePlaylist else {
                 self.stop()
                 self.status = "Waiting for playlist recordings to sync."
                 return
             }
-            self.pendingNext = nil
-            self.playRecording(next)
+            self.advance()
         }
     }
 
@@ -284,9 +359,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
         if let playlist = settings.playlist {
             let byName = Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, $0) })
             var seen = Set<String>()
-            receivedFiles = playlist.compactMap { name in
+            let ordered = playlist.compactMap { name -> URL? in
                 guard seen.insert(name).inserted else { return nil }
                 return byName[name]
+            }
+            receivedFiles = ordered + files.filter { !seen.contains($0.lastPathComponent) }.sorted {
+                $0.lastPathComponent < $1.lastPathComponent
             }
         } else {
             receivedFiles = files.sorted {
@@ -312,7 +390,7 @@ extension WatchSessionManager: WCSessionDelegate {
                 self.settings = updated
                 UserDefaults.standard.set(data, forKey: self.settingsKey)
                 self.reloadFiles()
-                if !self.playlistIsComplete {
+                if !self.playlistIsComplete && !self.allowsIncompletePlaylist {
                     if self.currentlyPlaying != nil { self.stop() }
                     self.status = "Waiting for playlist recordings to sync."
                 } else if let current = self.currentlyPlaying {
@@ -321,7 +399,7 @@ extension WatchSessionManager: WCSessionDelegate {
                     } else if !self.musicIsAvailable {
                         self.stop()
                         self.status = "Waiting for background music to sync."
-                    } else if oldMusic != updated.musicFile && !self.startMusic() {
+                    } else if oldMusic != updated.musicFile && !self.startMusic(paused: self.isPaused) {
                         self.stop()
                         self.status = "Could not play background music."
                     } else {
@@ -341,10 +419,12 @@ extension WatchSessionManager: WCSessionDelegate {
             t.removeValue(forKey: name)
             self.titles = t
             self.reloadFiles()
-            if self.currentlyPlaying?.lastPathComponent == name || !self.playlistIsComplete {
+            if self.currentlyPlaying?.lastPathComponent == name || (!self.playlistIsComplete && !self.allowsIncompletePlaylist) {
                 self.stop()
             }
-            if !self.playlistIsComplete { self.status = "Waiting for playlist recordings to sync." }
+            if !self.playlistIsComplete && !self.allowsIncompletePlaylist {
+                self.status = "Waiting for playlist recordings to sync."
+            }
         }
     }
 
@@ -376,7 +456,7 @@ extension WatchSessionManager: WCSessionDelegate {
         DispatchQueue.main.async {
             if isMusic {
                 if self.currentlyPlaying != nil && self.settings.musicFile == name {
-                    if !self.startMusic() {
+                    if !self.startMusic(paused: self.isPaused) {
                         self.stop()
                         self.status = "Could not play background music."
                         return
@@ -391,9 +471,26 @@ extension WatchSessionManager: WCSessionDelegate {
                 }
                 self.reloadFiles()
             }
-            self.status = self.playlistIsComplete
-                ? "Received “\(title ?? name)”"
-                : "Waiting for playlist recordings to sync."
+            if self.isPaused && !self.hasAudioOutput(AVAudioSession.sharedInstance()) {
+                self.status = "Connect Bluetooth headphones to play."
+            } else {
+                self.status = self.playlistIsComplete
+                    ? "Received “\(title ?? name)”"
+                    : "Waiting for playlist recordings to sync."
+            }
+        }
+    }
+}
+
+extension WatchSessionManager {
+    private func finishRecording(successfully flag: Bool) {
+        if flag, let player {
+            elapsedRecordingTime += player.duration
+            player.stop()
+            scheduleNext()
+        } else {
+            stop()
+            status = "Playback stopped unexpectedly."
         }
     }
 }
@@ -402,12 +499,10 @@ extension WatchSessionManager: AVAudioPlayerDelegate {
     func audioPlayerDidFinishPlaying(_ finishedPlayer: AVAudioPlayer, successfully flag: Bool) {
         DispatchQueue.main.async {
             guard self.player === finishedPlayer else { return }
-            if flag {
-                self.elapsedRecordingTime += finishedPlayer.duration
-                self.advance()
+            if self.isPaused {
+                self.pendingCompletion = flag
             } else {
-                self.stop()
-                self.status = "Playback stopped unexpectedly."
+                self.finishRecording(successfully: flag)
             }
         }
     }

@@ -43,6 +43,13 @@ const publish = (outcome: SyncOutcome | null, state = getWatchState(), summary =
 /** `id:filename` pairs that failed in this process. Keyed by both so a re-recording clears suppression. */
 const failed = new Set<string>();
 
+// The bridge replays a bounded history on every event.
+let musicHistory: string[] | null = null;
+let musicTrackedFile: string | null = null;
+let musicQueued = false;
+let musicRetryUsed = false;
+let musicFailure: string | null = null;
+
 // In-flight guard: coalesces concurrent syncToWatch calls so each file is transferred at most once
 // per sync cycle. Multiple entry points fire within the same event loop turn without this flag.
 let _inFlight = false;
@@ -103,23 +110,51 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     }
 
     if (choice !== "none" && musicFile) {
-      const result = resultFor(state.finished, musicFile);
+      const history = state.finished.map((entry) => JSON.stringify(entry));
+      const changedFile = musicTrackedFile !== musicFile;
+      let overlap = Math.min(musicHistory?.length ?? 0, history.length);
+      while (overlap > 0 && !musicHistory!.slice(-overlap).every((entry, i) => entry === history[i])) overlap--;
+      const result = resultFor(changedFile || musicHistory === null ? state.finished : state.finished.slice(overlap), musicFile);
+      musicHistory = history;
+      if (changedFile) {
+        musicTrackedFile = musicFile;
+        musicQueued = false;
+        musicRetryUsed = false;
+        musicFailure = null;
+      }
+      if (force) musicRetryUsed = false;
       let delivered = await kv.get(KEY_MUSIC_DELIVERED);
-      if (result?.ok) {
+      const pending = state.pendingFiles.includes(musicFile);
+      if (result?.ok && !pending) {
+        musicQueued = false;
+        musicRetryUsed = false;
+        musicFailure = null;
         delivered = musicFile;
         await kv.set(KEY_MUSIC_DELIVERED, musicFile);
-      } else if (result && delivered === musicFile) {
-        delivered = null;
-        await kv.remove(KEY_MUSIC_DELIVERED);
-      }
-      if ((force || delivered !== musicFile) && !state.pendingFiles.includes(musicFile) && (!result || force)) {
-        try {
-          const uri = await watchMusicFile(choice);
-          sendFileToWatch(uri, { kind: "music" });
-        } catch {
-          // The next sync can retry if the bundled asset could not be prepared.
+      } else if (result && !result.ok && !pending) {
+        musicQueued = false;
+        musicFailure = `Music failed${result.error ? ` (${result.error})` : ""}`;
+        if (delivered === musicFile) {
+          delivered = null;
+          await kv.remove(KEY_MUSIC_DELIVERED);
         }
       }
+      if ((force || delivered !== musicFile) && !pending && !musicQueued && (!musicFailure || force || !musicRetryUsed)) {
+        if (musicFailure && !force) musicRetryUsed = true;
+        try {
+          const uri = await watchMusicFile(choice);
+          if (sendFileToWatch(uri, { kind: "music" })) musicQueued = true;
+          else musicFailure = "Music could not be queued";
+        } catch (error) {
+          musicFailure = `Music asset could not be prepared${error instanceof Error ? ` (${error.message})` : ""}`;
+        }
+      }
+    } else {
+      musicTrackedFile = null;
+      musicHistory = null;
+      musicQueued = false;
+      musicRetryUsed = false;
+      musicFailure = null;
     }
 
     // Load persisted delivered map: recording id → file basename on the watch.
@@ -156,14 +191,15 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
       await kv.set(KEY_PENDING_REMOVALS, JSON.stringify(pendingRemovals));
       const now = Date.now();
       await kv.set(KEY_LAST_SYNCED, String(now));
-      await kv.remove(KEY_FAILURE_REASON);
-      const summary: SyncSummary = { synced: 0, total: 0, lastSynced: now, failureReason: null };
+      if (musicFailure) await kv.set(KEY_FAILURE_REASON, musicFailure);
+      else await kv.remove(KEY_FAILURE_REASON);
+      const summary: SyncSummary = { synced: 0, total: 0, lastSynced: now, failureReason: musicFailure };
       publish({ kind: "nothing" }, state, summary);
       return { kind: "nothing" };
     }
 
     let lastOutcome: SyncOutcome = { kind: "nothing" };
-    let newFailureReason: string | null = null;
+    let newFailureReason: string | null = musicFailure;
 
     for (const m of all) {
       const uri = uris.get(m.id);
@@ -260,6 +296,11 @@ export function _resetInflight(): void {
   _pendingNonForced = false;
   sentSettings = null;
   failed.clear();
+  musicHistory = null;
+  musicTrackedFile = null;
+  musicQueued = false;
+  musicRetryUsed = false;
+  musicFailure = null;
   view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 }
 
