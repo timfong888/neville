@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
@@ -59,6 +59,10 @@ const SESSION_LABEL: Record<SessionMode, string> = {
   time: "Time",
 };
 
+const SCRIPT_LINE_HEIGHT = 26;
+const SCRIPT_LINE_PADDING_VERTICAL = 3;
+const SCRIPT_ITEM_HEIGHT = SCRIPT_LINE_HEIGHT + SCRIPT_LINE_PADDING_VERTICAL * 2;
+
 const sessionStore = makeSessionStore(kv);
 
 export default function LibraryDetail() {
@@ -100,8 +104,15 @@ export default function LibraryDetail() {
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
   const [voiceRevision, setVoiceRevision] = useState(0);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
+  const [scrollViewHeight, setScrollViewHeight] = useState(0);
+  const [itemLayoutsReady, setItemLayoutsReady] = useState(false);
   const lastLineRef = useRef(0);
+  const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
+  const itemHeightsRef = useRef<number[]>([]);
   const np = useNowPlaying();
+  const prevNpStatusRef = useRef<string>(np.status);
+  const prevPlaylistActiveRef = useRef(false);
+  const prevMineRef = useRef(false);
   const credits = useCredits();
   const rrState = useRerecordState(id);
 
@@ -192,6 +203,60 @@ export default function LibraryDetail() {
   const lines = m?.lines;
   const starts = useMemo(() => resolveLineStarts(m?.lineStarts, lines ?? []), [m?.lineStarts, lines]);
 
+  // ─── Derived playback values (before early returns so effects can depend on them) ──
+  const mine = np.id === m?.id;
+  const inPlaylist = np.id === "all";
+  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
+  const playlistActive = inPlaylist && np.itemId === m?.id && (np.status === "playing" || np.status === "stopped-mid");
+  const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
+  const active = playPhase !== "idle";
+  if ((mine && active) || playlistActive) {
+    const l = lineForProgress(np.index, np.progress, starts);
+    if (l !== null) lastLineRef.current = l;
+  }
+  const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
+
+  useEffect(() => {
+    // Read from ref after useLayoutEffect has run so a freshPlay/playlist-advance reset
+    // is not missed by the closure capturing the pre-reset currentLine value.
+    const line = lastLineRef.current;
+    if (scrollViewHeight > 0 && currentLine != null) {
+      const heights = itemHeightsRef.current;
+      const measured = heights.length > 0;
+      const topOffset = measured
+        ? Array.from({ length: line }, (_, i) => heights[i] ?? SCRIPT_ITEM_HEIGHT)
+            .reduce((s, h) => s + h, 0)
+        : line * SCRIPT_ITEM_HEIGHT;
+      const rowHeight = measured ? (heights[line] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
+      const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
+      scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
+    }
+  }, [currentLine, scrollViewHeight, itemLayoutsReady]);
+
+  // Reset scroll anchor for a fresh-play start or playlist auto-advance.
+  // Runs as useLayoutEffect (before paint) to avoid a one-frame flash of the wrong line.
+  // - Skips stopped-mid → playing (Resume): resetting would flash line 0 during inter-clip gaps.
+  // - Uses playlistActive transition (not mine) for playlist advance because mine is always
+  //   false in playlist mode (np.id === "all"), so mine false→true never fires for playlist.
+  useLayoutEffect(() => {
+    const prev = prevNpStatusRef.current;
+    const prevPlaylistActive = prevPlaylistActiveRef.current;
+    const prevMine = prevMineRef.current;
+    prevNpStatusRef.current = np.status;
+    prevPlaylistActiveRef.current = playlistActive;
+    prevMineRef.current = mine;
+    const freshPlay =
+      np.status === "playing" &&
+      (prev !== "playing" || (mine && !prevMine)) &&
+      prev !== "stopped-mid" &&
+      (mine || playlistActive);
+    // Playlist auto-advance: this track just became active while np.status was already "playing".
+    const playlistJustStarted = inPlaylist && playlistActive && !prevPlaylistActive;
+    if (freshPlay || playlistJustStarted) {
+      lastLineRef.current = 0;
+    }
+  }, [mine, inPlaylist, playlistActive, np.status]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -204,20 +269,8 @@ export default function LibraryDetail() {
   const recording: Manifestation = m;
 
   // ─── Derived playback values ───────────────────────────────────────────────
-
-  const mine = np.id === m.id;
-  const inPlaylist = np.id === "all";
-  // In playlist mode np.id is "all"; np.itemId is the single source of truth set alongside title.
-  const playlistActive = inPlaylist && np.itemId === m.id && (np.status === "playing" || np.status === "stopped-mid");
-  const playPhase = mine && (np.status === "playing" || np.status === "stopped-mid") ? np.status : "idle";
-  const active = playPhase !== "idle";
+  // mine, inPlaylist, playlistActive, active, currentLine are computed before the early returns above.
   const busy = mine && np.status === "preparing";
-
-  if ((mine && active) || playlistActive) {
-    const l = lineForProgress(np.index, np.progress, starts);
-    if (l !== null) lastLineRef.current = l;
-  }
-  const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   const plan = (() => {
     const v = voice;
@@ -420,6 +473,13 @@ export default function LibraryDetail() {
         phase={active || playlistActive ? "speaking" : "next"}
         reducedMotion={reducedMotion}
       />
+      {(active || playlistActive) && m.lines.length > 1 ? (
+        <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
+          {m.lines.map((line, i) => (
+            <Text key={String(i)} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; if (!itemLayoutsReady) setItemLayoutsReady(true); }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+          ))}
+        </ScrollView>
+      ) : null}
       {/* Transport */}
       {rrState.status !== "recording" && rrState.status !== "charged" ? (
         playlistActive ? (
@@ -440,7 +500,7 @@ export default function LibraryDetail() {
             </View>
           )
         ) : np.id === m.id && (np.status === "playing" || np.status === "stopped-mid") ? (
-          <View style={s.transport}>
+          <View style={s.transport} testID="library-play-transport-active">
             {np.status === "stopped-mid" ? (
               <>
                 <View style={s.transportFlex}><Button kind="primary" label="Resume" onPress={() => nowPlaying.resume()} /></View>
@@ -578,8 +638,8 @@ function makeDetailStyles(colors: ThemeColors) {
     pChipVal: { color: colors.text, fontSize: 13, fontWeight: "600" as const },
     pChipNext: { color: colors.muted, fontSize: 10, marginTop: 2 },
     scriptScroll: { maxHeight: 180 },
-    scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
-    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
+    scriptLine: { color: colors.text, fontSize: 15, lineHeight: SCRIPT_LINE_HEIGHT, paddingVertical: SCRIPT_LINE_PADDING_VERTICAL, paddingHorizontal: space.sm, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: "transparent" },
+    scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
     renameBtnText: { color: colors.muted, fontSize: 16 },
   });
