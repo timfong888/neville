@@ -27,10 +27,13 @@ const DEFAULT_CREATE_STATE = {
 
 jest.mock("expo-router", () => {
   const { View } = require("react-native");
+  const mockNavigation = { addListener: (_type: string, _cb: unknown) => () => {} };
   return {
     Redirect: () => null,
     Stack: { Screen: () => null },
     useRouter: () => ({ push: mockPush, back: mockBack, dismissTo: mockDismissTo }),
+    useNavigation: () => mockNavigation,
+    usePreventRemove: (_prevent?: unknown, _cb?: unknown) => {},
   };
 });
 jest.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true }));

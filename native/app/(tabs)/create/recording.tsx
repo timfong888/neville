@@ -20,7 +20,7 @@ import { musicPlayer } from "../../../src/seams/music";
 import { MUSIC_TRACKS } from "@/lib/music";
 import { PlayOptions } from "../../../src/ui/PlayOptions";
 import { Screen } from "../../../src/ui/Screen";
-import { VoiceSection } from "../../../src/ui/VoiceSection";
+import { VoiceSheet } from "../../../src/ui/VoiceSheet";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { resolveSpeed, resolveCadence } from "@/lib/voice/options";
 import { api } from "../../../src/api";
@@ -54,7 +54,7 @@ export default function Recording() {
     doneBtn: { paddingVertical: space.md, alignItems: "center" as const, borderTopWidth: 1, borderTopColor: colors.border, marginTop: space.sm },
     doneTxt: { color: colors.violet, fontSize: 16, fontWeight: "600" as const },
     recordBtn: { backgroundColor: colors.violet, borderRadius: 12, paddingVertical: 14, alignItems: "center" as const },
-    recordBtnTxt: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
+    recordBtnTxt: { color: colors.accentInk, fontSize: 16, fontWeight: "600" as const },
     menuItem: { paddingVertical: 14 },
     menuTxt: { color: colors.text, fontSize: 17 },
     menuSep: { height: 1, backgroundColor: colors.border, marginVertical: space.sm },
@@ -78,9 +78,12 @@ export default function Recording() {
   const music = useMusic();
   const stopper = useRef<Playback | null>(null);
   const pausedRef = useRef(false);
+  const autoPlayed = useRef(false);
 
   const [editScript, setEditScript] = useState(() => (made?.lines ?? []).join("\n"));
   const [rerecording, setRerecording] = useState(false);
+  // A ref, not state: a second tap can land before the screen re-renders (#615).
+  const rrLock = useRef(false);
   const [rrError, setRrError] = useState("");
   /** The failed re-record's reference (attempt id, support code, build), copied by the row under the error. */
   const [rrRef, setRrRef] = useState<FailureRef>({});
@@ -168,23 +171,37 @@ export default function Recording() {
     return () => sub.remove();
   }, [stop, watch]);
 
-  if (c.making) return <Redirect href="/create/script" />;
-  if (!made) return <Redirect href="/create" />;
-
-  const done = idx >= made.lines.length;
   const start = () => {
+    const m = made;
+    if (!m) return;
     stop();
     setToast("");
     setIdx(0);
     setPlaying(true);
-    stopper.current = play(made, {
+    stopper.current = play(m, {
       onLine: setIdx,
-      onEnd: () => (setPlaying(false), setPaused(false), setIdx(made.lines.length)),
-      onError: (m) => (setPlaying(false), setPaused(false), setToast(m)),
+      onEnd: () => (setPlaying(false), setPaused(false), setIdx(m.lines.length)),
+      onError: (e) => (setPlaying(false), setPaused(false), setToast(e)),
       onPlaying: (p) => ((pausedRef.current = !p), setPaused(!p), p && clearPauseNote(), watch.playing(p)),
       onWarn: setToast,
     }, { loop, bell, music: MUSIC_ENABLED, mc: MUSIC_ENABLED ? musicPlayer : undefined });
   };
+  useEffect(() => {
+    if (c.making) return;
+    if (Platform.OS === "web") return;
+    if (autoPlayed.current || !made) return;
+    if (stopper.current?.active()) return;
+    if (made.gateBlock) return;
+    if (!made.recording && !canSpeak()) return;
+    start();
+    autoPlayed.current = true;
+    return () => { stopper.current?.stop(); stopper.current = null; };
+  }, []); // safe: runs once on mount; initial `made` is the recording to auto-play; loop/bell/music captured at mount — intentional for cold-start auto-play // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (c.making) return <Redirect href="/create/script" />;
+  if (!made) return <Redirect href="/create" />;
+
+  const done = idx >= made.lines.length;
   const again = () => { stop(); if (newVariation()) router.back(); };
   const keep = async () => {
     if (saving) return;
@@ -207,9 +224,10 @@ export default function Recording() {
   const back = () => { stop(); leave(); router.dismissTo("/create"); };
 
   const rerecord = async () => {
-    if (rerecording) return;
+    if (rrLock.current) return;
     const lines = linesFromText(editScript);
     if (!lines.length) return;
+    rrLock.current = true;
     stop();
     setRerecording(true);
     setRrError("");
@@ -220,7 +238,7 @@ export default function Recording() {
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines);
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
     } catch (e) {
@@ -230,6 +248,7 @@ export default function Recording() {
       setRrCode(code);
       setRrRef(failureRef(e, { attemptId }));
     } finally {
+      rrLock.current = false;
       setRerecording(false);
     }
   };
@@ -237,7 +256,7 @@ export default function Recording() {
   const undoNativeRerecord = async () => {
     if (!prevMade?.recording) return;
     const r = prevMade.recording;
-    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines);
+    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds);
     setEditScript(prevMade.lines.join("\n"));
     setPrevMade(null);
     setToast("");
@@ -399,24 +418,17 @@ export default function Recording() {
       </Modal>
 
       {/* Voice sheet */}
-      <Modal visible={voiceOpen} transparent animationType="slide" onRequestClose={() => setVoiceOpen(false)}>
-        <View style={r.overlay}>
-          <Pressable style={{ flex: 1 }} onPress={() => setVoiceOpen(false)} />
-          <View style={r.sheet}>
-            <View style={r.grabber} />
-            <VoiceSection voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
-              onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)} />
-            {(voiceChanged || speedChanged || cadenceChanged) ? (
-              <Pressable style={r.recordBtn} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing} accessibilityRole="button" accessibilityLabel="Record with this voice">
-                <Text style={r.recordBtnTxt}>Record with this voice</Text>
-              </Pressable>
-            ) : null}
-            <Pressable onPress={() => setVoiceOpen(false)} style={r.doneBtn} accessibilityRole="button">
-              <Text style={r.doneTxt}>Done</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      <VoiceSheet
+        visible={voiceOpen} onClose={() => setVoiceOpen(false)}
+        voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
+        disabled={playing || rerecording}
+        onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
+        footer={(voiceChanged || speedChanged || cadenceChanged) ? (
+          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel="Record with this voice">
+            <Text style={r.recordBtnTxt}>Record with this voice</Text>
+          </Pressable>
+        ) : null}
+      />
 
       {/* More menu */}
       <Modal visible={moreOpen} transparent animationType="slide" onRequestClose={() => setMoreOpen(false)}>

@@ -1,4 +1,5 @@
-import type { AudioSeam } from "./types";
+import { gapClip } from "@/lib/playerQueue";
+import type { AudioActivation, AudioSeam } from "./types";
 
 const ARTIST = "Neville";
 /** How long the first clip may take to load before the session is reported as failed, as on a phone. */
@@ -22,10 +23,28 @@ const media = () => (typeof navigator !== "undefined" && "mediaSession" in navig
 // Ends the open session. One at a time: a new session ends the one before it.
 let current: (() => void) | null = null;
 let opened = 0;
+const reserved = new WeakMap<AudioActivation, HTMLAudioElement>();
 
 export const audio: AudioSeam = {
   opened: () => opened,
   async configure() {},
+  activate() {
+    const a = new Audio();
+    const url = URL.createObjectURL(new Blob([gapClip(false, 100) as BlobPart], { type: "audio/wav" }));
+    a.src = url;
+    const ready = a.play().catch(() => {});
+    const activation: AudioActivation = {
+      ready,
+      cancel() {
+        reserved.delete(activation);
+        a.pause();
+        a.removeAttribute("src");
+        URL.revokeObjectURL(url);
+      },
+    };
+    reserved.set(activation, a);
+    return activation;
+  },
   async save(name, bytes, mime) {
     return put(name, new Blob([bytes as BlobPart], { type: mime }));
   },
@@ -44,13 +63,24 @@ export const audio: AudioSeam = {
       a.src = src;
     });
   },
-  open(srcs, o) {
+  open(srcs, o, activation) {
     opened++;
     current?.();
-    const a = new Audio();
-    const mine = [...new Set(srcs)];
+    const a = (activation && reserved.get(activation)) || new Audio();
+    activation?.cancel();
+    const queue = [...srcs];
+    let looping = Boolean(o.loop);
+    const mine = [...new Set(queue)];
     for (const u of mine) inUse.set(u, (inUse.get(u) ?? 0) + 1);
     let index = 0;
+    /** Counts clips added after the start, so `stop` frees them with the rest. */
+    const hold = (urls: string[]) => {
+      for (const u of urls) {
+        if (mine.includes(u)) continue;
+        mine.push(u);
+        inUse.set(u, (inUse.get(u) ?? 0) + 1);
+      }
+    };
     let open = true;
     // What the listener asked for. The element also pauses by itself at the end of each clip.
     let want = false;
@@ -111,6 +141,16 @@ export const audio: AudioSeam = {
         const ms = media();
         if (ms && typeof MediaMetadata !== "undefined") ms.metadata = new MediaMetadata({ title, artist: ARTIST });
       },
+      requeue(plan: (current: number) => string[] | null, loop: boolean) {
+        if (!open) return;
+        const at = index;
+        const upcoming = plan(at);
+        if (!upcoming) return;
+        looping = loop;
+        queue.splice(at + 1, queue.length, ...upcoming);
+        hold(upcoming);
+        return true as const;
+      },
       stop() {
         if (!open) return;
         if (current === end) current = null;
@@ -143,13 +183,13 @@ export const audio: AudioSeam = {
     };
     current = end;
     a.onended = () => {
-      if (index + 1 >= srcs.length && !o.loop) {
+      if (index + 1 >= queue.length && !looping) {
         want = false;
         return emit(true);
       }
       switching = true;
-      index = (index + 1) % srcs.length;
-      a.src = srcs[index];
+      index = (index + 1) % queue.length;
+      a.src = queue[index];
       start();
       emit();
     };

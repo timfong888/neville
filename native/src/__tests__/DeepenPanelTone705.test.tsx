@@ -79,7 +79,7 @@ jest.mock("../appearanceContext", () => ({
 
 jest.mock("../seams/voiceList", () => ({
   resolveVoiceId: () => "v1",
-  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1" }),
+  useVoices: () => ({ voices: [{ id: "v1", name: "Test Voice", generate: true }], defaultId: "v1", ready: true, error: false, stale: false }),
 }));
 
 // Settings mock — mutable so individual tests can simulate async hydration.

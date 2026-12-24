@@ -137,6 +137,11 @@ export function linesFromText(text: string): string[] {
     .slice(0, MAX_LINES);
 }
 
+/** Replaces the measured timing: it belongs to one recording, so what is not given is cleared. */
+export function withRecordingTiming(m: Manifestation, lineStarts?: number[], lineEnds?: number[]): Manifestation {
+  return { ...m, lineStarts, lineEnds };
+}
+
 export function sameLines(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((l, i) => l === b[i]);
 }

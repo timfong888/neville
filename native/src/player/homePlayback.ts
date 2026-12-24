@@ -11,7 +11,9 @@ export function selectHomeJob(
   jobFrom: (prevId: string | null) => PlayJob,
 ): PlayJob | null {
   if (mode === "off" || mode === "all") {
-    const baseJob = heroIdx <= 0 ? allJob : jobFrom(items[heroIdx - 1].id);
+    // Always anchor the start to the tapped item so a stale preloaded cache does not play the wrong
+    // recording when the in-memory and persisted orders have diverged (e.g. mid-write after reorder).
+    const baseJob = heroIdx < 0 ? allJob : (heroIdx === 0 ? jobFrom(null) : jobFrom(items[heroIdx - 1].id));
     if (mode === "off") {
       // Play the full queue once — same clips and start position as "all", but loop: false.
       return {
