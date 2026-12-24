@@ -64,12 +64,12 @@ vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => undefined, warn: () => undefined }) }));
 
-const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0, sourceScript = false) =>
+const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0, hasSource = false) =>
   (await import("@/app/api/deepen/route")).POST(
     new Request("https://getneville.vercel.app/api/deepen", {
       method: "POST",
       headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", "x-attempt-id": attemptId },
-      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant, sourceScript }),
+      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant, ...(hasSource ? { sourceScript: "You wake up refreshed." } : {}) }),
     }),
   );
 const balance = async (id: string) =>

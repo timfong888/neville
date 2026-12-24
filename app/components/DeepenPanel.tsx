@@ -49,8 +49,9 @@ export function DeepenPanel({
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio; fallback: boolean } | null>(null);
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
-  // Generated lazily on first submit; cleared on success or cancel.
+  // Generated lazily on first submit; retained while a refund is unconfirmed.
   const attemptIdRef = useRef<string | null>(null);
+  const refundUnconfirmedRef = useRef(false);
 
   useEffect(() => {
     if (!m.tone) setTone(readToneChoice());
@@ -99,8 +100,8 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
         body: JSON.stringify({
           parentId: m.id,
-          want: deepenSourceText(m),
-          sourceScript: m.lines.some((line) => line.trim().length > 0),
+          want: m.want,
+          sourceScript: m.lines.some((line) => line.trim().length > 0) ? deepenSourceText(m) : undefined,
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
@@ -110,8 +111,8 @@ export function DeepenPanel({
         }),
       });
       if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string } | null;
-        if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
+        const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string; creditReturned?: boolean } | null;
+        if (!refundUnconfirmedRef.current && (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay")) {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
           setMsg("");
@@ -119,13 +120,14 @@ export function DeepenPanel({
         }
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
-        // Server returned an error — the charge was refunded. Mint a fresh attempt ID
-        // on the next user-started action so the dedup guard doesn't reject the retry.
-        attemptIdRef.current = null;
+        // Reuse the attempt until the server confirms the credit was returned.
+        refundUnconfirmedRef.current = j?.creditReturned !== true;
+        if (!refundUnconfirmedRef.current) attemptIdRef.current = null;
         setError(`${reason}${code}`);
         setMsg("");
         return;
       }
+      refundUnconfirmedRef.current = false;
       const lines = readDeepenScript(res.headers.get("X-Script-Lines"));
       const scriptTitle = res.headers.get("X-Script-Title") ?? "";
       // The voice that actually spoke, as the server names it. describeVoice also knows the
@@ -281,7 +283,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; if (!refundUnconfirmedRef.current) attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel

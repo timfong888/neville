@@ -43,9 +43,12 @@ it("retains fallback status and the recording title after a failed save is retri
   api.deepen.mockResolvedValueOnce({ id: "new-id", audio: new ArrayBuffer(1), mime: "audio/wav", lines: ["line"], voiceId: "v1", source: "template" });
   recovery.keepAndSave.mockResolvedValueOnce({ ok: false, reason: "save failed" });
   recovery.retryPendingSave.mockResolvedValueOnce({ ok: true });
-  startDeepen({ parentId: "m1", want: "line", sourceScript: true, sourceTitle: "My recording", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
+  startDeepen({ parentId: "m1", want: "Original wish", sourceScript: "line", sourceTitle: "My recording", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
   await flush();
-  expect(api.deepen).toHaveBeenLastCalledWith(expect.objectContaining({ want: "line", sourceScript: true }), expect.anything());
+  expect(api.deepen).toHaveBeenLastCalledWith(expect.objectContaining({ want: "Original wish", sourceScript: "line" }), expect.anything());
+  expect(recovery.keepAndSave).toHaveBeenLastCalledWith(expect.objectContaining({
+    variation: expect.objectContaining({ want: "Original wish" }),
+  }));
   retryDeepen();
   expect(getDeepenState().wish).toBe("My recording");
   await flush();

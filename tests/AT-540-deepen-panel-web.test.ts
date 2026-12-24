@@ -79,14 +79,14 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
-it("sends the current script and identifies it as a script", async () => {
+it("sends the original wish separately from the current script", async () => {
   fetchMock.mockResolvedValueOnce(storedReply(true));
   const { store } = fakeStore("account");
   const { root } = await render(store);
   await create_(root);
   const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
-  expect(body.want).toBe("You rise with the morning.");
-  expect(body.sourceScript).toBe(true);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBe("You rise with the morning.");
 });
 
 it("sends a full-length script and saves Unicode response lines", async () => {
@@ -99,8 +99,8 @@ it("sends a full-length script and saves Unicode response lines", async () => {
   const { root } = await render(store, { ...M, lines });
   await create_(root);
   const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
-  expect(body.want).toBe(lines.join(" "));
-  expect(body.sourceScript).toBe(true);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBe(lines.join(" "));
   expect(save.mock.calls[0][0].lines).toEqual(returned);
 });
 
@@ -111,7 +111,7 @@ it("sends the wish when script lines contain only whitespace", async () => {
   await create_(root);
   const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
   expect(body.want).toBe(M.want);
-  expect(body.sourceScript).toBe(false);
+  expect(body.sourceScript).toBeUndefined();
 });
 
 it("explains a fallback before opening the saved recording, including after a save retry", async () => {
@@ -237,7 +237,7 @@ describe("AT-3-web: attempt ID is stable across retries of the same submission",
 describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) response", () => {
   it("after a 422, the next submit sends a different X-Attempt-Id", async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123" }), { status: 422 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123", creditReturned: true }), { status: 422 }))
       .mockResolvedValueOnce(storedReply(true));
     const { store } = fakeStore("account");
     const { root } = await render(store);
@@ -254,6 +254,52 @@ describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) res
     expect(id2["X-Attempt-Id"]).toBeTruthy();
     // A fresh ID must be minted: a repeated ID would look like a duplicate to the server.
     expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("unconfirmed refunds retain the attempt ID", () => {
+  it.each([
+    { code: "refund_pending", creditReturned: false },
+    { code: "voice_failed", creditReturned: false },
+    { code: "writer_error" },
+  ])("reuses the ID after $code, including after cancel and reopen, until refund confirmation", async (failure) => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...failure, error: "Please retry." }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Still pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Returned.", creditReturned: true }), { status: 422 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    await act(async () => { button(root, "Cancel").props.onClick(); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    await create_(root);
+    await create_(root, "Try again");
+    await create_(root);
+
+    const ids = fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+    expect(ids[3]).not.toBe(ids[0]);
+  });
+
+  it("does not offer a fresh attempt when a pending refund is followed by an already-used response", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "attempt_already_used", error: "Still pending." }), { status: 409 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    await create_(root, "Try again");
+    expect(button(root, "Try again anyway")).toBeUndefined();
+    await create_(root, "Try again");
+    const ids = fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
   });
 });
 

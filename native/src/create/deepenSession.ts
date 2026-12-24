@@ -18,9 +18,10 @@ import { api } from "../api";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's current script text (joined lines), or the original wish as fallback. */
+  /** The original wish, retained on the saved variation. */
   want: string;
-  sourceScript?: boolean;
+  /** The parent recording's current script text, if present. */
+  sourceScript?: string;
   /** The parent recording's title — shown on the wait screen. */
   sourceTitle?: string;
   focus: string;

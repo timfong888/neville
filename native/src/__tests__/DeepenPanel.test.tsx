@@ -150,6 +150,21 @@ describe("DeepenPanel", () => {
       fireEvent.press(btn); // second tap before re-render; ref guard rejects it synchronously
     });
     expect(startDeepen).toHaveBeenCalledTimes(1);
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({
+      want: "I want peace",
+      sourceScript: "I am at peace.",
+    }));
+  });
+
+  it("uses the original wish without a source script when the recording has no script", async () => {
+    const { startDeepen } = jest.requireMock("../create/deepenSession") as { startDeepen: jest.Mock };
+    startDeepen.mockClear();
+    const screen = await render(<DeepenPanel m={{ ...m, lines: ["  "] }} initiallyOpen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Create" })); });
+    expect(startDeepen).toHaveBeenCalledWith(expect.objectContaining({
+      want: "I want peace",
+      sourceScript: undefined,
+    }));
   });
 
   it("stays mounted with error and retry UI when API call fails before audio", async () => {

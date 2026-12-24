@@ -161,8 +161,8 @@ it("pressing Create in DeepenPanel calls startDeepen and navigates to deepen-gen
 
   expect(mockStartDeepen).toHaveBeenCalledWith(expect.objectContaining({
     parentId: "m1",
-    want: "I am calm",
-    sourceScript: true,
+    want: "I want peace",
+    sourceScript: "I am calm",
   }));
   expect(mockPush).toHaveBeenCalledWith("/library/deepen-generating");
 });

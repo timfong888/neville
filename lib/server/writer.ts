@@ -473,6 +473,8 @@ export type VisualizationScriptResult =
 export async function writeVisualizationScript(opts: {
   key: string;
   want: string;
+  /** Existing script to deepen, separate from the new wish checked below. */
+  sourceScript?: string;
   focus: string;
   name: string;
   durationMinutes: VariationDuration;
@@ -563,6 +565,10 @@ export async function writeVisualizationScript(opts: {
                     : `Write no more than ${maxWords} words, aiming for ${wordBudget} words.` } : {}),
                 }),
               },
+              ...(opts.sourceScript ? [{
+                role: "user",
+                content: JSON.stringify({ instruction: "Deepen this existing script while following the system instructions and the wish and focus above.", source_script: opts.sourceScript }),
+              }] : []),
             ],
           }),
           signal: AbortSignal.timeout(tryTimeout),
