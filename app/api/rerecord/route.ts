@@ -2,16 +2,15 @@ import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
-import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
-import { parseRerecord } from "@/lib/rerecord";
+import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
-import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
+import { isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
-import { adultTierEnabled, isAdultTierUser } from "@/lib/adult/tier";
+import { isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
@@ -43,16 +42,10 @@ function visitor(req: Request): string {
   );
 }
 
-/** Returns a loggable reason code for the adult-tier allowlist check. Never logs the email. */
-function allowlistReason(session: { email?: string | null } | null | undefined): "flag_off" | "no_email" | "not_listed" | "listed" {
-  if (!adultTierEnabled()) return "flag_off";
-  if (!session?.email) return "no_email";
-  return isAdultTierUser(session.email) ? "listed" : "not_listed";
-}
 
 // Records a script the person edited. Same guards as /api/manifest: the kill
-// switch, the daily slots, and the spend ceiling. The text model vets the
-// script but does not rewrite it. Nothing is stored.
+// switch, the daily slots, and the spend ceiling. The deterministic minor-age
+// pre-check is the only local content gate; the voice platform handles refusals.
 // With PAYWALL_ENABLED=true it also needs sign-in and spends credits (config/credits.json, costs.rerecord);
 // the credits are given back if no recording is made (#168).
 export async function POST(req: Request) {
@@ -83,7 +76,21 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
-  const { lines } = parsed.value;
+  const { lines, listenerName } = parsed.value;
+  // Normalise plural forms ("16-year-olds", "sixteen years old") that findMinorAgeLine
+  // does not match directly (scriptStatesMinorAge handles these in generated scripts).
+  const normalizeAge = (l: string) =>
+    l.replace(/\byears(?=\s*[-–]?\s*old)/gi, "year").replace(/\bolds\b/gi, "old");
+  const minorAgeLine = findMinorAgeLine(lines.map(normalizeAge));
+  if (minorAgeLine !== null) return reply(attemptId, 422, minorAgeResponse(minorAgeLine));
+  if (listenerName && findMinorAgeLine([normalizeAge(listenerName)]) !== null) {
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: "The listener name has a stated age under 18. Remove it and try again.",
+    });
+  }
+
   let voice = resolveVoice(parsed.value.voiceId);
   const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
@@ -106,8 +113,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const tester = isUnlimited(session);
   if (tester && session) console.info("[tester]", session.id);
   const isAdult = isAdultTierUser(session?.email ?? null);
-  const relaxed = isFilterRelaxed(session);
-  if (relaxed && session) console.info("[relaxed]", session.id);
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
     const { status, ...body } = slot.refusal;
@@ -136,7 +141,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return who.response;
   }
 
-  // Taken before the first paid call (the vet); given back below unless a recording is made.
+  // Taken before the first paid call; given back below unless a recording is made.
   state.charging = true;
   const charged = await charge(who, "rerecord", { attemptId }).finally(() => {
     state.charging = false;
@@ -147,87 +152,25 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   state.charged = charged;
   if (state.timedOut) {
-    // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
+    await slot?.release();
     return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
-  // Use the relaxed (adult) vet when the account is on either allowlist.
-  // isAdult checks ADULT_TIER_EMAILS; relaxed checks RELAXED_FILTER_EMAILS or RELAXED_FILTER_IDS
-  // (the ID path lets Apple private-relay accounts match without an email change).
-  // Listener first name: prefer the name stored with the recording (from the client), fall back to
-  // the signed-in profile name. Passed to the vet so the model does not flag it as a real-person
-  // reference. Never logged — only the boolean presence is tracked.
-  const listenerFirstName =
-    parsed.value.listenerName ||
-    session?.name?.split(/\s+/)[0]?.trim() ||
-    undefined;
-  const vet = await vetScript(key, lines, isAdult || relaxed, listenerFirstName);
-  for (const call of vet.modelCalls) {
-    await record({ route: "rerecord", kind: "vet", model: call.model, chars: lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
-  }
-  // block_line_words: word count of the blocked line — diagnostic, never the text itself.
-  const blockLineWords =
-    vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null
-      ? lines[vet.lineIndex]?.split(/\s+/).filter(Boolean).length ?? null
-      : null;
-  log.info("[vet_decision]", {
-    route: "rerecord",
-    tier_flag: adultTierEnabled(),
-    allowlisted: isAdult || relaxed,
-    reason: allowlistReason(session),
-    relaxed,
-    has_listener_name: !!listenerFirstName,
-    verdict: vet.ok ? "yes" : "no",
-    ...(vet.ok === false && vet.reason === "rejected" && vet.vetCode ? { block_code: vet.vetCode } : {}),
-    // Log the 0-based line index and word count only — never the script text.
-    ...(vet.ok === false && vet.reason === "rejected" && vet.lineIndex !== null ? { block_line: vet.lineIndex } : {}),
-    ...(blockLineWords !== null ? { block_line_words: blockLineWords } : {}),
-    ...(vet.ok === false && vet.reason !== "unavailable" ? { block_class: vet.reason } : {}),
-  });
-  if (!vet.ok) {
-    // A rejection was a paid model call, so it keeps its slot: otherwise a
-    // caller could loop rejected scripts past the daily limits. Only a check
-    // that never answered gives the slot back.
-    if (vet.reason === "unavailable") await slot?.release();
-    await charged.refund();
-    if (vet.reason === "rejected") {
-      // 1-based line number for the user message; lineIndex is 0-based internally.
-      const vetLine = vet.lineIndex !== null ? vet.lineIndex + 1 : null;
-      const lineMsg = vetLine !== null ? ` Line ${vetLine} may be the issue — reword it and try again.` : "";
-      const hint =
-        isAdult || relaxed
-          ? `This script has content that won't record even on the adult tier. Hard limits apply to all accounts: minors, real named people, non-consent, harm to others, and family roles. Remove any of those and try again.${lineMsg}`
-          : `Sexual, violent, or harmful wording triggers this. To raise the chance it records: replace explicit body or desire language with general terms (warm, alive, connected); keep each line as a personal affirmation about your own feelings or goals; shorten the script if any lines are long. You can also hear the script now in your device's own voice.${lineMsg}`;
-      return reply(attemptId, 422, {
-        code: "not_recordable",
-        error: "The script has content this service won't record in a synthetic voice.",
-        hint,
-        ...(vet.vetCode ? { vetCode: vet.vetCode } : {}),
-        ...(vetLine !== null ? { vetLine } : {}),
-      });
-    }
-    alertFailure("script_failed", { route: "rerecord", reason: "vet_unavailable", attempt_id: attemptId });
-    return reply(attemptId, 503, { code: "vet_unavailable", error: "Recording is paused for a moment." });
-  }
-  // A dedicated explicit route is available only to the adult-tier allowlist;
-  // relaxed-filter access alone can never select it.
+
   const explicitRoute = explicitVoiceRoute({
     allowlistedAdult: isAdult,
-    explicit: vet.explicit,
     providerId: LIMITS.adultExplicitTtsProvider,
     candidates: LIMITS.adultTtsCandidates,
   });
-  if (isAdult && vet.explicit && !explicitRoute.voice) {
-    // An allowlisted adult script that needs the dedicated route must never
-    // fall through to a provider whose policy does not cover it.
+  if (isAdult && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
-    // Do not release the slot: the vet call already ran and the quota cost is real.
+    await slot?.release();
     return reply(attemptId, 422, {
       code: "adult_voice_provider_unavailable",
-      error: "Explicit scripts need an adult voice provider that is not set up yet.",
+      error: "The adult voice provider is not set up yet.",
     });
   }
   if (explicitRoute.voice) {
@@ -247,10 +190,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // PCM voices that stitch ignore `text` and use `lines` + `pauseMs` directly.
   const text = lines.join("\n\n");
   // The deadline passed during the check: do not start the voice, the credit is already refunded.
-  if (state.timedOut) return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
+  if (state.timedOut) {
+    await slot?.release();
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
+  }
   // With the paywall on, the voice call also ends before the paywall's deadline (50 s); with it off the budget is the same 42 s as before.
   const voiceMs = voiceBudget(state, 42_000);
   if (voiceMs === null) {
+    await slot?.release();
     const timeoutRes = await timeoutAnswer(state);
     const timeoutBody = await parseTimeoutBody(timeoutRes);
     return reply(attemptId, 504, timeoutBody);
@@ -283,15 +230,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   let speech = await tryVoice(voice, voiceMs, synthFormat);
 
-  // If the voice fails, try the default voice once before giving up.
-  if (!speech.ok && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
+  // If the voice fails, try the default voice once before giving up. A platform
+  // refusal is final: retrying another voice cannot make the input acceptable.
+  if (!speech.ok && !speech.refused && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
     const leftMs = voiceBudget(state, 20_000);
     if (leftMs !== null) {
-      speech = await tryVoice(fallback, leftMs);
-      if (speech.ok) voice = fallback;
+      voice = fallback;
+      speech = await tryVoice(fallback, leftMs, ALL_VOICES.find((v) => v.id === fallback.id)?.format);
     }
   }
 
@@ -307,15 +255,20 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       charged.left === "unlimited" ? "unlimited"
       : charged.left !== null ? String(Number(charged.left) + 1)
       : undefined;
+    const refused = speech.refused === true;
     const rrFailRes = NextResponse.json({
-      code: "voice_failed",
-      error: "The voice had a problem recording.",
-      hint: "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
+      code: refused ? "not_recordable" : "voice_failed",
+      error: refused
+        ? "The voice platform cannot record this script."
+        : "The voice had a problem recording.",
+      hint: refused
+        ? "Edit the script and try again, or hear it in your device's own voice."
+        : "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
       attemptId,
       supportCode: attemptId.replace(/-/g, "").slice(0, 8),
       ...(wasCharged ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
-    }, { status: 502 });
+    }, { status: refused ? 422 : 502 });
     return rrFailRes;
   }
   await record({

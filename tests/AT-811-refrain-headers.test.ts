@@ -15,7 +15,6 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -26,7 +25,11 @@ vi.mock("@/lib/server/accounts", () => ({
 
 vi.mock("@/lib/server/paywall", () => createPaywallMock("adult@test.com"));
 
-vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
+vi.mock("@/lib/server/limits", () => createLimitsMock({
+  standardTtsFallback: [],
+  adultExplicitTtsProvider: "gemini-sulafat",
+  adultTtsCandidates: [{ id: "gemini-sulafat", model: "google/gemini-3.8-flash-lite-tts", voice: "Sulafat", atomic: true }],
+}));
 
 vi.mock("@/lib/credits", () => createCreditsMock());
 

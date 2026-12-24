@@ -6,7 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { VET_SYSTEM_ADULT } from "@/lib/server/deepenVetSupport";
 
 vi.mock("server-only", () => ({}));
 

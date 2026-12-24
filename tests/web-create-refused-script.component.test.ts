@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+// PR 813: a script the voice platform refused is never played. The web Create page
+// shows the refusal on the form: no player, no device voice, no general script.
+// @ts-expect-error — global flag for react-test-renderer
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import Page from "@/app/page";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/link", () => ({ default: (p: { children?: React.ReactNode }) => p.children ?? null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
+vi.mock("@/app/components/Onboarding", () => ({ Onboarding: () => null, default: () => null }));
+
+const flush = async () => {
+  for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("web Create after a refused script", () => {
+  it.each([
+    [422, "not_recordable", "The voice platform cannot record this script."],
+    [502, "voice_failed", "The voice could not be recorded just now."],
+    [504, "timeout", "The recording took too long."],
+    [429, "rate_limited", "Please try again later."],
+    [503, "off", "Recording is switched off."],
+    [422, "content_policy", "The script did not pass the content check."],
+  ])("shows retry with no playback after %s %s", async (status, code, message) => {
+    window.localStorage.clear();
+    const speak = vi.fn();
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText: copy } });
+    vi.stubGlobal("speechSynthesis", { speak, cancel: () => undefined, getVoices: () => [], addEventListener: () => undefined, removeEventListener: () => undefined });
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
+      String(url) === "/api/manifest"
+        ? Response.json({ code, error: message, lines: ["Must never be presented or spoken."] }, { status, headers: { "X-Build": "test-build" } })
+        : Response.json({}),
+    ));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    const createButton = host("button").find((b) => b.children.join("").includes("Create"))!;
+    await act(async () => { createButton.props.onClick(); });
+    await flush();
+
+    const alert = root.root.findAll((n) => n.props.role === "alert" && typeof n.type === "string");
+    expect(alert.some((n) => n.children.includes(message))).toBe(true);
+    const labels = host("button").map((b) => b.children.join(""));
+    expect(labels.some((l) => l.includes("Play"))).toBe(false);
+    expect(labels).toContain("Try again");
+    expect(JSON.stringify(root.toJSON())).not.toContain("Must never be presented or spoken.");
+    const requests = () => vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/manifest");
+    const aid = (requests()[0][1] as RequestInit).headers as Record<string, string>;
+    expect(JSON.stringify(root.toJSON())).toContain(aid["X-Attempt-Id"].replace(/-/g, "").slice(0, 8));
+    await act(async () => { host("button").find((b) => b.children.join("") === "Copy")!.props.onClick(); });
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining(aid["X-Attempt-Id"]));
+    expect(copy).toHaveBeenCalledWith(expect.stringContaining("test-build"));
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: " " } }); });
+    const retry = () => host("button").find((b) => b.children.join("") === "Try again")!;
+    expect(retry().props.disabled).toBe(true);
+    await act(async () => { retry().props.onClick(); });
+    expect(requests()).toHaveLength(1);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { retry().props.onClick(); });
+    await flush();
+    expect(requests()).toHaveLength(2);
+    const refused = code === "not_recordable" || code === "content_policy";
+    expect(window.localStorage.getItem("nv_free")).toBe(refused ? "2" : "0");
+    await act(async () => { retry().props.onClick(); });
+    await flush();
+    expect(requests()).toHaveLength(refused ? 2 : 3);
+    expect(JSON.stringify(root.toJSON()).includes("Keep this, in a voice you choose")).toBe(refused);
+    expect(host("textarea")).toHaveLength(1);
+    expect(speak).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("retains another tab's counted recording when an attempt fails", async () => {
+    window.localStorage.clear();
+    const { promise: pending, resolve: finish } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", vi.fn((url: unknown) =>
+      String(url) === "/api/manifest" ? pending : Promise.resolve(Response.json({ voices: [] })),
+    ));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    window.localStorage.setItem("nv_free", "2");
+    await act(async () => { finish(Response.json({ code: "voice_failed" }, { status: 502 })); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    await act(async () => root.unmount());
+  });
+
+  it("counts delivered recordings towards the signup gate", async () => {
+    window.localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
+      String(url) === "/api/manifest"
+        ? new Response(new Blob(["audio"]), { headers: { "X-Script": btoa(JSON.stringify(["You are calm."])) } })
+        : Response.json({ voices: [] }),
+    ));
+    vi.stubGlobal("speechSynthesis", { speak: vi.fn(), cancel: () => undefined, getVoices: () => [], addEventListener: () => undefined, removeEventListener: () => undefined });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create another"))!.props.onClick(); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("2");
+    expect(JSON.stringify(root.toJSON())).toContain("Keep this, in a voice you choose");
+    await act(async () => root.unmount());
+  });
+});

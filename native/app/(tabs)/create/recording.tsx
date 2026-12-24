@@ -204,7 +204,7 @@ export default function Recording() {
     if (Platform.OS === "web") return;
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
-    if (made.gateBlock) return;
+    if (made.gateBlock || (!made.recording && !c.savedId)) return;
     if (!made.recording && !canSpeak()) return;
     start();
     autoPlayed.current = true;
@@ -213,6 +213,7 @@ export default function Recording() {
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;
+  if (!made.recording && !c.savedId) return <Redirect href="/create/script" />;
 
   const done = idx >= made.lines.length;
   const again = () => { stop(); if (newVariation()) router.back(); };

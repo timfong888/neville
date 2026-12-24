@@ -25,7 +25,6 @@ let late: (() => void) | null = null;
 let refundFailures = 0;
 let slowTxMs = 0;
 let writeDelayMs = 0;
-let vetDelayMs = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const synth = vi.fn();
 
@@ -60,12 +59,6 @@ vi.mock("@/lib/server/writer", () => ({
   writeScript: async () => {
     if (writeDelayMs) await sleep(writeDelayMs);
     return { lines: ["It is done."], refrain: "r", source: "model", model: "m" };
-  },
-}));
-vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => {
-    if (vetDelayMs) await sleep(vetDelayMs);
-    return { ok: true, model: "m", costUsd: 0, explicit: false, modelCalls: [] };
   },
 }));
 vi.mock("@/lib/server/tts", () => ({ synthesize: (o: unknown) => synth(o) }));
@@ -106,7 +99,6 @@ beforeEach(async () => {
   refundFailures = 0;
   slowTxMs = 0;
   writeDelayMs = 0;
-  vetDelayMs = 0;
   synth.mockReset();
   synth.mockImplementation(
     () =>
@@ -172,8 +164,9 @@ describe.each([
   });
   it("starts no paid call after the deadline has passed", async () => {
     hang = false;
+    // The slow step before the voice: the writer for manifest, the charge itself for rerecord.
     if (_name === "/api/manifest") writeDelayMs = 400;
-    else vetDelayMs = 400;
+    else slowTxMs = 400;
     const res = await call();
     expect(res.status).toBe(504);
     await sleep(700);

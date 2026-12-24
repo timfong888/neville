@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from "vitest";
 import { adultGate } from "@/lib/adult/gate";
-import { buildVetSystem, PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
+import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
+import { buildVetSystem } from "@/lib/server/deepenVetSupport";
 
 // ── AT-1: lone first name passes gate; vet prompt allows single first names ──
 

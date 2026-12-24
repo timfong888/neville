@@ -50,6 +50,7 @@ beforeAll(async () => {
   await putManifestation(db, pa, m(MA2), null);
   await putManifestation(db, await ensureProfile(db, "u-b"), m(MB), null);
   await putManifestation(db, await ensureProfile(db, "u-c"), m(MC), null);
+  await db.query(`update manifestation set is_library = true where id in ($1, $2, $3, $4)`, [MA, MA2, MB, MC]);
   S = await import("@/lib/server/shareDb");
 });
 
@@ -60,6 +61,13 @@ const make = async (user: string, mid: string) => {
 };
 
 describe("share links in Postgres", () => {
+  it("refuses user-made content without reserving an attempt or creating a link", async () => {
+    const id = "eeeeeeee-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await putManifestation(db, pa, m(id), null);
+    expect(await S.reserveShareAttempt(db, "u-a", id, 1000)).toEqual({ ok: false, reason: "not_library" });
+    expect(await S.createShare(db, "u-a", input(id))).toEqual({ ok: false, reason: "not_library" });
+  });
+
   it("a signed-in account makes a link to its own manifestation; anyone can read it by id", async () => {
     const id = await make("u-a", MA);
     expect(id).toMatch(SHARE_ID);
@@ -165,9 +173,11 @@ describe("the frozen copy comes from the account, not the request", () => {
     const pd = await ensureProfile(db, "u-d");
     const MD = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     await putManifestation(db, pd, { ...m(MD), title: "Saved", lines: ["Saved line."], voiceName: "Nadine" }, null);
+    await db.query(`update manifestation set is_library = true where id = $1`, [MD]);
     const r = await S.reserveShareAttempt(db, "u-d", MD, 1000);
     expect(r).toEqual({ ok: true, copy: { manifestationId: MD, title: "Saved", lines: ["Saved line."], voiceName: "" }, attemptId: expect.any(String) });
     await putManifestation(db, pd, { ...m(MD), title: "Edited", lines: ["New line."], voiceName: "Nadine" }, { key: "audio/u-d/1.mp3", mime: "audio/mpeg", bytes: 10 });
+    await db.query(`update manifestation set is_library = true where id = $1`, [MD]);
     const r2 = await S.reserveShareAttempt(db, "u-d", MD, 1000);
     expect(r2).toMatchObject({ ok: true, copy: { title: "Edited", lines: ["New line."], voiceName: "Nadine" } });
   });
@@ -177,6 +187,7 @@ describe("the frozen copy comes from the account, not the request", () => {
     const pe = await ensureProfile(db, "u-e");
     const ME = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     await putManifestation(db, pe, { ...m(ME), lines: ["x".repeat(50)] }, null);
+    await db.query(`update manifestation set is_library = true where id = $1`, [ME]);
     expect(await S.reserveShareAttempt(db, "u-e", ME, 10)).toMatchObject({ ok: false, reason: "not_shareable" });
     const { rows } = await db.query(`select count(*)::int as n from share_attempt where user_id = 'u-e'`);
     expect(rows[0].n).toBe(0);

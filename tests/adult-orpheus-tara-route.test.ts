@@ -19,11 +19,10 @@ import { ENABLED_VOICES } from "@/lib/voices";
 vi.mock("server-only", () => ({}));
 
 // --- hoisted mutable state shared across mocks ---
-const { isAllowlisted, isRelaxed, vetExplicitFlag, alertFailureMock, refundMock, speechFails } =
+const { isAllowlisted, isRelaxed, alertFailureMock, refundMock, speechFails } =
   vi.hoisted(() => ({
     isAllowlisted: { value: true },
     isRelaxed: { value: false },
-    vetExplicitFlag: { value: true },
     alertFailureMock: vi.fn(),
     refundMock: vi.fn(),
     speechFails: { value: false },
@@ -36,10 +35,6 @@ vi.mock("@/lib/server/writer", () => ({
   writeAdultScript: async () => ({ ok: true, script: { lines: ["OK."], refrain: "OK.", source: "model" } }),
   scriptModels: async () => ["m"],
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
-}));
-
-vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicitFlag.value, modelCalls: [] }),
 }));
 
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -139,7 +134,6 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vetExplicitFlag.value = true;
   isAllowlisted.value = true;
   isRelaxed.value = false;
   speechFails.value = false;
@@ -193,28 +187,15 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
-  it("standard (non-adult, non-explicit) path never takes the adult explicit route", async () => {
+  it("standard (non-adult) path never takes the adult explicit route", async () => {
     isAllowlisted.value = false;
-    vetExplicitFlag.value = false;
     assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("kids / standard path with no adult-tier account never takes the adult explicit route", async () => {
-    // Covers any account that is not allowlisted: kids, standard, anonymous.
     isAllowlisted.value = false;
     isRelaxed.value = false;
-    vetExplicitFlag.value = false;
     assertNotAdultExplicitRoute(await POST(makeReq()));
-  });
-
-  it("non-explicit script on an allowlisted adult does NOT take the adult explicit route", async () => {
-    // The explicit route is only taken when the classifier says explicit = true.
-    // Non-explicit adult content goes through the ordinary adultTtsFallback chain: X-Voice-Route: "standard".
-    vetExplicitFlag.value = false;
-    const res = await POST(makeReq());
-    // On the adult path but non-explicit: X-Voice-Route is "standard" (not "adult").
-    expect(res.headers.get("X-Voice-Route")).toBe("standard");
-    expect(res.headers.get("X-Voice-Route")).not.toBe("adult");
   });
 
   it(
@@ -241,7 +222,7 @@ describe("spend ledger: orpheus-tara explicit route", () => {
       const res = await POST(makeReq());
       expect(res.status).toBe(502);
       const rows = await L.ledger().recent(20);
-      const speechRow = rows.find((r) => r.kind === "speech");
+      const speechRow = rows.find((r) => r.kind === "speech" && r.model === ORPHEUS_MODEL);
       expect(speechRow).toBeDefined();
       expect(speechRow).toMatchObject({ kind: "speech", ok: false, estUsd: null });
       expect(speechRow?.model).toBe(ORPHEUS_MODEL);

@@ -1,7 +1,7 @@
 // #801: auto-play on arrival at "Your recording" after Create.
 // The recording screen should call play() on mount so playback starts
-// without a manual tap. Guards: skip when gateBlock, skip when silent
-// (no recording AND canSpeak=false), skip when c.making (still generating),
+// without a manual tap. Guards: skip when gateBlock or an unsaved failed result,
+// skip when silent (no recording AND canSpeak=false), skip when still generating,
 // skip on web (browser autoplay policy).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -203,6 +203,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     mockCanSpeak = false;
     mockPlatform.OS = "ios";
     mockState.making = false;
+    mockState.savedId = "";
     mockState.made = {
       lines: ["I am calm", "I am at peace"],
       title: "My affirmation",
@@ -287,10 +288,24 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     expect(mockPlay).not.toHaveBeenCalled();
   });
 
-  it("auto-plays via speech synthesis when recording is null but canSpeak is true", () => {
+  it("does not speak an unsaved failed result even when the device can speak", () => {
     mockState.made = {
       lines: ["I am calm"],
       title: "Speech",
+      note: "",
+      recording: null,
+    };
+    mockCanSpeak = true;
+    act(() => { renderer = create(React.createElement(Recording)); });
+    expect(mockPlay).not.toHaveBeenCalled();
+    expect(renderer!.root.findByType("Redirect").props.href).toBe("/create/script");
+  });
+
+  it("keeps device-voice autoplay for an existing saved script", () => {
+    mockState.savedId = "saved-script";
+    mockState.made = {
+      lines: ["I am calm"],
+      title: "Saved script",
       note: "",
       recording: null,
     };

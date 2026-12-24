@@ -116,8 +116,8 @@ Limits are in `config/limits.json`:
   variable `SPEECH_ENABLED=false` does the same without a code change.
 
 Beyond these, the key's own limit and the account balance at OpenRouter apply.
-When recording is refused or fails, the page falls back to a template script
-read by the device's own voice, which costs nothing.
+When a new recording is refused or fails, the page shows a retry without script
+lines or built-in device-voice playback. Existing saved recordings are unchanged.
 
 ## Usage ledger, kill switch and budget alerts
 

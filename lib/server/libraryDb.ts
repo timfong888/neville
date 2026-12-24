@@ -173,6 +173,7 @@ export async function putManifestation(
            focus = excluded.focus,
            duration_minutes = excluded.duration_minutes,
            tone = excluded.tone,
+           is_library = false,
            updated_at = now()
        where manifestation.profile_id = excluded.profile_id
      returning id`,

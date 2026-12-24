@@ -2,11 +2,10 @@
  * AT-725 route-level explicit-content voice isolation for Deepen.
  * https://github.com/timfong888/neville/issues/725
  *
- * Create (app/api/manifest/route.ts) and rerecord classify an allowlisted adult script with
- * vetScript and send an explicit one only to the dedicated provider chosen by explicitVoiceRoute
- * from LIMITS.adultExplicitTtsProvider, failing closed when none is configured. Deepen must do
- * the same. These tests do not stub the route decision: the real explicitVoiceRoute and the real
- * config/limits.json are used; only the writer (script text), the classifier verdict and the
+ * Deepen classifies an allowlisted adult script with vetScript and sends an explicit one only
+ * to the dedicated provider chosen by explicitVoiceRoute from LIMITS.adultExplicitTtsProvider,
+ * failing closed when none is configured. These tests use the real explicitVoiceRoute and
+ * config/limits.json; only the writer (script text), the classifier verdict and the
  * speech boundary are replaced.
  *
  * AT-12: explicit adult script + standard requested voice → speech goes to the explicit provider.

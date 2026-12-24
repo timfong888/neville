@@ -244,7 +244,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
-  // Explicit-content voice isolation, as in Create (app/api/manifest/route.ts) and rerecord.
+  // Explicit-content voice isolation for adult Deepen scripts.
   // The adult writer has already applied its hard output gate. The vet call obtains the explicit
   // marker for voice routing. An explicit script goes only to the dedicated adult provider; while
   // none is configured the request fails closed rather than sending flagged material to an
@@ -270,8 +270,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.
     const explicit = scriptVet.ok ? scriptVet.explicit : true;
     const explicitRoute = explicitVoiceRoute({
-      allowlistedAdult: true,
-      explicit,
+      allowlistedAdult: explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });

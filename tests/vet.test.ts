@@ -2,7 +2,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { explicitVerdict, VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/rerecord";
+import { explicitVerdict, VET_SYSTEM, VET_SYSTEM_ADULT } from "@/lib/server/deepenVetSupport";
 import { secondOpinionModel } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
