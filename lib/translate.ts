@@ -123,6 +123,27 @@ export function checkTranslation(
     if (matched / outWords.length < 0.8) {
       return { ok: false, reason: "new_content" };
     }
+  } else if (inWords.size > 0) {
+    return { ok: false, reason: "empty_output" };
+  }
+
+  // Per-sentence input coverage: each input sentence must have at least one content word in the output.
+  // Skip sentences that are entirely a thank-you phrase — the model is told to drop them and they
+  // have no translatable content. Strip common thank-you phrases first; if nothing remains, skip.
+  if (inputSentences.length > 1) {
+    const allOutWordSet = new Set(outWords);
+    for (const sentence of inputSentences) {
+      // Skip sentences that begin with a gratitude phrase — the model drops the
+      // whole sentence (rule 6), so there is nothing to represent in the output.
+      // Using a start-of-string anchor correctly handles "Thank you for healing me."
+      // (not just pure "Thank you so much." variants).
+      if (/^\s*(?:thanks|thank(?:\s+you)?)\b/i.test(sentence)) continue;
+      const sentWords = contentWords(sentence);
+      if (sentWords.length === 0) continue;
+      if (!sentWords.some((w) => wordMatches(w, allOutWordSet))) {
+        return { ok: false, reason: "sentence_dropped" };
+      }
+    }
   }
 
   // Length ratio ≤1.3

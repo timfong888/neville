@@ -43,7 +43,7 @@ export const nextVariant = (v: number): number => (v + 1) % VARIANT_COUNT;
 /**
  * Whether this selector button should appear as the active/highlighted choice.
  * True when the button's mode matches the current scriptMode.
- * Used by the Create screen's "Enhance with AI" / "My own words" selector.
+ * Used by the Create screen's "Make it longer" / "Your words" selector.
  */
 export function selectorButtonActive(scriptMode: ScriptMode, buttonMode: ScriptMode): boolean {
   return scriptMode === buttonMode;
