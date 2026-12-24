@@ -143,6 +143,14 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     const text = JSON.stringify(r.toJSON());
     expect(text).toContain("Create a free account");
     expect(r.root.findAllByType("GeneratingScreen")).toEqual([]);
+
+    h.state.signedIn = true;
+    await act(async () => { r.update(React.createElement(ReviewScript)); });
+    expect(JSON.stringify(r.toJSON())).not.toContain("Create a free account");
+    const failed = r.root.findByType("GeneratingScreen");
+    expect(failed.props.failedNote).toBe("Could not write a script.");
+    await act(async () => { failed.props.onRetry(); });
+    expect(h.retry).toHaveBeenCalledTimes(2);
     await act(async () => { r.unmount(); });
   });
 

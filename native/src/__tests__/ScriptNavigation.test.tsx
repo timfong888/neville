@@ -155,8 +155,8 @@ it("unmounts cleanly while creating and cancels the in-flight request via leave(
   expect(mockBack).not.toHaveBeenCalled();
 });
 
-// Case 2: tab switch — gate block arrives; Script shows it inline, never calls back()
-it("gate block after tab switch is shown inline on Script — no router.back()", async () => {
+// Case 2: tab switch — a content block stays on the failure screen, never calls back()
+it("content block after tab switch shows failure instead of the script editor", async () => {
   mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE, making: true });
   const { rerender } = await render(<ReviewScript />);
   expect(screen.getByTestId("generating-screen")).toBeTruthy();
@@ -176,16 +176,15 @@ it("gate block after tab switch is shown inline on Script — no router.back()",
   });
   await rerender(<ReviewScript />);
 
-  // Script must not navigate — gate block is shown inline in the review section
   expect(mockBack).not.toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
-  // GeneratingScreen gone; review section present (Script textarea)
-  expect(screen.queryByTestId("generating-screen")).toBeNull();
-  expect(screen.getByLabelText("Script")).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByLabelText("Script")).toBeNull();
+  expect(screen.queryByText("Alternative script.")).toBeNull();
 });
 
-// Case 3: variation after first success — gate block stays on Script
-it("gate block on a variation stays inline on Script — no router.back()", async () => {
+// Case 3: a content-blocked variation replaces the editor with failure.
+it("content block on a variation shows failure without exposing an alternative script", async () => {
   // Start: first request succeeded (c.made has recording)
   mockUseCreate.mockReturnValue({
     ...DEFAULT_CREATE_STATE,
@@ -218,9 +217,10 @@ it("gate block on a variation stays inline on Script — no router.back()", asyn
   });
   await rerender(<ReviewScript />);
 
-  // Script must keep showing the result inline — no Wish back-navigation
   expect(mockBack).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Script")).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByLabelText("Script")).toBeNull();
+  expect(screen.queryByText("Alternative.")).toBeNull();
 });
 
 // Case 4: paywall error on a variation — shown on Script, never pops to Wish

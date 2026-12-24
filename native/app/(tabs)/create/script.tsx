@@ -80,7 +80,7 @@ export default function ReviewScript() {
     return (
       <>
         <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
-        {!c.making && c.gate ? (
+        {!c.making && c.gate && !signedIn ? (
           <Screen title="Creation failed">
             <Gate signedIn={signedIn} />
           </Screen>
