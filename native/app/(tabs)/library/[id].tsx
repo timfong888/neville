@@ -96,6 +96,7 @@ export default function LibraryDetail() {
   const [sessionTarget, setSessionTarget] = useState<number>(DEFAULT_TIME);
   const picked = useRef(false);
   const [voice, setVoice] = useState<{ src: string; seconds: number } | null>(null);
+  const [voiceRevision, setVoiceRevision] = useState(0);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
   const lastLineRef = useRef(0);
   const np = useNowPlaying();
@@ -122,7 +123,13 @@ export default function LibraryDetail() {
         () => live && !deleting.current && setM(null),
       );
     void load();
-    const off = library.subscribe(load);
+    const off = library.subscribe((change) => {
+      if (!change || (change.id === id && !change.sameAudio)) {
+        setVoice(null);
+        setVoiceRevision((revision) => revision + 1);
+      }
+      void load();
+    });
     return () => { live = false; off(); };
   }, [id]);
 
@@ -142,18 +149,24 @@ export default function LibraryDetail() {
   }, [id, m]);
 
   useEffect(() => {
-    if (!m?.hasAudio) { setVoice(null); setVoiceLoadFailed(false); return; }
+    if (!m?.hasAudio) return;
     let live = true;
-    setVoice(null);
-    setVoiceLoadFailed(false);
-    lastLineRef.current = 0;
-    void audio.configure().catch(() => {});
     picked.current = false;
     void sessionStore.readMode().then((mode) => {
       if (!live || picked.current) return;
       setSessionMode(mode);
       void sessionStore.readTarget(mode).then((t) => live && !picked.current && setSessionTarget(t));
     });
+    return () => { live = false; };
+  }, [m?.id, m?.hasAudio]);
+
+  useEffect(() => {
+    if (!m?.hasAudio) { setVoice(null); setVoiceLoadFailed(false); return; }
+    let live = true;
+    setVoice(null);
+    setVoiceLoadFailed(false);
+    lastLineRef.current = 0;
+    void audio.configure().catch(() => {});
     const demo = m.id === DEMO_ID;
     const own = (u: string | null) =>
       inOrder(() => (u && live ? audio.keep("player-voice", u) : Promise.resolve(null)));
@@ -166,7 +179,7 @@ export default function LibraryDetail() {
       else if (live) setVoiceLoadFailed(true);
     })();
     return () => void (live = false);
-  }, [m?.id, m?.hasAudio]);
+  }, [m?.id, m?.hasAudio, voiceRevision]);
 
   useEffect(() => {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
