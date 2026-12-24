@@ -123,7 +123,7 @@ afterEach(async () => (await H()).resetDeepenState(state));
 async function adultDeepenSavedCopy() {
   const res = await deepenPOST((await H()).deepenRequest());
   expect(res.status).toBe(200);
-  const lines = JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines") ?? "[]")) as string[];
+  const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
   return { res, copy: { manifestationId: MID, title: res.headers.get("X-Script-Title") ?? "Quiet evening", lines, voiceName: "" } };
 }
 

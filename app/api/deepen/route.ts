@@ -390,7 +390,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 
-  // Audio over the response cap goes into the private store the library already uses,
+  // Audio over the response cap and signed-in fallbacks go into the private store the library already uses,
   // and the client gets a path to fetch it from (/api/deepen/audio streams it, and the
   // cap does not apply to a streamed response). A signed-in caller's file is reserved
   // under their own prefix, exactly as a library upload is, so the library adopts it by
@@ -398,7 +398,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // bytes back up through the request-body cap. A file nobody saves keeps its `upload`
   // tombstone and the usual sweep removes it after ten minutes.
   let stored: { audioUrl: string; audioKey?: string } | undefined;
-  if (speech.audio.byteLength > MAX_AUDIO_BYTES) {
+  if (speech.audio.byteLength > MAX_AUDIO_BYTES || (usedFallback && session)) {
     const mime = speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav";
     let key: string;
     try {
@@ -427,15 +427,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
-  // A source-script fallback is delivered free. Do not fulfil this spend, even when
-  // the refund write fails: reconciliation must still be able to return the credit.
-  if (usedFallback) await charged.refund();
+  // Do not deliver a fallback as free unless the refund is confirmed.
+  if (usedFallback && !(await charged.refund())) {
+    await slot?.release();
+    return reply(attemptId, 503, { code: "refund_pending", error: "The recording could not be completed. Your credit return is pending.", creditReturned: false });
+  }
 
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": encodeURIComponent(JSON.stringify(script.lines)),
+    "X-Script-Lines": JSON.stringify(script.lines).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
@@ -469,6 +471,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     },
   };
 
+  if (!state.timedOut && usedFallback && storedReply && session && !(await charged.saveRefundedReply(storedReply))) {
+    await slot?.release();
+    return reply(attemptId, 503, { code: "replay_unavailable", error: "The recording could not be saved for retry. Your credit was returned.", creditReturned: true });
+  }
   if (!state.timedOut && !usedFallback) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;

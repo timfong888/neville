@@ -7,12 +7,13 @@ import { ApiError, createApi } from "@/lib/api/client";
 import { makeManifestation } from "@/lib/create";
 import type { Made } from "@/lib/create";
 
-it("decodes Unicode Deepen script headers in the API client", async () => {
-  const lines = ["Café ☀️", "穏やかな朝", "100% calm"];
+it("parses JSON Deepen script headers in the API client without altering punctuation or percent signs", async () => {
+  const lines = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];
+  const header = JSON.stringify(lines).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const api = createApi({
     baseUrl: "https://example.com",
     fetch: async () => new Response(new Uint8Array([1]), {
-      headers: { "content-type": "audio/wav", "X-Script-Lines": encodeURIComponent(JSON.stringify(lines)) },
+      headers: { "content-type": "audio/wav", "X-Script-Lines": header },
     }),
   });
   const result = await api.deepen({

@@ -25,7 +25,7 @@ export async function whoIsAsking(req: Request, session?: SignedIn | null): Prom
 }
 
 /** A success response kept with its spend, so a retry of the same attempt can be answered with it (#616, #617). */
-export type StoredReply = { body: Record<string, unknown>; headers: Record<string, string> };
+export type StoredReply = { body: Record<string, unknown>; headers: Record<string, string>; refundedFallback?: true };
 
 export type Charged = {
   /** Value for the X-Credits-Left header: a number, or "unlimited" for a tester. Null when nothing was charged. */
@@ -35,8 +35,10 @@ export type Charged = {
   /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
    * A route whose answer can be sent again (Deepen's stored audio) passes it as `reply`; priorAttempt() replays it. */
   fulfil: (reply?: StoredReply) => Promise<void>;
+  /** Stores a free fallback after its refund, without fulfilling the spend. */
+  saveRefundedReply: (reply: StoredReply) => Promise<boolean>;
 };
-const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
+const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined, saveRefundedReply: async () => true };
 
 /** The refusal for an attempt id this account already used, by how the first try ended. Nothing is charged for a retry. */
 const DUPLICATE: Record<DuplicateStatus, { code: string; error: string }> = {
@@ -50,7 +52,7 @@ function duplicateAnswer(status: DuplicateStatus | undefined, balance: number): 
 
 /**
  * Step 1b, before any guard counts the request: a retry of an attempt id this account already used is answered from the
- * ledger, since nothing is generated. A finished recording whose reply was stored is sent again through `replay` (it
+ * ledger, since nothing is generated. A stored paid recording or refunded fallback is sent again through `replay` (it
  * returns null once the file is gone); every other prior try gets the 409 charge() would give. Null when the id is new.
  */
 export async function priorAttempt(
@@ -61,7 +63,7 @@ export async function priorAttempt(
   if (!paywallEnabled() || !session || !dbConfigured()) return null;
   const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
   if (!prior) return null;
-  if (prior.status === "fulfilled" && prior.responseMeta) {
+  if (prior.responseMeta && (prior.status === "fulfilled" || (prior.responseMeta.refundedFallback === true && (prior.status === "refunded" || prior.status === "inflight")))) {
     const sent = await replay(prior.responseMeta as StoredReply);
     if (sent) return sent;
     // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
@@ -76,12 +78,28 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
   const user = who.user;
   const c = { cost: costOf(action), route: `/api/${action}`, action, attemptId: opts?.attemptId };
   if (c.cost <= 0) return nothing; // a free action
+  const saveRefundedReply = async (spendId: string, reply: StoredReply): Promise<boolean> => {
+    try {
+      const { rows } = await (getPool() as unknown as Db).query(
+        `update credit_ledger s set response_meta = $2::jsonb
+         where s.id = $1::bigint and (s.reason = 'tester' or exists
+           (select 1 from credit_ledger r where r.source_id = 'refund:' || s.id::text))
+         returning s.id`,
+        [spendId, JSON.stringify({ ...reply, refundedFallback: true })],
+      );
+      return rows.length > 0;
+    } catch (e) {
+      console.error("[credits] could not save refunded reply", e instanceof Error ? e.message : e);
+      return false;
+    }
+  };
   try {
     if (isUnlimited(user)) {
       const testerRowId = await logTesterSpend(getPool() as unknown as Db, user.id, c);
       return {
         left: "unlimited",
         refund: async () => true,
+        saveRefundedReply: async (reply) => testerRowId ? saveRefundedReply(testerRowId, reply) : false,
         fulfil: async (reply?: StoredReply) => {
           if (!testerRowId) return;
           try {
@@ -112,6 +130,7 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     const spendId = out.spendId!;
     return {
       left: String(out.balance),
+      saveRefundedReply: async (reply) => saveRefundedReply(spendId, reply),
       fulfil: async (reply?: StoredReply) => {
         if (refunded) return; // already given back: this recording was not delivered
         try {

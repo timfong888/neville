@@ -170,9 +170,9 @@ export type VariationRecording = Recording & {
   durationMinutes?: 3 | 5 | 10;
 };
 
-/** The URI-encoded JSON script from the Deepen response. */
+/** The JSON script from the Deepen response. */
 export function readDeepenScript(header: string | null): string[] {
-  return header ? (JSON.parse(decodeURIComponent(header)) as string[]) : [];
+  return header ? (JSON.parse(header) as string[]) : [];
 }
 
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */

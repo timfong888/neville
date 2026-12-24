@@ -54,6 +54,7 @@ const mockCharged = () => ({
   left: 10,
   refund: async () => { refundCalls++; return refundResult; },
   fulfil: async () => { fulfilCalls++; },
+  saveRefundedReply: async () => true,
 });
 
 // ── voice stage mock — controlled per-test via speechResult ──
@@ -276,7 +277,7 @@ describe("current-script fallback", () => {
     const res = await POST(request(true, duration));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Script-Source")).toBe("template");
-    const lines = JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines")!));
+    const lines = JSON.parse(res.headers.get("X-Script-Lines")!);
     expect(lines.join(" ")).toContain("peaceful garden");
     expect(lines.join(" ").split(/\s+/).length).toBeGreaterThanOrEqual(duration * 120 * 0.85);
     expect(chargeCalls).toBe(1);
@@ -284,11 +285,21 @@ describe("current-script fallback", () => {
     expect(fulfilCalls).toBe(0);
     expect(res.headers.get("X-Credits-Left")).toBeNull();
   });
-  it("delivers fallback without fulfilling when refund fails", async () => {
-    refundResult = false;
-    const res = await POST(request(true, 3));
+  it("delivers Unicode fallback lines as JSON usable by released clients", async () => {
+    const res = await POST(new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "You’re calm — 100% at ease.", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: true }),
+    }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Script-Source")).toBe("template");
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!).join(" ")).toContain("You’re calm — 100% at ease.");
+  });
+  it("fails without fulfilling when refund fails", async () => {
+    refundResult = false;
+    const res = await POST(request(true, 3));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "refund_pending", creditReturned: false });
     expect(refundCalls).toBe(1);
     expect(fulfilCalls).toBe(0);
   });
@@ -349,7 +360,7 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
 
 describe("script header delivery", () => {
   it.each([100_000, 8_600_000])("round-trips unicode for %i-byte audio", async (bytes) => {
-    const lines = ["You feel café warmth — 安らぎ 🌸.", "Your breath is steady."];
+    const lines = ["You’re calm — 100% at ease.", "You feel café warmth — 安らぎ 🌸."];
     writeVizResult = {
       ok: true,
       script: { lines, refrain: "I am calm", source: "model", model: "m", costUsd: 0 },
@@ -357,7 +368,8 @@ describe("script header delivery", () => {
     speechResult = speechOf(bytes);
     const res = await POST(deepenRequest());
     expect(res.status).toBe(200);
-    expect(JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines")!))).toEqual(lines);
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!)).toEqual(lines);
+    expect(res.headers.get("X-Script-Lines")).toMatch(/\\u2019/);
   });
 });
 
@@ -380,7 +392,7 @@ describe("AT-5: audio over the response cap is stored, and the reply says where 
     expect(fulfilCalls).toBe(1);
     expect(refundCalls).toBe(0);
     // The script still travels in the headers, as it does for inline audio.
-    expect(JSON.parse(decodeURIComponent(res.headers.get("X-Script-Lines") ?? "[]"))).toHaveLength(3);
+    expect(JSON.parse(res.headers.get("X-Script-Lines") ?? "[]")).toHaveLength(3);
   });
 
   it("a guest: the file gets a guest key and the reply has no audioKey to adopt", async () => {

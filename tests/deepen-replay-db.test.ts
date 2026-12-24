@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 let pg: PGlite;
 let user: { id: string; name: string; email: string; image: null; emailVerified: boolean } | null;
 let voiceOk = true;
+let audioBytes = MAX_AUDIO_BYTES + 1;
 const takeSlot = vi.fn();
 const writeScript = vi.fn();
 const alice = { id: "alice", name: "Alice", email: "alice@x.test", image: null, emailVerified: true };
@@ -48,10 +49,13 @@ vi.mock("@/lib/server/limits", () => ({
 }));
 vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k", OPENROUTER: "https://x" }));
 vi.mock("@/lib/server/writer", () => ({ writeVisualizationScript: (o: unknown) => writeScript(o) }));
+vi.mock("@/lib/server/vet", () => ({
+  vetScript: async () => ({ ok: true, model: "vet", costUsd: 0, explicit: false, modelCalls: [] }),
+}));
 vi.mock("@/lib/server/tts", () => ({
   synthesize: async () =>
     voiceOk
-      ? { ok: true, audio: new ArrayBuffer(MAX_AUDIO_BYTES + 1), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
+      ? { ok: true, audio: new ArrayBuffer(audioBytes), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
       : { ok: false, status: 502, message: "voice down" },
 }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
@@ -60,12 +64,12 @@ vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => undefined, warn: () => undefined }) }));
 
-const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0) =>
+const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0, sourceScript = false) =>
   (await import("@/app/api/deepen/route")).POST(
     new Request("https://getneville.vercel.app/api/deepen", {
       method: "POST",
       headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", "x-attempt-id": attemptId },
-      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant }),
+      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant, sourceScript }),
     }),
   );
 const balance = async (id: string) =>
@@ -86,6 +90,7 @@ beforeEach(async () => {
   }
   user = { ...alice };
   voiceOk = true;
+  audioBytes = MAX_AUDIO_BYTES + 1;
   unlimitedUser = false;
   takeSlot.mockReset().mockResolvedValue({ refusal: null, release: async () => undefined });
   writeScript.mockReset().mockResolvedValue({
@@ -177,6 +182,44 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
       `select response_meta from credit_ledger where user_id = 'alice' and once_key = 'attempt:a-7'`,
     );
     expect(row.rows[0]?.response_meta).toBeNull();
+  });
+});
+
+describe("refunded source fallback replay", () => {
+  it.each([false, true])("replays small fallback audio without a charge (unlimited=%s)", async (unlimited) => {
+    unlimitedUser = unlimited;
+    audioBytes = 100;
+    writeScript.mockResolvedValue({ ok: false, reason: "no_model" });
+    const first = await deepen("fallback-1", undefined, 3, "Al", 0, true);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Script-Source")).toBe("template");
+    const body = await first.json();
+    expect(body.audioKey).toBe(`audio/alice/${UUID}.wav`);
+    expect(await balance("alice")).toBe(10);
+    const again = await deepen("fallback-1", undefined, 3, "Al", 0, true);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(body);
+    expect(writeScript).toHaveBeenCalledTimes(1);
+    expect(await balance("alice")).toBe(10);
+    const row = await pg.query<{ fulfilled_at: unknown }>(
+      `select fulfilled_at from credit_ledger where user_id = 'alice' and once_key = 'attempt:fallback-1'`,
+    );
+    expect(row.rows[0].fulfilled_at).toBeNull();
+    const changed = await deepen("fallback-1", "I am calm", 3, "Al", 0, true);
+    expect(changed.status).toBe(409);
+  });
+
+  it("clears the refunded replay when its audio is adopted", async () => {
+    writeScript.mockResolvedValue({ ok: false, reason: "no_model" });
+    expect((await deepen("fallback-2", undefined, 3, "Al", 0, true)).status).toBe(200);
+    await adopt(`audio/alice/${UUID}.wav`);
+    const again = await deepen("fallback-2", undefined, 3, "Al", 0, true);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "attempt_refunded" });
+    const row = await pg.query<{ response_meta: unknown }>(
+      `select response_meta from credit_ledger where user_id = 'alice' and once_key = 'attempt:fallback-2'`,
+    );
+    expect(row.rows[0].response_meta).toBeNull();
   });
 });
 

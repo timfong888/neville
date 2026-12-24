@@ -39,7 +39,7 @@ function storedReply(withKey: boolean): Response {
   return new Response(JSON.stringify({ audioUrl: AUDIO_URL, ...(withKey ? { audioKey: KEY } : {}), mime: "audio/wav" }), {
     headers: {
       "content-type": "application/json",
-      "X-Script-Lines": encodeURIComponent(JSON.stringify(["You wake before the light.", "The house is quiet."])),
+      "X-Script-Lines": JSON.stringify(["You wake before the light.", "The house is quiet."]),
       "X-Script-Title": "Early light",
       "X-Voice-Id": "v1",
     },
@@ -91,9 +91,9 @@ it("sends the current script and identifies it as a script", async () => {
 
 it("sends a full-length script and saves Unicode response lines", async () => {
   const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
-  const returned = ["Café ☀️", "穏やかな朝"];
+  const returned = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];
   const reply = storedReply(true);
-  reply.headers.set("X-Script-Lines", encodeURIComponent(JSON.stringify(returned)));
+  reply.headers.set("X-Script-Lines", JSON.stringify(returned).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
   fetchMock.mockResolvedValueOnce(reply);
   const { store, save } = fakeStore("account");
   const { root } = await render(store, { ...M, lines });
