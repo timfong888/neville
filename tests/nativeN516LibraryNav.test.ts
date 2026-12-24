@@ -132,7 +132,7 @@ describe("N516: Library row navigation", () => {
     const rows = renderer.root.findAll(
       (n) =>
         n.type === "Pressable" &&
-        String(n.props.accessibilityLabel).startsWith("Open details for ") &&
+        n.props.accessibilityLabel === "Open details" &&
         typeof n.props.onPress === "function",
     );
     expect(rows.length).toBeGreaterThan(0);
