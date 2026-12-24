@@ -7,6 +7,13 @@ import { getWatchState, onWatchStateChange, sendFileToWatch, sendUserInfoToWatch
 import { library } from "./seams/library";
 import { kv } from "./seams/kv";
 import { allForWatch, blockedBy, describe, fileNameOf, resultFor, shouldRetry, type SyncOutcome, type SyncSummary } from "./watchSyncCore";
+import { DUCK_GAIN, musicGain } from "@/lib/music";
+import { homeLoop, LOOP_KEY } from "./player/loop";
+import { MUSIC_KEY, MUSIC_VOLUME_KEY, parseMusic, parseVolume } from "./player/music";
+import { applyOrder, readOrder } from "./player/playlistOrder";
+import { parseSessionMode, parseSessionTarget, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "./player/sessionStore";
+import { subscribeWatchSettings } from "./player/watchSettingsEvents";
+import { watchMusicFile } from "./player/watchMusicFile";
 
 /** id → filename: persisted so a re-launch does not re-queue already-delivered files. */
 const KEY_DELIVERED = "watch.delivered";
@@ -18,6 +25,7 @@ const KEY_PENDING_REMOVALS = "watch.pendingRemovals";
 const KEY_LAST_SYNCED = "watch.lastSynced";
 /** Most recent failure description, cleared after a clean sync. */
 const KEY_FAILURE_REASON = "watch.failureReason";
+const KEY_MUSIC_DELIVERED = "watch.musicDelivered";
 
 /** WCSession activation finishes well under a second; the later tries cover a watch that wakes up slowly. */
 const RETRY_MS = [1000, 3000, 8000, 20000, 45000];
@@ -35,6 +43,13 @@ const publish = (outcome: SyncOutcome | null, state = getWatchState(), summary =
 /** `id:filename` pairs that failed in this process. Keyed by both so a re-recording clears suppression. */
 const failed = new Set<string>();
 
+// The bridge replays a bounded history on every event.
+let musicHistory: string[] | null = null;
+let musicTrackedFile: string | null = null;
+let musicQueued = false;
+let musicRetryUsed = false;
+let musicFailure: string | null = null;
+
 // In-flight guard: coalesces concurrent syncToWatch calls so each file is transferred at most once
 // per sync cycle. Multiple entry points fire within the same event loop turn without this flag.
 let _inFlight = false;
@@ -42,6 +57,8 @@ let _inFlight = false;
 let _pendingForce = false;
 // A non-forced call (e.g. a state-change callback mid-loop) coalesced into a follow-up cycle.
 let _pendingNonForced = false;
+// Resend after each launch, and whenever the paired app becomes available again.
+let sentSettings: string | null = null;
 
 /** One sync cycle. Syncs every recording with audio, sends removals, publishes summary. */
 export async function syncToWatch(force = false): Promise<SyncOutcome> {
@@ -67,6 +84,78 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const lib = await library.load();
     const all = allForWatch(lib);
     const currentIds = new Set(all.map((m) => m.id));
+
+    const [order, loop, modeValue, targetValue, musicValue, volumeValue] = await Promise.all([
+      readOrder(kv), kv.get(LOOP_KEY), kv.get(SESSION_MODE_KEY), kv.get(SESSION_TARGET_KEY),
+      kv.get(MUSIC_KEY), kv.get(MUSIC_VOLUME_KEY),
+    ]);
+    const mode = parseSessionMode(modeValue);
+    const choice = parseMusic(musicValue);
+    const musicFile = choice === "none" ? null : `watch-music-${choice}.mp3`;
+    const uris = new Map<string, string>();
+    for (const m of all) {
+      const uri = await library.audioUri(m.id);
+      if (uri) uris.set(m.id, uri);
+    }
+    const playlist = applyOrder(all, order).flatMap((m) => {
+      const uri = uris.get(m.id);
+      return uri ? [fileNameOf(uri)] : [];
+    });
+    const settings = JSON.stringify({
+      loop: homeLoop(loop), sessionMode: mode, sessionTarget: parseSessionTarget(targetValue, mode),
+      musicFile, musicGain: musicGain(parseVolume(volumeValue)) * DUCK_GAIN, playlist,
+    });
+    if ((force || settings !== sentSettings) && sendUserInfoToWatch({ watchSettings: settings })) {
+      sentSettings = settings;
+    }
+
+    if (choice !== "none" && musicFile) {
+      const history = state.finished.map((entry) => JSON.stringify(entry));
+      const changedFile = musicTrackedFile !== musicFile;
+      let overlap = Math.min(musicHistory?.length ?? 0, history.length);
+      while (overlap > 0 && !musicHistory!.slice(-overlap).every((entry, i) => entry === history[i])) overlap--;
+      const result = resultFor(changedFile || musicHistory === null ? state.finished : state.finished.slice(overlap), musicFile);
+      musicHistory = history;
+      if (changedFile) {
+        musicTrackedFile = musicFile;
+        musicQueued = false;
+        musicRetryUsed = false;
+        musicFailure = null;
+      }
+      if (force) musicRetryUsed = false;
+      let delivered = await kv.get(KEY_MUSIC_DELIVERED);
+      const pending = state.pendingFiles.includes(musicFile);
+      if (result?.ok && !pending) {
+        musicQueued = false;
+        musicRetryUsed = false;
+        musicFailure = null;
+        delivered = musicFile;
+        await kv.set(KEY_MUSIC_DELIVERED, musicFile);
+      } else if (result && !result.ok && !pending) {
+        musicQueued = false;
+        musicFailure = `Music failed${result.error ? ` (${result.error})` : ""}`;
+        if (delivered === musicFile) {
+          delivered = null;
+          await kv.remove(KEY_MUSIC_DELIVERED);
+        }
+      }
+      if ((force || delivered !== musicFile) && !pending && !musicQueued && (!musicFailure || force || !musicRetryUsed)) {
+        if (musicFailure && !force) musicRetryUsed = true;
+        try {
+          const uri = await watchMusicFile(choice);
+          if (sendFileToWatch(uri, { kind: "music" })) musicQueued = true;
+          else musicFailure = "Music could not be queued";
+        } catch (error) {
+          musicFailure = `Music asset could not be prepared${error instanceof Error ? ` (${error.message})` : ""}`;
+        }
+      }
+    } else {
+      musicTrackedFile = null;
+      musicHistory = null;
+      musicQueued = false;
+      musicRetryUsed = false;
+      musicFailure = null;
+    }
 
     // Load persisted delivered map: recording id → file basename on the watch.
     const rawDelivered = await kv.get(KEY_DELIVERED);
@@ -102,17 +191,18 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
       await kv.set(KEY_PENDING_REMOVALS, JSON.stringify(pendingRemovals));
       const now = Date.now();
       await kv.set(KEY_LAST_SYNCED, String(now));
-      await kv.remove(KEY_FAILURE_REASON);
-      const summary: SyncSummary = { synced: 0, total: 0, lastSynced: now, failureReason: null };
+      if (musicFailure) await kv.set(KEY_FAILURE_REASON, musicFailure);
+      else await kv.remove(KEY_FAILURE_REASON);
+      const summary: SyncSummary = { synced: 0, total: 0, lastSynced: now, failureReason: musicFailure };
       publish({ kind: "nothing" }, state, summary);
       return { kind: "nothing" };
     }
 
     let lastOutcome: SyncOutcome = { kind: "nothing" };
-    let newFailureReason: string | null = null;
+    let newFailureReason: string | null = musicFailure;
 
     for (const m of all) {
-      const uri = await library.audioUri(m.id);
+      const uri = uris.get(m.id);
       if (!uri) continue;
       const file = fileNameOf(uri);
       const failKey = `${m.id}:${file}`;
@@ -204,7 +294,13 @@ export function _resetInflight(): void {
   _inFlight = false;
   _pendingForce = false;
   _pendingNonForced = false;
+  sentSettings = null;
   failed.clear();
+  musicHistory = null;
+  musicTrackedFile = null;
+  musicQueued = false;
+  musicRetryUsed = false;
+  musicFailure = null;
   view = { outcome: null, state: getWatchState(), text: describe(null, getWatchState()), summary: DEFAULT_SUMMARY, syncing: false };
 }
 
@@ -223,11 +319,20 @@ export function startWatchSync(): void {
       .catch(() => {});
   };
   attempt(0);
-  onWatchStateChange(run);
+  let previousState = getWatchState();
+  onWatchStateChange((state) => {
+    const wasAvailable = previousState.paired && previousState.installed;
+    const isAvailable = state.paired && state.installed;
+    if (state.paired !== previousState.paired || state.installed !== previousState.installed) sentSettings = null;
+    previousState = state;
+    if (isAvailable && !wasAvailable) void syncToWatch(true).catch(() => {});
+    else run();
+  });
   AppState.addEventListener("change", (s) => {
     if (s === "active") run();
   });
   library.subscribe(run);
+  subscribeWatchSettings(run);
 }
 
 /** The Settings row: sync summary and a way to run sync again. */

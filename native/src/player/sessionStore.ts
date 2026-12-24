@@ -1,5 +1,6 @@
 // Persistent session-length preference (#236). Framework-free.
 import type { KV } from "../seams/kv.types";
+import { watchSettingsChanged } from "./watchSettingsEvents";
 import {
   DEFAULT_LOOPS,
   DEFAULT_SESSION_MODE,
@@ -35,7 +36,15 @@ export function makeSessionStore(kv: KV) {
     async readTarget(mode: SessionMode): Promise<number> {
       return parseSessionTarget(await kv.get(SESSION_TARGET_KEY), mode);
     },
-    writeMode: (mode: SessionMode): Promise<boolean> => kv.set(SESSION_MODE_KEY, mode),
-    writeTarget: (target: number): Promise<boolean> => kv.set(SESSION_TARGET_KEY, String(target)),
+    async writeMode(mode: SessionMode): Promise<boolean> {
+      const saved = await kv.set(SESSION_MODE_KEY, mode);
+      if (saved) watchSettingsChanged();
+      return saved;
+    },
+    async writeTarget(target: number): Promise<boolean> {
+      const saved = await kv.set(SESSION_TARGET_KEY, String(target));
+      if (saved) watchSettingsChanged();
+      return saved;
+    },
   };
 }

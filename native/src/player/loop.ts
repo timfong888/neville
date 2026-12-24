@@ -5,6 +5,7 @@
 //        first starts again after the last. The audio engine does the wrap (loop "all"), so it
 //        carries on with the screen locked.
 import type { KV } from "../seams/kv.types";
+import { watchSettingsChanged } from "./watchSettingsEvents";
 
 export type LoopMode = "off" | "one" | "all";
 export const LOOP_MODES: readonly LoopMode[] = ["off", "one", "all"];
@@ -61,7 +62,11 @@ export function makeLoopStore(kv: KV) {
       return parseLoop(await kv.get(LOOP_KEY));
     },
     /** False when the device refused the write. */
-    write: (mode: LoopMode): Promise<boolean> => kv.set(LOOP_KEY, mode),
+    async write(mode: LoopMode): Promise<boolean> {
+      const saved = await kv.set(LOOP_KEY, mode);
+      if (saved) watchSettingsChanged();
+      return saved;
+    },
   };
 }
 

@@ -13,7 +13,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                         Text("No recordings yet.")
                             .font(.caption)
-                        Text("Open Neville on iPhone. Your newest recording syncs here on its own.")
+                        Text("Open Neville on iPhone. Your recordings and playlist sync here on their own.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -26,20 +26,22 @@ struct ContentView: View {
                     }
                 } else {
                     List {
+                        Button {
+                            sessionManager.togglePlaylist()
+                        } label: {
+                            Label(
+                                sessionManager.currentlyPlaying == nil || sessionManager.isPaused ? "Play playlist" : "Pause playlist",
+                                systemImage: sessionManager.currentlyPlaying == nil || sessionManager.isPaused ? "play.fill" : "pause.fill"
+                            )
+                        }
                         ForEach(sessionManager.receivedFiles, id: \.self) { url in
                             Button {
-                                sessionManager.toggle(url: url)
+                                sessionManager.play(url)
                             } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: sessionManager.currentlyPlaying == url ? "pause.fill" : "play.fill")
-                                        .font(.body)
-                                        .foregroundStyle(.primary)
-                                    Text(sessionManager.title(for: url))
-                                        .font(.caption)
-                                        .lineLimit(2)
-                                }
+                                Text(sessionManager.title(for: url))
+                                    .font(.caption)
+                                    .lineLimit(2)
                             }
-                            .buttonStyle(.plain)
                             .listRowBackground(
                                 sessionManager.currentlyPlaying == url
                                     ? Color.accentColor.opacity(0.2)
