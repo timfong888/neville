@@ -5,7 +5,8 @@
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 import React from "react";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import Page from "@/app/page";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({ default: (p: { children?: React.ReactNode }) => p.children ?? null }));
@@ -23,6 +24,9 @@ describe("web Create after a refused script", () => {
     [422, "not_recordable", "The voice platform cannot record this script."],
     [502, "voice_failed", "The voice could not be recorded just now."],
     [504, "timeout", "The recording took too long."],
+    [429, "rate_limited", "Please try again later."],
+    [503, "off", "Recording is switched off."],
+    [422, "content_policy", "The script did not pass the content check."],
   ])("shows retry with no playback after %s %s", async (status, code, message) => {
     window.localStorage.clear();
     const speak = vi.fn();
@@ -34,8 +38,7 @@ describe("web Create after a refused script", () => {
         ? Response.json({ code, error: message, lines: ["Must never be presented or spoken."] }, { status, headers: { "X-Build": "test-build" } })
         : Response.json({}),
     ));
-    const { default: Page } = await import("@/app/page");
-    let root!: ReturnType<typeof create>;
+    let root!: ReactTestRenderer;
     await act(async () => { root = create(React.createElement(Page)); });
     const host = (type: string) => root.root.findAll((n) => n.type === type);
     await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
@@ -64,13 +67,38 @@ describe("web Create after a refused script", () => {
     await act(async () => { retry().props.onClick(); });
     await flush();
     expect(requests()).toHaveLength(2);
-    expect(window.localStorage.getItem("nv_free")).toBe("2");
+    const refused = code === "not_recordable" || code === "content_policy";
+    expect(window.localStorage.getItem("nv_free")).toBe(refused ? "2" : "0");
     await act(async () => { retry().props.onClick(); });
     await flush();
-    expect(requests()).toHaveLength(2);
-    expect(JSON.stringify(root.toJSON())).toContain("Keep this, in a voice you choose");
+    expect(requests()).toHaveLength(refused ? 2 : 3);
+    expect(JSON.stringify(root.toJSON()).includes("Keep this, in a voice you choose")).toBe(refused);
     expect(host("textarea")).toHaveLength(1);
     expect(speak).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("counts delivered recordings towards the signup gate", async () => {
+    window.localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
+      String(url) === "/api/manifest"
+        ? new Response(new Blob(["audio"]), { headers: { "X-Script": btoa(JSON.stringify(["You are calm."])) } })
+        : Response.json({ voices: [] }),
+    ));
+    vi.stubGlobal("speechSynthesis", { speak: vi.fn(), cancel: () => undefined, getVoices: () => [], addEventListener: () => undefined, removeEventListener: () => undefined });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create another"))!.props.onClick(); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    await flush();
+    expect(window.localStorage.getItem("nv_free")).toBe("2");
+    expect(JSON.stringify(root.toJSON())).toContain("Keep this, in a voice you choose");
     await act(async () => root.unmount());
   });
 });
