@@ -191,6 +191,9 @@ async function generate(variant: number): Promise<void> {
         }
         clearTimeout(timeoutId);
         timeoutId = undefined;
+        if (caughtErr instanceof ApiError && caughtErr.status >= 500) {
+          void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: caughtErr.status === 504 ? "timeout" : "server_error" }).catch(() => {});
+        }
         if (run !== mine) return;
 
         if (r !== undefined) {
@@ -212,9 +215,6 @@ async function generate(variant: number): Promise<void> {
           return;
         }
 
-        if (caughtErr instanceof ApiError && caughtErr.status >= 500) {
-          void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: caughtErr.status === 504 ? "timeout" : "server_error" }).catch(() => {});
-        }
         const pe = detectPaywallError(caughtErr, true);
         if (pe) {
           // The server refused a signed-out listener before any work: that tap was not a creation,
