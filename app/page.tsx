@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { displayTitle, hashOf, neutralScript, scriptLines, toYouStatement, VARIANT_COUNT } from "@/lib/script";
 import { FALLBACK_TITLE, noteForReason } from "@/lib/create";
 import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
+import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import Link from "next/link";
 import { useRouter as useNextRouter } from "next/navigation";
@@ -424,7 +425,7 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/manifest", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": aid },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           want: want.trim(),
           name: name.trim(),
@@ -544,7 +545,7 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {

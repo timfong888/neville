@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@vercel/functions", () => ({ waitUntil: (_p: Promise<unknown>) => _p }));
+vi.mock("@/lib/server/attemptHeaders", () => ({ telemetryIdentity: () => "account-1" }));
 
 describe("captureEvent dedup", () => {
   let posthogCalls = 0;

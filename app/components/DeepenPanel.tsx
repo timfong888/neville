@@ -5,6 +5,7 @@ import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { readStarts, readEnds } from "@/lib/api/client";
+import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { CURATED_VOICE_IDS } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
 import { readToneChoice } from "@/lib/deliveryStore";
@@ -94,7 +95,7 @@ export function DeepenPanel({
     try {
       const res = await fetch("/api/deepen", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           parentId: m.id,
           want: m.want,
