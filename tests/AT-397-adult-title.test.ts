@@ -1,6 +1,6 @@
-// AT-3 (issue 397): adult path uses adultTitleModel.
+// AT-3 (issue 397): adult title selection and fallback.
 import { createServer, type Server } from "node:http";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -55,6 +55,12 @@ const GOOD_SCRIPT_LINES = [
 ];
 
 let server: Server;
+let includeScriptTitle = true;
+
+beforeEach(() => {
+  includeScriptTitle = true;
+  TITLE_MODEL_CALLED.length = 0;
+});
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -77,7 +83,7 @@ beforeAll(async () => {
         }
         // Script call: return a valid script.
         return res.end(JSON.stringify({
-          choices: [{ message: { content: `${GOOD_SCRIPT_LINES.join("\n")}\n\nRefrain: You are calm.` } }],
+          choices: [{ message: { content: `${(includeScriptTitle ? GOOD_SCRIPT_LINES : GOOD_SCRIPT_LINES.slice(1)).join("\n")}\n\nRefrain: You are calm.` } }],
           usage: { cost: 0.001 },
         }));
       }
@@ -97,8 +103,8 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title", () => {
-  it("sets title from adultTitleModel and title is in I AM format", async () => {
+describe("AT-3 (397): writeAdultScript title selection", () => {
+  it("prefers a valid title from the script without calling the title model", async () => {
     const { writeAdultScript } = await import("@/lib/server/writer");
     const result = await writeAdultScript({
       key: "test",
@@ -109,12 +115,26 @@ describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title",
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // Title must be in "I AM" format
-      expect(result.script.title).toMatch(/^I AM /);
+      expect(result.script.title).toBe("I am calm");
+      expect(TITLE_MODEL_CALLED).toEqual([]);
+    }
+  });
+
+  it("uses adultTitleModel when the script has no title", async () => {
+    includeScriptTitle = false;
+    // Load after beforeAll configures the server URL read at module initialization.
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({
+      key: "test",
+      want: "I want to feel calm",
+      name: "Alex",
+      variant: 0,
+      attemptId: "at3-fallback-test",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
       expect(result.script.title).toBe("I AM CALM AND AT PEACE");
-      // The title call should have used adultTitleModel, not the script model
-      expect(TITLE_MODEL_CALLED.some((m) => m === "adult/title-model")).toBe(true);
-      expect(TITLE_MODEL_CALLED.every((m) => m !== ADULT_MODEL)).toBe(true);
+      expect(TITLE_MODEL_CALLED).toEqual(["adult/title-model"]);
     }
   });
 
@@ -126,6 +146,7 @@ describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title",
       name: "Alex",
       variant: 0,
     });
+    expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.script.lines.join(" ")).not.toMatch(/Title:/i);
     }
