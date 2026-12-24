@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type Recording, type WishRequest, readTitle } from "@/lib/api/client";
 import { freeBanner, freeLeft, LIBRARY_TAB_ROUTE, LIBRARY_WEB_ROUTE, lineAt, makeManifestation, nextVariant, parseCount, NO_PICK, pickOnCreate, playlistLabel, seeSettingsVoice, toManifestation, voiceFor, wishRequest } from "@/lib/create";
 import { parseDraft } from "@/lib/draftStore";
-import { neutralScript } from "@/lib/script";
 import { DEFAULT_VOICE_ID, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 
 const LINES = ["Tim, breathe in.", "You speak with calm.", "It is done."];
@@ -74,28 +73,34 @@ describe("the Create flow (#120)", () => {
   });
   it("says when the whole day's budget resets too", async () => {
     const m = await makeManifestation(api(new ApiError("Today's free recordings are used up. Try again tomorrow.", 429, "day_full")), wish, true);
-    expect(m.note).toBe("Today's free recordings are used up. Try again tomorrow. It resets at midnight UTC. Here is a general version in your device's own voice.");
+    expect(m.note).toBe("Today's free recordings are used up. Try again tomorrow. It resets at midnight UTC.");
   });
-  it("shows a limit refusal in the server's words and when it resets, with the general script", async () => {
+  it("shows a limit refusal in the server's words and when it resets, without playable lines", async () => {
     const m = await makeManifestation(api(new ApiError("You have used today's free recordings.", 429, "visitor_full")), wish, true);
     expect(m.recording).toBeNull();
-    expect(m.note).toBe("You have used today's free recordings. It resets at midnight UTC. Here is a general version in your device's own voice.");
-    expect(m.lines).toEqual(neutralScript("Tim"));
+    expect(m.note).toBe("You have used today's free recordings. It resets at midnight UTC.");
+    expect(m.lines).toEqual([]);
   });
-  it("keeps the server's script when only the voice failed", async () => {
+  it("discards the server's script when the voice failed", async () => {
     const m = await makeManifestation(api(new ApiError("The voice could not be recorded just now.", 502, "voice_failed", LINES)), wish, false);
-    expect(m.lines).toEqual(LINES);
+    expect(m.lines).toEqual([]);
     expect(m.title).toBe("A moment of calm");
-    expect(m.note).toBe("The voice could not be recorded just now. Here is your script to read.");
+    expect(m.note).toBe("The voice could not be recorded just now.");
   });
   it("never reads the typed wish back when the request fails", async () => {
     for (const e of [new Error("offline"), new ApiError("Request failed (504).", 504)]) {
       const m = await makeManifestation(api(e), { want: "something unkind", name: "" }, true);
-      expect(m.lines.join(" ")).not.toContain("unkind");
+      expect(m.lines).toEqual([]);
       expect(m.title).toBe("A moment of calm");
     }
     expect((await makeManifestation(api(new Error("offline")), wish, true)).note).toMatch(/^No connection to Neville\./);
-    expect((await makeManifestation(api(new ApiError("Request failed (504).", 504)), wish, true)).note).toMatch(/^Recording is not available just now\./);
+    expect((await makeManifestation(api(new ApiError("Request failed (504).", 504)), wish, true)).note).toBe("Request failed (504).");
+  });
+  it.each(["content_policy", "not_recordable", "adult_writer_unavailable", "voice_failed", "provider_error"])("never exposes error payload lines for %s, even on a speaking device", async (code) => {
+    const m = await makeManifestation(api(new ApiError("Please try again.", 502, code, LINES)), wish, true);
+    expect(m.lines).toEqual([]);
+    expect(m.recording).toBeNull();
+    expect(m.note).toBe("Please try again.");
   });
   it("counts free creations like the website", () => {
     expect([parseCount(null), parseCount("2"), parseCount("x"), parseCount("-1")]).toEqual([0, 2, 0, 0]);
@@ -240,5 +245,15 @@ describe("playlist button (#241)", () => {
   });
   it("web route targets the library page", () => {
     expect(LIBRARY_WEB_ROUTE).toBe("/library");
+  });
+});
+
+describe("a script the voice platform refused (PR 813)", () => {
+  it("shows the refusal and gives nothing to read aloud", async () => {
+    const m = await makeManifestation(api(new ApiError("The voice platform cannot record this script.", 422, "not_recordable")), wish, true);
+    expect(m.note).toBe("The voice platform cannot record this script.");
+    expect(m.lines).toEqual([]);
+    expect(m.recording).toBeNull();
+    expect(m.gateBlock).toBe(true);
   });
 });

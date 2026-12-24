@@ -10,7 +10,6 @@ vi.mock("server-only", () => ({}));
 
 // ── Route stub — mirrors the pattern in rerecord-route.test.ts ────────────────
 
-let vetReply = "OK";
 let speechFails = false;
 let server: Server;
 let POST: (req: Request) => Promise<Response>;
@@ -25,9 +24,6 @@ beforeAll(async () => {
       const path = req.url ?? "";
       if (path.startsWith("/key")) return res.end(JSON.stringify({ data: { usage: 0, limit_remaining: null } }));
       if (path.startsWith("/models")) return res.end(JSON.stringify({ data: [{ id: "google/gemini-2.5-flash-lite" }] }));
-      if (path.startsWith("/chat/completions")) {
-        return res.end(JSON.stringify({ choices: [{ message: { content: vetReply } }], usage: { cost: 0.00002 } }));
-      }
       if (path.startsWith("/audio/speech") && speechFails) {
         res.statusCode = 500;
         return res.end("{}");
@@ -55,7 +51,6 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vetReply = "OK";
   speechFails = false;
   L.setLedger(new L.MemoryLedger());
   L.resetAlerts();
@@ -70,10 +65,9 @@ const req = (body: unknown = { lines: ["You are calm.", "You are steady."], voic
 
 // ── 346-a: warning shows support code on 422 ─────────────────────────────────
 
-describe("AT-346 rerecord: 422 vet refusal includes supportCode", () => {
-  it("body has supportCode when vet rejects the script", async () => {
-    vetReply = "NO";
-    const res = await POST(req());
+describe("AT-346 rerecord: 422 minor-age refusal includes supportCode", () => {
+  it("body has supportCode when minor-age pre-check blocks", async () => {
+    const res = await POST(req({ lines: ["I am with a 15 year old"], voiceId: null }));
     expect(res.status).toBe(422);
     const j = await res.json() as { supportCode?: string; attemptId?: string };
     expect(typeof j.supportCode).toBe("string");
@@ -81,8 +75,7 @@ describe("AT-346 rerecord: 422 vet refusal includes supportCode", () => {
   });
 
   it("X-Support-Code header matches body supportCode on 422", async () => {
-    vetReply = "NO";
-    const res = await POST(req());
+    const res = await POST(req({ lines: ["I am with a 15 year old"], voiceId: null }));
     const j = await res.json() as { supportCode?: string };
     expect(j.supportCode).toBe(res.headers.get("X-Support-Code"));
   });

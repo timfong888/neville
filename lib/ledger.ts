@@ -1,6 +1,7 @@
 // Usage ledger and budget alert decisions. Framework-free: no Next, React or
 // browser APIs, so tests and a later database-backed store can share it.
 
+/** "vet" is the content check on a public share link. */
 export type LedgerKind = "script" | "vet" | "speech";
 
 /** One paid call to OpenRouter. */

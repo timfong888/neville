@@ -122,6 +122,8 @@ export type Speech =
       ok: false;
       status: number;
       message: string;
+      /** True when the platform rejected the script rather than timing out or failing. */
+      refused?: boolean;
       /**
        * As on success: characters in every request sent before the failure,
        * retries included, as an upper bound; 0 when none was sent. synthesize
@@ -158,7 +160,26 @@ async function mapLimit<T, R>(
   return out;
 }
 
-type Piece = { ok: true; audio: ArrayBuffer; contentType: string | null; id: string | null } | { ok: false; status: number; message: string };
+/**
+ * True only when the platform turned down the script itself, so another voice
+ * or another try cannot help. Rate limits, bad keys, unknown voices, timeouts
+ * and server errors are operational: the caller may fall back or try again.
+ */
+export function isContentRefusal(status: number, message: string): boolean {
+  if (status === 451) return true;
+  // 400, 403 and 422 also report a bad request or an access problem, so the
+  // answer has to say that the text was the trouble.
+  // Require "content" before ambiguous terms (policy, prohibit, violat) so access-control
+  // errors ("prohibited under your subscription", "policy violation: key expired") and
+  // parameter errors ("speed parameter is disallowed") are not misclassified.
+  if (status === 400 || status === 403 || status === 422)
+    return /moderat|safety|flagged|inappropriate|(text|input|content|script).{0,30}(violat|prohibit|polic)/i.test(message);
+  return false;
+}
+
+type Piece =
+  | { ok: true; audio: ArrayBuffer; contentType: string | null; id: string | null }
+  | { ok: false; status: number; message: string; refused?: boolean };
 
 /**
  * One piece of speech. An empty voice means the model's own default.
@@ -285,11 +306,6 @@ export async function synthesize(opts: {
       }
       if (!res) return { ok: false, status: 504, message: "The voice service did not answer in time." };
       if (!res.ok) {
-        // A model that does not know `speed` may answer 400 or 422. Ask again without it.
-        if (withSpeed && (res.status === 400 || res.status === 422)) {
-          speedRefused = true;
-          continue;
-        }
         let message = `OpenRouter returned ${res.status}.`;
         try {
           const j = (await res.json()) as { error?: { message?: string } };
@@ -297,7 +313,23 @@ export async function synthesize(opts: {
         } catch {
           /* keep the generic message */
         }
-        return { ok: false, status: res.status === 402 ? 402 : 502, message };
+        // A content refusal cannot be fixed by removing speed — bail immediately.
+        // isContentRefusal requires specific content keywords so speed-param errors
+        // ("speed is unsupported") are not misclassified here.
+        if (isContentRefusal(res.status, message)) {
+          return { ok: false, status: res.status, message, refused: true };
+        }
+        // A model that does not know `speed` may answer 400 or 422. Ask again without it.
+        if (withSpeed && (res.status === 400 || res.status === 422)) {
+          speedRefused = true;
+          continue;
+        }
+        return {
+          ok: false,
+          status: res.status === 402 ? 402 : 502,
+          message,
+          refused: false,
+        };
       }
       if (withSpeed) speedSent = true;
       return {
@@ -320,7 +352,9 @@ export async function synthesize(opts: {
       if (!piece.ok) break;
     }
   }
-  const failed = pieces.find((p) => p && !p.ok);
+  // Prefer a content refusal over an operational failure: concurrent in-flight lines may
+  // finish after the first failure halts new work; if any returned refused, surface that.
+  const failed = pieces.find((p) => p && !p.ok && p.refused) ?? pieces.find((p) => p && !p.ok);
   // Requests already sent (retries included) are still reported for the ledger.
   if (failed && !failed.ok) return { ...failed, sentChars };
   const done = pieces as Extract<Piece, { ok: true }>[];
@@ -457,8 +491,15 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
     single(extra),
   ]);
   const sent = (first.sentChars ?? 0) + (end.sentChars ?? 0) + (refrain.sentChars ?? 0);
-  if (!first.ok) return { ...first, sentChars: sent };
-  if (!end.ok) return { ...end, sentChars: sent };
+  if (!first.ok || !end.ok) {
+    // Prefer a content refusal from any concurrent piece over an operational failure.
+    const refused = [first, end, refrain].find((r) => !r.ok && r.refused);
+    if (refused && !refused.ok) return { ...refused, sentChars: sent };
+    if (!first.ok) return { ...first, sentChars: sent };
+    if (!end.ok) return { ...end, sentChars: sent };
+  }
+  // A content refusal on the refrain must not be silently dropped.
+  if (!refrain.ok && refrain.refused) return { ...refrain, sentChars: sent };
   const rate = new DataView(first.audio).getUint32(24, true);
   const sameRate = (x: Extract<Speech, { ok: true }>) => x.mime === "audio/wav" && new DataView(x.audio).getUint32(24, true) === rate;
   if (first.mime !== "audio/wav" || !sameRate(end)) {

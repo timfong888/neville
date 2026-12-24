@@ -14,7 +14,6 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -39,6 +38,9 @@ vi.mock("@/lib/server/limits", () => ({
     maxWantChars: 280,
     maxScriptChars: 800,
     adultTtsFallback: [],
+    // The allowlisted adult route; a Gemini voice here, so the refrain can be recorded and cut.
+    adultExplicitTtsProvider: "gemini-sulafat",
+    adultTtsCandidates: [{ id: "gemini-sulafat", model: "google/gemini-3.8-flash-lite-tts", voice: "Sulafat", atomic: true }],
     nameEveryWords: 50, nameMin: 5, nameMax: 8, minGapWords: 10,
   },
   generationEnabled: () => true,

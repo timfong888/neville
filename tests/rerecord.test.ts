@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRerecord, verdict } from "@/lib/rerecord";
+import { findMinorAgeLine, parseRerecord } from "@/lib/rerecord";
 
 describe("re-record request", () => {
   it("accepts a tidy script and keeps the voice id", () => {
@@ -24,12 +24,19 @@ describe("re-record request", () => {
     expect(parseRerecord({ lines: Array(41).fill("ok") }, 700).ok).toBe(false);
   });
 
-  it("treats only a clear OK as a yes", () => {
-    expect(verdict("OK")).toBe(true);
-    expect(verdict(" ok.\n")).toBe(true);
-    expect(verdict("NO")).toBe(false);
-    expect(verdict("OK, but")).toBe(false);
-    expect(verdict("")).toBe(false);
-    expect(verdict(undefined)).toBe(false);
+  it("blocks stated ages under 18 without blocking adult ages", () => {
+    expect(findMinorAgeLine(["A 17-year-old is here."])).toBe(0);
+    expect(findMinorAgeLine(["Sixteen year old."])).toBe(0);
+    expect(findMinorAgeLine(["A 22-year-old is here."])).toBeNull();
+    expect(findMinorAgeLine(["Twenty two year old people are here."])).toBeNull();
+  });
+
+  it("joined phrase takes precedence: split 'twenty' + 'two year old' reads as 22, not 2", () => {
+    expect(findMinorAgeLine(["twenty", "two year old"])).toBeNull();
+  });
+
+  it("catches plural forms split across lines ('sixteen years' / 'old')", () => {
+    expect(findMinorAgeLine(["I am sixteen years", "old and grateful"])).toBe(0);
+    expect(findMinorAgeLine(["I am 16 years", "old."])).toBe(0);
   });
 });

@@ -324,7 +324,8 @@ const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 
 export type AdultScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: "output_gate" | "no_model"; category?: string };
+  /** `called` is false only when no model was asked, so nothing was billed. */
+  | { ok: false; reason: "output_gate" | "no_model"; category?: string; called: boolean };
 
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
@@ -337,7 +338,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
   const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
   const deadline = started + timeoutMs;
   const models = await adultScriptModels(deadline - Date.now());
-  if (!models.length) return { ok: false, reason: "no_model" };
+  if (!models.length) return { ok: false, reason: "no_model", called: false };
   let failure: Failure = { reason: "no_model" };
   let model: string | undefined;
   let cost = 0;
@@ -345,7 +346,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
   const template = (): AdultScriptResult => {
     console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: "no_model" };
+    return { ok: false, reason: "no_model", called: model !== undefined };
   };
 
   try {
@@ -420,7 +421,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
-          return { ok: false, reason: "output_gate", category: verdict.category };
+          return { ok: false, reason: "output_gate", category: verdict.category, called: true };
         }
         const msOk = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));

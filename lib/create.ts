@@ -7,7 +7,7 @@ import { lineStarts } from "@/lib/audio";
 import { codeRef } from "@/lib/attemptId";
 import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
-import { VARIANT_COUNT, displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
+import { VARIANT_COUNT, displayTitle, toYouStatement } from "@/lib/script";
 import { resolveVoice } from "@/lib/voices";
 import type { ToneId } from "@/lib/delivery";
 import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
@@ -153,12 +153,10 @@ export function noteForReason(reason: string | undefined, term?: string): string
 }
 
 /**
- * One request writes the script and records it. A refusal or failure still gives
- * a script: the server's own when only the voice failed, else a general one. It
- * never reads the typed wish back: only the server's text model vets a wish.
- * `deviceVoice` says whether this device can speak the script itself.
+ * One request writes the script and records it. Any failure returns only its
+ * message, never script lines that could be played in the device's voice.
  */
-export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, deviceVoice: boolean, attemptId?: string): Promise<Made> {
+export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _deviceVoice: boolean, attemptId?: string): Promise<Made> {
   // Try the request; on a network error (non-ApiError) retry once with the same attempt ID
   // so the server's idempotency guard prevents a double charge.
   let lastNetworkError: unknown = null;
@@ -178,22 +176,22 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     } catch (e) {
       // ApiError means the server responded — don't retry; show the server's message.
       if (e instanceof ApiError) {
-        const why = e.code ? withReset(e) : "Recording is not available just now.";
-        const written = scriptLines(e.lines);
-        const how = deviceVoice ? "in your device's own voice" : "to read";
+        const why = withReset(e);
         const ref = failureRef(e);
         const support = ref.supportCode ?? ref.attemptId;
         const gateBlock = e.code === "content_policy";
         const adultWriterFailed = e.code === "adult_writer_unavailable";
+        // The voice platform refused the script: the message only, nothing to read aloud.
+        const refused = e.code === "not_recordable";
         return {
           title: FALLBACK_TITLE,
-          lines: adultWriterFailed ? [] : (written ?? neutralScript(w.name.trim())),
-          note: `${why}${gateBlock ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+          lines: [],
+          note: why,
           recording: null,
           attemptId,
           ...(support ? { supportCode: support } : {}),
           ...(ref.build ? { build: ref.build } : {}),
-          ...(gateBlock ? { gateBlock: true as const } : {}),
+          ...(gateBlock || refused ? { gateBlock: true as const } : {}),
           ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
           ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
         };
@@ -203,13 +201,12 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, dev
     }
   }
   // Both attempts failed with a network error.
-  const how = deviceVoice ? "in your device's own voice" : "to read";
   // Use the client-side attempt ID as the support code so the failure screen shows a reference.
   const support = attemptId ? codeRef(attemptId) : undefined;
   return {
     title: FALLBACK_TITLE,
-    lines: neutralScript(w.name.trim()),
-    note: `No connection to Neville. Check your signal, then try again. Here is a general version ${how}.`,
+    lines: [],
+    note: "No connection to Neville. Check your signal, then try again.",
     recording: null,
     attemptId,
     ...(support ? { supportCode: support } : {}),

@@ -11,7 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
-import { vetScript } from "@/lib/server/vet";
+import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
@@ -128,6 +128,28 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 400, { code: "bad_request", error: "parentId is required." });
   }
 
+  // Content and stated-age input checks run before a slot, credit, writer, or TTS call.
+  const gate = adultGate(`${want}\n${focus}`, name);
+  if (!gate.allowed) {
+    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
+    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance });
+  }
+  const minorAgeLine = findMinorAgeLine([want, focus, name].filter(Boolean));
+  if (minorAgeLine !== null) {
+    // want=0, focus=1 — both are validated non-empty above. name, if present, is at index 2.
+    const isNameField = !!name && minorAgeLine === 2;
+    const isFocusField = !isNameField && minorAgeLine === 1;
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: isNameField
+        ? "The listener name has a stated age under 18. Remove it and try again."
+        : isFocusField
+        ? "The focus has a stated age under 18. Remove it and try again."
+        : "Your wish has a stated age under 18. Remove it and try again.",
+    });
+  }
+
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
   const tone = resolveTone(typeof body.tone === "string" ? body.tone : undefined);
@@ -198,17 +220,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
-  if (!gate.allowed) {
-    const creditReturned = await charged.refund();
-    await slot?.release();
-    log.info("[adult_gate_block]", { reason: gate.reason, class: "adult_gate", route: "deepen" });
-    return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
-  }
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
@@ -221,7 +232,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // `creditReturned` reports what refund() did, not what it tried: it is false when every
     // refund write failed, so the client keeps the attempt id for the ledger to reconcile.
     const creditReturned = await charged.refund();
-    await slot?.release();
+    // The daily slot stays counted once a writer model was asked: that call is paid for.
+    if (!scriptResult.tries?.length) await slot?.release();
     log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
     if (scriptResult.reason === "withheld") {
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
@@ -237,60 +249,40 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
-  // Set scriptLines before the first await so the outer runPaid deadline carries the
-  // script even if it fires during vetScript or a subsequent record() call.
-  if (script.source === "model") state.scriptLines = script.lines;
+  const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
 
-  // Explicit-content voice isolation, as in Create (app/api/manifest/route.ts) and rerecord.
-  // The adult writer has already applied its hard output gate. The vet call obtains the explicit
-  // marker for voice routing. An explicit script goes only to the dedicated adult provider; while
-  // none is configured the request fails closed rather than sending flagged material to an
-  // ordinary voice. A vet that did not answer leaves the content unknown, and unknown is treated
-  // as explicit: never an ordinary provider. A vet that rejected the script stops the request.
-  // Standard callers never reach this.
+
+  if (statesMinorAge) {
+    log.warn("[script_minor_age]", { route: "deepen" });
+    // The writer was paid for, so the daily slot stays counted.
+    const creditReturned = await charged.refund();
+    return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+  }
+
   let routedVoice = voice;
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
-    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
-      await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
-    }
-    if (!scriptVet.ok && scriptVet.reason === "rejected") {
-      // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
-      // Reason code only; never the line or the matched term.
-      log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
-      const creditReturned = await charged.refund();
-      // Do not release the slot: the vet call already ran and the quota cost is real.
-      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
-    }
-    // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.
-    const explicit = scriptVet.ok ? scriptVet.explicit : true;
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
-      explicit,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });
-    if (explicit && !explicitRoute.voice) {
-      log.info("[voice_route]", { route: "blocked_no_provider", vet: scriptVet.ok ? "explicit" : scriptVet.reason });
+    if (!explicitRoute.voice) {
+      log.info("[voice_route]", { route: "blocked_no_provider" });
       const creditReturned = await charged.refund();
-      // A check that never answered gives the slot back; one that ran keeps it, as the quota cost is real.
-      if (!scriptVet.ok && scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, {
         code: "adult_voice_provider_unavailable",
-        error: "Explicit scripts need an adult voice provider that is not set up yet.",
+        error: "The adult voice provider is not set up yet.",
         creditReturned,
       });
     }
-    if (explicitRoute.voice) {
-      routedVoice = { ...voice, ...explicitRoute.voice };
-      voiceRoute = "adult";
-      voiceProvider = explicitRoute.provider;
-    }
+    routedVoice = { ...voice, ...explicitRoute.voice };
+    voiceRoute = "adult";
+    voiceProvider = explicitRoute.provider;
     log.info("[voice_route]", { route: "deepen", voice_route: voiceRoute, provider: voiceProvider });
   }
 
@@ -302,7 +294,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       code: "timeout",
       error: TIMEOUT_MSG,
       creditReturned: true,
-      ...(script.source === "model" ? { lines: script.lines } : {}),
     });
   }
 
@@ -366,9 +357,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   if (!speech.ok) {
     const creditReturned = await charged.refund();
-    await slot?.release();
+    const refused = speech.refused === true;
     alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
+    return reply(attemptId, refused ? 422 : 502, {
+      code: refused ? "not_recordable" : "voice_failed",
+      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+      creditReturned,
+    });
   }
 
   // Audio over the response cap goes into the private store the library already uses,
@@ -388,7 +383,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         const refusal = await uploadRefusal(getPool() as unknown as Db, session.id, speech.audio.byteLength);
         if (refusal) {
           const creditReturned = await charged.refund();
-          await slot?.release();
           log.warn("[deepen_storage_full]", { duration: durationMinutes, voice: voice.id, bytes: speech.audio.byteLength });
           return reply(attemptId, 413, { code: "storage_full", error: refusal, creditReturned });
         }
@@ -399,7 +393,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       await storeAudio(key, new Blob([speech.audio], { type: mime }), mime);
     } catch (e) {
       const creditReturned = await charged.refund();
-      await slot?.release();
       log.warn("[deepen_store_fail]", { elapsedMs: Date.now() - started, error: e instanceof Error ? e.message : String(e) });
       return reply(attemptId, 502, { code: "voice_failed", error: "The recording was too long to deliver.", creditReturned });
     }
@@ -447,7 +440,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   };
 
   if (!state.timedOut) await charged.fulfil(storedReply);
-  await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
   captureEvent("deepen_done", {

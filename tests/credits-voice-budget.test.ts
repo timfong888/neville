@@ -14,14 +14,17 @@ vi.mock("@/config/credits.json", async (orig) => {
 
 let pg: PGlite;
 let writeDelayMs = 0;
-let vetDelayMs = 0;
+let slowTxMs = 0;
 const synth = vi.fn();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 vi.mock("@/lib/server/db", () => ({
   dbConfigured: () => true,
   getPool: () => ({ query: (q: string, p?: unknown[]) => pg.query(q, p) }),
-  withTx: async <T>(fn: (d: unknown) => Promise<T>) => pg.transaction((t) => fn({ query: (q: string, p?: unknown[]) => t.query(q, p) })),
+  withTx: async <T>(fn: (d: unknown) => Promise<T>) => {
+    if (slowTxMs) await sleep(slowTxMs);
+    return pg.transaction((t) => fn({ query: (q: string, p?: unknown[]) => t.query(q, p) }));
+  },
 }));
 vi.mock("@/lib/server/accounts", () => ({
   accountsEnabled: () => true,
@@ -38,12 +41,6 @@ vi.mock("@/lib/server/writer", () => ({
   writeScript: async () => {
     if (writeDelayMs) await sleep(writeDelayMs);
     return { lines: ["It is done."], refrain: "r", source: "model", model: "m" };
-  },
-}));
-vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => {
-    if (vetDelayMs) await sleep(vetDelayMs);
-    return { ok: true, model: "m", costUsd: 0, explicit: false, modelCalls: [] };
   },
 }));
 vi.mock("@/lib/server/tts", () => ({ synthesize: (o: unknown) => synth(o) }));
@@ -81,7 +78,7 @@ beforeEach(async () => {
   );
   await pg.query(`insert into "user" (id, name, email, "emailVerified") values ('alice', 'Alice', 'alice@x.test', true)`);
   writeDelayMs = 0;
-  vetDelayMs = 0;
+  slowTxMs = 0;
   synth.mockReset();
   synth.mockResolvedValue({ ok: true, audio: new Uint8Array([1]), mime: "audio/wav", sentChars: 1, speedApplied: true, pauseMs: 0 });
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -95,9 +92,10 @@ describe.each([
   ["/api/manifest", manifest],
   ["/api/rerecord", rerecord],
 ])("%s voice budget", (name, call) => {
+  // The slow step before the voice: the writer for manifest, the charge itself for rerecord.
   const slowFirstStep = (ms: number) => {
     if (name === "/api/manifest") writeDelayMs = ms;
-    else vetDelayMs = ms;
+    else slowTxMs = ms;
   };
 
   it("with the paywall on, never lets the voice call run past the deadline minus a 2 s margin", async () => {
@@ -107,7 +105,7 @@ describe.each([
     expect(ms).toBeLessThanOrEqual(7000); // 9 s deadline - 2 s margin
     expect(ms).toBeGreaterThanOrEqual(3000);
   });
-  it("takes the time already used by the script or check off the voice budget", async () => {
+  it("takes the time already used before the voice off the voice budget", async () => {
     slowFirstStep(2500);
     expect((await call()).status).toBe(200);
     expect(budgetGiven()).toBeLessThanOrEqual(4500); // 9 s - 2.5 s - 2 s margin

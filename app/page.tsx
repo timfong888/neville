@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { displayTitle, hashOf, neutralScript, scriptLines, toYouStatement, VARIANT_COUNT } from "@/lib/script";
+import { displayTitle, hashOf, toYouStatement, VARIANT_COUNT } from "@/lib/script";
 import { FALLBACK_TITLE, noteForReason } from "@/lib/create";
 import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
@@ -110,12 +110,10 @@ export default function DemoPage() {
     writeDraft({ want, name: v });
   };
   const [variant, setVariant] = useState(0);
-  // A recording made by the server for this wish. Null means the free
-  // fallback: a template script read by the device's own voice.
   const [made, setMade] = useState<Made | null>(null);
-  // The server's own script when only the voice failed: read by the device voice.
-  const [fallback, setFallback] = useState<string[] | null>(null);
   const [note, setNote] = useState("");
+  // Generation failed: stay on the form with a retry, never a device-voice player.
+  const [refusal, setRefusal] = useState("");
   const attemptId = useRef("");
   const attemptBuild = useRef("");
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -138,10 +136,7 @@ export default function DemoPage() {
   const [rrVoiceName, setRrVoiceName] = useState("");
   const [initRrVoiceId, setInitRrVoiceId] = useState("");
 
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [voiceURI, setVoiceURI] = useState("");
-  // The voice chosen in Settings. Read after load; the demo itself still speaks
-  // with the device's voice.
+  // The voice chosen in Settings.
   const [studioVoice, setStudioVoice] = useState(() => resolveVoice(DEFAULT_VOICE_ID));
   // The voice the next recording will use: the chosen one, or with Mix voices on the next in the mix.
   const [nextVoice, setNextVoice] = useState(() => resolveVoice(DEFAULT_VOICE_ID));
@@ -166,7 +161,6 @@ export default function DemoPage() {
       .then((d) => setServerVoices(d.voices.filter((v) => v.generate)))
       .catch(() => {});
   }, []);
-  const [canSpeak, setCanSpeak] = useState(true);
   const [music, setMusic] = useState(true);
   const [volume, setVolume] = useState(0.6);
   const [playing, setPlaying] = useState(false);
@@ -202,12 +196,9 @@ export default function DemoPage() {
     prefetchMusic(choice);
   }, []);
 
-  // Without a server recording the device reads the script the server wrote,
-  // when it sent one, else a general script. It never reads the typed wish back:
-  // only the server's text model vets a wish.
-  const lines = useMemo(() => made?.lines ?? fallback ?? neutralScript(name.trim()), [made, fallback, name]);
+  const lines = made?.lines ?? [];
   const hue = useMemo(() => hashOf(want + variant) % 360, [want, variant]);
-  // Voices, free counter, and shared links.
+  // Free counter and shared links.
   useEffect(() => {
     setUsed(readCount());
     try {
@@ -220,29 +211,9 @@ export default function DemoPage() {
     setWant(d.want);
     setName(d.name);
     if (d.shared) setShared(true);
-    if (!("speechSynthesis" in window)) {
-      setCanSpeak(false);
-      return;
-    }
-    const load = () => {
-      const all = window.speechSynthesis.getVoices();
-      const lang = (navigator.language || "en").slice(0, 2);
-      const mine = all.filter((v) => v.lang.toLowerCase().startsWith(lang));
-      const list = (mine.length ? mine : all).slice(0, 40);
-      setVoices(list);
-      setVoiceURI((cur) => cur || list.find((v) => v.default)?.voiceURI || list[0]?.voiceURI || "");
-    };
-    load();
-    window.speechSynthesis.addEventListener?.("voiceschanged", load);
-    return () => {
-      window.speechSynthesis.removeEventListener?.("voiceschanged", load);
-      window.speechSynthesis.cancel();
-      bed.current?.stop();
-    };
   }, []);
 
-  // Leaving the page always ends playback, with or without a speech engine:
-  // the token bump silences pending read-along timers, and the pad stops.
+  // Leaving the page always ends playback and the music bed.
   useEffect(
     () => () => {
       token.current++;
@@ -290,9 +261,9 @@ export default function DemoPage() {
     setPlaying(false);
   }, []);
 
-  // Must run inside the tap handler: mobile browsers only allow speech and
-  // audio that start from a user gesture. All lines are queued at once.
+  // Mobile browsers require audio to start from a user gesture.
   const play = useCallback(() => {
+    if (!made) return;
     stop();
     const mine = ++token.current;
     setPlaying(true);
@@ -340,66 +311,9 @@ export default function DemoPage() {
       return;
     }
 
-    // No working speech engine: step through the lines on a timer instead.
-    const readAlong = (from: number) => {
-      const rest = lines.slice(from);
-      const dur = (l: string) => 1200 + l.length * 70;
-      rest.forEach((_l, i) => {
-        const at = rest.slice(0, i).reduce((t, l) => t + dur(l), 0);
-        setTimeout(() => token.current === mine && setIdx(from + i), at);
-      });
-      const total = rest.reduce((t, l) => t + dur(l), 0);
-      setTimeout(() => {
-        if (token.current !== mine) return;
-        stop();
-        setIdx(lines.length);
-      }, total);
-    };
+  }, [lines, made, music, stop, volume]);
 
-    if (!canSpeak) {
-      readAlong(0);
-      return;
-    }
-
-    const synth = window.speechSynthesis;
-    let failed = false;
-    const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
-    lines.forEach((text, i) => {
-      const u = new SpeechSynthesisUtterance(text);
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang;
-      }
-      u.rate = 0.82;
-      u.pitch = 0.95;
-      u.onstart = () => {
-        if (token.current !== mine) return;
-        setIdx(i);
-        bed.current?.holdDuck(true);
-      };
-      u.onend = () => token.current === mine && bed.current?.holdDuck(false);
-      u.onerror = (e) => {
-        // cancel() reports these two; anything else means the engine failed.
-        if (failed || token.current !== mine || e.error === "canceled" || e.error === "interrupted") return;
-        failed = true; // every queued line reports its own error; fall back once
-        synth.cancel();
-        setCanSpeak(false);
-        readAlong(i);
-      };
-      if (i === lines.length - 1) {
-        u.onend = () => {
-          if (token.current !== mine) return;
-          stop();
-          setIdx(lines.length);
-        };
-      }
-      synth.speak(u);
-    });
-  }, [canSpeak, lines, made, music, stop, voiceURI, volume]);
-
-  // One request writes the script and records it. If recording is off, over
-  // its limits or fails, the free fallback still gives the visitor something:
-  // a template script in the device's own voice.
+  // Only a completed recording can enter the player.
   const run = useRef(0);
   const generate = async (v: number) => {
     stop();
@@ -409,9 +323,9 @@ export default function DemoPage() {
     attemptBuild.current = "";
     setStage("making");
     setNote("");
+    setRefusal("");
     setIdx(-1);
     let next: Made | null = null;
-    let written: string[] | null = null;
     // Repetition was asked for but could not be built: "voice" when the voice
     // cannot loop, "build" when this recording could not be cut into a loop.
     let noLoop: "" | "voice" | "build" = "";
@@ -438,12 +352,12 @@ export default function DemoPage() {
           ...(scriptMode === "exact" ? { scriptMode: "exact" } : {}),
         }),
       });
+      attemptBuild.current = res.headers.get("X-Build") ?? "";
       if (res.ok) {
         const packed = atob(res.headers.get("X-Script") ?? "");
         const made = JSON.parse(new TextDecoder().decode(Uint8Array.from(packed, (c) => c.charCodeAt(0))));
         if (!Array.isArray(made) || !made.every((l) => typeof l === "string")) throw new Error("bad script");
         const audio = await res.blob();
-        attemptBuild.current = res.headers.get("X-Build") ?? "";
         const scriptSource = res.headers.get("X-Script-Source") ?? "";
         scriptReason = res.headers.get("X-Script-Reason") ?? undefined;
         const titleB64 = res.headers.get("X-Title");
@@ -490,9 +404,8 @@ export default function DemoPage() {
               ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
-        const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
         why = j?.error ?? "Recording is not available just now.";
-        written = scriptLines(j?.lines);
       }
     } catch {
       why = "The recording could not be made just now.";
@@ -502,19 +415,21 @@ export default function DemoPage() {
       if (next?.saveUrl) URL.revokeObjectURL(next.saveUrl);
       return;
     }
+    if (!next) {
+      setMade(null);
+      setEditScript("");
+      setRefusal(why);
+      setStage("form");
+      return;
+    }
     if (next && mixing) {
       advanceMix();
       refreshNextVoice();
     }
     setMade(next);
-    setFallback(next ? null : written);
     setSavedId("");
     setNote(
-      !next
-        ? written
-          ? `${why} Here is your script in your device's own voice.`
-          : `${why} Here is a general version in your device's own voice.`
-        : [
+      [
             next.voiceRoute === "adult" ? "Using the adult voice for this recording." : "",
             next.source === "template" ? noteForReason(scriptReason) : next.source === "exact" ? "Your words, spoken to you." : "",
             noLoop === "voice"
@@ -526,7 +441,7 @@ export default function DemoPage() {
             .filter(Boolean)
             .join(" "),
     );
-    setEditScript((next?.saveLines ?? next?.lines ?? written ?? []).join("\n"));
+    setEditScript((next.saveLines ?? next.lines).join("\n"));
     setRrError("");
     setPrevMade(null);
     if (next) { setRrVoiceId(next.voiceId); setRrVoiceName(next.voiceName); setInitRrVoiceId(next.voiceId); }
@@ -711,8 +626,8 @@ export default function DemoPage() {
     stop();
     run.current++;
     setMade(null);
-    setFallback(null);
     setNote("");
+    setRefusal("");
     writeCount(0);
     setUsed(0);
     setGate(false);
@@ -733,6 +648,25 @@ export default function DemoPage() {
           No sign-up. One tap. A short affirmation written and recorded for you.
         </p>
         <NevilleQuotesFade />
+        {refusal && (
+          <>
+            <p className="banner" role="alert">
+              {refusal}{" "}
+              <button className="chip" disabled={!want.trim()} onClick={create}>Try again</button>
+            </p>
+            {attemptId.current && (
+              <p className="small muted">
+                Code: {codeRef(attemptId.current)}{" "}
+                <button
+                  className="chip"
+                  onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
+                >
+                  Copy
+                </button>
+              </p>
+            )}
+          </>
+        )}
         <div className="card">
           <label htmlFor="want">What is already yours?</label>
           <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>
@@ -764,22 +698,6 @@ export default function DemoPage() {
                 placeholder="Tim"
                 onChange={(e) => editName(e.target.value)}
               />
-            </div>
-            <div>
-              <label htmlFor="voice">Device voice, only if recording fails</label>
-              <select
-                id="voice"
-                value={voiceURI}
-                disabled={!voices.length}
-                onChange={(e) => setVoiceURI(e.target.value)}
-              >
-                {!voices.length && <option>Browser default</option>}
-                {voices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
           <div className="row" role="radiogroup" aria-label="Voice">
@@ -937,17 +855,6 @@ export default function DemoPage() {
         {idx >= lines.length ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}
       </p>
       {note && <p className="small muted">{note}</p>}
-      {!made && attemptId.current ? (
-        <p className="small muted">
-          Code: {codeRef(attemptId.current)}{" "}
-          <button
-            className="chip"
-            onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
-          >
-            Copy
-          </button>
-        </p>
-      ) : null}
 
       <div
         className={`visual${playing ? " playing" : ""}`}
@@ -1026,11 +933,6 @@ export default function DemoPage() {
       <div className="toast" role="status">
         {toast}
       </div>
-      {!made && !canSpeak && (
-        <p className="small muted">
-          This browser has no built-in speech, so the lines are shown in time instead.
-        </p>
-      )}
 
       {rrRunning ? (
         <div>
@@ -1097,11 +999,11 @@ export default function DemoPage() {
         </>
       )}
 
-      <p className="small muted">
-        {made
-          ? `Recorded in the voice of ${made.voiceName}. ${savedId ? "Saved in your library." : "Not kept unless you tap Save."}`
-          : "Read by your device's own voice. Nothing was recorded."}
-      </p>
+      {made && (
+        <p className="small muted">
+          Recorded in the voice of {made.voiceName}. {savedId ? "Saved in your library." : "Not kept unless you tap Save."}
+        </p>
+      )}
 
       {(gate || idx >= lines.length || left === 0) && <Gate />}
 

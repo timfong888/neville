@@ -2,26 +2,18 @@
  * AT-725 route-level explicit-content voice isolation for Deepen.
  * https://github.com/timfong888/neville/issues/725
  *
- * Create (app/api/manifest/route.ts) and rerecord classify an allowlisted adult script with
- * vetScript and send an explicit one only to the dedicated provider chosen by explicitVoiceRoute
- * from LIMITS.adultExplicitTtsProvider, failing closed when none is configured. Deepen must do
- * the same. These tests do not stub the route decision: the real explicitVoiceRoute and the real
- * config/limits.json are used; only the writer (script text), the classifier verdict and the
- * speech boundary are replaced.
+ * With the vet removed, all allowlisted adult content is sent to the dedicated provider chosen by
+ * explicitVoiceRoute from LIMITS.adultExplicitTtsProvider, failing closed when none is configured.
+ * These tests use the real explicitVoiceRoute and the real config/limits.json; only the writer
+ * (script text) and the speech boundary are replaced.
  *
- * AT-12: explicit adult script + standard requested voice → speech goes to the explicit provider.
- * AT-13: non-explicit adult script → speech keeps the requested voice.
- * AT-14: explicit adult script while the dedicated provider is disabled → 422, no speech, refund.
- * AT-15: non-allowlisted caller never reaches the classifier or the explicit route.
- * AT-16: a vet that did not answer (unavailable, empty) is explicit-unknown: dedicated provider only,
- *        refused when none is configured; a vet that rejected the script stops it. Never an ordinary voice.
+ * AT-12: adult script + standard requested voice → speech goes to the dedicated provider.
+ * AT-13: adult script always routes to the dedicated provider (no vet classification).
+ * AT-14: adult script while the dedicated provider is disabled → 422, no speech, refund.
+ * AT-15: non-allowlisted caller never reaches the explicit route.
  * AT-17: a stored (over-cap) answer and its replay carry the voice headers; stale fields are dropped.
  * AT-18: an adult Deepen answer carries X-Adult: 1 like Create, inline, stored and replayed; a
  *        standard caller's answer never does.
- *
- * AT-12, AT-14, AT-16, AT-17 and AT-18 fail on the head before their fix (speech always used the
- * requested voice; a failed vet fell through to the requested voice; the stored answer listed its
- * headers by hand and omitted the new ones; no adult mark was sent).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AUDIO_BYTES } from "@/lib/delivery";
@@ -34,7 +26,6 @@ const { state } = await vi.hoisted(async () => ({
 const H = () => import("./helpers/deepen-route-mocks");
 
 vi.mock("@/lib/server/writer", async () => (await H()).writerMock(state));
-vi.mock("@/lib/server/vet", async () => (await H()).vetMock(state));
 vi.mock("@/lib/adult/tier", async () => (await H()).tierMock(state));
 vi.mock("@/lib/server/limits", async (importActual) => (await H()).limitsMock(state, await importActual()));
 vi.mock("@/lib/server/tts", async () => (await H()).ttsMock(state));
@@ -65,8 +56,6 @@ const EXPLICIT_VOICE = "tara";
 const REQUESTED_VOICE_ID = "heygen-bram";
 const REQUESTED_MODEL = "heygen/heygen-voice-1-turbo";
 
-const vetExplicit = () => ({ ok: true, model: "vet-model", costUsd: 0, explicit: true });
-const vetClean = () => ({ ok: true, model: "vet-model", costUsd: 0, explicit: false });
 
 beforeAll(async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
@@ -92,10 +81,9 @@ afterEach(() => {
   if (state.limits) state.limits.adultExplicitTtsProvider = EXPLICIT_PROVIDER_ID;
 });
 
-describe("AT-725-12: explicit adult script routes speech to the dedicated provider (fails on previous head)", () => {
+describe("AT-725-12: adult script routes speech to the dedicated provider (fails on previous head)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = vetExplicit();
   });
 
   it("AT-12a: speech is synthesized with the explicit provider, not the requested standard voice", async () => {
@@ -117,32 +105,29 @@ describe("AT-725-12: explicit adult script routes speech to the dedicated provid
   });
 });
 
-describe("AT-725-13: non-explicit adult script keeps the requested voice", () => {
+describe("AT-725-13: adult script always routes to the dedicated provider (vet removed)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = vetClean();
   });
 
-  it("AT-13a: speech is synthesized with the requested voice", async () => {
+  it("AT-13a: speech is synthesized with the dedicated provider", async () => {
     const res = await POST(deepenReq());
     expect(res.status).toBe(200);
     expect(state.synthCalls.length).toBe(1);
-    expect(state.synthCalls[0].model).toBe(REQUESTED_MODEL);
-    expect(state.synthCalls[0].model).not.toBe(EXPLICIT_MODEL);
+    expect(state.synthCalls[0].model).toBe(EXPLICIT_MODEL);
   });
 
-  it("AT-13b: the response reports the standard voice route and the requested voice id", async () => {
+  it("AT-13b: the response reports the adult voice route", async () => {
     const res = await POST(deepenReq());
-    expect(res.headers.get("X-Voice-Route")).toBe("standard");
-    expect(res.headers.get("X-Voice-Id")).toBe(REQUESTED_VOICE_ID);
-    expect(res.headers.get("X-Voice-Provider")).toBeNull();
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Voice-Id")).toBe(EXPLICIT_PROVIDER_ID);
+    expect(res.headers.get("X-Voice-Provider")).toBe(EXPLICIT_MODEL.split("/")[0]);
   });
 });
 
-describe("AT-725-14: explicit adult script fails closed while the dedicated provider is disabled (fails on previous head)", () => {
+describe("AT-725-14: adult script fails closed while the dedicated provider is disabled (fails on previous head)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = vetExplicit();
     if (state.limits) state.limits.adultExplicitTtsProvider = null;
   });
 
@@ -164,8 +149,6 @@ describe("AT-725-14: explicit adult script fails closed while the dedicated prov
 describe("AT-725-15: non-allowlisted caller never reaches the explicit route", () => {
   beforeEach(() => {
     state.allowlisted = false;
-    // Even a classifier that would say "explicit" is irrelevant: it is not consulted.
-    state.vet = vetExplicit();
   });
 
   it("AT-15a: speech uses the requested voice and no voice-route header is set", async () => {
@@ -186,61 +169,6 @@ describe("AT-725-15: non-allowlisted caller never reaches the explicit route", (
   });
 });
 
-describe("AT-725-16: a failed vet never sends the script to an ordinary voice (fails on previous head)", () => {
-  const VET_UNAVAILABLE = { ok: false, reason: "unavailable" };
-  const VET_EMPTY = { ok: false, reason: "empty", model: "vet-model", costUsd: 0 };
-  const VET_REJECTED = { ok: false, reason: "rejected", vetCode: "non_consent", lineIndex: 0, model: "vet-model", costUsd: 0 };
-
-  beforeEach(() => {
-    state.allowlisted = true;
-  });
-
-  async function expectDedicatedProviderOnly() {
-    const res = await POST(deepenReq());
-    expect(res.status).toBe(200);
-    expect(state.synthCalls.length).toBe(1);
-    expect(state.synthCalls[0].model).toBe(EXPLICIT_MODEL);
-    expect(state.synthCalls[0].model).not.toBe(REQUESTED_MODEL);
-    expect(res.headers.get("X-Voice-Route")).toBe("adult");
-  }
-
-  async function expectRefusedNoSpeech(code: string) {
-    const res = await POST(deepenReq());
-    expect(res.status).toBe(422);
-    const body = await res.json() as Record<string, unknown>;
-    expect(body.code).toBe(code);
-    expect(body.creditReturned).toBe(true);
-    expect(state.synthCalls.length).toBe(0);
-    expect(state.refunds).toBe(1);
-  }
-
-  it("AT-16a: vet unavailable → explicit-unknown → dedicated provider, not the requested voice", async () => {
-    state.vet = VET_UNAVAILABLE;
-    await expectDedicatedProviderOnly();
-  });
-
-  it("AT-16b: vet empty → explicit-unknown → dedicated provider, not the requested voice", async () => {
-    state.vet = VET_EMPTY;
-    await expectDedicatedProviderOnly();
-  });
-
-  it("AT-16c: vet unavailable with the dedicated provider disabled → refused, nothing synthesized", async () => {
-    state.vet = VET_UNAVAILABLE;
-    if (state.limits) state.limits.adultExplicitTtsProvider = null;
-    await expectRefusedNoSpeech("adult_voice_provider_unavailable");
-  });
-
-  it("AT-16d: vet empty with the dedicated provider disabled → refused, nothing synthesized", async () => {
-    state.vet = VET_EMPTY;
-    if (state.limits) state.limits.adultExplicitTtsProvider = null;
-    await expectRefusedNoSpeech("adult_voice_provider_unavailable");
-  });
-
-  it("AT-16e: vet rejected → content_policy, nothing synthesized, even with the dedicated provider configured", async () => {
-    state.vet = VET_REJECTED;
-    await expectRefusedNoSpeech("content_policy");
-  });
-});
 
 // ── AT-725-17: a stored answer and its replay keep the voice headers ─────────
 //
@@ -259,7 +187,6 @@ describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-V
 
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = vetExplicit();
     state.speech = okSpeech(MAX_AUDIO_BYTES + 1);
   });
 
@@ -314,18 +241,16 @@ describe("AT-725-17: stored answer and replay carry X-Requested-Voice-Id and X-V
 describe("AT-725-18: adult Deepen answers carry X-Adult: 1 like Create (fails on previous head)", () => {
   beforeEach(() => {
     state.allowlisted = true;
-    state.vet = vetClean();
   });
 
   it("AT-18a: the inline audio answer carries X-Adult: 1", async () => {
     const res = await POST(deepenReq());
     expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("audio/wav");
+    // Adult routes always go to the dedicated provider now, so Content-Type depends on the provider's format
     expect(res.headers.get("X-Adult")).toBe("1");
   });
 
-  it("AT-18b: an explicit answer on the dedicated voice carries it too", async () => {
-    state.vet = vetExplicit();
+  it("AT-18b: an answer on the dedicated voice carries it too", async () => {
     const res = await POST(deepenReq());
     expect(res.headers.get("X-Voice-Route")).toBe("adult");
     expect(res.headers.get("X-Adult")).toBe("1");
@@ -354,5 +279,26 @@ describe("AT-725-18: adult Deepen answers carry X-Adult: 1 like Create (fails on
     expect(stored.headers.get("X-Adult")).toBeNull();
     const kept = state.fulfilled[1] as { headers: Record<string, string> };
     expect(kept.headers["X-Adult"]).toBeUndefined();
+  });
+});
+
+// ── Minor-age pre-check on user-provided name ──────────────────────────────
+
+describe("deepen route — minor-age pre-check on name", () => {
+  beforeEach(() => {
+    state.allowlisted = true;
+  });
+
+  it("blocks when user-provided name contains a minor age", async () => {
+    const res = await POST(deepenReq({ name: "my fifteen year old" }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(state.synthCalls.length).toBe(0);
+  });
+
+  it("allows a name without a minor age", async () => {
+    const res = await POST(deepenReq({ name: "Tim" }));
+    expect(res.status).toBe(200);
   });
 });

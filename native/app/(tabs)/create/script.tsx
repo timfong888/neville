@@ -49,9 +49,6 @@ export default function ReviewScript() {
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
-  // Reset to show GeneratingFailedScreen whenever a new failed result arrives
-  const [showFailed, setShowFailed] = useState(true);
-  useEffect(() => { if (!c.made?.recording) setShowFailed(true); }, [c.made]);
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
@@ -81,11 +78,15 @@ export default function ReviewScript() {
   }, []);
   usePreventRemove(c.making || rerecording, noop);
 
-  if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
+  if (c.making || (c.made && !c.made.recording)) {
     return (
       <>
         <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
-        <GeneratingScreen
+        {!c.making && c.gate && !signedIn ? (
+          <Screen title="Creation failed">
+            <Gate signedIn={signedIn} />
+          </Screen>
+        ) : <GeneratingScreen
           wish={c.want}
           making={c.making}
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
@@ -94,8 +95,7 @@ export default function ReviewScript() {
           build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
-          onEditScript={() => setShowFailed(false)}
-        />
+        />}
       </>
     );
   }
@@ -282,7 +282,7 @@ export default function ReviewScript() {
         <Button
           label={needsRerecord ? "Re-record with my edits" : "Record this"}
           onPress={() => void recordThis()}
-          disabled={over > 0}
+          disabled={over > 0 || !editScript.trim()}
         />
         <Button small label="Write a new script" onPress={newVariation} />
       </View>

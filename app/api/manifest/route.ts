@@ -3,6 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
+import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
@@ -18,7 +19,6 @@ import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } fr
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
-import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -68,19 +68,12 @@ function visitor(req: Request): string {
 // the recording fails after it was taken.
 export async function POST(req: Request) {
   return attemptReply(req, async (attemptId) => {
-    const ctx: { lines?: string[] } = {};
-    const res = await runPaid((state) => handle(req, state, attemptId, ctx));
-    if (res.status === 504 && ctx.lines?.length && !res.headers.has("X-Script")) {
-      try {
-        const body = await res.clone().json() as Record<string, unknown>;
-        if (!body.lines) return reply(attemptId, 504, { ...body, lines: ctx.lines });
-      } catch { /* body not JSON — return as-is */ }
-    }
-    return res;
+    const res = await runPaid((state) => handle(req, state, attemptId));
+    return res.status === 504 ? reply(attemptId, 504, await parseTimeoutBody(res)) : res;
   });
 }
 
-async function handle(req: Request, state: PaidState, attemptId: string, ctx?: { lines?: string[] }): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
   // The platform allows longer work, but this route intentionally gives writing
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
@@ -105,6 +98,18 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   if (!want || want.length > LIMITS.maxWantChars) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
   }
+  const minorAgeLine = findMinorAgeLine([want, name].filter(Boolean));
+  if (minorAgeLine !== null) {
+    const isNameField = !!name && minorAgeLine === 1;
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script mentions someone under 18.",
+      hint: isNameField
+        ? "The listener name has a stated age under 18. Remove it and try again."
+        : "Your wish has a stated age under 18. Remove it and try again.",
+    });
+  }
+
   // The browser sends only an id. The model and voice come from the config.
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   // Pace and tone are preset ids too. Speed, pause and instruction come from lib/delivery.ts.
@@ -172,6 +177,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   if (state.timedOut) {
     // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
+    await slot?.release();
     alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", model: voice.model, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
@@ -221,167 +227,161 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         if (adultResult.reason === "output_gate") {
-          try { await charged.refund(); } finally { await slot?.release(); }
+          // The writer ran and was billed, so the daily slot stays counted.
+          await charged.refund();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
         // no_model: every adult writer model failed — return error, never a generic script (#337, #323).
-        try { await charged.refund(); } finally { await slot?.release(); }
+        try { await charged.refund(); } finally { if (!adultResult.called) await slot?.release(); }
         alertFailure("adult_models_unavailable", { route: "manifest", reason: adultResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
         return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
       } else {
         adultScript = adultResult.script;
-        if (ctx && adultScript.source === "model") ctx.lines = adultScript.lines;
       }
     }
     if (adultScript !== undefined) {
-      // Set scriptLines before the first await so the outer runPaid deadline carries the
-      // script even if it fires during vetScript or a subsequent record() call.
-      if (adultScript.source === "model") state.scriptLines = adultScript.lines;
-      // X-Adult marks this response as adult-tier. No client reads it yet to suppress
-      // share/gallery — the server-side share vet is the enforcement path. A client-side
-      // hide of share/gallery controls is a later change once the adult tier opens wider.
-      // The adult writer has already applied its hard output gate. This vet call
-      // only obtains the explicit marker for voice routing; an unavailable or
-      // conservative classification must not change a generated script's path.
-      const vetStart = Date.now();
-      const scriptVet = await vetScript(key, adultScript.lines, true, name || undefined);
-      log.info("[vet_stage]", { stage: "vet", attempt_id: attemptId, model: "model" in scriptVet ? scriptVet.model : null, ok: scriptVet.ok, explicit: scriptVet.ok ? scriptVet.explicit : null, ms: Date.now() - vetStart });
-      for (const call of scriptVet.modelCalls) {
-        await record({ route: "manifest", kind: "vet", model: call.model, chars: adultScript.lines.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
-      }
-      const explicitRoute = explicitVoiceRoute({
-        allowlistedAdult: true,
-        explicit: scriptVet.ok && scriptVet.explicit,
-        providerId: LIMITS.adultExplicitTtsProvider,
-        candidates: LIMITS.adultTtsCandidates,
+    // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
+    let spent = adultScript.source === "model";
+    const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
+    const explicitRoute = explicitVoiceRoute({
+      allowlistedAdult: true,
+      providerId: LIMITS.adultExplicitTtsProvider,
+      candidates: LIMITS.adultTtsCandidates,
+    });
+    if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
+      const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
+      await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
+    }
+    if (statesMinorAge) {
+      log.warn("[script_minor_age]", { route: "manifest" });
+      const creditReturned = await charged.refund();
+      if (!spent) await slot?.release();
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+    }
+    if (!explicitRoute.voice) {
+      log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
+      const creditReturned = await charged.refund();
+      if (!spent) await slot?.release();
+      return reply(attemptId, 422, {
+        code: "adult_voice_provider_unavailable",
+        error: "The adult voice provider is not set up yet.",
+        ...(creditReturned ? { creditReturned } : {}),
       });
-      if (adultScript.source === "model" || (adultScript.costUsd ?? 0) > 0) {
-        const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
-        await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
-      }
-      if (scriptVet.ok && scriptVet.explicit && !explicitRoute.voice) {
-        // Do not send flagged material to the normal voice chain while no
-        // approved adult provider is configured. The vet call is refundable.
-        log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
-        await charged.refund();
-        // Do not release the slot: the vet call already ran and the quota cost is real.
-        return reply(attemptId, 422, {
-          code: "adult_voice_provider_unavailable",
-          error: "Explicit scripts need an adult voice provider that is not set up yet.",
-        });
-      }
-      const routedVoice = explicitRoute.voice ? { ...voice, ...explicitRoute.voice } : voice;
-      const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
-      const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
-      const text = recorded.join("\n\n");
-      const spoken = recorded.join(" ").length;
-      log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
-      if (state.timedOut) {
-        // The outer runPaid deadline already responded; this return is unreachable by the client but
-        // stops unnecessary TTS work from continuing in the background.
-        alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        return reply(attemptId, 504, {
-          code: "timeout",
-          error: TIMEOUT_MSG,
-          creditReturned: true,
-          ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
-        });
-      }
-      // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
-      // The requested voice is first; config fallbacks follow if it refuses or errors.
-      const MAX_ADULT_TTS = 3;
-      const chain = buildAdultVoiceChain(
-        { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
-        // The dedicated route is policy-isolated: never send its input to an
-        // ordinary fallback provider after the dedicated provider fails.
-        explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
-        MAX_ADULT_TTS,
-      );
-  
-      let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
-      let usedId = routedVoice.id;
-      let usedModel = routedVoice.model;
-      const voiceDeadline = Date.now() + (voiceBudget(state, VOICE_CHAIN_BUDGET_MS) ?? 0);
-  
-      for (let i = 0; i < chain.length; i++) {
-        const c = chain[i];
-        // Re-check ceiling before each attempt — a concurrent request may have consumed the allowance between iterations.
-        const iterCeiling = await underCeiling(key);
-        if (!iterCeiling.ok) {
-          await charged.refund();
-          await slot?.release();
-          const { status, ...iterBody } = iterCeiling.refusal;
-          return reply(attemptId, status, iterBody);
-        }
-        const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
-        if (ms === null) {
-          alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
-          const timeoutRes = await timeoutAnswer(state);
-          const timeoutBody = await parseTimeoutBody(timeoutRes);
-          return reply(attemptId, 504, timeoutBody);
-        }
-        const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
-        const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
-        const audioStart = Date.now();
-        let s: Awaited<ReturnType<typeof synthesize>>;
-        try {
-          s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic, onMetric });
-        } catch (e) {
-          const name = e instanceof Error ? e.name : "unknown";
-          log.warn("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, outcome: name, ms: Date.now() - audioStart });
-          s = { ok: false, status: 504, message: name };
-        }
-        log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
-        if (s.ok) {
-          await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
-        } else {
-          await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
-        }
-        speech = s;
-        usedId = c.id;
-        usedModel = c.model;
-        if (s.ok) break;
-      }
-  
-      if (!speech?.ok) {
-        log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
-        alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        await charged.refund();
-        return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}) });
-      }
-      const usedVoice = resolveVoice(usedId);
-      // Derive route attribution from the voice that actually produced the audio.
-      // If the configured adult voice failed and a standard fallback succeeded,
-      // report "standard" so the client and telemetry agree with the actual provider.
-      const effectiveVoiceRoute: "standard" | "adult" =
-        explicitRoute.voiceRoute === "adult" && usedId === routedVoice.id ? "adult" : "standard";
-      const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
-      log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
-      if (!state.timedOut) await charged.fulfil();
-      const adultTail = repeat ? 1 : 0;
-      // The adult path records whole lines (no phrase splitting), so the voice's
-      // timing is already one entry per line.
-      const adultTimedCount = recorded.length - (speech.tailDropped ? adultTail : 0);
-      return new NextResponse(speech.audio, {
-        headers: {
-          "Content-Type": speech.mime, "Cache-Control": "no-store",
-          "X-Attempt-Id": attemptId,
-          ...(build ? { "X-Build": build } : {}),
-          "X-Script": Buffer.from(JSON.stringify(adultScript.lines), "utf8").toString("base64"),
-          "X-Script-Source": adultScript.source,
-          ...(adultScript.source === "exact" ? { "X-Script-Mode": "exact" } : {}),
-          "X-Adult": "1",
-          ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
-          ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
-          ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
-          "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Voice-Route": effectiveVoiceRoute, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
-          ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
-          "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
-          ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
-          ...(speech.starts?.length === adultTimedCount ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-          ...(speech.lineEnds?.length === adultTimedCount ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
-        },
+    }
+    const routedVoice = { ...voice, ...explicitRoute.voice };
+    const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
+    const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
+    const text = recorded.join("\n\n");
+    const spoken = recorded.join(" ").length;
+    log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
+    if (state.timedOut) {
+      // The outer runPaid deadline already responded; this return stops unnecessary TTS work.
+      alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "script", model: adultScript.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId });
+      return reply(attemptId, 504, {
+        code: "timeout",
+        error: TIMEOUT_MSG,
+        creditReturned: true,
       });
+    }
+    // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
+    // The requested voice is first; config fallbacks follow if it refuses or errors.
+    const MAX_ADULT_TTS = 3;
+    const chain = buildAdultVoiceChain(
+      { id: routedVoice.id, model: routedVoice.model, voice: routedVoice.voice, atomic: routedVoice.atomic },
+      // The dedicated adult explicit route must not fall through to standard TTS fallbacks
+      // when the configured provider fails — stay fail-closed on that gate.
+      explicitRoute.voiceRoute === "adult" ? [] : LIMITS.adultTtsFallback,
+      MAX_ADULT_TTS,
+    );
+
+    let speech: Awaited<ReturnType<typeof synthesize>> | undefined;
+    let usedId = routedVoice.id;
+    let usedModel = routedVoice.model;
+    const voiceDeadline = Date.now() + (voiceBudget(state, VOICE_CHAIN_BUDGET_MS) ?? 0);
+
+    for (let i = 0; i < chain.length; i++) {
+      const c = chain[i];
+      // Re-check ceiling before each attempt — a concurrent request may have consumed the allowance between iterations.
+      const iterCeiling = await underCeiling(key);
+      if (!iterCeiling.ok) {
+        await charged.refund();
+        if (!spent) await slot?.release();
+        const { status, ...iterBody } = iterCeiling.refusal;
+        return reply(attemptId, status, iterBody);
+      }
+      const ms = voiceBudget(state, voiceAttemptBudget(voiceDeadline, chain.length - i));
+      if (ms === null) {
+        alertFailure("manifest_timeout", { route: "manifest", reason: "timeout", step: "audio", model: c.model, voice: c.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+        const timeoutRes = await timeoutAnswer(state);
+        const timeoutBody = await parseTimeoutBody(timeoutRes);
+        return reply(attemptId, 504, timeoutBody);
+      }
+      const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
+      const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
+      const audioStart = Date.now();
+      let s: Awaited<ReturnType<typeof synthesize>>;
+      spent = true;
+      try {
+        s = await synthesize({ key, model: c.model, voice: c.voice, text, lines: recorded, tail: repeat ? 1 : 0, pauseMs: synthPauseMs, speed: synthSpeed, format: cFormat, instructions: TAKES_STYLE.test(c.model) ? styleInstruction(pace, tone) : undefined, compact: true, timeoutMs: ms, atomic: c.atomic, onMetric });
+      } catch (e) {
+        const name = e instanceof Error ? e.name : "unknown";
+        log.warn("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, outcome: name, ms: Date.now() - audioStart });
+        s = { ok: false, status: 504, message: name };
+      }
+      log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
+      if (s.ok) {
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
+      } else {
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
+      }
+      speech = s;
+      usedId = c.id;
+      usedModel = c.model;
+      if (s.ok || s.refused) break;
+    }
+
+    if (!speech?.ok) {
+      log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
+      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
+      const creditReturned = await charged.refund();
+      const refused = speech?.refused === true;
+      return reply(attemptId, refused ? 422 : 502, {
+        code: refused ? "not_recordable" : "voice_failed",
+        error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+        ...(creditReturned ? { creditReturned: true } : {}),
+      });
+    }
+    const usedVoice = resolveVoice(usedId);
+    // Derive route attribution from the voice that actually produced the audio.
+    // If the configured adult voice failed and a standard fallback succeeded,
+    // report "standard" so the client and telemetry agree with the actual provider.
+    const effectiveVoiceRoute: "standard" | "adult" =
+      explicitRoute.voiceRoute === "adult" && usedId === routedVoice.id ? "adult" : "standard";
+    const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
+    log.info("[voice_route]", { route: "manifest", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
+    if (!state.timedOut) await charged.fulfil();
+    // The adult path records whole lines (no phrase splitting), so the voice's timing is already one entry per line.
+    const adultTimedCount = recorded.length - (speech.tailDropped && repeat ? 1 : 0);
+    return new NextResponse(speech.audio, {
+      headers: {
+        "Content-Type": speech.mime, "Cache-Control": "no-store",
+        "X-Attempt-Id": attemptId,
+        ...(build ? { "X-Build": build } : {}),
+        "X-Script": Buffer.from(JSON.stringify(adultScript.lines), "utf8").toString("base64"),
+        "X-Script-Source": adultScript.source,
+        ...(adultScript.source === "exact" ? { "X-Script-Mode": "exact" } : {}),
+        "X-Adult": "1",
+        ...(adultScript.title ? { "X-Title": Buffer.from(adultScript.title, "utf8").toString("base64") } : {}),
+        ...(repeat && !speech.tailDropped ? { "X-Refrain": Buffer.from(adultScript.refrain, "utf8").toString("base64") } : {}),
+        ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
+        "X-Voice-Id": usedId, "X-Requested-Voice-Id": voice.id, "X-Voice-Route": effectiveVoiceRoute, "X-Chars": String(text.length), "X-Pace": pace.id, "X-Tone": tone.id,
+        ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
+        "X-Speed-Applied": usedVoice.paceSupport === "ignores" ? "0" : speech.speedApplied ? "1" : "0",
+        ...(speech.pauseMs ? { "X-Pause-Ms": String(speech.pauseMs) } : {}),
+        ...(speech.starts?.length === adultTimedCount ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+        ...(speech.lineEnds?.length === adultTimedCount ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+      },
+    });
     } // end if (adultScript)
   } // end if (isAdult)
 
@@ -400,8 +400,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
+  const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
-    if (ctx) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
   }
   log.info("[script_stage]", { stage: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, elapsedMs: Date.now() - started });
@@ -420,13 +420,17 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   // Characters actually spoken, for the ledger: the blank lines between lines
   // are not sent when a voice is recorded line by line.
   const spoken = pausedLines.join(" ").length;
-  // Set scriptLines before the first await so the outer runPaid deadline carries the
-  // script even if it fires during record() (#281 F4).
-  if (script.source === "model") state.scriptLines = script.lines;
   // A template script after paid tries is recorded too: those tries were billed. Exact mode is free (no model).
   if (script.source === "model" || script.source === "template" && (script.costUsd ?? 0) > 0) {
     // The writer returns what OpenRouter billed for the script, tries that gave nothing included (#170).
     await record({ route: "manifest", kind: "script", source: script.source, model: script.model ?? null, chars: spoken, estUsd: script.costUsd ?? null, attempt_id: attemptId });
+  }
+  if (statesMinorAge) {
+    log.warn("[script_minor_age]", { route: "manifest" });
+    const creditReturned = await charged.refund();
+    // Exact mode calls no model, so nothing was paid for and the daily slot is given back.
+    if (isExact) await slot?.release();
+    return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
   }
   // The deadline passed while the script was being written: do not start the voice, the credit is already refunded.
   // The outer runPaid deadline already responded; this return is unreachable by the client but stops unnecessary
@@ -437,7 +441,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       code: "timeout",
       error: TIMEOUT_MSG,
       creditReturned: true,
-      ...(script.source === "model" ? { lines: script.lines } : {}),
     });
   }
   // Speech has a fixed 30-second reservation, independent of the writer's
@@ -504,7 +507,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     }
     speech = s;
     usedVoiceId = vc.id;
-    if (s.ok) break;
+    if (s.ok || s.refused) break;
   }
 
   if (!speech?.ok) {
@@ -513,13 +516,12 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
-    await charged.refund();
-    return reply(attemptId, 502, {
-      code: "voice_failed",
-      error: "The voice could not be recorded just now.",
-      // The model's script was already written and vetted: the device voice
-      // reads it instead of the general one. A template script is not sent.
-      ...(script.source === "model" ? { lines: script.lines } : {}),
+    const creditReturned = await charged.refund();
+    const refused = speech?.refused === true;
+    return reply(attemptId, refused ? 422 : 502, {
+      code: refused ? "not_recordable" : "voice_failed",
+      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+      ...(creditReturned ? { creditReturned } : {}),
       // Why the template was used, when it was: the client can show a reason-specific note.
       ...(script.source === "template" && script.reason ? { reason: script.reason } : {}),
     });
