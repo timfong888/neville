@@ -35,6 +35,8 @@ export default function ManifestationPage() {
   const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(undefined).id);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
+  // A title save replaces the whole record, so a script save must follow it.
+  const titleSave = useRef<{ original: string; result: Promise<string | undefined> } | null>(null);
 
   useEffect(() => {
     if (m && !editing) {
@@ -150,6 +152,11 @@ export default function ManifestationPage() {
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
     const next = { ...(scriptChanged ? withRecordingTiming(m) : m), title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
+      const pendingTitle = titleSave.current;
+      const savedTitle = await pendingTitle?.result;
+      // Keep the inline rename unless the title was also changed in this editor.
+      if (savedTitle && t === cleanTitle(pendingTitle!.original) && m.title === pendingTitle!.original) next.title = savedTitle;
+      next.updatedAt = Date.now();
       const confirmedEditCount = await store.updateManifestation(next, scriptChanged ? null : undefined);
       if (scriptChanged && confirmedEditCount !== undefined) next.editCount = confirmedEditCount;
       setEditing(false);
@@ -222,7 +229,10 @@ export default function ManifestationPage() {
         <Link href="/library">← My manifestations</Link>
       </p>
       <EditableTitle title={m.title} disabled={editing || isRecording} onSave={async (title) => {
-        await store.updateManifestation({ ...m, title, updatedAt: Date.now() });
+        const save = store.updateManifestation({ ...m, title, updatedAt: Date.now() });
+        const settled = save.then(() => title, () => undefined);
+        titleSave.current = { original: m.title, result: settled };
+        await save;
       }} />
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 

@@ -8,7 +8,7 @@ import { FALLBACK_TITLE, makeManifestation, toManifestation } from "@/lib/create
 
 vi.mock("server-only", () => ({}));
 
-type Reply = "titled" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | `${number}`;
+type Reply = "titled" | "invalidtitle" | "wanttitle" | "futuretitle" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | `${number}`;
 let server: Server;
 // The models come from config/limits.json: the tests follow it, never a name.
 const [M1, M2] = limits.scriptModels;
@@ -73,7 +73,7 @@ beforeAll(async () => {
       }
       // A 200 that is not JSON, and carries text that must never reach a log.
       if (reply === "garbage") return res.end(`${GARBAGE} <html>`);
-      const content = reply === "titled" ? GOOD + "\nTitle: My journey is complete" : reply === "badrefrain" ? GOOD + "\nRefrain: You feel sensual and seductive." : reply === "sensual" ? GOOD.replace("her eyes crinkled with a smile", "her thighs bare and her lips parted") : reply === "slogan" ? GOOD.replace("Take a slow breath in, and let it go.", "You are a magnet for pure attraction.") : reply === "thin" ? "You are calm.\nIt is done." : reply === "banned" ? GOOD.replace("Japan is complete", "Japan builds momentum") : GOOD;
+      const content = reply === "titled" ? GOOD + "\nTitle: My journey is complete" : reply === "invalidtitle" ? GOOD + "\nTitle: The journey is complete" : reply === "wanttitle" ? GOOD + "\nTitle: I want wealth" : reply === "futuretitle" ? GOOD + "\nTitle: I will be confident" : reply === "badrefrain" ? GOOD + "\nRefrain: You feel sensual and seductive." : reply === "sensual" ? GOOD.replace("her eyes crinkled with a smile", "her thighs bare and her lips parted") : reply === "slogan" ? GOOD.replace("Take a slow breath in, and let it go.", "You are a magnet for pure attraction.") : reply === "thin" ? "You are calm.\nIt is done." : reply === "banned" ? GOOD.replace("Japan is complete", "Japan builds momentum") : GOOD;
       res.end(JSON.stringify({ choices: [{ message: { content } }] }));
     });
   });
@@ -97,6 +97,20 @@ async function write(variant = 0, want = "my journey across Japan", relaxed?: bo
 }
 
 describe("model title propagation (#538)", () => {
+  it("generates a belief title when the script title fails validation", async () => {
+    plan = { [M1]: ["invalidtitle"] };
+    const script = await write();
+    expect(script.source).toBe("model");
+    expect(script.title).toBe("I AM CALM AND AT PEACE");
+  });
+
+  it.each(["wanttitle", "futuretitle"] as const)("replaces an unfulfilled model title (%s)", async (reply) => {
+    plan = { [M1]: [reply] };
+    const script = await write();
+    expect(script.source).toBe("model");
+    expect(script.title).toBe("I AM CALM AND AT PEACE");
+  });
+
   it("keeps the script model's title through the recording response and library item", async () => {
     plan = { [M1]: ["titled"] };
     const script = await write();

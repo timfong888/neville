@@ -408,6 +408,7 @@ export default function DemoPage() {
   const generate = async (v: number) => {
     stop();
     const mine = ++run.current;
+    setSavingTitle(false);
     const aid = newAttemptId();
     attemptId.current = aid;
     attemptBuild.current = "";
@@ -715,6 +716,7 @@ export default function DemoPage() {
   const reset = () => {
     stop();
     run.current++;
+    setSavingTitle(false);
     setMade(null);
     setFallback(null);
     setNote("");
@@ -936,6 +938,7 @@ export default function DemoPage() {
   const current = idx >= 0 && idx < lines.length ? lines[idx] : null;
   const playerTitle = renamedTitle || (made?.source === "template" ? FALLBACK_TITLE : (made?.title ?? displayTitle(toYouStatement(want))));
   const renameTitle = async (title: string) => {
+    const mine = run.current;
     setSavingTitle(true);
     try {
       if (savedId) {
@@ -944,9 +947,9 @@ export default function DemoPage() {
         if (!item) throw new Error("Recording not found");
         await store.updateManifestation({ ...item, title, updatedAt: Date.now() });
       }
-      setRenamedTitle(title);
+      if (run.current === mine) setRenamedTitle(title);
     } finally {
-      setSavingTitle(false);
+      if (run.current === mine) setSavingTitle(false);
     }
   };
 
@@ -1131,6 +1134,7 @@ export default function DemoPage() {
           onClick={() => {
             stop();
             run.current++;
+            setSavingTitle(false);
             setStage("form");
             setShared(false);
           }}

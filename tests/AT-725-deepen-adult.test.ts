@@ -145,6 +145,14 @@ describe("AT-725-2: non-allowlisted account → standard models only", () => {
 
 // ── AT-725-3 ────────────────────────────────────────────────────────────────
 
+describe("adult visualization title safety", () => {
+  it("refuses a prohibited title even when the spoken lines are safe", async () => {
+    withCatalogFail(() => okResp(`${VALID_SCRIPT_TEXT}\nTitle: I am a child`));
+    const result = await callWriter({ isAdult: true });
+    expect(result).toMatchObject({ ok: false, reason: "output_gate" });
+  });
+});
+
 describe("AT-725-3: allowlisted account (isAdult=true) → adultScriptModels used", () => {
   beforeEach(() => withCatalogFail(() => okResp(VALID_SCRIPT_TEXT)));
 
