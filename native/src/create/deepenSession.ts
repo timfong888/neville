@@ -13,6 +13,7 @@ import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
+import { reportUnanswered } from "../reportFailure";
 
 export type DeepenParams = {
   parentId: string;
@@ -94,6 +95,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
       { attemptId },
     );
   } catch (e) {
+    reportUnanswered("deepen", attemptId, e);
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
     const ref = failureRef(e, { attemptId });
@@ -123,11 +125,14 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     ...(params.tone ? { tone: params.tone as import("@/lib/delivery").ToneId } : {}),
     ...(params.speedStep !== undefined ? { speedStep: params.speedStep } : {}),
     ...(params.cadenceStep !== undefined ? { cadenceStep: params.cadenceStep } : {}),
+    ...(r.starts ? { lineStarts: r.starts } : {}),
+    ...(r.lineEnds ? { lineEnds: r.lineEnds } : {}),
   };
   // Paid for and on the device now. keepAndSave writes it to the pending store before the first
   // save attempt, so leaving, starting another Deepen or a force-quit cannot lose it; a save that
   // keeps failing is offered again from the Library banner and replayed on the next launch.
   const saved = await keepAndSave({ variation, bytes: new Uint8Array(r.audio), mime: r.mime });
+  if (!saved.ok) reportUnanswered("deepen", attemptId, saved.reason, true);
   if (run !== mine) return; // the user left or started another Deepen; the Library banner covers a failure
   if (saved.ok) {
     set({ making: false, savedId: variation.id });

@@ -52,6 +52,8 @@ export const audio: AudioSeam = {
     opened++;
     current?.();
     const list = createAudioPlaylist({ sources: srcs, loop: o.loop ? "all" : "none", updateInterval: 500 });
+    // Set again by `requeue`, which replaces what follows the current clip.
+    let looping = Boolean(o.loop);
     const meta = { title: o.title, artist: ARTIST };
     const opts = { showSeekBackward: false, showSeekForward: false };
     list.setActiveForLockScreen(true, meta, opts);
@@ -70,11 +72,11 @@ export const audio: AudioSeam = {
           list.setActiveForLockScreen(true, meta, opts);
         } catch {}
       }
-      const ended = !o.loop && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
+      const ended = !looping && s.didJustFinish && s.currentIndex >= s.trackCount - 1;
       const progress = s.duration > 0 && Number.isFinite(s.currentTime) ? Math.min(1, s.currentTime / s.duration) : undefined;
       // Issue 399: expo-audio emits {didJustFinish:true, playing:false} on the last clip of a
       // looping playlist before the index resets. This is a wrap, not a user pause.
-      const loopWrap = !s.playing && Boolean(o.loop) && Boolean(s.didJustFinish) ? true : undefined;
+      const loopWrap = !s.playing && looping && Boolean(s.didJustFinish) ? true : undefined;
       o.onState({ playing: s.playing, index: s.currentIndex, ended, progress, loopWrap });
     });
     const guard = () => {
@@ -100,6 +102,32 @@ export const audio: AudioSeam = {
         if (!open) return;
         meta.title = title;
         try { list.setActiveForLockScreen(true, meta, opts); } catch {}
+      },
+      requeue(plan, loop) {
+        if (!open) return;
+        const at = list.currentIndex;
+        const upcoming = plan(at);
+        if (!upcoming) return;
+        if (list.currentIndex !== at) return;
+        // Re-check currentIndex before each removal: the native engine runs on its own thread
+        // and can advance past a track between our read of `at` and the removal loop.
+        // Abort (don't append new clips) if the engine moves so stale clips never precede new ones.
+        for (let i = list.trackCount - 1; i > at; i--) {
+          if (i === list.currentIndex) return;
+          list.remove(i);
+        }
+        // Re-check after all removals: the engine may have advanced from `at` during the loop
+        // without ever landing exactly on a checked index. Appending after a concurrent advance
+        // creates a double-gap or stale-then-new sequence.
+        if (list.currentIndex !== at) return;
+        // Only update looping after all guards pass: if any early return above fires, the queue
+        // was not modified and the flag must stay consistent with the unchanged queue state.
+        looping = loop;
+        for (const src of upcoming) list.add(src);
+        // Set loop after all clip mutations: some native queue implementations reset loop
+        // mode when tracks are removed or added, so setting it last ensures it takes effect.
+        list.loop = loop ? "all" : "none";
+        return true;
       },
       stop() {
         if (!open) return;

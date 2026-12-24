@@ -104,9 +104,9 @@ describe("namePositions", () => {
 });
 
 describe("scoreVividness — name frequency", () => {
-  const nameOpts = { nameMin: 5, nameMax: 8, minGapWords: 10 };
+  const nameOpts = { nameMin: 0.35, nameMax: 0.5, minGapWords: 10 };
 
-  it("passes when name appears 5–8 times with enough gap", () => {
+  it("passes when the name appears on 35–50% of lines with enough gap", () => {
     const lines = [
       "Alex, you open the door and the warm wood smell meets you.",
       "The light is gold through the window and you breathe full.",
@@ -116,7 +116,7 @@ describe("scoreVividness — name frequency", () => {
       "The glow through the glass is warm and clear to you.",
       "It is here with you, Alex, and all is steady.",
       "You step out through the arch and breathe the cool air.",
-      "Alex, it is done.",
+      "It is done.",
     ];
     const r = scoreVividness(lines, "Alex", nameOpts);
     expect(r.reasons.some((x) => x.startsWith("name_count") || x === "name_too_close")).toBe(false);
@@ -184,27 +184,17 @@ describe("scoreVividness — name frequency", () => {
     expect(r.reasons).toContain("name_placement_uniform");
   });
 
-  it("uses min 3 for scripts under 60 words", () => {
-    const lines = [
-      "Alex, you open the door and the light is warm.",
-      "You hear the chime from outside.",
-      "Alex, you hold the key steady.",
-      "It is here with you, Alex.",
-    ];
-    // ~25 words < 60; Alex appears 3 times; with short-script min=3 this passes.
+  it.each([
+    [6, true],
+    [7, false],
+    [10, false],
+    [11, true],
+  ])("checks the 35–50%% boundaries for a name on %i of 20 lines", (namedLines, fails) => {
+    const lines = Array.from({ length: 20 }, (_, i) =>
+      i < namedLines ? "Alex, you feel the warm light." : "You feel the warm light.",
+    );
     const r = scoreVividness(lines, "Alex", nameOpts);
-    expect(r.reasons.some((x) => x.startsWith("name_count"))).toBe(false);
-  });
-
-  it("fails name_count even on short scripts when fewer than 3 uses", () => {
-    const lines = [
-      "Alex, you open the door and the light is warm.",
-      "You hear the chime from outside.",
-      "It is here with you now.",
-    ];
-    // ~18 words < 60; Alex appears 1 time → below short-script min of 3.
-    const r = scoreVividness(lines, "Alex", nameOpts);
-    expect(r.reasons.some((x) => x.startsWith("name_count"))).toBe(true);
+    expect(r.reasons.some((x) => x.startsWith("name_count"))).toBe(fails);
   });
 });
 

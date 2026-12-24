@@ -247,6 +247,24 @@ describe("AT-5: same input and same stub reply give the same output", () => {
 
 // ── AT-6 ─────────────────────────────────────────────────────────────────────
 describe("AT-6: retry once on bad reply, then deterministic fallback", () => {
+  it("repositions names already repeated on every line without changing other words", async () => {
+    const { deterministicNameFallback, verbatimInvariant } = await getNamePass();
+    const original = TEN_LINES.map((line) => `Tim, ${line}`);
+    const result = deterministicNameFallback(original, "Tim");
+    const named = result.filter((line) => /\bTim\b/i.test(line));
+    expect(named.length).toBeGreaterThanOrEqual(3);
+    expect(named.length).toBeLessThanOrEqual(original.length / 2);
+    for (let i = 0; i < result.length; i++) {
+      expect(verbatimInvariant(original[i], result[i], "Tim")).toBe(true);
+      expect(result[i].trim().split(/\s+/).length).toBeLessThanOrEqual(9);
+      expect((result[i].match(/\bTim\b/gi) ?? []).length).toBeLessThanOrEqual(1);
+      if (i > 0) expect(/\bTim\b/i.test(result[i]) && /\bTim\b/i.test(result[i - 1])).toBe(false);
+    }
+    expect(named.some((line) => /^Tim,/i.test(line))).toBe(true);
+    expect(named.some((line) => /,\s*Tim[.!?]$/i.test(line))).toBe(true);
+    expect(named.some((line) => /,\s*Tim,\s/i.test(line))).toBe(true);
+  });
+
   it("bad-verbatim reply triggers one retry then fallback; fallbackUsed=true", async () => {
     stubMode = "always_bad";
     callCount = 0;

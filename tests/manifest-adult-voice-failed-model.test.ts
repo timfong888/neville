@@ -57,7 +57,7 @@ vi.mock("@/lib/server/limits", () => ({
     ],
     adultTtsCandidates: [{ id: "dedicated-adult", model: DEDICATED_MODEL, voice: "dedicated", atomic: false }],
     get adultExplicitTtsProvider() { return providerEnabled.value ? "dedicated-adult" : null; },
-    nameEveryWords: 50, nameMin: 5, nameMax: 8, minGapWords: 10,
+    nameEveryWords: 50, nameMin: 0.35, nameMax: 0.5, minGapWords: 10,
   },
   generationEnabled: () => true,
   takeSlot: async () => null,

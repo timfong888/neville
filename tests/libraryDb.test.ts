@@ -51,6 +51,7 @@ beforeAll(async () => {
   await pg.exec(readFileSync("db/migrations/007_edit_count.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/008_edit_events.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/009_manifestation_tone.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/010_rendition_timing.sql", "utf8"));
   db = { query: (t, p) => pg.query(t, p) as Promise<{ rows: Record<string, unknown>[] }> };
   for (const u of ["u-alice", "u-bob"]) {
     await db.query(`insert into "user" (id, name, email, "emailVerified") values ($1, $1, $1 || '@x.test', true)`, [u]);
@@ -243,3 +244,21 @@ describe("recording storage quota", () => {
   });
 });
 
+
+describe("SAT-811: account saves and measured timing", () => {
+  it("keeps sound timing through a save and load, and drops it when it does not fit the lines", async () => {
+    const id = "81100000-0000-4000-8000-000000000811";
+    await db.query(`insert into "user" (id, name, email, "emailVerified") values ('u-timed', 'u-timed', 'timed@x.test', true)`);
+    const profile = await ensureProfile(db, "u-timed");
+    const sound = cleanManifestation({ ...m(id, "Timed"), lineStarts: [0, 0.5], lineEnds: [0.4, 1] }, id)!;
+    await putManifestation(db, profile, sound, undefined);
+    const load = async () => (await loadLibrary(db, profile)).manifestations.find((x) => x.id === id)!;
+    expect(await load()).toMatchObject({ lineStarts: [0, 0.5], lineEnds: [0.4, 1] });
+
+    const unfit = cleanManifestation({ ...m(id, "Timed"), lineStarts: [0], lineEnds: [1, 0.4] }, id)!;
+    await putManifestation(db, profile, unfit, undefined);
+    expect(await load()).not.toHaveProperty("lineStarts");
+    expect(await load()).not.toHaveProperty("lineEnds");
+    await deleteManifestation(db, profile, id);
+  });
+});

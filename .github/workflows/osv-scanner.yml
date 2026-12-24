@@ -1,9 +1,6 @@
 name: OSV-Scanner
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   schedule:
     - cron: '30 8 * * 1'  # weekly Monday 08:30 UTC
   workflow_dispatch:
@@ -31,7 +28,7 @@ jobs:
             --recursive
             ./
 
-      - name: Open issues for medium+ findings
+      - name: Update dependency security sweep
         if: always() && steps.osv.outcome != 'skipped'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -54,12 +51,6 @@ jobs:
                 }
               }
             }
-            if (!findings.length) {
-              console.log('No medium+ vulnerabilities found.');
-              return;
-            }
             console.log(`Found ${findings.length} vulnerability(ies) >= MEDIUM`);
-
-            // One issue per package@version (not one per GHSA)
             const { openOsvIssues } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/osv-open-issues.mjs`);
             await openOsvIssues({ github, context, findings });

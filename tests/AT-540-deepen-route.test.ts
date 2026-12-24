@@ -73,6 +73,7 @@ vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 // When set, the deadline passes while charge() is in flight: the route sees state.timedOut right after the charge.
 let timeOutAfterCharge = false;
 vi.mock("@/lib/server/paywall", () => ({
+  TIMEOUT_MSG: "The recording took too long. Your recording balance was restored.",
   runPaid: (fn: (s: { deadlineAt?: number; charged?: unknown; charging?: boolean; timedOut?: boolean }) => Promise<Response>) =>
     fn({
       deadlineAt: Date.now() + 60_000,
@@ -82,10 +83,11 @@ vi.mock("@/lib/server/paywall", () => ({
   charge: async () => mockCharged(),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
-  // Mirrors lib/server/paywall.ts: the flag is sent only when the route passed one.
-  timeoutResponse: (creditReturned?: boolean) =>
-    new Response(JSON.stringify({ code: "timeout", ...(creditReturned === undefined ? {} : { creditReturned }) }), { status: 504 }),
-  timeoutAnswer: () => new Response("timeout", { status: 503 }),
+  timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
+    JSON.stringify({ code: "timeout", error: "The recording took too long. Your recording balance was restored.", creditReturned: true, ...(state?.scriptLines ? { lines: state.scriptLines } : {}) }),
+    { status: 504, headers: { "Content-Type": "application/json" } },
+  ),
+  parseTimeoutBody: (res: Response) => res.json(),
   voiceBudget: (_: unknown, ms: number) => (budgetNull ? null : ms),
   paywallEnabled: () => false,
 }));
@@ -93,7 +95,7 @@ vi.mock("@/lib/server/paywall", () => ({
 let budgetNull = false;
 
 vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
+  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 0.35, nameMax: 0.5, minGapWords: 10 },
   generationEnabled: () => true,
   takeSlot: async () => null,
   underCeiling: async () => ({ ok: true, usage: 0 }),
@@ -509,8 +511,7 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
     ["guard: empty want", 400, () => undefined, true],
     ["refusal: writer has no model", 422, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
     ["timeout: deadline passed after the charge", 504, () => { writeVizResult = SCRIPT; timeOutAfterCharge = true; }],
-    // The paywall stand-in answers this timeout with 503; the real one answers 504. The headers are what is under test.
-    ["timeout: no voice budget left", 503, () => { writeVizResult = SCRIPT; budgetNull = true; }],
+    ["timeout: no voice budget left", 504, () => { writeVizResult = SCRIPT; budgetNull = true; }],
     ["error: voice failed", 502, () => { writeVizResult = SCRIPT; speechResult = { ok: false, status: 500, message: "down" }; }],
     ["refusal: account storage full", 413, () => { writeVizResult = SCRIPT; currentUserResult = { id: "u1", email: "tim@test.com" }; speechResult = speechOf(5_000_000); refusal = "Storage is full."; }],
     ["error: stored audio failed", 502, () => { writeVizResult = SCRIPT; speechResult = speechOf(5_000_000); storeFails = true; }],

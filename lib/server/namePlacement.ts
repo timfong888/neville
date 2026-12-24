@@ -137,10 +137,20 @@ export function validatePlacement(original: string[], result: string[], name: st
  * Line count is always preserved.
  */
 export function deterministicNameFallback(lines: string[], name: string): string[] {
+  if (!name) return lines;
   const positions = ["end", "start", "middle"] as const;
+  const namePattern = new RegExp(nameRegex(name).source, "giu");
+  const unnamedLines = lines.map((line) => line
+    .replace(namePattern, "")
+    .replace(/,\s*,/g, ",")
+    .replace(/^\s*,\s*/, "")
+    .replace(/,\s*([.!?])/g, "$1")
+    .replace(/\s+([,.!?])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim());
 
-  // Use the same eligible set as the validator; cap at the 50% upper bound.
-  const candidateIndices = maxNonAdjacentEligibleIndices(lines);
+  // Select after removing existing names so they do not consume the word budget.
+  const candidateIndices = maxNonAdjacentEligibleIndices(unnamedLines);
   const maxAllowed = Math.floor(lines.length * 0.5);
   const selectedSet = new Set(candidateIndices.slice(0, maxAllowed));
 
@@ -148,7 +158,7 @@ export function deterministicNameFallback(lines: string[], name: string): string
   let posIdx = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = unnamedLines[i];
     if (!selectedSet.has(i)) { result.push(line); continue; }
 
     const words = line.trim().split(/\s+/).filter(Boolean);

@@ -145,8 +145,11 @@ const press = async (r: ReactTestRenderer, label: string) => {
   await act(async () => { node.props.onPress(); });
   await settle();
 };
-const loopLabel = (r: ReactTestRenderer) =>
-  r.root.find((n) => n.props.testID === "loop-label").props.children as string;
+const loopLabel = (r: ReactTestRenderer) => {
+  const matches = r.root.findAll((n) => typeof n.props.onPress === "function" && String(n.props.accessibilityLabel).startsWith("Repeat:"));
+  expect(matches).toHaveLength(1);
+  return matches[0].props.accessibilityLabel as string;
+};
 const lastOpen = (): FakeSession => {
   expect(h.opens.length, "the audio engine was never asked to open a session").toBeGreaterThan(0);
   return h.opens[h.opens.length - 1] as FakeSession;
@@ -165,20 +168,20 @@ beforeEach(() => {
 let mounted: ReactTestRenderer | null = null;
 afterEach(() => { mounted?.unmount(); mounted = null; });
 
-describe("#767 Home Play never plays one recording alone", () => {
-  it("a stored loop preference of 'one' (older builds' repeat-one) still plays every recording, repeating", async () => {
+describe("#812 Home repeat cycles off → all → one", () => {
+  it("a stored loop preference of 'one' repeats only the current recording", async () => {
     seedLibrary(["a", "b", "c"]);
     h.kv.set(LOOP_KEY, "one");
     mounted = await mountHome();
     await press(mounted, "Play");
 
     const s = lastOpen();
-    expect(distinct(recordingsIn(s.srcs))).toEqual(["uri-a", "uri-b", "uri-c"]);
+    expect(distinct(recordingsIn(s.srcs))).toEqual(["uri-a"]);
     expect(s.o.loop).toBe(true);
-    expect(nowPlaying.state()).toMatchObject({ status: "playing", id: "all", itemId: "a", total: 3 });
+    expect(nowPlaying.state()).toMatchObject({ status: "playing", id: "a", itemId: "a", total: 1 });
   });
 
-  it("the loop control cycles off → all → off and never shows a single-recording state", async () => {
+  it("the loop control cycles off → all → one → off", async () => {
     seedLibrary(["a", "b", "c"]);
     h.kv.set(LOOP_KEY, "off");
     mounted = await mountHome();
@@ -189,6 +192,10 @@ describe("#767 Home Play never plays one recording alone", () => {
     expect(h.kv.get(LOOP_KEY)).toBe("all");
 
     await press(mounted, "Repeat: all");
+    expect(loopLabel(mounted)).toBe("Repeat: one");
+    expect(h.kv.get(LOOP_KEY)).toBe("one");
+
+    await press(mounted, "Repeat: one");
     expect(loopLabel(mounted)).toBe("Repeat: off");
     expect(h.kv.get(LOOP_KEY)).toBe("off");
   });

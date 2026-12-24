@@ -15,6 +15,7 @@ import { library } from "./seams/library";
 import { audio } from "./seams/audio";
 import { nowPlaying } from "./player/nowPlayingStore";
 import { refreshCredits } from "./creditsStore";
+import { reportUnanswered } from "./reportFailure";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
@@ -62,14 +63,18 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
   const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
 
   const attemptId = newAttemptId();
+  let received = false;
   try {
     const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }
 
-    // May have navigated away while in flight; still update state.
-    if (session.id !== id) return;
+    // Another item took over the session while in flight: this paid recording is dropped, so report it.
+    if (session.id !== id) {
+      reportUnanswered("rerecord", attemptId, undefined, true);
+      return;
+    }
 
     const balance = r.creditsBalance !== undefined ? r.creditsBalance : null;
     dispatch(id, { type: "server_charged", balance });
@@ -79,7 +84,6 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       void refreshCredits().catch(() => undefined);
     }
 
-    // Persist the new recording to the library.
     // describeVoice (not resolveVoice) so a picker-hidden dedicated voice keeps its own id/name.
     const usedVoice = describeVoice(r.voiceId);
     const now = Date.now();
@@ -99,6 +103,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       ...(startsOk ? { lineStarts: r.starts } : { lineStarts: undefined }), // server field 'starts' maps to manifest field 'lineStarts'
       ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
+    received = true;
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
     if (session.id !== id) return;
@@ -121,6 +126,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
       },
     });
   } catch (e) {
+    // Before the navigation guard: a failure counts even when the screen has moved on (#587).
+    reportUnanswered("rerecord", attemptId, e, received);
     if (session.id !== id) return;
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);

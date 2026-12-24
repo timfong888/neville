@@ -39,7 +39,7 @@ export function namePositions(lines: string[], name: string): number[] {
   for (const line of lines) {
     const tokens = line.split(/\s+/).filter(Boolean);
     for (let i = 0; i < tokens.length; i++) {
-      const bare = tokens[i].replace(/[^a-zA-Z''-]/g, "");
+      const bare = tokens[i].replace(/[^\p{L}\p{M}'’-]/gu, "");
       if (re.test(bare)) positions.push(offset + i);
     }
     offset += tokens.length;
@@ -60,7 +60,7 @@ function namePlacementInLine(line: string, name: string): Placement | null {
   if (!tokens.length) return null;
   const esc = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`^${esc}$`, "i");
-  const bare = (t: string) => t.replace(/[^a-zA-Z''-]/g, "");
+  const bare = (t: string) => t.replace(/[^\p{L}\p{M}'’-]/gu, "");
   if (re.test(bare(tokens[0]))) return "start";
   if (re.test(bare(tokens[tokens.length - 1]))) return "end";
   for (const t of tokens) {
@@ -111,11 +111,12 @@ export function scoreVividness(
 
   // 7. Name frequency: count, spacing, and placement variety.
   if (name && nameOpts) {
-    // Scripts under 60 words use a lower minimum so short scripts can pass.
-    const effectiveMin = words.length < 60 ? Math.min(3, nameOpts.nameMin) : nameOpts.nameMin;
     const pos = namePositions(lines, name);
-    if (pos.length < effectiveMin || pos.length > nameOpts.nameMax) {
-      reasons.push(`name_count:${pos.length}`);
+    const namedLines = lines.filter((line) => namePlacementInLine(line, name) !== null).length;
+    const max = Math.floor(lines.length * nameOpts.nameMax);
+    const min = lines.length >= 5 ? Math.ceil(lines.length * nameOpts.nameMin) : Math.min(1, max);
+    if (namedLines < min || namedLines > max) {
+      reasons.push(`name_count:${namedLines}`);
     }
     if (pos.length >= 2) {
       const minGap = Math.min(...pos.slice(1).map((p, i) => p - pos[i]));

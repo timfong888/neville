@@ -6,7 +6,7 @@ import { vetScript } from "@/lib/server/vet";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { parseRerecord } from "@/lib/rerecord";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
-import { type PaidState, charge, runPaid, timeoutAnswer, timeoutResponse, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -149,7 +149,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (state.timedOut) {
     // The deadline already passed while the credit was being taken: give it back and stop.
     await charged.refund();
-    return timeoutResponse(true);
+    return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   }
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
@@ -233,10 +233,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
-  // For the dedicated adult route, look up the synthesis format from ALL_VOICES so the
-  // candidate's PCM metadata is available even when it is picker-hidden (enabled: false).
-  const synthFormat =
-    explicitRoute.voiceRoute === "adult" ? ALL_VOICES.find((v) => v.id === voice.id)?.format : undefined;
+  // Look up the synthesis format from ALL_VOICES so PCM metadata is available even when
+  // a voice is picker-hidden (enabled: false). Guard removed: all voice routes need this.
+  const synthFormat = ALL_VOICES.find((v) => v.id === voice.id)?.format;
   // Checked again so the switch also stops a request already under way.
   if (!generationEnabled()) {
     await slot?.release();
@@ -248,10 +247,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // PCM voices that stitch ignore `text` and use `lines` + `pauseMs` directly.
   const text = lines.join("\n\n");
   // The deadline passed during the check: do not start the voice, the credit is already refunded.
-  if (state.timedOut) return timeoutResponse(true);
+  if (state.timedOut) return reply(attemptId, 504, { code: "timeout", error: TIMEOUT_MSG, creditReturned: true });
   // With the paywall on, the voice call also ends before the paywall's deadline (50 s); with it off the budget is the same 42 s as before.
   const voiceMs = voiceBudget(state, 42_000);
-  if (voiceMs === null) return timeoutAnswer(state);
+  if (voiceMs === null) {
+    const timeoutRes = await timeoutAnswer(state);
+    const timeoutBody = await parseTimeoutBody(timeoutRes);
+    return reply(attemptId, 504, timeoutBody);
+  }
 
   const tryVoice = (v: typeof voice, ms: number, format?: "pcm" | "mp3") =>
     synthesize({

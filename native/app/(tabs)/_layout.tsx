@@ -1,5 +1,6 @@
 import { Tabs } from "expo-router";
 import { Platform, Text } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../src/appearanceContext";
 
 const TABS = [
@@ -15,6 +16,7 @@ const HOME_GLYPH = "⌂";
 // (`href: null`): the navigator redirects a focused hidden tab to the first tab (#435, #516).
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
@@ -24,11 +26,20 @@ export default function TabsLayout() {
           backgroundColor: colors.nightRaised,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          ...(Platform.OS === "web" ? { height: 60, paddingBottom: 6 } : null),
+          ...(Platform.OS === "web"
+            ? { height: 60, paddingBottom: 6 }
+            : { height: 60 + insets.bottom }),
         },
         tabBarActiveTintColor: colors.violet,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: 11, lineHeight: 14 },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          lineHeight: 14,
+          ...(Platform.OS === "web" ? null : { position: "absolute", bottom: 0 }),
+        },
+        ...(Platform.OS === "web" ? null : {
+          tabBarIconStyle: { position: "absolute", top: 0, height: "100%" },
+        }),
       }}
     >
       <Tabs.Screen
@@ -54,7 +65,10 @@ export default function TabsLayout() {
           /library/[id] detail screen remain so row taps open recordings. */}
       <Tabs.Screen
         name="library"
-        options={{ tabBarButton: () => null }}
+        options={{
+          tabBarButton: () => null,
+          ...(Platform.OS === "web" ? null : { tabBarItemStyle: { display: "none" } }),
+        }}
       />
     </Tabs>
   );

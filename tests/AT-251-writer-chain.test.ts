@@ -112,8 +112,8 @@ vi.mock("@/config/limits.json", () => ({
     adultTtsFallback: [],
     standardTtsFallback: [],
     nameEveryWords: 50,
-    nameMin: 2,
-    nameMax: 3,
+    nameMin: 0.35,
+    nameMax: 0.5,
     minGapWords: 10,
   },
 }));
@@ -124,6 +124,7 @@ vi.mock("@/lib/adult/outputGate", () => ({
 
 let server: Server;
 let modelRequested: string[] = [];
+let modelBReply = VALID_REPLY;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -142,7 +143,7 @@ beforeAll(async () => {
         if (model === MODEL_A) {
           res.end(JSON.stringify({ choices: [{ message: { content: UNUSABLE_REPLY } }], usage: { cost: 0.001 } }));
         } else if (model === MODEL_B) {
-          res.end(JSON.stringify({ choices: [{ message: { content: VALID_REPLY } }], usage: { cost: 0.002 } }));
+          res.end(JSON.stringify({ choices: [{ message: { content: modelBReply } }], usage: { cost: 0.002 } }));
         } else if (model === VIZ_MODEL_A) {
           res.end(JSON.stringify({ choices: [{ message: { content: VIZ_SHORT_REPLY } }], usage: { cost: 0.001 } }));
         } else if (model === VIZ_MODEL_B) {
@@ -169,6 +170,42 @@ afterAll(() => {
 });
 
 describe("#251: writeScript tries all models when first is unusable (FAILS on main)", () => {
+  it("varies names in a five-line script when the name model is unavailable", async () => {
+    const body = [
+      "Tim, you breathe softly in the warm light.",
+      "Tim, your shoulders settle into steady calm.",
+      "Tim, you feel the warmth around you.",
+      "Tim, your breath flows gently and freely.",
+    ];
+    modelBReply = body.join("\n");
+    modelRequested = [];
+    // Reload the writer with test-specific limits, then restore the suite's mock.
+    const suiteLimits = (await import("@/config/limits.json")).default;
+    vi.doMock("@/config/limits.json", async () => {
+      const actual = await vi.importActual<{ default: Record<string, unknown> }>("@/config/limits.json");
+      return { default: { ...actual.default, scriptModels: [MODEL_B], vetModels: [], scriptMinLines: 4, scriptMinWords: 20 } };
+    });
+    try {
+      vi.resetModules();
+      const { writeScript } = await import("@/lib/server/writer");
+      const result = await writeScript({ key: "test", want: "calm", name: "Tim", variant: 0 });
+      expect(result.source).toBe("model");
+      expect(result.lines).toHaveLength(5);
+      const named = result.lines.filter((line) => /\bTim\b/i.test(line));
+      expect(named).toHaveLength(2);
+      expect(named.some((line) => /^Tim,/i.test(line))).toBe(true);
+      expect(named.some((line) => /,\s*Tim[.!?]$/i.test(line))).toBe(true);
+      for (let i = 1; i < result.lines.length; i++) {
+        expect(/\bTim\b/i.test(result.lines[i]) && /\bTim\b/i.test(result.lines[i - 1])).toBe(false);
+      }
+      expect(modelRequested).not.toContain("test-vet");
+    } finally {
+      modelBReply = VALID_REPLY;
+      vi.doMock("@/config/limits.json", () => ({ default: suiteLimits }));
+      vi.resetModules();
+    }
+  });
+
   it("model-a unusable, model-b tried, returns source:'model' from model-b", async () => {
     modelRequested = [];
     vi.resetModules();
@@ -222,8 +259,8 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
         adultTtsFallback: [],
         standardTtsFallback: [],
         nameEveryWords: 50,
-        nameMin: 2,
-        nameMax: 3,
+        nameMin: 0.35,
+        nameMax: 0.5,
         minGapWords: 10,
       },
     }));
@@ -263,8 +300,8 @@ describe("#540: writeVisualizationScript tries next model when first is too shor
         adultTtsFallback: [],
         standardTtsFallback: [],
         nameEveryWords: 50,
-        nameMin: 2,
-        nameMax: 3,
+        nameMin: 0.35,
+        nameMax: 0.5,
         minGapWords: 10,
       },
     }));

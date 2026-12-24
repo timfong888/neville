@@ -79,10 +79,35 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
       // Only publish durations when every measurement is valid; a zero from a failed read
       // (AudioSeam.duration returns 0 rather than rejecting) must not reach fixedTimeStop.
       if (durs.every((v) => v > 0 && isFinite(v))) {
-        itemDurations = durs;
+        // Rotate durations to match the clip order (which starts from effectiveStart).
+        const startIdx = prevIdx >= 0 ? (prevIdx + 1) % items.length : 0;
+        itemDurations = startIdx > 0 ? [...durs.slice(startIdx), ...durs.slice(0, startIdx)] : durs;
       }
     }
     return { clips: q.clips, loop: true, at, durationSec, itemDurations, music: d.music };
+  };
+  // Starts at `itemId`, placed by the order this build reads, not the one the screen showed. Null when
+  // the recording has left the library, rather than starting from the top.
+  const buildAt = async (itemId: string): Promise<Prepared | null> => {
+    const mine = gen;
+    // Null ready immediately: a concurrent first-row tap must not reuse a cache whose shared
+    // blob names this build may overwrite once d.load / buildFrom starts copying.
+    const savedReady = ready;
+    ready = null;
+    const items = await d.load(() => mine !== gen);
+    const idx = items.findIndex((i) => i.id === itemId);
+    const p = mine === gen && idx >= 0 ? await buildFrom(idx > 0 ? items[idx - 1].id : null, items) : null;
+    // Evict per-item caches and notify only when a build ran (blob names were replaced).
+    // idx < 0 means the item left the library; no blob URLs were replaced, so readyFrom stays valid.
+    if (p !== null) {
+      readyFrom.clear();
+      resolvedFrom.clear();
+      listeners.forEach((fn) => fn());
+    } else if (mine === gen && idx < 0) {
+      // No blob names were overwritten; restore the prior cache so the next play does not wait.
+      ready = ready ?? savedReady;
+    }
+    return p;
   };
   // Made ahead, so Play does not wait (a browser needs Play inside the tap). A failed build is forgotten.
   // On success, evict all per-item entries: they reference the same shared blob names and are now stale.
@@ -112,7 +137,20 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
      *  If `prevPlayingId` was deleted, starts from the first item. Shows the library-change
      *  note when nothing remains. */
     jobFrom(prevPlayingId: string | null): PlayJob {
-      return { ...job, empty: "Playback stopped because your library changed.", prepare: () => buildFrom(prevPlayingId) };
+      return {
+        ...job,
+        empty: "Playback stopped because your library changed.",
+        prepare: async () => {
+          // Null ready before buildFrom starts copying shared blob names (mirrors buildAt /
+          // jobFixed). A concurrent first-row prepare() that runs between here and when
+          // buildFrom finishes must not reuse a cache whose URLs are being replaced.
+          ready = null;
+          readyFrom.clear();
+          resolvedFrom.clear();
+          const result = await buildFrom(prevPlayingId);
+          return result;
+        },
+      };
     },
     /**
      * A one-shot fixed-time job (issue 398). Plays recordings until adding the next
@@ -123,11 +161,14 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
      *
      * Falls back to the continuous loop job when item durations are unavailable.
      */
-    jobFixed(limitSec: number): PlayJob {
+    jobFixed(limitSec: number, startId?: string | null, atId?: string): PlayJob {
       return {
         ...job,
         prepare: async () => {
-          const p = await current();
+          // Null ready before buildFrom/buildAt starts copying shared blob names, so a concurrent
+          // first-row prepare() cannot reuse a cache that is about to be overwritten (mirrors jobFrom).
+          if (startId != null || atId != null) { ready = null; readyFrom.clear(); resolvedFrom.clear(); }
+          const p = atId != null ? await buildAt(atId) : startId != null ? await buildFrom(startId) : await current();
           if (!p) return null;
           if (!p.itemDurations || p.itemDurations.length === 0) {
             // No durations available (device error, file not measured): fall back to loop.
@@ -149,6 +190,10 @@ export function makePlayAll(d: { save: AudioSeam["save"]; load(gone: () => boole
           return { clips, loop: false, at, warn, music: d.music };
         },
       };
+    },
+    /** A one-shot job that starts at `itemId` in the saved order. */
+    jobAt(itemId: string): PlayJob {
+      return { ...job, empty: "Playback stopped because your library changed.", prepare: () => buildAt(itemId) };
     },
     jobStartingAt(itemId: string): PlayJob {
       return { ...job, id: `all:${itemId}`, prepare: () => prepareFrom(itemId) };

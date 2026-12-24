@@ -51,6 +51,7 @@ jest.mock("@/lib/playerQueue", () => ({ gapClip: jest.fn(() => new Uint8Array())
 jest.mock("../player/loop", () => ({
   LOOP_GAP_MS: 4000, DEFAULT_GAP_MS: 4000, LOOP_KEY: "nvn_loop", DEFAULT_LOOP: "off",
   parseLoop: (v: string | null) => v ?? "off",
+  homeLoop: (v: string | null) => v === "off" ? "off" : v === "one" ? "one" : "all",
   makeLoopStore: () => ({ read: jest.fn(() => Promise.resolve("off")), write: jest.fn() }),
   loopQueue: jest.fn(() => ({ clips: [], items: [] })),
   playerGapName: jest.fn(() => "gap.wav"),
