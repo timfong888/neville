@@ -101,8 +101,8 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     startDeepen({
       parentId: m.id,
-      want: deepenSourceText(m),
-      sourceScript: m.lines.some((line) => line.trim().length > 0),
+      want: m.want,
+      sourceScript: m.lines.some((line) => line.trim().length > 0) ? deepenSourceText(m) : undefined,
       sourceTitle: m.title,
       focus: normFocus,
       name: m.firstName,

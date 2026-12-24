@@ -120,18 +120,17 @@ afterEach(() => {
   mockRouterPush.mockReset();
 });
 
-// ── Criterion 1: want = lines.join(" "), not m.want ─────────────────────────
+// ── Criterion 1: send the original wish and current script separately ──────────
 
-describe("AT-726-1: Deepen sends joined lines as want, not the original wish", () => {
-  it("startDeepen receives the joined script lines, not m.want", () => {
+describe("AT-726-1: Deepen sends the original wish and joined lines separately", () => {
+  it("startDeepen receives both the original wish and the joined script lines", () => {
     let root!: ReturnType<typeof create>;
     act(() => { root = create(React.createElement(DeepenPanel, { m: EDITED_RECORDING })); });
     openAndCreate(root);
 
     const params = mockStartDeepen.mock.calls[0][0];
-    expect(params.want).toBe("You rise with the morning. The sun greets you warmly. You feel alive and ready.");
-    expect(params.want).not.toBe("wake up refreshed");
-    expect(params.sourceScript).toBe(true);
+    expect(params.want).toBe("wake up refreshed");
+    expect(params.sourceScript).toBe("You rise with the morning. The sun greets you warmly. You feel alive and ready.");
   });
 });
 
@@ -158,7 +157,7 @@ describe("AT-726-3: empty lines fall back to m.want", () => {
 
     const params = mockStartDeepen.mock.calls[0][0];
     expect(params.want).toBe("wake up refreshed");
-    expect(params.sourceScript).toBe(false);
+    expect(params.sourceScript).toBeUndefined();
   });
 });
 
@@ -171,8 +170,8 @@ describe("AT-726-4: full-length scripts", () => {
     openAndCreate(root);
 
     const params = mockStartDeepen.mock.calls[0][0];
-    expect(params.want).toBe(lines.join(" "));
-    expect(params.sourceScript).toBe(true);
+    expect(params.want).toBe(EDITED_RECORDING.want);
+    expect(params.sourceScript).toBe(lines.join(" "));
   });
 
   it("uses the wish for whitespace-only lines", () => {
@@ -181,6 +180,6 @@ describe("AT-726-4: full-length scripts", () => {
     openAndCreate(root);
     const params = mockStartDeepen.mock.calls[0][0];
     expect(params.want).toBe(EDITED_RECORDING.want);
-    expect(params.sourceScript).toBe(false);
+    expect(params.sourceScript).toBeUndefined();
   });
 });

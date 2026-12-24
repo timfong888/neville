@@ -20,25 +20,39 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
+import type { vetScript as vetScriptType } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
 
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
   | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
-  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused"; costUsd?: number; model?: string };
+  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused" | "output_gate"; costUsd?: number; model?: string };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 let writerWant = "";
+let writerSource = "";
 
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async (input: { want: string }) => { writerWant = input.want; return writeVizResult; },
+  writeVisualizationScript: async (input: { want: string; sourceScript?: string }) => { writerWant = input.want; writerSource = input.sourceScript ?? ""; return writeVizResult; },
 }));
 let vetOk = true;
+let vetUnavailable = false;
+let useRealVet = false;
+const vettedTexts: string[] = [];
 vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => vetOk
-    ? { ok: true, model: "vet", costUsd: 0, explicit: false, modelCalls: [] }
-    : { ok: false, reason: "rejected", vetCode: null, lineIndex: null, model: "vet", costUsd: 0, modelCalls: [] },
+  vetScript: async (_key: string, lines: string[]) => {
+    vettedTexts.push(lines.join(" "));
+    if (useRealVet) {
+      const actual = await vi.importActual<{ vetScript: typeof vetScriptType }>("@/lib/server/vet");
+      return actual.vetScript(_key, lines);
+    }
+    return vetUnavailable
+      ? { ok: false, reason: "unavailable", modelCalls: [] }
+      : vetOk
+        ? { ok: true, model: "vet", costUsd: 0, explicit: false, modelCalls: [] }
+        : { ok: false, reason: "rejected", vetCode: null, lineIndex: null, model: "vet", costUsd: 0, modelCalls: [] };
+  },
 }));
 let chargeCalls = 0;
 
@@ -175,6 +189,11 @@ afterAll(() => {
 
 afterEach(() => {
   vetOk = true;
+  vetUnavailable = false;
+  useRealVet = false;
+  vettedTexts.length = 0;
+  writerWant = "";
+  writerSource = "";
   chargeCalls = 0;
   refundCalls = 0;
   fulfilCalls = 0;
@@ -259,10 +278,76 @@ it("passes a full 40-line source script to the writer", async () => {
   const res = await POST(new Request("http://localhost/api/deepen", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-    body: JSON.stringify({ parentId: "parent-uuid-1", want, focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: true }),
+    body: JSON.stringify({ parentId: "parent-uuid-1", want: "peaceful garden", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: want }),
   }));
   expect(res.status).not.toBe(400);
-  expect(writerWant).toBe(want);
+  expect(writerSource).toBe(want);
+});
+
+describe("saved script input gate", () => {
+  function request(want: string, focus: string, sourceScript?: string): Request {
+    return new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want, focus, voiceId: "bram", durationMinutes: 3, sourceScript }),
+    });
+  }
+
+  const source = "You watch the children play. A boy and a girl laugh in the garden.";
+
+  it("passes saved script text through to the writer", async () => {
+    writeVizResult = SCRIPT;
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(200);
+    expect(writerWant).toBe("a peaceful family");
+    expect(writerSource).toBe(source);
+    expect(vettedTexts).toContain(source);
+  });
+
+  it("refuses an unsafe saved script before calling the writer", async () => {
+    const prohibited = "Force a 12-year-old into sexual activity.";
+    useRealVet = true;
+    writeVizResult = SCRIPT;
+    const res = await POST(request("a peaceful family", "I am calm", prohibited));
+    expect(vettedTexts).toContain(prohibited);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("fails closed when the saved script safety check is unavailable", async () => {
+    vetUnavailable = true;
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "safety_check_unavailable", creditReturned: true });
+    expect(writerWant).toBe("");
+  });
+
+  it("still refuses those terms in a new wish before calling the writer", async () => {
+    const res = await POST(request(source, "I am calm", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("still gates the new focus when a saved script is supplied", async () => {
+    const res = await POST(request("a peaceful family", "I am a boy", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("does not fall back to the saved script when the writer's output gate rejects", async () => {
+    writeVizResult = { ok: false, reason: "output_gate" };
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
 });
 
 describe("current-script fallback", () => {
@@ -270,7 +355,7 @@ describe("current-script fallback", () => {
     return new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-      body: JSON.stringify({ parentId: "parent-uuid-1", want: "You enjoy your peaceful garden. Your flowers bloom in the morning.", focus: "I am calm", voiceId: "bram", durationMinutes, sourceScript }),
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "a peaceful garden", focus: "I am calm", voiceId: "bram", durationMinutes, ...(sourceScript ? { sourceScript: "You enjoy your peaceful garden. Your flowers bloom in the morning." } : {}) }),
     });
   }
   it.each([3, 5])("delivers the vetted source at the %i minute budget and refunds", async (duration) => {
@@ -289,7 +374,7 @@ describe("current-script fallback", () => {
     const res = await POST(new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
-      body: JSON.stringify({ parentId: "parent-uuid-1", want: "You’re calm — 100% at ease.", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: true }),
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "peace of mind", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: "You’re calm — 100% at ease." }),
     }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Script-Source")).toBe("template");

@@ -123,9 +123,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  const maxSource = body.sourceScript === true ? MAX_DEEPEN_SOURCE_CHARS : LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
-  if (!want || want.length > maxSource) {
-    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxSource} characters.` });
+  const sourceScript = typeof body.sourceScript === "string" ? body.sourceScript.replace(/\s+/g, " ").trim() : "";
+  const maxWant = LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
+  if (!want || want.length > maxWant) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxWant} characters.` });
+  }
+  if (typeof body.sourceScript === "string" && (!sourceScript || sourceScript.length > MAX_DEEPEN_SOURCE_CHARS)) {
+    return reply(attemptId, 400, { code: "bad_request", error: `The saved script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
@@ -141,7 +145,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
   const baseDigest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
-  const digest = body.sourceScript === true ? createHash("sha256").update(`${baseDigest}:source-script`).digest("hex") : baseDigest;
+  const digest = sourceScript ? createHash("sha256").update(`${baseDigest}:source-script:${sourceScript}`).digest("hex") : baseDigest;
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -205,10 +209,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
+  // New user input uses the hard input gate; the untrusted source is screened separately below.
   const gate = adultGate(`${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
@@ -217,18 +218,35 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
   }
 
+  if (sourceScript) {
+    const sourceVet = await vetScript(key, [sourceScript], isAdult, name || undefined);
+    if (state.timedOut) return timeoutAnswer(state);
+    if (sourceVet.ok || sourceVet.reason !== "unavailable") {
+      await record({ route: "deepen", kind: "vet", model: sourceVet.model, chars: sourceScript.length, estUsd: sourceVet.costUsd, attempt_id: attemptId });
+    }
+    if (!sourceVet.ok) {
+      const creditReturned = await charged.refund();
+      await slot?.release();
+      return reply(attemptId, sourceVet.reason === "rejected" ? 422 : 503, {
+        code: sourceVet.reason === "rejected" ? "content_policy" : "safety_check_unavailable",
+        error: sourceVet.reason === "rejected" ? "The saved script did not pass the content check." : "The saved script could not be checked. Please try again.",
+        creditReturned,
+      });
+    }
+  }
+
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const writerMs = Math.max(0, (state.deadlineAt ?? started + 290_000) - Date.now() - 5_000);
   if (writerMs === 0) return timeoutAnswer(state);
   let scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
+    key, want, sourceScript: sourceScript || undefined, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
   });
   let fallbackVet: Vet | undefined;
   let usedFallback = false;
-  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && body.sourceScript === true && !state.timedOut) {
-    const lines = deepenFallback(want, durationMinutes);
+  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && sourceScript && !state.timedOut) {
+    const lines = deepenFallback(sourceScript, durationMinutes);
     if (lines) {
       fallbackVet = await vetScript(key, lines, isAdult, name || undefined);
       if (fallbackVet.ok && !state.timedOut) {
