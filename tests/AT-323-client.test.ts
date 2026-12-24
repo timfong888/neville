@@ -3,9 +3,24 @@
 // AT-6: fails on main (makeManifestation currently auto-shows neutralScript for any error).
 
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, createApi } from "@/lib/api/client";
 import { makeManifestation } from "@/lib/create";
 import type { Made } from "@/lib/create";
+
+it("parses JSON Deepen script headers in the API client without altering punctuation or percent signs", async () => {
+  const lines = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];
+  const header = JSON.stringify(lines).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const api = createApi({
+    baseUrl: "https://example.com",
+    fetch: async () => new Response(new Uint8Array([1]), {
+      headers: { "content-type": "audio/wav", "X-Script-Lines": header },
+    }),
+  });
+  const result = await api.deepen({
+    parentId: "parent", want: "wish", focus: "I am calm", name: "Sam", voiceId: "v1", durationMinutes: 5,
+  });
+  expect(result.lines).toEqual(lines);
+});
 
 const ADULT_WISH = "intimate evening with my wife";
 

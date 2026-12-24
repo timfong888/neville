@@ -62,10 +62,10 @@ const button = (root: ReturnType<typeof create>, text: string) =>
   root.root.findAll((n) => n.type === "button" && n.children.join("") === text)[0];
 const text = (root: ReturnType<typeof create>) => root.root.findAll((n) => typeof n.type === "string").map((n) => n.children.filter((c) => typeof c === "string").join("")).join("\n");
 
-async function render(store: LibraryStore) {
+async function render(store: LibraryStore, m: Manifestation = M) {
   const onDone = vi.fn();
   let root!: ReturnType<typeof create>;
-  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store, onDone })); });
+  act(() => { root = create(React.createElement(DeepenPanel, { m, store, onDone })); });
   await act(async () => { button(root, "Deepen this recording").props.onClick(); });
   return { root, onDone };
 }
@@ -87,6 +87,31 @@ it("sends the current script and identifies it as a script", async () => {
   const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
   expect(body.want).toBe("You rise with the morning.");
   expect(body.sourceScript).toBe(true);
+});
+
+it("sends a full-length script and saves Unicode response lines", async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
+  const returned = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];
+  const reply = storedReply(true);
+  reply.headers.set("X-Script-Lines", JSON.stringify(returned).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+  fetchMock.mockResolvedValueOnce(reply);
+  const { store, save } = fakeStore("account");
+  const { root } = await render(store, { ...M, lines });
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe(lines.join(" "));
+  expect(body.sourceScript).toBe(true);
+  expect(save.mock.calls[0][0].lines).toEqual(returned);
+});
+
+it("sends the wish when script lines contain only whitespace", async () => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const { store } = fakeStore("account");
+  const { root } = await render(store, { ...M, lines: [" ", "\t"] });
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBe(false);
 });
 
 it("explains a fallback before opening the saved recording, including after a save retry", async () => {

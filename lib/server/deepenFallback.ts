@@ -1,8 +1,8 @@
 import { DURATION_WORD_BUDGET, MAX_LINE, MAX_LINES, type VariationDuration } from "@/lib/library/model";
 
-/** Reuse only complete sentences from the source, repeating them to fit the requested duration. */
+/** Reuse sentences and any trailing text from the source, repeating them to fit the requested duration. */
 export function deepenFallback(source: string, duration: VariationDuration): string[] | null {
-  const sentences = source.match(/[^.!?]+[.!?]+(?:["'”’])?(?=\s|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const sentences = source.match(/[\s\S]+?(?:[.!?]+["'”’]?(?=\s|$)|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
   const budget = DURATION_WORD_BUDGET[duration];
   if (!sentences.length || sentences.some((s) => s.length > MAX_LINE)) return null;
   const lines: string[] = [];
