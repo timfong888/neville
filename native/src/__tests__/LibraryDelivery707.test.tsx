@@ -203,7 +203,45 @@ beforeEach(() => {
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
   lib.library.get.mockResolvedValue({ ...m });
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
-  rr.startRecording.mockClear();
+  rr.startRecording.mockReset();
+});
+
+it.each([
+  ["native file", "file://old.m4a", "file://new.m4a", true],
+  ["web object URL", "blob:old", "blob:new", false],
+])("AT-855: after Sleep re-recording, Play loads the replacement %s", async (_platform, oldUri, newUri, knownChange) => {
+  const { library } = jest.requireMock("../seams/library") as {
+    library: { get: jest.Mock; audioUri: jest.Mock; subscribe: jest.Mock };
+  };
+  const { audio } = jest.requireMock("../seams/audio") as { audio: { keep: jest.Mock } };
+  const { inOrder } = jest.requireMock("../player/copies") as { inOrder: jest.Mock };
+  const { loopQueue } = jest.requireMock("../player/loop") as { loopQueue: jest.Mock };
+  const { nowPlaying } = jest.requireMock("../player/nowPlayingStore") as { nowPlaying: { play: jest.Mock } };
+  const { startRecording } = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
+  library.audioUri.mockResolvedValue(oldUri);
+  audio.keep.mockImplementation(async (_name: string, uri: string) => uri);
+  inOrder.mockImplementation((fn: () => unknown) => fn());
+  loopQueue.mockImplementation((_mode, _items, _id, gap, item) => ({ clips: [item.src, gap] }));
+  nowPlaying.play.mockClear();
+
+  const screen = await render(<LibraryDetail />);
+  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  await act(async () => { (deliveryTracker.lastProps!.onPickTone as (tone: string) => void)("sleep"); });
+
+  startRecording.mockImplementation(async (recording) => {
+    library.get.mockResolvedValue({ ...recording, recordedAt: 2000000000000 });
+    library.audioUri.mockResolvedValue(newUri);
+    const listener = library.subscribe.mock.calls.at(-1)?.[0];
+    listener(knownChange ? { id: m.id, title: m.title, sameAudio: false } : undefined);
+  });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ tone: "sleep" }));
+  await act(async () => { fireEvent.press(screen.getByText("Play")); });
+  const job = nowPlaying.play.mock.calls.at(-1)?.[0];
+  expect(job).toBeDefined();
+  const prepared = await job.prepare();
+  expect(prepared.clips).toContain(newUri);
+  expect(prepared.clips).not.toContain(oldUri);
 });
 
 // ── AT-707-4 ──────────────────────────────────────────────────────────────────
