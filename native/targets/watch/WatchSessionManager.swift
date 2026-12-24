@@ -1,4 +1,12 @@
 import Foundation
+
+func completesPlaylistLoop(current: String, start: String, order: [String]) -> Bool {
+    guard let currentIndex = order.firstIndex(of: current),
+          let startIndex = order.firstIndex(of: start) else { return order.last == current }
+    return (currentIndex + 1) % order.count == startIndex
+}
+
+#if canImport(WatchConnectivity)
 import WatchConnectivity
 import AVFoundation
 
@@ -42,6 +50,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
     private var settings: Settings
     private var playbackGeneration = 0
     private var completedLoops = 0
+    private var loopStartName: String?
     private var elapsedRecordingTime: TimeInterval = 0
     private var pendingNext = false
     private var pendingCompletion: Bool?
@@ -107,6 +116,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
             return
         }
         completedLoops = 0
+        loopStartName = url.lastPathComponent
         elapsedRecordingTime = 0
         activatePlayback(starting: url)
     }
@@ -264,6 +274,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
         pendingNext = false
         pendingCompletion = nil
         allowsIncompletePlaylist = false
+        loopStartName = nil
         status = ""
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -277,7 +288,11 @@ final class WatchSessionManager: NSObject, ObservableObject {
         let names = (settings.playlist ?? receivedFiles.map { $0.lastPathComponent })
             .filter { seen.insert($0).inserted }
         let index = names.firstIndex(of: current.lastPathComponent)
-        let wraps = settings.loop == "one" || (index != nil && index == names.count - 1)
+        let wraps = settings.loop == "one" || completesPlaylistLoop(
+            current: current.lastPathComponent,
+            start: loopStartName ?? names.first ?? current.lastPathComponent,
+            order: names
+        )
         if wraps {
             completedLoops += 1
             if settings.sessionMode == "loops", settings.sessionTarget > 0,
@@ -507,3 +522,4 @@ extension WatchSessionManager: AVAudioPlayerDelegate {
         }
     }
 }
+#endif
