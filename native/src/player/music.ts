@@ -6,6 +6,7 @@
 import { DEFAULT_MUSIC_VOLUME, DUCK_GAIN, MUSIC_TRACKS, type MusicChoice, musicGain } from "@/lib/music";
 import type { KV } from "../seams/kv.types";
 import type { Track } from "./musicPlayer";
+import { watchSettingsChanged } from "./watchSettingsEvents";
 
 /** The website's keys, so a choice made there is the choice here. */
 export const MUSIC_KEY = "nv_music";
@@ -52,6 +53,7 @@ export function makeMusicStore(kv: KV) {
         patch.choice === undefined ? true : kv.set(MUSIC_KEY, patch.choice),
         patch.volume === undefined ? true : kv.set(MUSIC_VOLUME_KEY, String(patch.volume)),
       ]);
+      watchSettingsChanged();
       return ok.every(Boolean);
     },
     subscribe(fn: () => void): () => void {

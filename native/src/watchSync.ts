@@ -7,6 +7,13 @@ import { getWatchState, onWatchStateChange, sendFileToWatch, sendUserInfoToWatch
 import { library } from "./seams/library";
 import { kv } from "./seams/kv";
 import { allForWatch, blockedBy, describe, fileNameOf, resultFor, shouldRetry, type SyncOutcome, type SyncSummary } from "./watchSyncCore";
+import { DUCK_GAIN, musicGain } from "@/lib/music";
+import { homeLoop, LOOP_KEY } from "./player/loop";
+import { MUSIC_KEY, MUSIC_VOLUME_KEY, parseMusic, parseVolume } from "./player/music";
+import { applyOrder, readOrder } from "./player/playlistOrder";
+import { parseSessionMode, parseSessionTarget, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "./player/sessionStore";
+import { subscribeWatchSettings } from "./player/watchSettingsEvents";
+import { watchMusicFile } from "./player/watchMusicFile";
 
 /** id → filename: persisted so a re-launch does not re-queue already-delivered files. */
 const KEY_DELIVERED = "watch.delivered";
@@ -18,6 +25,8 @@ const KEY_PENDING_REMOVALS = "watch.pendingRemovals";
 const KEY_LAST_SYNCED = "watch.lastSynced";
 /** Most recent failure description, cleared after a clean sync. */
 const KEY_FAILURE_REASON = "watch.failureReason";
+const KEY_SETTINGS = "watch.settings";
+const KEY_MUSIC_DELIVERED = "watch.musicDelivered";
 
 /** WCSession activation finishes well under a second; the later tries cover a watch that wakes up slowly. */
 const RETRY_MS = [1000, 3000, 8000, 20000, 45000];
@@ -68,6 +77,50 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const all = allForWatch(lib);
     const currentIds = new Set(all.map((m) => m.id));
 
+    const [order, loop, modeValue, targetValue, musicValue, volumeValue] = await Promise.all([
+      readOrder(kv), kv.get(LOOP_KEY), kv.get(SESSION_MODE_KEY), kv.get(SESSION_TARGET_KEY),
+      kv.get(MUSIC_KEY), kv.get(MUSIC_VOLUME_KEY),
+    ]);
+    const mode = parseSessionMode(modeValue);
+    const choice = parseMusic(musicValue);
+    const musicFile = choice === "none" ? null : `watch-music-${choice}.mp3`;
+    const uris = new Map<string, string>();
+    for (const m of all) {
+      const uri = await library.audioUri(m.id);
+      if (uri) uris.set(m.id, uri);
+    }
+    const playlist = applyOrder(all, order).flatMap((m) => {
+      const uri = uris.get(m.id);
+      return uri ? [fileNameOf(uri)] : [];
+    });
+    const settings = JSON.stringify({
+      loop: homeLoop(loop), sessionMode: mode, sessionTarget: parseSessionTarget(targetValue, mode),
+      musicFile, musicGain: musicGain(parseVolume(volumeValue)) * DUCK_GAIN, playlist,
+    });
+    if (settings !== await kv.get(KEY_SETTINGS) && sendUserInfoToWatch({ watchSettings: settings })) {
+      await kv.set(KEY_SETTINGS, settings);
+    }
+
+    if (choice !== "none" && musicFile) {
+      const result = resultFor(state.finished, musicFile);
+      let delivered = await kv.get(KEY_MUSIC_DELIVERED);
+      if (result?.ok) {
+        delivered = musicFile;
+        await kv.set(KEY_MUSIC_DELIVERED, musicFile);
+      } else if (result && delivered === musicFile) {
+        delivered = null;
+        await kv.remove(KEY_MUSIC_DELIVERED);
+      }
+      if (delivered !== musicFile && !state.pendingFiles.includes(musicFile) && (!result || force)) {
+        try {
+          const uri = await watchMusicFile(choice);
+          sendFileToWatch(uri, { kind: "music" });
+        } catch {
+          // The next sync can retry if the bundled asset could not be prepared.
+        }
+      }
+    }
+
     // Load persisted delivered map: recording id → file basename on the watch.
     const rawDelivered = await kv.get(KEY_DELIVERED);
     const deliveredMap: Record<string, string> = rawDelivered
@@ -112,7 +165,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     let newFailureReason: string | null = null;
 
     for (const m of all) {
-      const uri = await library.audioUri(m.id);
+      const uri = uris.get(m.id);
       if (!uri) continue;
       const file = fileNameOf(uri);
       const failKey = `${m.id}:${file}`;
@@ -228,6 +281,7 @@ export function startWatchSync(): void {
     if (s === "active") run();
   });
   library.subscribe(run);
+  subscribeWatchSettings(run);
 }
 
 /** The Settings row: sync summary and a way to run sync again. */

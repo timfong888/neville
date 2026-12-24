@@ -2,6 +2,7 @@
 // New items (not yet in the saved order) appear at the top, newest-first,
 // so a fresh recording is immediately visible before the user repositions it.
 import type { KV } from "../seams/kv.types";
+import { watchSettingsChanged } from "./watchSettingsEvents";
 
 export const ORDER_KEY = "nvn_playlist_order";
 
@@ -16,8 +17,10 @@ export async function readOrder(kv: KV): Promise<string[]> {
   }
 }
 
-export function writeOrder(kv: KV, ids: string[]): Promise<boolean> {
-  return kv.set(ORDER_KEY, JSON.stringify(ids));
+export async function writeOrder(kv: KV, ids: string[]): Promise<boolean> {
+  const saved = await kv.set(ORDER_KEY, JSON.stringify(ids));
+  watchSettingsChanged();
+  return saved;
 }
 
 /**
