@@ -92,10 +92,10 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const mode = parseSessionMode(modeValue);
     const choice = music.choice;
     const musicFile = choice === "none" ? null : `watch-music-${choice}.mp3`;
-    const musicOptions = [
+    const musicOptions = MUSIC_ENABLED ? [
       { id: "none", title: "Off", file: null },
       ...MUSIC_TRACKS.map(({ id, title }) => ({ id, title, file: `watch-music-${id}.mp3` })),
-    ];
+    ] : [];
     const uris = new Map<string, string>();
     for (const m of all) {
       const uri = await library.audioUri(m.id);
@@ -125,7 +125,7 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
       : rawMusicDelivered ? [rawMusicDelivered] : [];
     const deliveredSet = new Set(deliveredMusic);
     let deliveredChanged = false;
-    for (const track of MUSIC_TRACKS) {
+    for (const track of MUSIC_ENABLED ? MUSIC_TRACKS : []) {
       const file = `watch-music-${track.id}.mp3`;
       let transfer = musicTransfers.get(file);
       if (!transfer) {
@@ -323,7 +323,7 @@ export function startWatchSync(): void {
     if (choices.length) {
       applyingChoices = applyingChoices.then(async () => {
         for (const choice of choices) {
-          if (choice === "none" || MUSIC_TRACKS.some((track) => track.id === choice)) {
+          if (MUSIC_ENABLED && (choice === "none" || MUSIC_TRACKS.some((track) => track.id === choice))) {
             await musicStore.write({ choice: parseMusic(choice) });
           }
         }

@@ -212,14 +212,16 @@ describe("watch playback settings", () => {
     });
   });
 
-  it("sends zero gain when the phone music feature is disabled", async () => {
+  it("disables watch choices and skips music transfers when the phone music feature is disabled", async () => {
     const store = require("../player/musicStore");
     store.MUSIC_ENABLED = false;
     try {
       mockKvGet.mockImplementation(async (key: string) => key === "nv_music" ? "rise" : null);
+      mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [] });
       await syncToWatch();
       const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
-      expect(settings).toMatchObject({ musicFile: "watch-music-rise.mp3", musicGain: 0 });
+      expect(settings).toMatchObject({ musicFile: "watch-music-rise.mp3", musicGain: 0, musicOptions: [] });
+      expect(mockSendFile.mock.calls.filter(([, metadata]) => metadata.kind === "music")).toHaveLength(0);
     } finally {
       store.MUSIC_ENABLED = true;
     }
