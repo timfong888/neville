@@ -43,6 +43,7 @@ vi.mock("react-native", () => ({
     addEventListener: () => ({ remove: () => {} }),
   },
   Platform: { OS: "ios", select: (m: { ios?: unknown; default: unknown }) => m.ios ?? m.default },
+  useWindowDimensions: () => ({ width: 375, height: 812, scale: 2, fontScale: 1 }),
 }));
 
 vi.mock("@/lib/playingItemId", () => ({
@@ -122,6 +123,7 @@ vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
 vi.mock("@/native/src/ui/SortableList", () => ({ SortableList: "SortableList" }));
 vi.mock("@/native/src/ui/LibraryRow", () => ({ LibraryRow: "LibraryRow" }));
 vi.mock("@/native/src/ui/DragHandle", () => ({ DragHandle: "View" }));
+vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers/native-screen-mocks")).currentLinePanelMock);
 
 vi.mock("@/native/src/theme", async () => (await import("./helpers/native-screen-mocks")).themeMock);
 

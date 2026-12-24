@@ -129,3 +129,34 @@ describe("web seam: progress", () => {
     expect(states.at(-1)?.progress).toBeUndefined();
   });
 });
+
+describe("web seam: requeue (#828)", () => {
+  it("replaces what follows the current clip without touching it, and stops looping by itself", async () => {
+    const states: PlayState[] = [];
+    const session = audio.open(["blob:a", "blob:gap", "blob:b"], { title: "t", loop: true, onState: (s) => states.push(s) });
+    const a = FakeAudio.all[0];
+    session.play();
+    await flush();
+    const src = a.src;
+    const plays = a.play.mock.calls.length;
+    session.requeue!(() => ["blob:c"], false);
+    expect(a.src).toBe(src);
+    expect(a.play.mock.calls.length).toBe(plays);
+    expect(a.pause).not.toHaveBeenCalled();
+    a.onended!();
+    expect(a.src).toBe("blob:c");
+    a.onended!();
+    expect(states.at(-1)).toMatchObject({ ended: true });
+  });
+
+  it("with loop, comes round the replaced queue by itself", async () => {
+    const session = audio.open(["blob:a", "blob:gap"], { title: "t", onState: () => undefined });
+    const a = FakeAudio.all[0];
+    session.play();
+    await flush();
+    session.requeue!(() => ["blob:c"], true);
+    a.onended!();
+    a.onended!();
+    expect(a.src).toBe("blob:a");
+  });
+});

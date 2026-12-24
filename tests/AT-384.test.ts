@@ -14,6 +14,8 @@
 //
 // These tests fail on main for AT-3 (no [play_failed] log existed before this PR).
 // AT-1, AT-2, AT-4 also pass on main, confirming the play path was already offline-safe.
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newId, type Manifestation } from "@/lib/library/model";
 import { makeNowPlaying } from "@/native/src/player/nowPlaying";
@@ -147,13 +149,27 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     expect(np.state().note).toBe(emptyMsg);
   });
 
-  it("player screen message text: hasAudio=false shows device message", () => {
-    // Verify the string the Player screen renders for each missing-audio case.
-    // These match the literals in native/app/(tabs)/player/[id].tsx.
-    const msgNoAudio = "This recording is not on this device.";
-    const msgLoadFail = "This recording could not be loaded.";
-    expect(msgNoAudio).toMatch(/not on this device/);
-    expect(msgLoadFail).toMatch(/could not be loaded/);
+  it("library detail screen shows 'not on this device' when hasAudio is false", () => {
+    const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
+    expect(src).toMatch(/\{!m\.hasAudio\s*\?[\s\S]{0,250}not on this device/);
+  });
+
+  it("message is not gated on recordedAt — legacy recordings (pre-N761, recordedAt absent) must also see the message", () => {
+    const filePath = join(__dirname, "..", "native/app/(tabs)/library/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
+    // Guard must NOT include recordedAt: pre-N761 items have hasAudio:false but recordedAt absent.
+    expect(src).not.toMatch(/!m\.hasAudio && m\.recordedAt/);
+  });
+
+  it("player screen is a redirect shim — hasAudio handling lives in the library screen", () => {
+    const filePath = join(__dirname, "..", "native/app/player/[id].tsx");
+    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
+    const src = readFileSync(filePath, "utf8");
+    const code = src.split("\n").filter(l => !l.trimStart().startsWith("//")).join("\n");
+    expect(code).toMatch(/<Redirect[^>]*href=.*\/library\//);
   });
 });
 

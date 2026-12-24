@@ -28,6 +28,7 @@ export const reactNativeMock = {
   Modal: "Modal",
   Image: "Image",
   AppState: { addEventListener: () => ({ remove: () => {} }) },
+  useWindowDimensions: () => ({ width: 375, height: 812, scale: 2, fontScale: 1 }),
   Easing: {
     in: (fn: unknown) => fn,
     out: (fn: unknown) => fn,
@@ -69,6 +70,7 @@ export const nowPlayingStoreMock = {
   playAll: {
     job: { prepare: async () => null, at: (i: number) => ({ title: "", position: i, total: 0, itemId: "" }) },
     jobFixed: () => ({ prepare: async () => null as null }),
+    jobStartingAt: () => ({ id: "all", title: "Neville", route: "/library", empty: "", prepare: async () => null as null }),
     prepare: async () => {},
     subscribe: () => () => {},
     reset: vi.fn(),
@@ -116,6 +118,7 @@ export const loopMock = {
   LOOP_GAP_MS: 4000,
   LOOP_KEY: "nvn_loop",
   parseLoop: (v: unknown) => v ?? "off",
+  homeLoop: (v: unknown) => (v === "off" ? "off" : "all"),
   makeLoopStore: () => ({ read: vi.fn(() => Promise.resolve("off")), write: vi.fn() }),
   loopQueue: vi.fn(() => ({ clips: [] as never[] })),
   playerGapName: vi.fn(() => "gap.wav"),
@@ -140,3 +143,46 @@ export const quoteCycleMock = { startQuoteCycle: vi.fn(() => () => {}) };
 export const playerQueueMock = { gapClip: vi.fn(() => new Uint8Array()) };
 
 export const playingItemIdMock = { playingItemId: () => null };
+
+export const currentLinePanelMock = { CurrentLinePanel: "CurrentLinePanel" };
+
+// Create / Review-screen seam mocks — shared by tests that render script.tsx.
+// Use as: vi.mock("...", async () => (await import("./helpers/native-screen-mocks")).xxxMock)
+
+export const createScriptAppearanceContextMock = {
+  useTheme: () => ({
+    scheme: "dark",
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    colors: new Proxy({} as any, { get: () => "#000" }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type: new Proxy({} as any, { get: () => ({}) }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    gradients: new Proxy({} as any, { get: () => ["#000", "#000"] }),
+  }),
+};
+
+export const createScriptNowPlayingStoreMock = {
+  useNowPlaying: () => ({ status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" }),
+};
+
+export const createScriptCreditsStoreMock = {
+  useCredits: () => null,
+  fetchCredits: () => Promise.resolve(null),
+  settleCreditsAfterPurchase: () => {},
+};
+
+export const createScriptPurchaseClientMock = { purchaseClient: {} };
+export const createScriptPaywallSheetMock = { PaywallSheet: "PaywallSheet" };
+export const createScriptApiMock = { api: {} };
+export const createScriptReferenceMock = { referenceText: () => "" };
+export const createScriptUIMock = {
+  Button: "Button",
+  Gate: "Gate",
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  useCreateStyles: () => new Proxy({} as any, { get: () => ({}) }),
+};
+export const createScriptDeliverySectionMock = { DeliverySection: "DeliverySection" };
+export const createScriptPlaybackBarMock = { PlaybackBar: "PlaybackBar" };
+export const createScriptWaitingPhrasesMock = { WaitingPhrases: "WaitingPhrases" };
+export const createScriptGeneratingScreenMock = { GeneratingScreen: "GeneratingScreen" };
+export const createScriptCopyCodeMock = { CopyCode: "CopyCode" };

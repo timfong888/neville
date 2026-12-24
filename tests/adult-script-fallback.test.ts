@@ -31,20 +31,16 @@ describe("config/limits.json adultScriptModels", () => {
 
 let server: Server;
 let POST: (req: Request) => Promise<Response>;
-let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; lines: string[]; refrain: string; source: string };
+let writeAdultScriptResult: { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; script: { lines: string[]; refrain: string; source: string; model: string; costUsd: number } };
 let writeScriptCalled = false;
-let writeScriptReceivedTimeoutMs: number | undefined;
-let writeAdultScriptReceivedTimeoutMs: number | undefined;
 let adultScriptDelayMs = 0;
 
 vi.mock("@/lib/server/writer", () => ({
-  writeScript: async (opts: { timeoutMs?: number; [k: string]: unknown }) => {
+  writeScript: async () => {
     writeScriptCalled = true;
-    writeScriptReceivedTimeoutMs = opts.timeoutMs;
     return { lines: ["You are enough."], refrain: "You are enough.", source: "model", model: "m", costUsd: 0.001 };
   },
-  writeAdultScript: async (opts: { timeoutMs?: number }) => {
-    writeAdultScriptReceivedTimeoutMs = opts.timeoutMs;
+  writeAdultScript: async () => {
     if (adultScriptDelayMs > 0) {
       await new Promise<void>((r) => setTimeout(r, adultScriptDelayMs));
     }
@@ -132,10 +128,8 @@ afterAll(() => {
 
 beforeEach(() => {
   writeScriptCalled = false;
-  writeScriptReceivedTimeoutMs = undefined;
-  writeAdultScriptReceivedTimeoutMs = undefined;
   adultScriptDelayMs = 0;
-  writeAdultScriptResult = { ok: true, lines: ["OK"], refrain: "OK", source: "model" };
+  writeAdultScriptResult = { ok: true, script: { lines: ["OK"], refrain: "OK", source: "model", model: "m", costUsd: 0.001 } };
 });
 
 const req = () =>
@@ -146,13 +140,13 @@ const req = () =>
   });
 
 describe("POST /api/manifest — adult-tier script model fallback", () => {
-  it("no_model falls back to standard writeScript, returns audio", async () => {
+  it("no_model returns 503 adult_writer_unavailable, never calls writeScript (#337, #323)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const res = await POST(req());
-    expect(res.status).toBe(200);
-    expect(writeScriptCalled).toBe(true);
-    const ct = res.headers.get("Content-Type") ?? "";
-    expect(ct).toMatch(/audio/);
+    expect(res.status).toBe(503);
+    expect(writeScriptCalled).toBe(false);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.code).toBe("adult_writer_unavailable");
   });
 
   it("output_gate still refuses with 422 content_policy, does not fall through", async () => {
@@ -164,38 +158,31 @@ describe("POST /api/manifest — adult-tier script model fallback", () => {
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model uses writeScript; output_gate returns 422 content_policy", async () => {
+  it("no_model returns 503; output_gate still returns 422 content_policy (#337, #323)", async () => {
     writeAdultScriptResult = { ok: false, reason: "no_model" };
     const noModelRes = await POST(req());
-    expect(noModelRes.status).toBe(200);
-    expect(writeScriptCalled).toBe(true);
+    expect(noModelRes.status).toBe(503);
+    expect(writeScriptCalled).toBe(false);
 
-    writeScriptCalled = false;
     writeAdultScriptResult = { ok: false, reason: "output_gate" };
     const outputGateRes = await POST(req());
     expect(outputGateRes.status).toBe(422);
     expect(writeScriptCalled).toBe(false);
   });
 
-  it("no_model after slow adult chain: writeScript receives only the remaining script budget", async () => {
+  it("no_model after slow adult chain: returns 503, never calls writeScript (#337, #323)", async () => {
     vi.useFakeTimers();
     writeAdultScriptResult = { ok: false, reason: "no_model" };
-    // Adult chain takes 35 s — well past the 10 s script budget.
     adultScriptDelayMs = 35_000;
 
     const responsePromise = POST(req());
-    // Advance fake time by 35 s to let the adult chain complete.
     await vi.advanceTimersByTimeAsync(35_000);
     const res = await responsePromise;
 
-    expect(res.status).toBe(200);
-    expect(writeScriptCalled).toBe(true);
-    // The adult attempt gets the full 10 s cap.
-    expect(writeAdultScriptReceivedTimeoutMs).toBe(10_000);
-    // The standard fallback gets only the remaining time from the shared budget.
-    // After 35 s the budget is exhausted; the fallback receives at most 1 ms
-    // so it returns a template immediately without a second full write window.
-    expect(writeScriptReceivedTimeoutMs ?? 0).toBeLessThanOrEqual(1_000);
+    expect(res.status).toBe(503);
+    expect(writeScriptCalled).toBe(false);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.code).toBe("adult_writer_unavailable");
 
     vi.useRealTimers();
   });
