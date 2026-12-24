@@ -123,6 +123,31 @@ describe("PR-696 P1: watchdog AbortError — supportCode and telemetry", () => {
     }
   });
 
+  it.each([false, true])("reports a stale 503 after leaving (new attempt: %s)", async (startNewAttempt) => {
+    const first = Promise.withResolvers<never>();
+    mockManifest.mockReturnValueOnce(first.promise);
+    expect(createFn()).toBe(true);
+    await vi.waitFor(() => expect(mockManifest).toHaveBeenCalledTimes(1));
+    const attemptId = mockManifest.mock.calls[0][1].attemptId;
+
+    leaveFn();
+    if (startNewAttempt) {
+      mockManifest.mockResolvedValueOnce({
+        lines: ["You are calm."], audio: new ArrayBuffer(4), mime: "audio/mpeg",
+        voiceId: DEFAULT_VOICE_ID, source: "personal", starts: [0],
+      });
+      expect(createFn()).toBe(true);
+      await vi.waitFor(() => expect(getCreateState().made).not.toBeNull());
+    }
+    const stateBeforeFailure = getCreateState();
+    first.reject(new ApiError("private script text", 503, "unavailable"));
+    await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledTimes(1));
+    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+      attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "server_error",
+    });
+    expect(getCreateState()).toEqual(stateBeforeFailure);
+  });
+
   it("does not fire attempt_failed clientEvent on a successful request", async () => {
     mockManifest.mockResolvedValueOnce({
       lines: ["You are calm."],
