@@ -270,6 +270,21 @@ describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) res
 });
 
 describe("unconfirmed refunds retain the attempt ID", () => {
+  it("uses a new attempt after the ledger confirms a pending refund", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "attempt_refunded", error: "Refunded." }), { status: 409 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    await create_(root);
+    await create_(root, "Try again");
+    await create_(root, "Try again");
+    const ids = fetchMock.mock.calls.map((call) => ((call[1] as RequestInit).headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[1]);
+  });
+
   it.each([
     { code: "refund_pending", creditReturned: false },
     { code: "voice_failed", creditReturned: false },

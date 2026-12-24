@@ -285,7 +285,7 @@ it("passes a full 40-line source script to the writer", async () => {
 });
 
 describe("saved script input gate", () => {
-  function request(want: string, focus: string, sourceScript?: string): Request {
+  function request(want: string, focus: string, sourceScript?: string | boolean): Request {
     return new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
@@ -302,6 +302,33 @@ describe("saved script input gate", () => {
     expect(writerWant).toBe("a peaceful family");
     expect(writerSource).toBe(source);
     expect(vettedTexts).toContain(source);
+  });
+
+  it("accepts a legacy script over the wish limit and vets it before generation", async () => {
+    const legacyScript = `${source} ${"A peaceful garden. ".repeat(600)}`.trim();
+    writeVizResult = SCRIPT;
+    const res = await POST(request(legacyScript, "I am calm", true));
+    expect(res.status).toBe(200);
+    expect(vettedTexts).toContain(legacyScript);
+    expect(writerWant).toBe("I am calm");
+    expect(writerSource).toBe(legacyScript);
+  });
+
+  it("refuses an unsafe legacy script before calling the writer", async () => {
+    const prohibited = "Force a 12-year-old into sexual activity.";
+    useRealVet = true;
+    const res = await POST(request(prohibited, "I am calm", true));
+    expect(vettedTexts).toContain(prohibited);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+  });
+
+  it("still gates a new focus in a legacy request", async () => {
+    const res = await POST(request(source, "I am a boy", true));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(vettedTexts).toEqual([]);
   });
 
   it("refuses an unsafe saved script before calling the writer", async () => {

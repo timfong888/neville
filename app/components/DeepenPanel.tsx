@@ -122,7 +122,7 @@ export function DeepenPanel({
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
         // Reuse the attempt until the server confirms the credit was returned.
-        refundUnconfirmedRef.current = j?.creditReturned !== true;
+        refundUnconfirmedRef.current = j?.creditReturned !== true && j?.code !== "attempt_refunded";
         if (!refundUnconfirmedRef.current) attemptIdRef.current = null;
         const refund = j?.creditReturned === true && !/(?:No credit was used|Your recording balance was restored)\.$/.test(reason)
           ? " Your recording balance was restored." : "";

@@ -123,8 +123,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  const sourceScript = typeof body.sourceScript === "string" ? body.sourceScript.replace(/\s+/g, " ").trim() : "";
-  const maxWant = LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
+  // Released clients put the script in want and send sourceScript: true; they have no separate wish.
+  const legacySource = body.sourceScript === true;
+  const sourceScript = legacySource ? want : typeof body.sourceScript === "string" ? body.sourceScript.replace(/\s+/g, " ").trim() : "";
+  const maxWant = legacySource ? MAX_DEEPEN_SOURCE_CHARS : LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
   if (!want || want.length > maxWant) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxWant} characters.` });
   }
@@ -145,7 +147,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
   const baseDigest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
-  const digest = sourceScript ? createHash("sha256").update(`${baseDigest}:source-script:${sourceScript}`).digest("hex") : baseDigest;
+  const digest = legacySource
+    ? createHash("sha256").update(`${baseDigest}:source-script`).digest("hex")
+    : sourceScript ? createHash("sha256").update(`${baseDigest}:source-script:${sourceScript}`).digest("hex") : baseDigest;
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -210,7 +214,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   // New user input uses the hard input gate; the untrusted source is screened separately below.
-  const gate = adultGate(`${want}\n${focus}`, name);
+  const gate = adultGate(legacySource ? focus : `${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();
@@ -237,11 +241,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
-  const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
+  const writerWish = legacySource ? focus : want;
+  const varReq = createVariationRequest({ parentId, want: writerWish, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const writerMs = Math.max(0, (state.deadlineAt ?? started + 290_000) - Date.now() - 5_000);
   if (writerMs === 0) return timeoutAnswer(state);
   let scriptResult = await writeVisualizationScript({
-    key, want, sourceScript: sourceScript || undefined, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
+    key, want: writerWish, sourceScript: sourceScript || undefined, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
   });
   let fallbackVet: Vet | undefined;
   let usedFallback = false;
