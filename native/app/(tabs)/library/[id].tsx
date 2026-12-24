@@ -105,7 +105,7 @@ export default function LibraryDetail() {
   const [voiceRevision, setVoiceRevision] = useState(0);
   const [voiceLoadFailed, setVoiceLoadFailed] = useState(false);
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
-  const [itemLayoutsReady, setItemLayoutsReady] = useState(false);
+  const [layoutVersion, setLayoutVersion] = useState(0);
   const lastLineRef = useRef(0);
   const scriptScrollRef = useRef<ScrollViewInstance | null>(null);
   const itemHeightsRef = useRef<number[]>([]);
@@ -178,7 +178,6 @@ export default function LibraryDetail() {
     let live = true;
     setVoice(null);
     setVoiceLoadFailed(false);
-    lastLineRef.current = 0;
     void audio.configure().catch(() => {});
     const demo = m.id === DEMO_ID;
     const own = (u: string | null) =>
@@ -217,27 +216,20 @@ export default function LibraryDetail() {
   const currentLine: number | null = (mine && active) || playlistActive ? lastLineRef.current : null;
 
   useEffect(() => {
-    // Read from ref after useLayoutEffect has run so a freshPlay/playlist-advance reset
-    // is not missed by the closure capturing the pre-reset currentLine value.
     const line = lastLineRef.current;
     if (scrollViewHeight > 0 && currentLine != null) {
       const heights = itemHeightsRef.current;
-      const measured = heights.length > 0;
-      const topOffset = measured
-        ? Array.from({ length: line }, (_, i) => heights[i] ?? SCRIPT_ITEM_HEIGHT)
-            .reduce((s, h) => s + h, 0)
-        : line * SCRIPT_ITEM_HEIGHT;
-      const rowHeight = measured ? (heights[line] ?? SCRIPT_ITEM_HEIGHT) : SCRIPT_ITEM_HEIGHT;
+      let topOffset = 0;
+      for (let i = 0; i < line; i++) topOffset += heights[i] ?? SCRIPT_ITEM_HEIGHT;
+      const rowHeight = heights[line] ?? SCRIPT_ITEM_HEIGHT;
       const offset = Math.max(0, topOffset + rowHeight / 2 - scrollViewHeight / 2);
       scriptScrollRef.current?.scrollTo({ y: offset, animated: true });
     }
-  }, [currentLine, scrollViewHeight, itemLayoutsReady]);
+  }, [currentLine, scrollViewHeight, layoutVersion]);
 
-  // Reset scroll anchor for a fresh-play start or playlist auto-advance.
-  // Runs as useLayoutEffect (before paint) to avoid a one-frame flash of the wrong line.
-  // - Skips stopped-mid → playing (Resume): resetting would flash line 0 during inter-clip gaps.
-  // - Uses playlistActive transition (not mine) for playlist advance because mine is always
-  //   false in playlist mode (np.id === "all"), so mine false→true never fires for playlist.
+  // Reset the anchor for a fresh play or playlist advance only when playback is in a gap.
+  // A valid progress reading also covers opening a recording that is already playing.
+  // Do not reset on resume, which may occur during an inter-clip gap.
   useLayoutEffect(() => {
     const prev = prevNpStatusRef.current;
     const prevPlaylistActive = prevPlaylistActiveRef.current;
@@ -252,10 +244,10 @@ export default function LibraryDetail() {
       (mine || playlistActive);
     // Playlist auto-advance: this track just became active while np.status was already "playing".
     const playlistJustStarted = inPlaylist && playlistActive && !prevPlaylistActive;
-    if (freshPlay || playlistJustStarted) {
+    if ((freshPlay || playlistJustStarted) && lineForProgress(np.index, np.progress, starts) === null) {
       lastLineRef.current = 0;
     }
-  }, [mine, inPlaylist, playlistActive, np.status]);
+  }, [mine, inPlaylist, playlistActive, np.status, np.index, np.progress, starts]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
@@ -476,7 +468,13 @@ export default function LibraryDetail() {
       {(active || playlistActive) && m.lines.length > 1 ? (
         <ScrollView ref={scriptScrollRef} style={s.scriptScroll} nestedScrollEnabled testID="script-scroll-list" onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}>
           {m.lines.map((line, i) => (
-            <Text key={String(i)} numberOfLines={1} onLayout={(e) => { itemHeightsRef.current[i] = e.nativeEvent.layout.height; if (!itemLayoutsReady) setItemLayoutsReady(true); }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
+            <Text key={String(i)} onLayout={(e) => {
+              const height = e.nativeEvent.layout.height;
+              if (itemHeightsRef.current[i] !== height) {
+                itemHeightsRef.current[i] = height;
+                setLayoutVersion((version) => version + 1);
+              }
+            }} style={[s.scriptLine, currentLine === i && s.scriptCurrent, currentLine !== null && i < currentLine && s.scriptPast]}>{line}</Text>
           ))}
         </ScrollView>
       ) : null}
