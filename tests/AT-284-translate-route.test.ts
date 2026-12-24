@@ -69,6 +69,8 @@ vi.mock("@/lib/server/limits", () => ({
     maxWantChars: 280,
     maxScriptChars: 800,
     adultTtsFallback: [],
+    adultExplicitTtsProvider: "dedicated-adult",
+    adultTtsCandidates: [{ id: "dedicated-adult", model: "test/adult", voice: "dedicated" }],
     nameEveryWords: 50, nameMin: 5, nameMax: 8, minGapWords: 10,
   },
   generationEnabled: () => true,
@@ -123,7 +125,7 @@ beforeEach(() => {
 const req = (body: object) =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
+    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5", "X-Neville-Voice-Contract": "fixed-v1" },
     body: JSON.stringify(body),
   });
 
