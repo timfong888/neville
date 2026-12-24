@@ -80,7 +80,11 @@ export default function ReviewScript() {
     return (
       <>
         <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
-        <GeneratingScreen
+        {!c.making && c.gate ? (
+          <Screen title="Creation failed">
+            <Gate signedIn={signedIn} />
+          </Screen>
+        ) : <GeneratingScreen
           wish={c.want}
           making={c.making}
           failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
@@ -89,7 +93,7 @@ export default function ReviewScript() {
           build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
-        />
+        />}
       </>
     );
   }

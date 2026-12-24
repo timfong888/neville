@@ -350,12 +350,12 @@ export default function DemoPage() {
           ...(scriptMode === "exact" ? { scriptMode: "exact" } : {}),
         }),
       });
+      attemptBuild.current = res.headers.get("X-Build") ?? "";
       if (res.ok) {
         const packed = atob(res.headers.get("X-Script") ?? "");
         const made = JSON.parse(new TextDecoder().decode(Uint8Array.from(packed, (c) => c.charCodeAt(0))));
         if (!Array.isArray(made) || !made.every((l) => typeof l === "string")) throw new Error("bad script");
         const audio = await res.blob();
-        attemptBuild.current = res.headers.get("X-Build") ?? "";
         const scriptSource = res.headers.get("X-Script-Source") ?? "";
         scriptReason = res.headers.get("X-Script-Reason") ?? undefined;
         const titleB64 = res.headers.get("X-Title");
@@ -645,10 +645,23 @@ export default function DemoPage() {
         </p>
         <NevilleQuotesFade />
         {refusal && (
-          <p className="banner" role="alert">
-            {refusal}{" "}
-            <button className="chip" onClick={() => void generate(variant)}>Try again</button>
-          </p>
+          <>
+            <p className="banner" role="alert">
+              {refusal}{" "}
+              <button className="chip" disabled={!want.trim()} onClick={create}>Try again</button>
+            </p>
+            {attemptId.current && (
+              <p className="small muted">
+                Code: {codeRef(attemptId.current)}{" "}
+                <button
+                  className="chip"
+                  onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
+                >
+                  Copy
+                </button>
+              </p>
+            )}
+          </>
         )}
         <div className="card">
           <label htmlFor="want">What is already yours?</label>
@@ -838,17 +851,6 @@ export default function DemoPage() {
         {idx >= lines.length ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}
       </p>
       {note && <p className="small muted">{note}</p>}
-      {!made && attemptId.current ? (
-        <p className="small muted">
-          Code: {codeRef(attemptId.current)}{" "}
-          <button
-            className="chip"
-            onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
-          >
-            Copy
-          </button>
-        </p>
-      ) : null}
 
       <div
         className={`visual${playing ? " playing" : ""}`}
