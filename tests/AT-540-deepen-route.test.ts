@@ -30,7 +30,10 @@ type VizResult =
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async () => writeVizResult,
+  writeVisualizationScript: async () => {
+    if (deadlineMode === "writer") paidState.timedOut = true;
+    return writeVizResult;
+  },
 }));
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
@@ -51,7 +54,7 @@ const mockCharged = () => ({
 // ── voice stage mock — controlled per-test via speechResult ──
 type SpeechResult =
   | { ok: true; audio: ArrayBuffer; mime: "audio/wav" | "audio/mpeg"; requests: number; ids: string[]; speedApplied: boolean; sentChars: number }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; refused?: boolean };
 const speechOf = (bytes: number, mime: "audio/wav" | "audio/mpeg" = "audio/wav"): SpeechResult => ({
   ok: true, audio: new ArrayBuffer(bytes), mime, requests: 1, ids: [], speedApplied: true, sentChars: 100,
 });
@@ -72,14 +75,22 @@ vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 
 // When set, the deadline passes while charge() is in flight: the route sees state.timedOut right after the charge.
 let timeOutAfterCharge = false;
+let deadlineMode = "";
+let paidState: { deadlineAt?: number; charged?: unknown; timedOut?: boolean; scriptLines?: string[] } = {};
 vi.mock("@/lib/server/paywall", () => ({
   TIMEOUT_MSG: "The recording took too long. Your recording balance was restored.",
-  runPaid: (fn: (s: { deadlineAt?: number; charged?: unknown; charging?: boolean; timedOut?: boolean }) => Promise<Response>) =>
-    fn({
+  runPaid: async (fn: (s: typeof paidState) => Promise<Response>) => {
+    let timedOut = false;
+    paidState = {
       deadlineAt: Date.now() + 60_000,
-      get timedOut() { return timeOutAfterCharge && this.charged !== undefined; },
-      set timedOut(_v: boolean | undefined) { /* the route never sets it */ },
-    }),
+      get timedOut() { return timedOut || (timeOutAfterCharge && this.charged !== undefined); },
+      set timedOut(value: boolean | undefined) { timedOut = value === true; },
+    };
+    const res = await fn(paidState);
+    return deadlineMode === "outer"
+      ? new Response(JSON.stringify({ code: "timeout", ...(paidState.scriptLines ? { lines: paidState.scriptLines } : {}) }), { status: 504 })
+      : res;
+  },
   charge: async () => mockCharged(),
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
@@ -95,7 +106,11 @@ vi.mock("@/lib/server/paywall", () => ({
 let budgetNull = false;
 
 vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
+  LIMITS: {
+    maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10,
+    adultExplicitTtsProvider: "orpheus-tara",
+    adultTtsCandidates: [{ id: "orpheus-tara", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", atomic: false }],
+  },
   generationEnabled: () => true,
   takeSlot: async () => null,
   underCeiling: async () => ({ ok: true, usage: 0 }),
@@ -172,6 +187,9 @@ afterEach(() => {
   fulfilCalls = 0;
   refundResult = true;
   timeOutAfterCharge = false;
+  deadlineMode = "";
+  delete process.env.ADULT_TIER_ENABLED;
+  delete process.env.ADULT_TIER_EMAILS;
   budgetNull = false;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
@@ -205,6 +223,54 @@ function deepenRequest(attemptId?: string): Request {
     }),
   });
 }
+
+describe.each([false, true])("generated Deepen fail-closed (adult=%s)", (adult) => {
+  const setup = () => {
+    process.env.ADULT_TIER_ENABLED = adult ? "true" : "false";
+    process.env.ADULT_TIER_EMAILS = "tim@test.com";
+    currentUserResult = { id: "u1", email: "tim@test.com" };
+    writeVizResult = SCRIPT;
+  };
+
+  it.each([
+    ["refusal", 400, true, 422, "not_recordable"],
+    ["operational", 500, false, 502, "voice_failed"],
+    ["rate limit", 429, false, 502, "voice_failed"],
+    ["provider timeout", 504, false, 502, "voice_failed"],
+  ] as const)("withholds script on %s", async (_label, status, refused, expectedStatus, code) => {
+    setup();
+    speechResult = { ok: false, status, refused, message: "failed" };
+    const res = await POST(deepenRequest());
+    expect(res.status).toBe(expectedStatus);
+    const body = await res.json();
+    expect(body.code).toBe(code);
+    expect(body).not.toHaveProperty("lines");
+    expect(res.headers.has("X-Script-Lines")).toBe(false);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
+
+  it.each(["budget", "writer", "outer"])("withholds script on %s deadline", async (mode) => {
+    setup();
+    deadlineMode = mode;
+    budgetNull = mode === "budget";
+    const res = await POST(deepenRequest());
+    expect(res.status).toBe(504);
+    expect(await res.json()).not.toHaveProperty("lines");
+    expect(res.headers.has("X-Script-Lines")).toBe(false);
+    expect(paidState.scriptLines).toBeUndefined();
+  });
+
+  it("preserves successful recording script headers", async () => {
+    setup();
+    const res = await POST(deepenRequest());
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!)).toEqual(SCRIPT.ok ? SCRIPT.script.lines : []);
+    expect(res.headers.get("X-Script-Source")).toBe("model");
+    expect(fulfilCalls).toBe(1);
+    expect(refundCalls).toBe(0);
+  });
+});
 
 // ── AT-3b: writer failure → exactly one refund ───────────────────────────────
 

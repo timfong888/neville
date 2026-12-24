@@ -12,6 +12,10 @@ Neville does not send scripts to a separate model vet before recording them. The
 | Non-consent or real-person wording | The script is sent to the selected voice platform. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) bars NCII and child exploitation; [xAI AUP](https://x.ai/legal/acceptable-use-policy) bars deceptive impersonation and sexualized likenesses. Voice-step enforcement is provider-specific. | Platform enforcement; no semantic model vet. |
 | Voice platform refuses | The route stops fallback, reports the refusal, and refunds. | The provider receives the final script and applies its own policy. | Clear `not_recordable` response, no second model, no fallback after refusal, credit refund. |
 
+## Failed new recordings
+
+If a new recording fails, including a platform refusal, outage or timeout, Create and Deepen return no script lines for device playback. The listener sees the failure and can retry; the built-in device voice is not a fallback. Existing saved recordings keep their playback behavior.
+
 ## Public share links
 
 No voice platform sees the text on a public share page, so creating a link runs one model safety check on the title and lines. The link is refused if the check flags the text (422 `not_shareable`) or gives no verdict (503 `vet_unavailable`, and the day's link attempt is given back).

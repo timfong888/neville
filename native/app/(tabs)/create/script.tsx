@@ -47,9 +47,6 @@ export default function ReviewScript() {
   const [editScript, setEditScript] = useState(() => editScriptFromMade(c.made));
   const [rerecording, setRerecording] = useState(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
-  // Reset to show GeneratingFailedScreen whenever a new failed result arrives
-  const [showFailed, setShowFailed] = useState(true);
-  useEffect(() => { if (!c.made?.recording) setShowFailed(true); }, [c.made]);
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
@@ -79,7 +76,7 @@ export default function ReviewScript() {
   }, []);
   usePreventRemove(c.making || rerecording, noop);
 
-  if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
+  if (c.making || (c.made && !c.made.recording)) {
     return (
       <>
         <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
@@ -92,7 +89,6 @@ export default function ReviewScript() {
           build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
           creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
           onRetry={() => { newVariation(); }}
-          onEditScript={() => setShowFailed(false)}
         />
       </>
     );

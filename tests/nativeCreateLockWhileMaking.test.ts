@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   prevent: [] as boolean[],
   state: { making: true as boolean },
   leave: vi.fn(),
+  retry: vi.fn(),
 }));
 
 vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
@@ -52,7 +53,7 @@ vi.mock("@/native/src/create/session", () => ({
   }),
   leave: h.leave,
   clearPaywallError: vi.fn(),
-  newVariation: vi.fn(),
+  newVariation: h.retry,
   pickCadence: vi.fn(),
   pickSpeed: vi.fn(),
   pickTone: vi.fn(),
@@ -90,7 +91,7 @@ const stackOptions = (r: ReturnType<typeof create>) => {
 
 const armed = () => h.prevent[h.prevent.length - 1];
 
-beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); h.state.making = true; });
+beforeEach(() => { h.prevent.length = 0; h.leave.mockClear(); h.retry.mockClear(); h.state.making = true; });
 
 describe("the Review screen cannot be left while a paid creation is in flight", () => {
   it("while making: no back arrow, no swipe back, and removal is prevented", async () => {
@@ -108,6 +109,17 @@ describe("the Review screen cannot be left while a paid creation is in flight", 
     expect(stackOptions(r).gestureEnabled).toBe(true);
     expect(stackOptions(r).headerBackVisible).toBe(true);
     expect(armed()).toBe(false);
+  });
+
+  it("failed generation offers retry but no edit escape to device playback", async () => {
+    h.state.making = false;
+    const r = await render();
+    const failed = r.root.findByType("GeneratingScreen");
+    expect(failed.props.failedNote).toBe("Could not write a script.");
+    expect(failed.props.onEditScript).toBeUndefined();
+    await act(async () => { failed.props.onRetry(); });
+    expect(h.retry).toHaveBeenCalledOnce();
+    expect(r.root.findAll((n) => n.props.label === "Continue")).toEqual([]);
   });
 
   it("the lock is released when making ends while the screen stays mounted", async () => {

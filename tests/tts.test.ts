@@ -23,6 +23,18 @@ let voicedAtomic = false;
 let atomicGapsMs: number[] | null = null;
 /** Delay before an atomic request is answered, in ms. */
 let atomicDelayMs = 0;
+/** Hold selected requests until all are in flight, without timing assumptions. */
+let requestBarrier: ((input: string) => Promise<void>) | null = null;
+
+function concurrentRequests(inputs: string[]) {
+  const pending = new Set(inputs);
+  const { promise: ready, resolve: release } = Promise.withResolvers<void>();
+  return async (input: string) => {
+    if (!pending.delete(input)) return;
+    if (pending.size === 0) release();
+    await ready;
+  };
+}
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -32,6 +44,7 @@ beforeAll(async () => {
       const body = JSON.parse(raw);
       if (atomicDelayMs && String(body.input).includes("[pause]")) await new Promise((r) => setTimeout(r, atomicDelayMs));
       seen.push(body);
+      await requestBarrier?.(String(body.input));
       if (refuseOn && body.input === refuseOn) {
         res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "Your input was flagged by moderation." } }));
         return;
@@ -395,6 +408,31 @@ describe("atomic voices (#76)", () => {
     expect(out.ok).toBe(false);
   });
 
+  it.each(["It is done.", "The house is yours."])(
+    "prefers a concurrent refusal of %s over an operational body failure",
+    async (refusedInput) => {
+      failOn = lines.slice(0, -1).join(" [pause] ");
+      failStatus = 500;
+      failMessage = "boom";
+      refuseOn = refusedInput;
+      requestBarrier = concurrentRequests([failOn, refuseOn]);
+      try {
+        const synthesize = await load();
+        const out = await synthesize({
+          key: "k", model: "google/gemini-3.8-flash-lite-tts", voice: "Sulafat",
+          text: "", lines: [...lines, "The house is yours."], pauseMs: 1500,
+          atomic: true, tail: 1, timeoutMs: 20_000,
+        });
+        expect(out).toMatchObject({ ok: false, status: 403, refused: true });
+      } finally {
+        requestBarrier = null;
+        failOn = null;
+        refuseOn = null;
+        failTimes = Infinity;
+      }
+    },
+  );
+
   it("keeps the script without the refrain when only the refrain's request fails", async () => {
     voicedAtomic = true;
     failOn = "The house is yours.";
@@ -465,23 +503,44 @@ describe("synthesize with format:pcm (Orpheus, #289)", () => {
   });
 
   it("surfaces refused=true when a concurrent line is refused while an earlier line fails operationally", async () => {
-    // Line 0 ("Breathe in.") → 500 operational failure.
-    // Line 1 ("You are calm.") → 403 content refusal, in flight concurrently.
-    // Without the fix, pieces.find(p => !p.ok) would return line 0 (refused:false).
-    failOn = "Breathe in.";
+    // Input order puts the operational failure first, but both requests must
+    // already be in flight before either response can stop new work.
+    failOn = lines[0];
     failStatus = 500;
     failMessage = "boom";
-    refuseOn = "You are calm.";
-    const synthesize = await load();
-    const out = await synthesize({
-      key: "k", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara",
-      text: lines.join("\n\n"), lines, pauseMs: 1000, format: "pcm",
-    });
-    failOn = null;
-    refuseOn = null;
-    failTimes = Infinity;
-    expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.refused).toBe(true);
+    refuseOn = lines[1];
+    requestBarrier = concurrentRequests([failOn, refuseOn]);
+    try {
+      const synthesize = await load();
+      const out = await synthesize({
+        key: "k", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara",
+        text: lines.join("\n\n"), lines, pauseMs: 1000, format: "pcm",
+      });
+      expect(out).toMatchObject({ ok: false, status: 403, refused: true });
+    } finally {
+      requestBarrier = null;
+      failOn = null;
+      refuseOn = null;
+      failTimes = Infinity;
+    }
+  });
+
+  it("keeps a provider HTTP 429 operational even when its message mentions moderation", async () => {
+    failOn = lines[0];
+    failStatus = 429;
+    failMessage = "Your input was flagged by moderation.";
+    try {
+      const synthesize = await load();
+      const out = await synthesize({
+        key: "k", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara",
+        text: lines[0], format: "pcm",
+      });
+      expect(out).toMatchObject({ ok: false, status: 502, refused: false });
+    } finally {
+      failOn = null;
+      failStatus = 500;
+      failMessage = "boom";
+    }
   });
 });
 
@@ -498,6 +557,7 @@ describe("isContentRefusal", () => {
     [404, "No such model.", false],
     [408, "Request timeout.", false],
     [429, "Rate limit exceeded.", false],
+    [429, "Your input was flagged by moderation.", false],
     [500, "Internal error.", false],
     [503, "Overloaded.", false],
   ])("%i %s -> %s", async (status, message, refused) => {

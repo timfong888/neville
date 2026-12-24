@@ -1,7 +1,5 @@
-// Regression test for issue #281 P1: when runPaid's timer wins the Promise.race,
-// the route's POST enrichment adds the written script to the bare timeout response.
-// This test simulates the race by having runPaid run work to completion (populating
-// ctx.lines) but returning a bare 504 timeout — the same path as the real timer.
+// A deadline response keeps its support reference but never exposes generated lines,
+// even when paid work finishes after the deadline.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +28,7 @@ vi.mock("@/lib/server/accounts", () => ({
 }));
 
 vi.mock("@/lib/server/paywall", () => ({
-  // Simulate the runPaid race: run work to completion (so ctx.lines is set),
+  // Simulate the runPaid race: run work to completion,
   // then return a bare 504 timeout as if the timer won Promise.race.
   runPaid: async (fn: (s: Record<string, unknown>) => Promise<Response>) => {
     await fn({ deadlineAt: Date.now() + 60_000 }).catch(() => {});
@@ -44,6 +42,7 @@ vi.mock("@/lib/server/paywall", () => ({
   timeoutResponse: () => new Response(JSON.stringify({ code: "timeout" }), { status: 504, headers: { "Content-Type": "application/json" } }),
   timeoutAnswer: async () => new Response(JSON.stringify({ code: "timeout", creditReturned: true }), { status: 504, headers: { "Content-Type": "application/json" } }),
   voiceBudget: (_: unknown, ms: number) => ms,
+  parseTimeoutBody: (res: Response) => res.json(),
   paywallEnabled: () => false,
 }));
 
@@ -99,14 +98,13 @@ const stdReq = () =>
     body: JSON.stringify({ want: "I am calm and confident today", name: "Tim" }),
   });
 
-describe("#281 P1 — runPaid race: timer wins but POST enriches with script lines", () => {
-  it("returns 504 with script lines even when runPaid returns a bare timeout", async () => {
+describe("#281 P1 — runPaid race: timeout never carries script lines", () => {
+  it("returns 504 without lines when runPaid returns a bare timeout", async () => {
     const res = await POST(stdReq());
     expect(res.status).toBe(504);
     const j = await res.json() as { code: string; lines?: string[]; creditReturned?: boolean };
     expect(j.code).toBe("timeout");
-    expect(Array.isArray(j.lines)).toBe(true);
-    expect((j.lines ?? []).length).toBeGreaterThan(0);
+    expect(j).not.toHaveProperty("lines");
   });
 
   it("enriched timeout includes supportCode and attempt headers", async () => {
