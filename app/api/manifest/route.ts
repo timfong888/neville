@@ -62,31 +62,18 @@ function visitor(req: Request): string {
   );
 }
 
-/** Drops the script from anything a deadline answer could still hand back. */
-function withholdLines(state: PaidState, ctx?: { lines?: string[] }): void {
-  state.scriptLines = undefined;
-  if (ctx) ctx.lines = undefined;
-}
-
 // The app's one paid path: a wish in, a script and its recording out.
 // Nothing is stored. Guards are in lib/server/limits.ts. With PAYWALL_ENABLED=true it also needs
 // sign-in and one credit per recording (lib/server/paywall.ts, #168); a credit is given back if
 // the recording fails after it was taken.
 export async function POST(req: Request) {
   return attemptReply(req, async (attemptId) => {
-    const ctx: { lines?: string[] } = {};
-    const res = await runPaid((state) => handle(req, state, attemptId, ctx));
-    if (res.status === 504 && ctx.lines?.length && !res.headers.has("X-Script")) {
-      try {
-        const body = await res.clone().json() as Record<string, unknown>;
-        if (!body.lines) return reply(attemptId, 504, { ...body, lines: ctx.lines });
-      } catch { /* body not JSON — return as-is */ }
-    }
-    return res;
+    const res = await runPaid((state) => handle(req, state, attemptId));
+    return res.status === 504 ? reply(attemptId, 504, await parseTimeoutBody(res)) : res;
   });
 }
 
-async function handle(req: Request, state: PaidState, attemptId: string, ctx?: { lines?: string[] }): Promise<Response> {
+async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
   // The platform allows longer work, but this route intentionally gives writing
   // and speech bounded, separate windows before ledger cleanup.
   const started = Date.now();
@@ -255,13 +242,7 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
     if (adultScript !== undefined) {
     // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
     let spent = adultScript.source === "model";
-    // Checked before the lines are put anywhere a timeout answer could hand them back.
     const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
-    // Set before the first await so the runPaid deadline answer carries the script.
-    if (!statesMinorAge && adultScript.source === "model") {
-      state.scriptLines = adultScript.lines;
-      if (ctx) ctx.lines = adultScript.lines;
-    }
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
       providerId: LIMITS.adultExplicitTtsProvider,
@@ -300,7 +281,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
         code: "timeout",
         error: TIMEOUT_MSG,
         creditReturned: true,
-        ...(adultScript.source === "model" ? { lines: adultScript.lines } : {}),
       });
     }
     // Adult-tier TTS: try up to MAX_ADULT_TTS voices in fallback order.
@@ -349,8 +329,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
         s = { ok: false, status: 504, message: name };
       }
       log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
-      // Cleared before the next await: a refused script must not leave on a deadline answer either.
-      if (!s.ok && s.refused) withholdLines(state, ctx);
       if (s.ok) {
         await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
       } else {
@@ -371,7 +349,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
         code: refused ? "not_recordable" : "voice_failed",
         error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
         ...(creditReturned ? { creditReturned: true } : {}),
-        ...(adultScript.source === "model" && !refused ? { lines: adultScript.lines } : {}),
       });
     }
     const usedVoice = resolveVoice(usedId);
@@ -423,10 +400,8 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
-  // Checked before the lines are put anywhere a timeout answer could hand them back.
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
-    if (ctx && !statesMinorAge) ctx.lines = script.lines;
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
   }
   log.info("[script_stage]", { stage: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, elapsedMs: Date.now() - started });
@@ -445,9 +420,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
   // Characters actually spoken, for the ledger: the blank lines between lines
   // are not sent when a voice is recorded line by line.
   const spoken = pausedLines.join(" ").length;
-  // Set scriptLines before the first await so the outer runPaid deadline carries the
-  // script even if it fires during record() (#281 F4).
-  if (!statesMinorAge && script.source === "model") state.scriptLines = script.lines;
   // A template script after paid tries is recorded too: those tries were billed. Exact mode is free (no model).
   if (script.source === "model" || script.source === "template" && (script.costUsd ?? 0) > 0) {
     // The writer returns what OpenRouter billed for the script, tries that gave nothing included (#170).
@@ -469,7 +441,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       code: "timeout",
       error: TIMEOUT_MSG,
       creditReturned: true,
-      ...(script.source === "model" ? { lines: script.lines } : {}),
     });
   }
   // Speech has a fixed 30-second reservation, independent of the writer's
@@ -529,7 +500,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       s = { ok: false, status: 504, message: name };
     }
     log.info("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
-    if (!s.ok && s.refused) withholdLines(state, ctx);
     if (s.ok) {
       await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId });
     } else {
@@ -552,10 +522,6 @@ async function handle(req: Request, state: PaidState, attemptId: string, ctx?: {
       code: refused ? "not_recordable" : "voice_failed",
       error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
       ...(creditReturned ? { creditReturned } : {}),
-      // The model's script was already written and vetted: the device voice
-      // reads it instead of the general one. A template script is not sent.
-      // On a content refusal the script is not returned; the platform rejected it.
-      ...(script.source === "model" && !refused ? { lines: script.lines } : {}),
       // Why the template was used, when it was: the client can show a reason-specific note.
       ...(script.source === "template" && script.reason ? { reason: script.reason } : {}),
     });

@@ -10,7 +10,6 @@ import { createAccess, isSignedIn } from "@/lib/createGate";
 import { getFirstName } from "../profileNameStore";
 import { newId } from "@/lib/library/model";
 import { lineStarts } from "@/lib/audio";
-import { displayTitle, neutralScript, scriptLines, toYouStatement } from "@/lib/script";
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
 import { ApiError, type Recording } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
@@ -233,18 +232,14 @@ async function generate(variant: number): Promise<void> {
               : err.message;
           const why = isAbort
             ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
-            : caughtErr instanceof ApiError && caughtErr.code ? withReset(caughtErr) : "Recording is not available just now.";
-          const written = caughtErr instanceof ApiError ? scriptLines(caughtErr.lines) : null;
-          const how = canSpeak() ? "in your device's own voice" : "to read";
+            : caughtErr instanceof ApiError ? withReset(caughtErr) : "Recording is not available just now.";
           const ref = caughtErr instanceof ApiError ? failureRef(caughtErr) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
           const gateBlock = caughtErr instanceof ApiError && caughtErr.code === "content_policy";
-          // The voice platform refused the script: the message only, nothing to read aloud.
-          const refused = caughtErr instanceof ApiError && caughtErr.code === "not_recordable";
           const made: Made = {
             title: FALLBACK_TITLE,
-            lines: refused ? [] : (written ?? neutralScript(wish.name.trim())),
-            note: `${why}${gateBlock || refused ? "" : ` Here is ${written ? "your script" : "a general version"} ${how}.`}`,
+            lines: [],
+            note: why,
             recording: null,
             attemptId,
             ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
@@ -263,11 +258,10 @@ async function generate(variant: number): Promise<void> {
       }
 
       // Both network attempts failed: show a reference code and fire a client event.
-      const how = canSpeak() ? "in your device's own voice" : "to read";
       const made: Made = {
         title: FALLBACK_TITLE,
-        lines: neutralScript(wish.name.trim()),
-        note: `No connection to Neville. Check your signal, then try again. Here is a general version ${how}.`,
+        lines: [],
+        note: "No connection to Neville. Check your signal, then try again.",
         recording: null,
         attemptId,
         supportCode: codeRef(attemptId),
@@ -281,13 +275,10 @@ async function generate(variant: number): Promise<void> {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       if (run !== mine) return;
       // Unexpected failure (e.g. settings.read() error).
-      const how = canSpeak() ? "in your device's own voice" : "to read";
-      const ref = failureRef(e);
-      const support = ref.supportCode ?? ref.attemptId;
       const made: Made = {
         title: FALLBACK_TITLE,
-        lines: neutralScript(wish.name.trim()),
-        note: `Your app settings could not be read. Try restarting Neville. Here is a general version ${how}.`,
+        lines: [],
+        note: "Your app settings could not be read. Try restarting Neville.",
         recording: null,
         attemptId,
         supportCode: codeRef(attemptId),
@@ -320,11 +311,10 @@ async function generate(variant: number): Promise<void> {
     // Outer catch: covers any rejection that escapes both paywall branches.
     // The PAYWALL inner catch handles its own path and always returns before reaching here.
     if (run !== mine) return;
-    const how = canSpeak() ? "in your device's own voice" : "to read";
     const errMade: Made = {
       title: FALLBACK_TITLE,
-      lines: neutralScript(wish.name.trim()),
-      note: `Your app settings could not be read. Try restarting Neville. Here is a general version ${how}.`,
+      lines: [],
+      note: "Your app settings could not be read. Try restarting Neville.",
       recording: null,
       attemptId,
       supportCode: codeRef(attemptId),

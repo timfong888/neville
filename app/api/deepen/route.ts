@@ -249,11 +249,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
-  // Set scriptLines before the first await so the outer runPaid deadline carries the
-  // script even if it fires during a later record() call.
-  // Checked before the lines are put anywhere a timeout answer could hand them back.
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
-  if (!statesMinorAge && script.source === "model") state.scriptLines = script.lines;
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
@@ -298,7 +294,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       code: "timeout",
       error: TIMEOUT_MSG,
       creditReturned: true,
-      ...(script.source === "model" ? { lines: script.lines } : {}),
     });
   }
 
@@ -351,9 +346,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     speech = { ok: false, status: 504, message: eName };
   }
 
-  // Cleared before the next await: a refused script must not leave on a deadline answer either.
-  if (!speech.ok && speech.refused) state.scriptLines = undefined;
-
   const audioElapsedMs = Date.now() - audioStart;
   let voiceCostUsd: number | null = null;
   if (speech.ok) {
@@ -371,7 +363,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       code: refused ? "not_recordable" : "voice_failed",
       error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
       creditReturned,
-      ...(script.source === "model" && !refused ? { lines: script.lines } : {}),
     });
   }
 

@@ -136,10 +136,10 @@ describe.each([["standard", false], ["adult", true]])("manifest %s refused scrip
     expect(raw).not.toContain("Zebra");
   });
 
-  it("still sends the script when the voice only failed", async () => {
+  it("withholds the script when the voice only failed", async () => {
     state.adult = adult;
     answers = [500];
-    expect((await (await manifest()).json()).lines).toEqual(state.lines);
+    expect(await (await manifest()).json()).not.toHaveProperty("lines");
   }, 15_000);
 });
 

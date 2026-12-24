@@ -16,6 +16,7 @@
 // AT-4 verifies settings.read() rejection does not leave making=true forever.
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
+import { ApiError } from "@/lib/api/client";
 
 const mockManifest = vi.fn();
 const settingsDefault = { voiceId: DEFAULT_VOICE_ID, pace: "slow", tone: "calm", speedStep: "slower", cadenceStep: "natural" };
@@ -43,7 +44,7 @@ vi.mock("@/native/src/seams/settings", () => ({
 
 type SessionState = {
   making: boolean;
-  made: { note: string; recording: unknown; gateBlock?: boolean } | null;
+  made: { note: string; lines: string[]; recording: unknown; gateBlock?: boolean } | null;
   paywallError: { type: string } | null;
 };
 
@@ -130,6 +131,33 @@ describe("issue #435: Create produces nothing — 90s client timeout (regression
     expect(s.made!.note).toMatch(/check your balance/i);
     // The failed Made has no recording so the script screen shows the note
     expect(s.made!.recording).toBeNull();
+    expect(s.made!.lines).toEqual([]);
+    expect(s.made!.note).not.toContain("general version");
+  });
+
+  it.each(["content_policy", "not_recordable", "voice_failed", "adult_writer_unavailable"])("does not expose script lines after %s", async (code) => {
+    mockManifest.mockRejectedValueOnce(new ApiError("Try again.", 502, code, ["Do not play this."]));
+    createFn();
+    await tick();
+    await tick();
+    await tick();
+    expect(getCreateState().making).toBe(false);
+    expect(getCreateState().made).toMatchObject({ lines: [], recording: null, note: "Try again." });
+  });
+
+  it("does not create a device script after both network attempts fail", async () => {
+    mockManifest.mockRejectedValue(new TypeError("offline"));
+    createFn();
+    await tick();
+    await tick();
+    await tick();
+    await tick();
+    expect(getCreateState().making).toBe(false);
+    expect(getCreateState().made).toMatchObject({
+      lines: [],
+      recording: null,
+      note: "No connection to Neville. Check your signal, then try again.",
+    });
   });
 
   it("AT-3: c.made is null before 90s — the AbortController does not fire prematurely", async () => {
@@ -162,5 +190,6 @@ describe("issue #435: Create produces nothing — 90s client timeout (regression
     expect(getCreateState().making).toBe(false);
     expect(getCreateState().made).not.toBeNull();
     expect(getCreateState().made!.recording).toBeNull();
+    expect(getCreateState().made!.lines).toEqual([]);
   });
 });
