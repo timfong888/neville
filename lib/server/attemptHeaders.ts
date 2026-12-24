@@ -1,5 +1,6 @@
 // The reference headers every paid route puts on its replies (issues #292, #715). One copy, so the
 // three routes answer alike and a copied failure reference can name the deploy that answered.
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/accounts";
 import type { SignedIn } from "@/lib/server/accounts";
@@ -8,12 +9,18 @@ import { BUILD } from "@/lib/server/build";
 import { captureEvent } from "@/lib/server/telemetry";
 import { runWithTelemetryIdentity } from "@/lib/server/telemetryIdentity";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const IDENTITY_TIMEOUT_MS = 1000;
 
 export async function withTelemetryIdentity<T>(req: Request, work: () => Promise<T>): Promise<T> {
   let user: SignedIn | null = null;
-  try { user = await currentUser(req); } catch { /* Telemetry must not affect the request. */ }
+  const timeout = Promise.withResolvers<null>();
+  const timer = setTimeout(() => timeout.resolve(null), IDENTITY_TIMEOUT_MS);
+  try {
+    user = await Promise.race([currentUser(req), timeout.promise]);
+  } catch { /* Telemetry must not affect the request. */ }
+  finally { clearTimeout(timer); }
   const anonymousId = req.headers.get("X-Neville-Anonymous-Id");
-  const identity = user?.id || (anonymousId && UUID.test(anonymousId) ? anonymousId.toLowerCase() : null);
+  const identity = user?.id || (anonymousId && UUID.test(anonymousId) ? anonymousId.toLowerCase() : `anonymous:${randomUUID()}`);
   return runWithTelemetryIdentity(identity, work);
 }
 
