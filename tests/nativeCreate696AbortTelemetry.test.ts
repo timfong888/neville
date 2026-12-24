@@ -4,6 +4,8 @@
 // is undefined and api.clientEvent is never called.
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
 import { DEFAULT_VOICE_ID } from "@/lib/voices";
+import { ApiError } from "@/lib/api/client";
+import { expectStaleNetworkFailure } from "./createStaleNetwork";
 
 const mockManifest = vi.fn();
 const mockClientEvent = vi.fn().mockResolvedValue(undefined);
@@ -105,6 +107,68 @@ describe("PR-696 P1: watchdog AbortError — supportCode and telemetry", () => {
       "attempt_failed",
       expect.objectContaining({ reason_code: "timeout", route: "manifest", stage: "network" }),
     );
+  });
+
+  it("reports a watchdog abort after leaving exactly once without changing state", async () => {
+    vi.useFakeTimers();
+    mockManifest.mockImplementationOnce(hangUntilAborted);
+    expect(createFn()).toBe(true);
+    await tick();
+    await tick();
+    const attemptId = mockManifest.mock.calls[0][1].attemptId;
+    leaveFn();
+    const stateAfterLeaving = getCreateState();
+
+    await vi.advanceTimersByTimeAsync(90_001);
+    expect(mockClientEvent).toHaveBeenCalledOnce();
+    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+      attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "timeout",
+    });
+    expect(getCreateState()).toEqual(stateAfterLeaving);
+  });
+
+  it("reports a network failure after leaving exactly once without changing state", async () => {
+    await expectStaleNetworkFailure(mockManifest, mockClientEvent, createFn, leaveFn, getCreateState, false);
+  });
+
+  it("reports server failures with codes only, including paywall timeouts", async () => {
+    for (const [status, code, reason] of [[503, "unavailable", "server_error"], [504, "timeout", "timeout"]] as const) {
+      mockManifest.mockRejectedValueOnce(new ApiError("private script text", status, code));
+      createFn();
+      await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+        attempt_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        route: "manifest", stage: "network", reason_code: reason,
+      }));
+      expect(mockClientEvent).toHaveBeenCalledTimes(1);
+      mockClientEvent.mockClear();
+      leaveFn();
+      clearPaywallErrorFn();
+    }
+  });
+
+  it.each([false, true])("reports a stale 503 after leaving (new attempt: %s)", async (startNewAttempt) => {
+    const first = Promise.withResolvers<never>();
+    mockManifest.mockReturnValueOnce(first.promise);
+    expect(createFn()).toBe(true);
+    await vi.waitFor(() => expect(mockManifest).toHaveBeenCalledTimes(1));
+    const attemptId = mockManifest.mock.calls[0][1].attemptId;
+
+    leaveFn();
+    if (startNewAttempt) {
+      mockManifest.mockResolvedValueOnce({
+        lines: ["You are calm."], audio: new ArrayBuffer(4), mime: "audio/mpeg",
+        voiceId: DEFAULT_VOICE_ID, source: "personal", starts: [0],
+      });
+      expect(createFn()).toBe(true);
+      await vi.waitFor(() => expect(getCreateState().made).not.toBeNull());
+    }
+    const stateBeforeFailure = getCreateState();
+    first.reject(new ApiError("private script text", 503, "unavailable"));
+    await vi.waitFor(() => expect(mockClientEvent).toHaveBeenCalledTimes(1));
+    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+      attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "server_error",
+    });
+    expect(getCreateState()).toEqual(stateBeforeFailure);
   });
 
   it("does not fire attempt_failed clientEvent on a successful request", async () => {

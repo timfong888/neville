@@ -152,7 +152,7 @@ describe("alertFailure enrichment (regression)", () => {
       (args: unknown[]) => typeof args[0] === "string" && (args[0] as string).includes("posthog"),
     );
     const body = JSON.parse((posthogCall as [string, RequestInit])[1].body as string) as Record<string, unknown>;
-    expect((body.properties as Record<string, unknown>).build).toBe("abc1234");
+    expect((body.properties as Record<string, unknown>).build).toBe("abc1234d");
   });
 
   it("records to failureStore so the summary endpoint has data", async () => {
@@ -162,15 +162,15 @@ describe("alertFailure enrichment (regression)", () => {
     const { alertFailure } = await import("@/lib/server/alertFailure");
     const { resetFailureStore, failureSummaryMemory } = await import("@/lib/server/failureStore");
     resetFailureStore();
-    alertFailure("voice_failed", { route: "rerecord", model: "google/gemini-tts", status: 503, attempt_id: "req_42" });
+    alertFailure("voice_failed", { route: "rerecord", model: "google/gemini-tts", status: 503, attempt_id: "aaaaaaaa-bbbb-4bbb-8bbb-000000000042" });
     // alertFailure records via recordFailureDurable inside waitUntil — execute it.
     if (mockWaitUntil.mock.calls[0]) await mockWaitUntil.mock.calls[0][0];
     const today = new Date().toISOString().slice(0, 10);
     const mem = failureSummaryMemory();
-    // The store key uses `kind:reason` — reason defaults to "unknown" when absent
-    const entry = mem[today]?.["voice_failed:unknown"];
+    // The store key uses `kind:reason` — reason is the same default PostHog gets when absent
+    const entry = mem[today]?.["voice_failed:voice_provider_error"];
     expect(entry?.count).toBe(1);
-    expect(entry?.sampleIds).toContain("req_42");
+    expect(entry?.sampleIds).toContain("aaaaaaaa-bbbb-4bbb-8bbb-000000000042");
   });
 
   it("uses attempt_id as sampleId so the failure is always traceable", async () => {

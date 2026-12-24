@@ -159,6 +159,12 @@ async function generate(variant: number): Promise<void> {
   const capturedPicked = state.picked;
   set({ making: true, made: null, savedId: "", variant, paywallError: null });
   const wish = { want: state.want, name: getFirstName() };
+  let failureReported = false;
+  const reportFailure = (stage: "network" | "settings", reason_code: "timeout" | "server_error" | "network_error" | "settings_error", id = attemptId) => {
+    if (failureReported) return;
+    failureReported = true;
+    void api.clientEvent("attempt_failed", { attempt_id: id, route: "manifest", stage, reason_code }).catch(() => {});
+  };
 
   try {
   if (PAYWALL_ENABLED) {
@@ -191,6 +197,13 @@ async function generate(variant: number): Promise<void> {
         }
         clearTimeout(timeoutId);
         timeoutId = undefined;
+        if (caughtErr instanceof ApiError && caughtErr.status >= 500) {
+          reportFailure("network", caughtErr.status === 504 ? "timeout" : "server_error");
+        } else if (caughtErr instanceof Error && caughtErr.name === "AbortError") {
+          reportFailure("network", "timeout");
+        } else if (r === undefined && !(caughtErr instanceof ApiError) && (attempt === 1 || run !== mine)) {
+          reportFailure("network", "network_error");
+        }
         if (run !== mine) return;
 
         if (r !== undefined) {
@@ -252,9 +265,6 @@ async function generate(variant: number): Promise<void> {
           };
           asked = { ...wish, speedStep, cadenceStep, tone };
           set({ making: false, made });
-          if (isAbort) {
-            void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "timeout" }).catch(() => {});
-          }
           return;
         }
         // Pure network error — retry once with the same attempt ID.
@@ -274,9 +284,9 @@ async function generate(variant: number): Promise<void> {
       };
       asked = { ...wish, speedStep, cadenceStep };
       set({ making: false, made });
-      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
     } catch (e) {
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      clearTimeout(timeoutId);
+      reportFailure("settings", "settings_error");
       if (run !== mine) return;
       // Unexpected failure (e.g. settings.read() error).
       const how = canSpeak() ? "in your device's own voice" : "to read";
@@ -294,7 +304,6 @@ async function generate(variant: number): Promise<void> {
       };
       asked = { ...wish, speedStep, cadenceStep, tone };
       set({ making: false, made });
-      void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
     }
     return;
   }
@@ -304,19 +313,29 @@ async function generate(variant: number): Promise<void> {
   const { voiceId: resolvedVoiceId } = set(voiceNow(chosen.voiceId));
   const voiceId = capturedPicked ?? resolvedVoiceId;
   const scriptMode = state.scriptMode;
-  const made = await makeManifestation(api, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }, canSpeak(), attemptId);
+  const made = await makeManifestation({
+    manifest: async (...args) => {
+      try {
+        return await api.manifest(...args);
+      } catch (e) {
+        if (e instanceof ApiError && e.status >= 500) {
+          reportFailure("network", e.status === 504 ? "timeout" : "server_error");
+        }
+        throw e;
+      }
+    },
+  }, { ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }, canSpeak(), attemptId);
+  if (made.networkError) {
+    reportFailure("network", "network_error", made.attemptId ?? attemptId);
+  }
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
   set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
-  // Fire a best-effort client event when the request never reached the server so PostHog
-  // has an attempt_failed row to trace (the server fires attempt_started for all requests it processes).
-  if (made.networkError) {
-    void api.clientEvent("attempt_failed", { attempt_id: made.attemptId ?? attemptId, route: "manifest", stage: "network", reason_code: "network_error" }).catch(() => {});
-  }
   } catch (e) {
     // Outer catch: covers any rejection that escapes both paywall branches.
     // The PAYWALL inner catch handles its own path and always returns before reaching here.
+    reportFailure("settings", "settings_error");
     if (run !== mine) return;
     const how = canSpeak() ? "in your device's own voice" : "to read";
     const errMade: Made = {
@@ -329,7 +348,6 @@ async function generate(variant: number): Promise<void> {
     };
     asked = { ...wish, speedStep, cadenceStep };
     set({ making: false, made: errMade });
-    void api.clientEvent("attempt_failed", { attempt_id: attemptId, route: "manifest", stage: "settings", reason_code: "settings_error" }).catch(() => {});
   }
 }
 

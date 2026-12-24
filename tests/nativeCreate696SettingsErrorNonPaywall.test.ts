@@ -1,7 +1,10 @@
 // Regression for PR #696 (PAYWALL_ENABLED=false): when settings.read() rejects,
 // the outer try/catch must set supportCode on `made` and emit attempt_failed.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api/client";
+import { expectStaleNetworkFailure } from "./createStaleNetwork";
 
+const mockManifest = vi.fn();
 const mockClientEvent = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@/native/src/accountStore", () => ({
@@ -10,7 +13,7 @@ vi.mock("@/native/src/accountStore", () => ({
     checked: true,
   }),
 }));
-vi.mock("@/native/src/api", () => ({ api: { clientEvent: mockClientEvent } }));
+vi.mock("@/native/src/api", () => ({ api: { manifest: mockManifest, clientEvent: mockClientEvent } }));
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: false, SHOW_VOICE_MODEL: false }));
 vi.mock("@/native/src/seams/kv", () => ({
   kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },
@@ -50,6 +53,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  mockManifest.mockReset();
   mockClientEvent.mockClear();
   mockSettingsRead.mockResolvedValue({
     voiceId: "voice-1", pace: "slow", tone: "calm", speedStep: "slower", cadenceStep: "natural",
@@ -60,6 +64,26 @@ afterEach(async () => {
 });
 
 const wait = () => new Promise<void>((r) => setTimeout(r, 50));
+
+describe("Create failure telemetry without paywall", () => {
+  it.each([503, 504])("reports a %i response exactly once", async (status) => {
+    mockManifest.mockRejectedValueOnce(new ApiError("private script text", status, "unavailable"));
+    expect(createFn()).toBe(true);
+    await vi.waitFor(() => expect(getCreateState().making).toBe(false));
+
+    const attemptId = mockManifest.mock.calls[0][1].attemptId;
+    expect(mockClientEvent).toHaveBeenCalledOnce();
+    expect(mockClientEvent).toHaveBeenCalledWith("attempt_failed", {
+      attempt_id: attemptId, route: "manifest", stage: "network",
+      reason_code: status === 504 ? "timeout" : "server_error",
+    });
+    expect(getCreateState().made?.recording).toBeNull();
+  });
+
+  it("reports a network failure after leaving without changing the current state", async () => {
+    await expectStaleNetworkFailure(mockManifest, mockClientEvent, createFn, leaveFn, getCreateState, true);
+  });
+});
 
 describe("696 — session.ts outer catch, PAYWALL_ENABLED=false (non-paywall path)", () => {
   it("sets supportCode on made when settings.read() rejects", async () => {

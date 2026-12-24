@@ -55,33 +55,33 @@ function fakeUuid(i: number): string {
 
 describe("696 — events route: reason_code validation", () => {
   it("passes known reason_code 'network_error' through to Redis under client namespace", async () => {
-    await POST(makeReq({ event: "attempt_failed", reason_code: "network_error" }));
+    await POST(makeReq({ event: "attempt_failed", route: "manifest", reason_code: "network_error" }));
     expect(mockRecordFailureDurable).toHaveBeenCalledWith(
-      "client:manifest_network:network_error",
+      "client:manifest:network_error",
       expect.any(String),
     );
   });
 
   it("passes 'settings_error' through as its own bucket under client namespace", async () => {
-    await POST(makeReq({ event: "attempt_failed", reason_code: "settings_error" }));
+    await POST(makeReq({ event: "attempt_failed", route: "manifest", reason_code: "settings_error" }));
     expect(mockRecordFailureDurable).toHaveBeenCalledWith(
-      "client:manifest_network:settings_error",
+      "client:manifest:settings_error",
       expect.any(String),
     );
   });
 
   it("replaces an unknown reason_code with 'network' under client namespace", async () => {
-    await POST(makeReq({ event: "attempt_failed", reason_code: "__proto__injection" }));
+    await POST(makeReq({ event: "attempt_failed", route: "manifest", reason_code: "__proto__injection" }));
     expect(mockRecordFailureDurable).toHaveBeenCalledWith(
-      "client:manifest_network:network",
+      "client:manifest:network",
       expect.any(String),
     );
   });
 
   it("replaces an overlong reason_code with 'network' under client namespace", async () => {
-    await POST(makeReq({ event: "attempt_failed", reason_code: "x".repeat(500) }));
+    await POST(makeReq({ event: "attempt_failed", route: "manifest", reason_code: "x".repeat(500) }));
     expect(mockRecordFailureDurable).toHaveBeenCalledWith(
-      "client:manifest_network:network",
+      "client:manifest:network",
       expect.any(String),
     );
   });

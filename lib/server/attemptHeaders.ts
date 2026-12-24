@@ -2,9 +2,11 @@
 // three routes answer alike and a copied failure reference can name the deploy that answered.
 import { NextResponse } from "next/server";
 import { newAttemptId } from "@/lib/attemptId";
+import { BUILD } from "@/lib/server/build";
+import { captureEvent } from "@/lib/server/telemetry";
 
-/** This deploy's short commit sha. Every reply names it in X-Build, so a copied failure reference says which build answered. */
-export const BUILD = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ?? "";
+/** Every reply names the build in X-Build, so a copied failure reference says which build answered. */
+export { BUILD };
 
 /** The short support code shown to users: the first 8 hex chars of the attempt id. */
 export const supportCodeOf = (attemptId: string): string => attemptId.replace(/-/g, "").slice(0, 8);
@@ -29,5 +31,20 @@ export function reply(attemptId: string, status: number, body: Record<string, un
  */
 export async function attemptReply(req: Request, work: (attemptId: string) => Promise<Response>): Promise<Response> {
   const attemptId = req.headers.get("X-Attempt-Id") || newAttemptId();
-  return withAttemptHeaders(await work(attemptId), attemptId);
+  try {
+    return withAttemptHeaders(await work(attemptId), attemptId);
+  } catch (e) {
+    // A crash is a creation failure too (#587): record it, then let it propagate as before.
+    // Codes only: the error's message can echo the body. captureEvent drops a non-UUID attempt id.
+    let route = "";
+    try { route = new URL(req.url).pathname.split("/").pop() ?? ""; } catch { /* relative or malformed URL */ }
+    captureEvent("server_error", {
+      route,
+      step: "server",
+      reason: "unhandled_exception",
+      attempt_id: attemptId,
+      ...(BUILD ? { build: BUILD } : {}),
+    });
+    throw e;
+  }
 }
