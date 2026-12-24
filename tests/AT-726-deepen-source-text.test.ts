@@ -131,6 +131,7 @@ describe("AT-726-1: Deepen sends joined lines as want, not the original wish", (
     const params = mockStartDeepen.mock.calls[0][0];
     expect(params.want).toBe("You rise with the morning. The sun greets you warmly. You feel alive and ready.");
     expect(params.want).not.toBe("wake up refreshed");
+    expect(params.sourceScript).toBe(true);
   });
 });
 
@@ -157,6 +158,7 @@ describe("AT-726-3: empty lines fall back to m.want", () => {
 
     const params = mockStartDeepen.mock.calls[0][0];
     expect(params.want).toBe("wake up refreshed");
+    expect(params.sourceScript).toBe(false);
   });
 });
 

@@ -7,6 +7,7 @@ jest.mock("expo-linear-gradient", () => ({
 }));
 
 jest.mock("@/lib/library/model", () => ({
+  deepenSourceText: (m: { lines: string[]; want: string }) => (m.lines.length ? m.lines.join(" ") : m.want).slice(0, 8000),
   VARIATION_DURATIONS: [3, 5, 10],
   MAX_FOCUS: 120,
   defaultFocus: () => "I am at peace",

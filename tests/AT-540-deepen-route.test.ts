@@ -32,6 +32,13 @@ let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 vi.mock("@/lib/server/writer", () => ({
   writeVisualizationScript: async () => writeVizResult,
 }));
+let vetOk = true;
+vi.mock("@/lib/server/vet", () => ({
+  vetScript: async () => vetOk
+    ? { ok: true, model: "vet", costUsd: 0, explicit: false, modelCalls: [] }
+    : { ok: false, reason: "rejected", vetCode: null, lineIndex: null, model: "vet", costUsd: 0, modelCalls: [] },
+}));
+let chargeCalls = 0;
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
 let currentUserResult: { id: string; email: string } | null = null;
@@ -80,7 +87,7 @@ vi.mock("@/lib/server/paywall", () => ({
       get timedOut() { return timeOutAfterCharge && this.charged !== undefined; },
       set timedOut(_v: boolean | undefined) { /* the route never sets it */ },
     }),
-  charge: async () => mockCharged(),
+  charge: async () => { chargeCalls++; return mockCharged(); },
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
   timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
@@ -168,6 +175,8 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  vetOk = true;
+  chargeCalls = 0;
   refundCalls = 0;
   fulfilCalls = 0;
   refundResult = true;
@@ -237,6 +246,39 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
   it("refund is called once when writer returns word_budget", async () => {
     writeVizResult = { ok: false, reason: "word_budget" };
     const res = await POST(deepenRequest("attempt-3b-d"));
+    expect(res.status).toBe(422);
+    expect(refundCalls).toBe(1);
+  });
+});
+
+describe("current-script fallback", () => {
+  function request(sourceScript: boolean, durationMinutes: number) {
+    return new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "You enjoy your peaceful garden. Your flowers bloom in the morning.", focus: "I am calm", voiceId: "bram", durationMinutes, sourceScript }),
+    });
+  }
+  it.each([3, 5])("uses the vetted source at the %i minute budget, charging once", async (duration) => {
+    const res = await POST(request(true, duration));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Script-Source")).toBe("template");
+    const lines = JSON.parse(res.headers.get("X-Script-Lines")!);
+    expect(lines.join(" ")).toContain("peaceful garden");
+    expect(lines.join(" ").split(/\s+/).length).toBeGreaterThanOrEqual(duration * 120 * 0.85);
+    expect(chargeCalls).toBe(1);
+    expect(refundCalls).toBe(0);
+    expect(fulfilCalls).toBe(1);
+  });
+  it("refunds when source vetting rejects", async () => {
+    vetOk = false;
+    const res = await POST(request(true, 3));
+    expect(res.status).toBe(422);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
+  it("does not use the wish as a fallback when there is no source script", async () => {
+    const res = await POST(request(false, 3));
     expect(res.status).toBe(422);
     expect(refundCalls).toBe(1);
   });

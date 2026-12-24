@@ -149,6 +149,7 @@ export type WishRequest = {
 export type DeepenRequest = {
   parentId: string;
   want: string;
+  sourceScript?: boolean;
   focus: string;
   name: string;
   voiceId: string;
