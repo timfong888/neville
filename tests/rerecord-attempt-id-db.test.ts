@@ -190,14 +190,18 @@ async function expectOneDebit(net: ReturnType<typeof browser>) {
 describe("#615: the web screens' own re-record handlers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("library Record: a double-tap debits once", async () => {
+  it("deferred Library Record: even direct repeated calls never debit", async () => {
     const net = browser();
     const Page = (await import("@/app/library/[id]/page")).default;
     let root!: ReactTestRenderer;
     await act(async () => { root = create(React.createElement(Page)); });
 
-    await doubleTap(button(root, /record/i));
-    await expectOneDebit(net);
+    const record = button(root, /record/i);
+    expect(record.props.disabled).toBe(true);
+    await doubleTap(record);
+    await net.settled();
+    expect(net.ids).toHaveLength(0);
+    expect(await spends()).toBe(0);
     await act(async () => root.unmount());
   });
 
