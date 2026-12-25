@@ -62,7 +62,7 @@ export function CurrentLinePanel({ line, railFill = 0, phase = "speaking", reduc
     <View
       style={[s.card, { borderColor: colors.accentText, backgroundColor: colors.card }]}
       accessibilityLiveRegion={phase === "next" ? "polite" : "none"}
-      accessibilityLabel={phase === "next" ? `Now speaking: ${line}` : undefined}
+      accessibilityLabel={`Current line: ${line}`}
     >
       <View style={s.lineBox} testID="script-line-box">
         <Animated.Text testID="script-line-text" style={[s.line, { color: colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>

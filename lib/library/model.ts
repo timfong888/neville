@@ -85,9 +85,9 @@ export const EMPTY_LIBRARY: Library = { manifestations: [], playlists: [] };
 export const MAX_TITLE = 80;
 export const MAX_LINE = 400;
 
-/** "Recording done." message shown after a new recording is created (N445-3). */
+/** "Recording ready — tap Play to hear it." shown after a new recording is created (N445-3, N443 UX copy). */
 export function doneMessage(editCount: number | undefined): string {
-  return `Recording done.${editCount ? `  Edits: ${editCount}` : ""}`;
+  return `Recording ready — tap Play to hear it.${editCount ? ` Edits: ${editCount}` : ""}`;
 }
 export const MAX_LINES = 40;
 export const MAX_PLAYLIST_NAME = 60;
