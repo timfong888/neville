@@ -4,6 +4,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { nameFrequencyLimits } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -45,10 +46,7 @@ vi.mock("@/lib/server/limits", () => ({
     maxScriptChars: 800,
     adultTtsFallback: [],
     standardTtsFallback: [],
-    nameEveryWords: 50,
-    nameMin: 0.35,
-    nameMax: 0.5,
-    minGapWords: 10,
+    ...nameFrequencyLimits,
   },
   generationEnabled: () => true,
   takeSlot: async () => null,

@@ -14,6 +14,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { nameFrequencyLimits } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -111,10 +112,7 @@ vi.mock("@/config/limits.json", () => ({
     adultScriptModels: [],
     adultTtsFallback: [],
     standardTtsFallback: [],
-    nameEveryWords: 50,
-    nameMin: 0.35,
-    nameMax: 0.5,
-    minGapWords: 10,
+    ...nameFrequencyLimits,
   },
 }));
 
@@ -258,10 +256,7 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
         adultScriptModels: [],
         adultTtsFallback: [],
         standardTtsFallback: [],
-        nameEveryWords: 50,
-        nameMin: 0.35,
-        nameMax: 0.5,
-        minGapWords: 10,
+        ...nameFrequencyLimits,
       },
     }));
     const { writeScript } = await import("@/lib/server/writer");
@@ -299,10 +294,7 @@ describe("#540: writeVisualizationScript tries next model when first is too shor
         adultScriptModels: [],
         adultTtsFallback: [],
         standardTtsFallback: [],
-        nameEveryWords: 50,
-        nameMin: 0.35,
-        nameMax: 0.5,
-        minGapWords: 10,
+        ...nameFrequencyLimits,
       },
     }));
     const { writeVisualizationScript } = await import("@/lib/server/writer");

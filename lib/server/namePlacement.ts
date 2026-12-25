@@ -25,14 +25,25 @@ Output: JSON {"lines": [...]}.`;
  * "confident." and "confident," both reduce to "confident".
  */
 export function verbatimInvariant(original: string, result: string, name: string): boolean {
-  const nameLower = name.toLowerCase();
   const normalize = (w: string) => w.replace(/[.,!?;:'"—]+/g, "").toLowerCase().trim();
-  // Strip the name from BOTH sides: the original may already contain the name
-  // (written there by the script model), and the pass may reposition it.
-  // The invariant is: all non-name words are present in the same order.
-  const origWords = original.trim().split(/\s+/).map(normalize).filter((w) => w !== nameLower).filter(Boolean);
-  const resultWords = result.trim().split(/\s+/).map(normalize).filter((w) => w !== nameLower).filter(Boolean);
-  return JSON.stringify(origWords) === JSON.stringify(resultWords);
+  const originalWords = stripDirectAddresses(original, name).trim().split(/\s+/).map(normalize).filter(Boolean);
+  const resultWords = stripDirectAddresses(result, name).trim().split(/\s+/).map(normalize).filter(Boolean);
+  if (originalWords.length === resultWords.length) {
+    return originalWords.every((word, i) => word === resultWords[i]);
+  }
+  if (resultWords.length !== originalWords.length + 1) return false;
+  // A result may add one name, but it must retain every original word in order.
+  let inserted = false;
+  for (let i = 0, j = 0; i < resultWords.length; i++) {
+    if (resultWords[i] === originalWords[j]) {
+      j++;
+    } else if (!inserted && resultWords[i] === name.toLowerCase()) {
+      inserted = true;
+    } else {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -61,8 +72,18 @@ export function repairWordCount(result: string[], original: string[], name: stri
     if (/^[a-z]/.test(fixed) && /^[A-Z]/.test(original[i] ?? "")) {
       fixed = fixed[0].toUpperCase() + fixed.slice(1);
     }
-    return fixed;
+    return verbatimInvariant(original[i], fixed, name) ? fixed : original[i];
   });
+}
+
+/**
+ * Remove only conventionally punctuated, case-matching direct addresses.
+ * Bare words and differently cased occurrences may be ordinary language.
+ */
+function stripDirectAddresses(line: string, name: string): string {
+  if (!name) return line;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return line.replace(new RegExp(`^\\s*${escaped},(?!\\s*(?:[^,]+,\\s*(?:and|or)\\b|[Yy]ou see,))\\s+(?=[Yy]ou\\b|[Yy]our\\b|[Ii]\\b)`, "u"), "");
 }
 
 /** Build a Unicode-aware word-boundary regex for a name (handles accented names like José, Zoë). */
@@ -139,15 +160,10 @@ export function validatePlacement(original: string[], result: string[], name: st
 export function deterministicNameFallback(lines: string[], name: string): string[] {
   if (!name) return lines;
   const positions = ["end", "start", "middle"] as const;
-  const namePattern = new RegExp(nameRegex(name).source, "giu");
-  const unnamedLines = lines.map((line) => line
-    .replace(namePattern, "")
-    .replace(/,\s*,/g, ",")
-    .replace(/^\s*,\s*/, "")
-    .replace(/,\s*([.!?])/g, "$1")
-    .replace(/\s+([,.!?])/g, "$1")
-    .replace(/\s{2,}/g, " ")
-    .trim());
+  const unnamedLines = lines.map((line) => stripDirectAddresses(line, name));
+  // Any other occurrence may be an ordinary word or part of a list. Do not
+  // reposition it or add further names to a script whose wording is ambiguous.
+  if (unnamedLines.some((line) => nameRegex(name).test(line))) return lines;
 
   // Select after removing existing names so they do not consume the word budget.
   const candidateIndices = maxNonAdjacentEligibleIndices(unnamedLines);

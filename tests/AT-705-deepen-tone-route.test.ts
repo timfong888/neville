@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { nameFrequencyLimits } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -54,7 +55,7 @@ vi.mock("@/lib/server/paywall", () => ({
 }));
 
 vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 0.35, nameMax: 0.5, minGapWords: 10 },
+  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], ...nameFrequencyLimits },
   generationEnabled: () => true,
   takeSlot: async () => null,
   underCeiling: async () => ({ ok: true, usage: 0 }),

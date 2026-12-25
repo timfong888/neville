@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { namePositions, scoreVividness } from "@/lib/script/vividness";
 import { rewriteWant } from "@/lib/prompt";
+import { nameFrequencyOptions } from "./name-frequency-fixture";
 
 // --- scoreVividness ---
 
@@ -104,7 +105,7 @@ describe("namePositions", () => {
 });
 
 describe("scoreVividness — name frequency", () => {
-  const nameOpts = { nameMin: 0.35, nameMax: 0.5, minGapWords: 10 };
+  const nameOpts = nameFrequencyOptions;
 
   it("passes when the name appears on 35–50% of lines with enough gap", () => {
     const lines = [
