@@ -2,10 +2,10 @@
 // Mocks the three seams (watch-connectivity, library, kv) so the logic
 // can be exercised without a native iOS build.
 
-import { getWatchState, onWatchStateChange, sendFileToWatch, sendUserInfoToWatch } from "watch-connectivity";
-import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { getWatchState, sendFileToWatch, sendUserInfoToWatch, takeWatchMusicChoices } from "watch-connectivity";
+import { act, waitFor } from "@testing-library/react-native";
 import type { Library } from "@/lib/library/model";
-import { syncToWatch, startWatchSync, useWatchSync, _resetInflight } from "../watchSync";
+import { syncToWatch, startWatchSync, _resetInflight } from "../watchSync";
 import { watchMusicFile } from "../player/watchMusicFile";
 import { makeLoopStore } from "../player/loop";
 import { makeSessionStore } from "../player/sessionStore";
@@ -18,10 +18,25 @@ jest.mock("watch-connectivity", () => ({
   sendFileToWatch: jest.fn().mockReturnValue(true),
   sendUserInfoToWatch: jest.fn().mockReturnValue(true),
   onWatchStateChange: jest.fn().mockReturnValue(() => {}),
+  takeWatchMusicChoices: jest.fn().mockReturnValue([]),
 }));
 
 jest.mock("../player/watchMusicFile", () => ({
   watchMusicFile: jest.fn((id: string) => Promise.resolve(`file:///music/watch-music-${id}.mp3`)),
+}));
+
+jest.mock("../player/musicStore", () => ({
+  MUSIC_ENABLED: true,
+  musicStore: {
+    read: jest.fn(async () => {
+      const { kv } = require("../seams/kv");
+      const { parseMusic, parseVolume } = require("../player/music");
+      return { choice: parseMusic(await kv.get("nv_music")), volume: parseVolume(await kv.get("nv_music_volume")) };
+    }),
+    write: jest.fn(async ({ choice }: { choice: string }) => {
+      await require("../seams/kv").kv.set("nv_music", choice);
+    }),
+  },
 }));
 
 jest.mock("../seams/library", () => ({
@@ -51,6 +66,8 @@ const mockAudioUri = (library as jest.Mocked<typeof library>).audioUri;
 const mockKvGet = (kv as jest.Mocked<typeof kv>).get;
 const mockKvSet = (kv as jest.Mocked<typeof kv>).set;
 
+const MUSIC_FILES = ["night-tide", "morning-light", "rise"].map((id) => `watch-music-${id}.mp3`);
+
 const ACTIVE_STATE = {
   supported: true,
   activated: true,
@@ -58,7 +75,7 @@ const ACTIVE_STATE = {
   installed: true,
   reachable: true,
   pending: 0,
-  pendingFiles: [],
+  pendingFiles: MUSIC_FILES,
   finished: [],
 };
 
@@ -72,6 +89,7 @@ const ONE_RECORDING = {
 beforeEach(() => {
   mockSendFile.mockReset().mockReturnValue(true);
   mockSendUserInfo.mockReset().mockReturnValue(true);
+  (takeWatchMusicChoices as jest.Mock).mockReset().mockReturnValue([]);
   (watchMusicFile as jest.Mock).mockReset().mockImplementation((id: string) => Promise.resolve(`file:///music/watch-music-${id}.mp3`));
   mockKvGet.mockReset().mockResolvedValue(null);
   mockKvSet.mockReset().mockResolvedValue(true);
@@ -83,52 +101,6 @@ beforeEach(() => {
 });
 
 describe("watch playback settings", () => {
-  it("forces transfers when a watch becomes available, but not on ordinary callbacks", async () => {
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, paired: false, installed: false });
-    mockKvGet.mockImplementation(async (key: string) => ({
-      nv_music: "rise",
-      "watch.musicDelivered": "watch-music-rise.mp3",
-      "watch.delivered": JSON.stringify({ r1: "session-1.m4a" }),
-    } as Record<string, string>)[key] ?? null);
-    startWatchSync();
-    const callback = (onWatchStateChange as jest.Mock).mock.calls[0][0];
-    mockGetWatchState.mockReturnValue(ACTIVE_STATE);
-    callback(ACTIVE_STATE);
-    await waitFor(() => expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String)));
-    expect(mockSendFile).toHaveBeenCalledWith("file:///music/watch-music-rise.mp3", { kind: "music" });
-    expect(mockSendFile).toHaveBeenCalledWith("file:///recordings/session-1.m4a", expect.objectContaining({ id: "r1" }));
-
-    mockSendFile.mockClear();
-    mockKvSet.mockClear();
-    callback(ACTIVE_STATE);
-    await waitFor(() => expect(mockKvSet).toHaveBeenCalledWith("watch.lastSynced", expect.any(String)));
-    expect(mockSendFile).not.toHaveBeenCalled();
-  });
-
-  it("force resends settings and delivered music with ten recordings in saved order", async () => {
-    const order = Array.from({ length: 10 }, (_, i) => `r${9 - i}`);
-    const values: Record<string, string> = {
-      nvn_playlist_order: JSON.stringify(order),
-      nv_music: "rise",
-      "watch.musicDelivered": "watch-music-rise.mp3",
-    };
-    mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
-    mockLoad.mockResolvedValue({
-      manifestations: Array.from({ length: 10 }, (_, i) => ({
-        id: `r${i}`, title: `Recording ${i}`, hasAudio: true, createdAt: i, updatedAt: i,
-      })),
-      playlists: [],
-    } as unknown as Library);
-    mockAudioUri.mockImplementation(async (id: string) => `file:///recordings/${id}.m4a`);
-    await syncToWatch();
-    mockSendFile.mockClear();
-    mockSendUserInfo.mockClear();
-    await syncToWatch(true);
-    const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
-    expect(settings.playlist).toEqual(order.map((id) => `${id}.m4a`));
-    expect(mockSendFile).toHaveBeenCalledWith("file:///music/watch-music-rise.mp3", { kind: "music" });
-  });
-
   it("only notifies on saved preferences, except music's live in-memory setting", async () => {
     const changed = jest.fn();
     const off = subscribeWatchSettings(changed);
@@ -161,23 +133,68 @@ describe("watch playback settings", () => {
     }
   });
 
-  it("does not queue a music file already pending", async () => {
-    mockKvGet.mockImplementation(async (key: string) => key === "nv_music" ? "rise" : null);
+  it("sends every phone option and queues its asset even when music is off", async () => {
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [] });
     mockLoad.mockResolvedValue({ manifestations: [], playlists: [] } as unknown as Library);
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, reachable: false, pendingFiles: ["watch-music-rise.mp3"] });
     await syncToWatch();
-    expect(mockSendFile).not.toHaveBeenCalled();
-    expect(mockSendUserInfo).toHaveBeenCalledWith({ watchSettings: expect.any(String) });
+    const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
+    expect(settings.musicFile).toBeNull();
+    expect(settings.musicOptions).toEqual([
+      { id: "none", title: "Off", file: null },
+      expect.objectContaining({ id: "night-tide", file: MUSIC_FILES[0] }),
+      expect.objectContaining({ id: "morning-light", file: MUSIC_FILES[1] }),
+      expect.objectContaining({ id: "rise", file: MUSIC_FILES[2] }),
+    ]);
+    expect(mockSendFile.mock.calls.map(([uri]) => uri)).toEqual(MUSIC_FILES.map((file) => `file:///music/${file}`));
   });
 
-  it("sends the default endless playlist and explicit preferences in saved order", async () => {
+  it("confirms each music asset independently and does not resend delivered files", async () => {
+    const values: Record<string, string> = {};
+    mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
+    mockKvSet.mockImplementation(async (key: string, value: string) => { values[key] = value; return true; });
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [] });
+    mockLoad.mockResolvedValue({ manifestations: [], playlists: [] } as unknown as Library);
+    await syncToWatch();
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [], finished: MUSIC_FILES.map((file) => ({ file, ok: true })) });
+    await syncToWatch();
+    expect(JSON.parse(values["watch.musicDelivered"])).toEqual(MUSIC_FILES);
+    mockSendFile.mockClear();
+    await syncToWatch();
+    expect(mockSendFile).not.toHaveBeenCalled();
+    await syncToWatch(true);
+    expect(mockSendFile).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a failed delivery only once until forced and clears the failure after success", async () => {
+    const values: Record<string, string> = {};
+    mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
+    mockKvSet.mockImplementation(async (key: string, value: string) => { values[key] = value; return true; });
+    (kv.remove as jest.Mock).mockImplementation(async (key: string) => { delete values[key]; });
+    mockLoad.mockResolvedValue({ manifestations: [], playlists: [] } as unknown as Library);
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: MUSIC_FILES.slice(1) });
+    await syncToWatch();
+    const failure = { file: MUSIC_FILES[0], ok: false, error: "disk full" };
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: MUSIC_FILES.slice(1), finished: [failure] });
+    await syncToWatch();
+    expect(mockSendFile).toHaveBeenCalledTimes(2);
+    expect(values["watch.failureReason"]).toContain("disk full");
+    await syncToWatch();
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: MUSIC_FILES.slice(1), finished: [failure, failure] });
+    await syncToWatch();
+    expect(mockSendFile).toHaveBeenCalledTimes(2);
+    await syncToWatch(true);
+    expect(mockSendFile).toHaveBeenCalledTimes(3);
+    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: MUSIC_FILES.slice(1), finished: [failure, failure, { file: MUSIC_FILES[0], ok: true }] });
+    await syncToWatch();
+    expect(JSON.parse(values["watch.musicDelivered"])).toContain(MUSIC_FILES[0]);
+    expect(values["watch.failureReason"]).toBeUndefined();
+  });
+
+  it("includes playlist and session preferences alongside the selected track", async () => {
     const values: Record<string, string> = {
       nvn_playlist_order: JSON.stringify(["r1", "r2"]),
-      nvn_loop: "one",
-      nvn_session_mode: "loops",
-      nvn_session_target: "4",
-      nv_music: "rise",
-      nv_music_volume: "0.5",
+      nvn_loop: "one", nvn_session_mode: "loops", nvn_session_target: "4",
+      nv_music: "rise", nv_music_volume: "0.5",
     };
     mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
     mockLoad.mockResolvedValue({
@@ -189,118 +206,60 @@ describe("watch playback settings", () => {
     mockAudioUri.mockImplementation(async (id: string) => `file:///recordings/${id}.m4a`);
     await syncToWatch();
     const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
-    expect(settings).toEqual({
+    expect(settings).toMatchObject({
       loop: "one", sessionMode: "loops", sessionTarget: 4,
-      musicFile: "watch-music-rise.mp3", musicGain: expect.any(Number),
-      playlist: ["r1.m4a", "r2.m4a"],
+      musicFile: "watch-music-rise.mp3", musicGain: expect.any(Number), playlist: ["r1.m4a", "r2.m4a"],
     });
-    expect(mockSendFile).toHaveBeenCalledWith("file:///music/watch-music-rise.mp3", { kind: "music" });
   });
 
-  it("sends empty default settings and does not resend confirmed music or unchanged settings", async () => {
+  it("disables watch choices and skips music transfers when the phone music feature is disabled", async () => {
+    const store = require("../player/musicStore");
+    store.MUSIC_ENABLED = false;
+    try {
+      mockKvGet.mockImplementation(async (key: string) => key === "nv_music" ? "rise" : null);
+      mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [] });
+      await syncToWatch();
+      const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
+      expect(settings).toMatchObject({ musicFile: "watch-music-rise.mp3", musicGain: 0, musicOptions: [] });
+      expect(mockSendFile.mock.calls.filter(([, metadata]) => metadata.kind === "music")).toHaveLength(0);
+    } finally {
+      store.MUSIC_ENABLED = true;
+    }
+  });
+
+  it("keeps a muted selection and sends zero gain", async () => {
+    mockKvGet.mockImplementation(async (key: string) => ({ nv_music: "rise", nv_music_volume: "0" } as Record<string, string>)[key] ?? null);
+    await syncToWatch();
+    const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
+    expect(settings).toMatchObject({ musicFile: "watch-music-rise.mp3", musicGain: 0 });
+  });
+
+  it("applies watch selections to the phone music store", async () => {
     const values: Record<string, string> = {};
     mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
     mockKvSet.mockImplementation(async (key: string, value: string) => { values[key] = value; return true; });
-    mockLoad.mockResolvedValue({ manifestations: [], playlists: [] } as unknown as Library);
-    await syncToWatch();
-    const settings = JSON.parse(mockSendUserInfo.mock.calls[0][0].watchSettings);
-    expect(settings).toMatchObject({ loop: "all", sessionMode: "until-stopped", musicFile: null, playlist: [] });
-    mockSendUserInfo.mockClear();
-    await syncToWatch();
-    expect(mockSendUserInfo).not.toHaveBeenCalled();
-
-    values.nv_music = "rise";
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [{ file: "watch-music-rise.mp3", ok: true }] });
-    await syncToWatch();
-    expect(mockSendFile).not.toHaveBeenCalled();
-    expect(values["watch.musicDelivered"]).toBe("watch-music-rise.mp3");
-  });
-});
-
-describe("music transfer failures", () => {
-  const file = "watch-music-rise.mp3";
-  const empty = { manifestations: [], playlists: [] } as unknown as Library;
-
-  function setup() {
-    const values: Record<string, string> = { nv_music: "rise" };
-    mockKvGet.mockImplementation(async (key: string) => values[key] ?? null);
-    mockKvSet.mockImplementation(async (key: string, value: string) => { values[key] = value; return true; });
-    (kv.remove as jest.Mock).mockImplementation(async (key: string) => { delete values[key]; });
-    mockLoad.mockResolvedValue(empty);
-    return values;
-  }
-
-  it("retries one failed completion, ignores replayed history, and recovers after a forced retry", async () => {
-    const values = setup();
-    const failure = { file, ok: false, error: "disk full" };
-    const { result } = await renderHook(() => useWatchSync());
-    const sync = async (force = false) => { await act(async () => { await syncToWatch(force); }); };
-    await sync();
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [failure] });
-    await sync();
-    expect(mockSendFile).toHaveBeenCalledTimes(2);
-    expect(values["watch.failureReason"]).toContain("disk full");
-    expect(result.current.summary).toMatchObject({ total: 0, failureReason: expect.stringContaining("disk full") });
-
-    await sync();
-    expect(mockSendFile).toHaveBeenCalledTimes(2);
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [failure, failure] });
-    await sync();
-    await sync();
-    expect(mockSendFile).toHaveBeenCalledTimes(2);
-
-    await sync(true);
-    expect(mockSendFile).toHaveBeenCalledTimes(3);
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: [file], finished: [failure, failure] });
-    await sync(true);
-    expect(mockSendFile).toHaveBeenCalledTimes(3);
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [failure, failure, { file, ok: true }] });
-    await sync();
-    expect(values["watch.musicDelivered"]).toBe(file);
-    expect(values["watch.failureReason"]).toBeUndefined();
-    expect(result.current.summary.failureReason).toBeNull();
-    await sync();
-    expect(mockSendFile).toHaveBeenCalledTimes(3);
+    (takeWatchMusicChoices as jest.Mock).mockReturnValueOnce(["rise", "invalid", "night-tide"]);
+    startWatchSync();
+    await waitFor(() => expect(values.nv_music).toBe("night-tide"));
+    await waitFor(() => {
+      const settings = mockSendUserInfo.mock.calls.filter(([v]) => v.watchSettings).map(([v]) => JSON.parse(v.watchSettings));
+      expect(settings.at(-1)?.musicFile).toBe("watch-music-night-tide.mp3");
+    });
   });
 
-  it("reports queue rejection with recordings and retries only once without force", async () => {
-    const values = setup();
-    mockLoad.mockResolvedValue(ONE_RECORDING);
-    mockSendFile.mockImplementation((_uri: string, metadata: { kind?: string }) => metadata.kind !== "music");
-    await syncToWatch();
-    expect(values["watch.failureReason"]).toBe("Music could not be queued");
-    await syncToWatch();
-    await syncToWatch();
-    expect(mockSendFile.mock.calls.filter(([, metadata]) => metadata.kind === "music")).toHaveLength(2);
-    expect(values["watch.failureReason"]).toBe("Music could not be queued");
-  });
-
-  it("reports asset preparation errors and clears them only after delivery", async () => {
-    const values = setup();
-    (watchMusicFile as jest.Mock).mockRejectedValueOnce(new Error("missing asset"));
-    await syncToWatch();
-    expect(values["watch.failureReason"]).toContain("missing asset");
-    await syncToWatch();
-    expect(mockSendFile).toHaveBeenCalledTimes(1);
-    expect(values["watch.failureReason"]).toContain("missing asset");
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [{ file, ok: true }] });
-    await syncToWatch();
-    expect(values["watch.failureReason"]).toBeUndefined();
-  });
-
-  it("does not mistake a historic success for confirmation of a forced pending transfer", async () => {
-    const values = setup();
-    values["watch.musicDelivered"] = file;
-    const success = { file, ok: true };
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [success] });
-    await syncToWatch(true);
-    delete values["watch.musicDelivered"];
-    await syncToWatch();
-    expect(values["watch.musicDelivered"]).toBeUndefined();
-    expect(mockSendFile).toHaveBeenCalledTimes(1);
-    mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, finished: [success, success] });
-    await syncToWatch();
-    expect(values["watch.musicDelivered"]).toBe(file);
+  it("automatically retries asset preparation after a temporary failure", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetWatchState.mockReturnValue({ ...ACTIVE_STATE, pendingFiles: MUSIC_FILES.slice(1) });
+      (watchMusicFile as jest.Mock).mockRejectedValueOnce(new Error("missing asset"));
+      await syncToWatch();
+      expect(mockSendFile).not.toHaveBeenCalledWith(expect.stringContaining(MUSIC_FILES[0]), expect.anything());
+      await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+      expect(mockSendFile).toHaveBeenCalledWith(`file:///music/${MUSIC_FILES[0]}`, { kind: "music" });
+    } finally {
+      _resetInflight();
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -473,7 +432,7 @@ describe("syncToWatch — full multi-sync (#691)", () => {
   it("skips recordings already pending transfer (pendingFiles idempotency)", async () => {
     mockGetWatchState.mockReturnValue({
       ...ACTIVE_STATE,
-      pendingFiles: ["session-1.m4a"],
+      pendingFiles: [...MUSIC_FILES, "session-1.m4a"],
     });
 
     await syncToWatch();

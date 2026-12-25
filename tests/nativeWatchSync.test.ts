@@ -11,7 +11,9 @@ const UNSUPPORTED = {
 
 const ACTIVE = {
   supported: true, activated: true, paired: true, installed: true,
-  reachable: true, pending: 0, pendingFiles: [], finished: [],
+  reachable: true, pending: 0,
+  pendingFiles: ["watch-music-night-tide.mp3", "watch-music-morning-light.mp3", "watch-music-rise.mp3"],
+  finished: [],
 };
 
 const ONE_RECORDING = {
@@ -28,6 +30,11 @@ vi.mock("watch-connectivity", () => ({
 
 vi.mock("@/native/src/player/watchMusicFile", () => ({
   watchMusicFile: vi.fn(),
+}));
+
+vi.mock("@/native/src/player/musicStore", () => ({
+  MUSIC_ENABLED: true,
+  musicStore: { read: vi.fn().mockResolvedValue({ choice: "none", volume: 0.6 }) },
 }));
 
 vi.mock("@/native/src/seams/library", () => ({
