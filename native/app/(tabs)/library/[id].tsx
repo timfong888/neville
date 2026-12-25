@@ -218,7 +218,7 @@ export default function LibraryDetail() {
   }
   const recording: Manifestation = m;
   const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
-  const recordingVoice = markedVoice ?? fixedVoice;
+  const recordingVoice = markedVoice;
   const canRecordVoice = voiceReady && (!markedVoice || !!fixedVoice);
 
   // ─── Derived playback values ───────────────────────────────────────────────

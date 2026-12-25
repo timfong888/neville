@@ -118,9 +118,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (markedVoiceId && !isAdult) {
     return reply(attemptId, 403, { code: "voice_fixed_unavailable", error: "This recording must keep its fixed voice, which is unavailable for this account. No credit was used." });
   }
+  // Eligibility permits dedicated routing; only the recording marker requires it.
+  // An eligible account may also own ordinary recordings with a paid voice picker.
   const explicitRoute = explicitVoiceRoute({
-    allowlistedAdult: isAdult,
-    providerId: isAdult ? markedVoiceId ?? LIMITS.adultExplicitTtsProvider : null,
+    allowlistedAdult: isAdult && !!markedVoiceId,
+    providerId: markedVoiceId,
     candidates: LIMITS.adultTtsCandidates,
   });
   // An installed client without comparison metadata cannot distinguish a real
@@ -134,7 +136,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       parsed.value.originalLines && parsed.value.originalLines.length === lines.length &&
       parsed.value.originalLines.every((line, i) => line === lines[i]) &&
       parsed.value.voiceId !== explicitRoute.voice.id) {
-    return reply(attemptId, 422, { code: "voice_fixed", error: "This voice is fixed for your account. Edit the script to re-record it." });
+    return reply(attemptId, 422, { code: "voice_fixed", error: "This recording has a fixed voice. Edit the script to re-record it." });
   }
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
@@ -184,7 +186,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   // Adult recordings always use the dedicated provider, including installed clients.
   // Their submitted picker voice is ignored for genuine script edits.
-  if (isAdult && !explicitRoute.voice) {
+  if (markedVoiceId && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
     await slot?.release();

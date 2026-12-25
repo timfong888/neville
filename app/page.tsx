@@ -149,7 +149,7 @@ export default function DemoPage() {
   }, [refreshNextVoice]);
   const [serverVoices, setServerVoices] = useState<ServerVoice[]>([]);
   const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
-  const activeFixedVoice = fixedVoice ?? (made?.voiceRoute === "adult" ? { id: made.voiceId, name: made.voiceName } : null);
+  const activeFixedVoice = made?.voiceRoute === "adult" ? { id: made.voiceId, name: made.voiceName } : null;
   const [voiceStatus, setVoiceStatus] = useState<"loading" | "ready" | "error">("loading");
   const loadVoices = useCallback(async () => {
     setVoiceStatus("loading");

@@ -348,7 +348,7 @@ describe("POST /api/rerecord", () => {
     const refund = vi.fn();
     chargeOverride = { left: "3", refund, fulfil };
     // A script edit still records, while the dedicated provider overrides the picker.
-    const request = req({ ...script, originalLines: ["The previous script."], voiceId: "gemini-charon" });
+    const request = req({ ...script, originalLines: ["The previous script."], originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" });
     if (!contract) request.headers.delete("X-Neville-Voice-Contract");
     const res = await POST(request);
     expect(res.status).toBe(200);
@@ -370,8 +370,8 @@ describe("POST /api/rerecord", () => {
     (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
     const fulfil = vi.fn();
     chargeOverride = { left: "3", refund: vi.fn(), fulfil };
-    // Installed clients resolve a hidden voice to a picker voice and omit both new fields.
-    const legacy = req({ lines: ["My genuinely edited script."], voiceId: "gemini-charon" });
+    // A marked recording without its original script remains ambiguous.
+    const legacy = req({ lines: ["My genuinely edited script."], originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" });
     legacy.headers.delete("X-Neville-Voice-Contract");
     const res = await POST(legacy);
     expect(res.status).toBe(426);
@@ -385,11 +385,11 @@ describe("POST /api/rerecord", () => {
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
     (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
-    const request = req({ ...script, originalLines: script.lines, voiceId: "gemini-charon" });
+    const request = req({ ...script, originalLines: script.lines, originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" });
     if (!contract) request.headers.delete("X-Neville-Voice-Contract");
     const res = await POST(request);
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ code: "voice_fixed", error: expect.stringMatching(/voice is fixed for your account/i) });
+    expect(await res.json()).toMatchObject({ code: "voice_fixed", error: expect.stringMatching(/recording has a fixed voice/i) });
     expect(chargeCalls).toBe(0);
     expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
   });

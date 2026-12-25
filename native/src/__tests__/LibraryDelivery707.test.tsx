@@ -409,5 +409,15 @@ it("does not record before account voice lookup succeeds and offers retry after 
   api.voices.mockResolvedValueOnce({ voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } });
   await act(async () => { fireEvent.press(screen.getByText("Retry voice lookup")); });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
-  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: "orpheus-tara" }), "orpheus-tara", m.voiceId);
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: m.voiceId }), undefined, m.voiceId);
+});
+
+
+it("keeps the picker available for a non-adult recording on an adult-enabled account", async () => {
+  jest.requireMock("../api").api.voices.mockResolvedValueOnce({
+    voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
+  });
+  const screen = await render(<LibraryDetail />);
+  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  expect(dsTracker.calls.at(-1)!.fixedVoiceName).toBeUndefined();
 });

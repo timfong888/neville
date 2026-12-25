@@ -89,7 +89,7 @@ export default function ManifestationPage() {
   // if that voice is no longer offered.
   const voice = resolveVoice(m.voiceId);
   const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
-  const replacementVoice = markedVoice ?? fixedVoice ?? resolveVoice(rrVoiceId || voice.id);
+  const replacementVoice = markedVoice ?? resolveVoice(rrVoiceId || voice.id);
   const fixedVoiceUnavailable = !!markedVoice && !fixedVoice;
 
   const saveEdits = async (andRecord = false) => {
@@ -240,7 +240,7 @@ export default function ManifestationPage() {
 
       {!libraryRecordingDeferred && !editing && voiceStatus === "ready" && (
         <div className="card">
-          {markedVoice || fixedVoice ? <p className="small muted">Fixed recording voice: {replacementVoice.name}</p> : <div className="field">
+          {markedVoice ? <p className="small muted">Fixed recording voice: {replacementVoice.name}</p> : <div className="field">
             <label htmlFor="rr-voice">Voice</label>
             <select id="rr-voice" value={rrVoiceId} onChange={(e) => setRrVoiceId(e.target.value)}>
               {CURATED_VOICE_IDS.map((vid) => {
