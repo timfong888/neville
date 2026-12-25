@@ -287,7 +287,7 @@ describe("POST /api/rerecord", () => {
   it.each([true, false])("publishes a restored balance for a platform refusal only after refund=%s", async (refunded) => {
     speechRefuses = true;
     const refund = vi.fn(async () => refunded);
-    chargeOverride = { left: "3", refund, fulfil: async () => undefined };
+    chargeOverride = { left: "3", refund, fulfil: async () => undefined, saveRefundedReply: vi.fn() };
 
     const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
     const body = await res.json();
