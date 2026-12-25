@@ -69,3 +69,8 @@ waits for account voice metadata and offers retry before enabling recording.
 Marked recordings retain their original dedicated voice even if the account default
 changes. If the account loses access, re-recording is refused before charging; the
 old audio remains playable. Current clients send `originalVoiceId` as provenance.
+
+The fixed-voice rule follows the recording marker, not account eligibility. An
+explicitly standard recording retains paid voice-only changes even on an eligible
+account. Older clients that omit saved-voice provenance on such accounts must
+update before re-recording, because the server cannot classify that recording.

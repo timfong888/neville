@@ -363,15 +363,15 @@ describe("POST /api/rerecord", () => {
     expect(refund).not.toHaveBeenCalled();
   });
 
-  it("refuses ambiguous installed-client requests before charging", async () => {
+  it.each([undefined, "orpheus-tara"])("refuses ambiguous installed-client requests before charging (saved voice=%s)", async originalVoiceId => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
     (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
     const fulfil = vi.fn();
     chargeOverride = { left: "3", refund: vi.fn(), fulfil };
-    // A marked recording without its original script remains ambiguous.
-    const legacy = req({ lines: ["My genuinely edited script."], originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" });
+    // Legacy Library omits both the saved voice and comparison; partial provenance is also ambiguous.
+    const legacy = req({ lines: ["My genuinely edited script."], originalVoiceId, voiceId: "gemini-charon" });
     legacy.headers.delete("X-Neville-Voice-Contract");
     const res = await POST(legacy);
     expect(res.status).toBe(426);

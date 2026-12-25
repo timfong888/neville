@@ -113,6 +113,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const tester = isUnlimited(session);
   if (tester && session) console.info("[tester]", session.id);
   const isAdult = isAdultTierUser(session?.email ?? null);
+  // Older Library clients omit the saved voice as well as the original script.
+  // On an eligible account that could be either a standard or a fixed recording;
+  // require provenance instead of changing a possibly fixed voice for a credit.
+  if (isAdult && !parsed.value.originalVoiceId &&
+      !isFixedRecordingVoice(parsed.value.voiceId) &&
+      req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
+    return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to identify this recording before re-recording. No credit was used." });
+  }
   const markedVoiceId = isFixedRecordingVoice(parsed.value.originalVoiceId)
     ? parsed.value.originalVoiceId : isFixedRecordingVoice(parsed.value.voiceId) ? parsed.value.voiceId : null;
   if (markedVoiceId && !isAdult) {
