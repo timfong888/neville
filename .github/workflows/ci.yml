@@ -43,9 +43,16 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Type-check
-        run: npm run typecheck
+        run: bash .github/scripts/verify-check.sh typecheck
       - name: Unit tests
-        run: npm run test:unit
+        run: bash .github/scripts/verify-check.sh unit
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
+          if-no-files-found: ignore
 
   integration:
     runs-on: ubuntu-latest
@@ -79,11 +86,16 @@ jobs:
       - name: Run migrations
         run: npm run migrate
       - name: Integration tests
-        run: npm run test:integration
+        run: bash .github/scripts/verify-check.sh integration
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
+          if-no-files-found: ignore
 
   acceptance:
-    # Passes with zero tests until the first AT-<ticket>-<n> test lands, so the
-    # check exists and can be required from day one.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -96,7 +108,21 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Acceptance tests
-        run: npm run test:acceptance
+        run: bash .github/scripts/verify-check.sh acceptance
+      - name: Reject an empty acceptance suite
+        run: |
+          if npm run test:acceptance -- __factory_nonexistent_suite_889__ >"$RUNNER_TEMP/empty.log" 2>&1; then
+            echo "The acceptance command accepted zero test files" >&2
+            exit 1
+          fi
+          grep -i "no test files found" "$RUNNER_TEMP/empty.log"
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
+          if-no-files-found: ignore
 
   osv-script:
     runs-on: ubuntu-latest
@@ -109,7 +135,14 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: OSV dedup script tests
-        run: node .github/scripts/osv-open-issues.test.mjs
+        run: bash .github/scripts/verify-check.sh osv-script
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
+          if-no-files-found: ignore
 
   native:
     runs-on: ubuntu-latest
@@ -118,7 +151,7 @@ jobs:
       # Paths that, when changed in a PR, make this job do its work (extended regex).
       # native/ imports lib/, and lib/ reads config/*.json, so both are in the list; the
       # root tsconfig.json is what vite uses to transform the native tests.
-      NATIVE_PATHS: '^(native/|lib/|config/|tests/native|tests/webAudioSeam|tests/stubs/|tsconfig\.json|vitest\.config\.ts|package(-lock)?\.json|\.github/workflows/ci\.yml)'
+      NATIVE_PATHS: '^(\.factory/contract\.yaml|scripts/verify\.(sh|py)|\.github/scripts/verify-check\.sh|native/|lib/|config/|tests/native|tests/webAudioSeam|tests/stubs/|tsconfig\.json|vitest\.config\.ts|package(-lock)?\.json|\.github/workflows/ci\.yml)'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -155,14 +188,20 @@ jobs:
         run: npm ci --prefix native
       - if: steps.scope.outputs.run == 'true'
         name: Type-check native/
-        run: npm run typecheck --prefix native
+        run: bash .github/scripts/verify-check.sh native-typecheck
       - if: steps.scope.outputs.run == 'true'
         name: Native tests (vitest)
-        run: npx vitest run --project native
+        run: bash .github/scripts/verify-check.sh native
       - if: steps.scope.outputs.run == 'true'
         name: Native tests (jest)
-        run: npm test --prefix native
+        run: bash .github/scripts/verify-check.sh native-components
       - if: steps.scope.outputs.run == 'true'
         name: Web export (verify native/ builds for web)
-        run: npx expo export --platform web
-        working-directory: native
+        run: bash .github/scripts/verify-check.sh web-export
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
+          if-no-files-found: ignore

@@ -22,3 +22,11 @@ Source: orchestrator `docs/rules.md` section 4, "Paid-path discipline" (Tim, 202
 
 ## Merging
 10. A Blocks session may merge a Gated PR itself (Tim, 2026-12-25: "Yes, I want Blocks to merge Gate PRs"). Merge only when the Gated merge gate in `.blocks/review.md` holds on the exact head. That gate includes the independent read-only PASS and the CodeAnt review on that sha (Tim, 2026-12-25: "Yes", keep the PASS). Findings that rule 8 allows do not block. Name the head sha in the merge call. Sinatra tasks never merge.
+
+## Verification contract v1
+
+Read `.factory/contract.yaml` for the check inventory. From the repo root use Node 22, Python 3 and `npm ci`. Use `./scripts/verify.sh quick` for type checking and unit tests. CI calls `./scripts/verify.sh check NAME` in each isolated environment, preserving parallel jobs. Keep a copy of `.factory/verification.json` after each invocation, before running another.
+
+For `full` install `npm ci --prefix native` and Chromium via `node_modules/.bin/playwright install chromium`, set `EXPO_PUBLIC_PAYWALL=1` and `CI=true`, and migrate **only a disposable PostgreSQL 16 test database** with `DATABASE_URL` and `npm run migrate`. The wrapper never provisions or migrates a database. Web E2E uses an exported bundle and intercepted API responses. Optional model evaluations under evals/ can incur costs and remain separate.
+
+Run `./scripts/verify.sh ticket 767` or `release` with native dependencies installed. AC-767-01 checks queue selection with a stubbed audio engine. AC-767-02 needs actual locked-screen audio on the target iPhone build. The release and smoke checks stay incomplete until independently verified. Record the evidence on the ticket. A green web export or mocked queue test cannot validate device behavior. Use stable AC-<ticket>-<number> test names for new criteria and update the ticket mappings.

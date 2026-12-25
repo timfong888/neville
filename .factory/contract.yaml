@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "product": "neville",
+  "checks": {
+    "typecheck": {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "modes": [
+        "quick",
+        "full"
+      ]
+    },
+    "unit": {
+      "command": [
+        "npm",
+        "run",
+        "test:unit"
+      ],
+      "modes": [
+        "quick",
+        "full"
+      ]
+    },
+    "integration": {
+      "command": [
+        "npm",
+        "run",
+        "test:integration"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "acceptance": {
+      "command": [
+        "npm",
+        "run",
+        "test:acceptance"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "osv-script": {
+      "command": [
+        "node",
+        ".github/scripts/osv-open-issues.test.mjs"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "native-typecheck": {
+      "command": [
+        "npm",
+        "run",
+        "typecheck",
+        "--prefix",
+        "native"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "native": {
+      "command": [
+        "node_modules/.bin/vitest",
+        "run",
+        "--project",
+        "native"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "native-components": {
+      "command": [
+        "npm",
+        "test",
+        "--prefix",
+        "native",
+        "--",
+        "--ci"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "web-export": {
+      "command": [
+        "npm",
+        "run",
+        "export:web",
+        "--prefix",
+        "native"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "e2e": {
+      "command": [
+        "npm",
+        "run",
+        "test:e2e"
+      ],
+      "modes": [
+        "full"
+      ]
+    },
+    "queue-selection": {
+      "command": [
+        "node_modules/.bin/vitest",
+        "run",
+        "--project",
+        "native",
+        "tests/native767-fullQueue.test.ts",
+        "-t",
+        "AC-767-01"
+      ],
+      "modes": [
+        "release"
+      ]
+    },
+    "locked-playback": {
+      "pending": "On a physical iPhone, play two saved clips with repeat off. Lock the screen. Confirm audible advancement to the second clip without tapping. Attach build, device, iOS version and playback evidence to #767.",
+      "modes": [
+        "release",
+        "smoke"
+      ]
+    }
+  },
+  "tickets": {
+    "767": {
+      "AC-767-01": [
+        "queue-selection"
+      ],
+      "AC-767-02": [
+        "locked-playback"
+      ]
+    }
+  }
+}
