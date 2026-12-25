@@ -103,8 +103,8 @@ export default function DemoPage() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [savingTitle, setSavingTitle] = useState(false);
   const [note, setNote] = useState("");
-  // Generation failed: stay on the form with a retry, never a device-voice player.
-  const [refusal, setRefusal] = useState("");
+  // Generation failed: stay on the form, never a device-voice player.
+  const [refusal, setRefusal] = useState<{ message: string; signIn: boolean } | null>(null);
   const attemptId = useRef("");
   const attemptBuild = useRef("");
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -315,13 +315,14 @@ export default function DemoPage() {
     attemptBuild.current = "";
     setStage("making");
     setNote("");
-    setRefusal("");
+    setRefusal(null);
     setIdx(-1);
     let next: Made | null = null;
     // Repetition was asked for but could not be built: "voice" when the voice
     // cannot loop, "build" when this recording could not be cut into a loop.
     let noLoop: "" | "voice" | "build" = "";
     let why = "";
+    let signIn = false;
     let restoreAttempt = false;
     let scriptReason: string | undefined;
     // Mix voices on: each new recording takes the next voice in the set.
@@ -399,9 +400,10 @@ export default function DemoPage() {
       } else {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string } | null;
         why = j?.error ?? "Recording is not available just now.";
-        restoreAttempt = isPlatformRefusal(j?.code, j?.reason) ||
+        signIn = res.status === 401 && j?.code === "sign_in_required";
+        restoreAttempt = signIn || isPlatformRefusal(j?.code, j?.reason) ||
           (j?.code !== "not_recordable" && j?.code !== "content_policy" &&
-            ((res.status === 401 && j?.code === "sign_in_required") || res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable"));
+            (res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable"));
       }
     } catch {
       why = "The recording could not be made just now.";
@@ -418,7 +420,7 @@ export default function DemoPage() {
       }
       setMade(null);
       setEditScript("");
-      setRefusal(why);
+      setRefusal({ message: why, signIn });
       setStage("form");
       return;
     }
@@ -537,7 +539,7 @@ export default function DemoPage() {
   };
 
   const create = () => {
-    if (!want.trim()) return;
+    if (refusal?.signIn || !want.trim()) return;
     const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
     setUsed(reservation.count);
     if (!reservation.reserved) {
@@ -551,6 +553,7 @@ export default function DemoPage() {
   };
 
   const newVariation = () => {
+    if (rrLock.current) return;
     stop();
     const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
     setUsed(reservation.count);
@@ -611,7 +614,7 @@ export default function DemoPage() {
     setSavingTitle(false);
     setMade(null);
     setNote("");
-    setRefusal("");
+    setRefusal(null);
     writeCount(0);
     setUsed(0);
     setGate(false);
@@ -635,8 +638,10 @@ export default function DemoPage() {
         {refusal && (
           <>
             <p className="banner" role="alert">
-              {refusal}{" "}
-              <button className="chip" disabled={!want.trim()} onClick={create}>Try again</button>
+              {refusal.message}{" "}
+              {refusal.signIn
+                ? <Link className="chip" href="/account">Sign in</Link>
+                : <button className="chip" disabled={!want.trim()} onClick={create}>Try again</button>}
             </p>
             {attemptId.current && (
               <p className="small muted">
@@ -801,7 +806,7 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          <button className="btn primary block" disabled={!want.trim()} onClick={create}>
+          <button className="btn primary block" disabled={refusal?.signIn || !want.trim()} onClick={create}>
             Create my manifestation
           </button>
           <p className="banner">
@@ -880,7 +885,7 @@ export default function DemoPage() {
             ▶ {idx >= lines.length ? "Play again" : "Play"}
           </button>
         )}
-        <button className="btn sm" onClick={newVariation}>
+        <button className="btn sm" onClick={newVariation} disabled={rrRunning}>
           Write a new script
         </button>
         {savedId ? (

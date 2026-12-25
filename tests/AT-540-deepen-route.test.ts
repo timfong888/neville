@@ -26,7 +26,7 @@ vi.mock("server-only", () => ({}));
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
   | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
-  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused" };
+  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused"; costUsd?: number; model?: string };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
@@ -119,13 +119,14 @@ vi.mock("@/lib/server/accounts", () => ({
 }));
 
 vi.mock("@/lib/server/ledger", () => ({
-  record: async () => undefined,
+  record: recordSpend,
   estimateSpeech: async () => 0,
 }));
 
-const { alertFailureSpy, captureEventSpy } = vi.hoisted(() => ({
+const { alertFailureSpy, captureEventSpy, recordSpend } = vi.hoisted(() => ({
   alertFailureSpy: vi.fn(),
   captureEventSpy: vi.fn(),
+  recordSpend: vi.fn(),
 }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: alertFailureSpy }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: captureEventSpy }));
@@ -178,6 +179,7 @@ afterEach(() => {
   reserved.length = 0;
   alertFailureSpy.mockClear();
   captureEventSpy.mockClear();
+  recordSpend.mockClear();
 });
 
 const SCRIPT: VizResult = {
@@ -285,7 +287,7 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
 
 describe("P1-A: writer_refused maps to 422 not_recordable without alertFailure (#879)", () => {
   it("returns 422 not_recordable with content error and No credit was used.", async () => {
-    writeVizResult = { ok: false, reason: "writer_refused" };
+    writeVizResult = { ok: false, reason: "writer_refused", costUsd: 0.012, model: "writer-model" };
     const res = await POST(deepenRequest("attempt-p1a"));
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(422);
@@ -295,6 +297,7 @@ describe("P1-A: writer_refused maps to 422 not_recordable without alertFailure (
     expect(body.error).toMatch(/content/i);
     expect(body.error).toContain("No credit was used.");
     expect(body.creditReturned).toBe(true);
+    expect(recordSpend).toHaveBeenCalledWith(expect.objectContaining({ route: "deepen", kind: "script", model: "writer-model", estUsd: 0.012, ok: false, attempt_id: res.headers.get("X-Attempt-Id") }));
     expect(refundCalls).toBe(1);
     expect(alertFailureSpy).not.toHaveBeenCalled();
   });

@@ -58,7 +58,7 @@ describe("Deepen provider failures", () => {
       if (mode === "content_filter") return Response.json({ choices: [{ finish_reason: "content_filter", message: { content: null } }] });
       if (mode === "message_refusal") return Response.json({ choices: [{ message: { content: null, refusal: "private refusal" } }] });
       if (mode === "timeout") throw new DOMException("timeout", "TimeoutError");
-      return Response.json({ error: { message: "unavailable" } }, { status: 503 });
+      return Response.json({ error: { message: "Content moderation service is temporarily unavailable" } }, { status: 503 });
     }));
     const res = await POST(request());
     const body = await res.json();

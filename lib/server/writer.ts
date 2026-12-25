@@ -105,8 +105,9 @@ async function refusedHttp(res: Response): Promise<boolean> {
     const json: WriterReply = await res.json();
     if (refusedReply(json)) return true;
     const error = json?.error;
-    return [error?.code, error?.type, error?.message, error?.metadata?.raw].some((value) =>
-      typeof value === "string" && /\b(content[_ -]?filter(?:ed|ing)?|content[_ -]?moderation|moderation[_ -]?(?:blocked|error)|(?:flagged|blocked|rejected).{0,80}moderation|moderation.{0,80}(?:flagged|blocked|rejected)|safety[_ -]?(?:filter|block))\b/i.test(value)
+    if (error?.code === "content_filter" || error?.type === "content_filter") return true;
+    return [error?.message, error?.metadata?.raw].some((value) =>
+      typeof value === "string" && /\b(content[_ -]?filtered|(?:flagged|blocked|rejected).{0,80}moderation|moderation.{0,80}(?:flagged|blocked|rejected)|safety[_ -]?block)\b/i.test(value)
     );
   } catch {
     return false;

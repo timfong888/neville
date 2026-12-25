@@ -7,6 +7,8 @@ import type { Charged } from "@/lib/server/paywall";
 import { testSlotAccounting } from "./helpers/slot-accounting";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/server/alertFailure", { spy: true });
+vi.mock("@/lib/server/telemetry", { spy: true });
 
 /** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
 let budgetNull = false;
@@ -33,6 +35,8 @@ let speechFailsForVoice = "";
 let server: Server;
 let POST: (req: Request) => Promise<Response>;
 let L: typeof import("@/lib/server/ledger");
+let alertFailure: typeof import("@/lib/server/alertFailure").alertFailure;
+let captureEvent: typeof import("@/lib/server/telemetry").captureEvent;
 let webhookHits: unknown[] = [];
 
 beforeAll(async () => {
@@ -74,8 +78,11 @@ beforeAll(async () => {
   process.env.OPENROUTER_API_KEY = "test-key";
   process.env.ALERT_WEBHOOK_URL = `http://127.0.0.1:${addr.port}/hook`;
   process.env.VERCEL_GIT_COMMIT_SHA = "0123abcd0123abcd0123abcd0123abcd0123abcd";
+  // Load the server modules after setting the per-test-server URL and build ID.
   ({ POST } = await import("@/app/api/rerecord/route"));
   L = await import("@/lib/server/ledger");
+  ({ alertFailure } = await import("@/lib/server/alertFailure"));
+  ({ captureEvent } = await import("@/lib/server/telemetry"));
 });
 
 afterAll(() => {
@@ -89,6 +96,8 @@ afterAll(() => {
 beforeEach(() => {
   calls = [];
   usage = 0;
+  vi.mocked(alertFailure).mockClear();
+  vi.mocked(captureEvent).mockClear();
   webhookHits = [];
   speechFails = false;
   speechRefuses = false;
@@ -269,6 +278,8 @@ describe("POST /api/rerecord", () => {
     expect(speechCalls.length).toBeGreaterThan(0);
     for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "Charon" });
     expect((await L.ledger().recent(10))[0]).toMatchObject({ kind: "speech", ok: false, estUsd: null });
+    expect(alertFailure).not.toHaveBeenCalled();
+    expect(captureEvent).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ route: "rerecord", step: "voice", reason: "voice_refused" }));
   });
 
   it.each([true, false])("publishes a restored balance for a platform refusal only after refund=%s", async (refunded) => {
@@ -325,6 +336,25 @@ describe("POST /api/rerecord", () => {
     expect(speechCalls.length).toBeLessThanOrEqual(6);
   }, 15_000);
 
+  it("delivers the new picker voice on a paid re-record for an allowlisted listener", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    const config: { adultExplicitTtsProvider: string | null } = limits;
+    config.adultExplicitTtsProvider = "orpheus-tara";
+    const fulfil = vi.fn();
+    const refund = vi.fn();
+    chargeOverride = { left: "3", refund, fulfil };
+    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Voice-Id")).toBe("gemini-charon");
+    const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
+    expect(speechCalls.length).toBeGreaterThan(0);
+    for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "Charon" });
+    expect(fulfil).toHaveBeenCalledOnce();
+    expect(refund).not.toHaveBeenCalled();
+  });
+
   it("does not fall back to an ordinary voice when the configured dedicated voice fails", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
@@ -335,7 +365,7 @@ describe("POST /api/rerecord", () => {
     ];
     speechFailsForVoice = "dedicated-voice";
 
-    const res = await POST(req(script));
+    const res = await POST(req({ ...script, voiceId: "dedicated" }));
     expect(res.status).toBe(502);
     const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
     expect(speechCalls.length).toBeGreaterThan(0);

@@ -50,6 +50,35 @@ function button(text: string) {
   return found;
 }
 
+it("blocks a new script during an unsaved re-record and lets the listener save the delivered take", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const manifest = vi.fn(() => new Response(new Uint8Array([0]), {
+    headers: { "Content-Type": "audio/wav", "X-Script": btoa(JSON.stringify(["You are calm."])) },
+  }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === "/api/voices") return Response.json({ voices: [] });
+    if (url === "/api/rerecord") return pending.promise;
+    if (url === "/api/manifest") return manifest();
+    return new Response(new Uint8Array([1]));
+  }));
+  const input = (el: HTMLTextAreaElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => { root.render(createElement(DemoPage)); });
+  await act(async () => { input(container.querySelector<HTMLTextAreaElement>("#want")!, "I am calm"); });
+  await act(async () => { button("Create my manifestation").click(); });
+  await act(async () => { input(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Script"]')!, "You are steady."); });
+  await act(async () => { button("Re-record with my edits").click(); });
+  expect(button("Write a new script").disabled).toBe(true);
+  await act(async () => { button("Write a new script").click(); });
+  expect(manifest).toHaveBeenCalledOnce();
+  await act(async () => { pending.resolve(new Response(new Uint8Array([1]), { headers: { "Content-Type": "audio/wav" } })); });
+  expect(button("Write a new script").disabled).toBe(false);
+  await act(async () => { button("Save").click(); });
+  expect(library.item).toMatchObject({ lines: ["You are steady."] });
+});
+
 it("does not apply a saved recording's delayed rename to a new generation", async () => {
   const pendingRename = Promise.withResolvers<void>();
   library.update.mockReturnValue(pendingRename.promise);

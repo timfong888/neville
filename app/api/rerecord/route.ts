@@ -92,7 +92,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   let voice = resolveVoice(parsed.value.voiceId);
-  const requestedVoice = voice;
   const speedOpt = parsed.value.speedStep !== null ? resolveSpeed(parsed.value.speedStep) : null;
   const cadenceOpt = parsed.value.cadenceStep !== null ? resolveCadence(parsed.value.cadenceStep) : null;
   const toneOpt = resolveTone(parsed.value.tone ?? undefined);
@@ -159,12 +158,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
 
+  // A re-record can keep the dedicated voice, but it must not override a picker change.
+  const requestsAdultVoice = isAdult && parsed.value.voiceId !== null && parsed.value.voiceId === LIMITS.adultExplicitTtsProvider;
   const explicitRoute = explicitVoiceRoute({
     allowlistedAdult: isAdult,
-    providerId: LIMITS.adultExplicitTtsProvider,
+    providerId: requestsAdultVoice ? parsed.value.voiceId : null,
     candidates: LIMITS.adultTtsCandidates,
   });
-  if (isAdult && !explicitRoute.voice) {
+  if (requestsAdultVoice && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
     await slot?.release();
@@ -176,6 +177,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
+  const requestedVoice = voice;
   // Look up the synthesis format from ALL_VOICES so PCM metadata is available even when
   // a voice is picker-hidden (enabled: false). Guard removed: all voice routes need this.
   const synthFormat = ALL_VOICES.find((v) => v.id === voice.id)?.format;
@@ -247,14 +249,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
-    console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
-    alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
+    const refused = speech.refused === true;
+    if (refused) {
+      log.event("attempt_failed", { route: "rerecord", step: "voice", reason: "voice_refused" });
+    } else {
+      console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
+      alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
+    }
     const refunded = await charged.refund();
     const creditReturned = refunded && charged.left !== null && charged.left !== "unlimited";
     const balanceAfterRefund = refunded && charged.left !== null
       ? charged.left === "unlimited" ? "unlimited" : String(Number(charged.left) + costOf("rerecord"))
       : undefined;
-    const refused = speech.refused === true;
     return reply(attemptId, refused ? 422 : 502, {
       code: refused ? "not_recordable" : "voice_failed",
       error: refused

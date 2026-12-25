@@ -108,7 +108,7 @@ export function DeepenPanel({
         }),
       });
       if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string; creditReturned?: boolean } | null;
         if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
@@ -117,10 +117,11 @@ export function DeepenPanel({
         }
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
-        // Server returned an error — the charge was refunded. Mint a fresh attempt ID
-        // on the next user-started action so the dedup guard doesn't reject the retry.
+        // Mint a fresh attempt ID for the next user-started action.
         attemptIdRef.current = null;
-        setError(`${reason}${code}`);
+        const refund = j?.creditReturned === true && !/(?:No credit was used|Your recording balance was restored)\.$/.test(reason)
+          ? " Your recording balance was restored." : "";
+        setError(`${reason}${refund}${code}`);
         setMsg("");
         return;
       }

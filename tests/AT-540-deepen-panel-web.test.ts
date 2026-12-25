@@ -80,6 +80,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([true, false])("shows the voice refusal, with the no-charge confirmation only for creditReturned=%s", async (creditReturned) => {
+  const error = "The voice platform cannot record this script.";
+  fetchMock.mockResolvedValueOnce(Response.json({ error, code: "not_recordable", creditReturned }, { status: 422 }));
+  const { store, save } = fakeStore("account");
+  const { root } = await render(store);
+  await create_(root);
+  expect(text(root)).toContain(error);
+  expect(text(root).includes("Your recording balance was restored.")).toBe(creditReturned);
+  expect(save).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+});
+
 describe("AT-2: in-flight state — spinner, message, and disabled form inputs", () => {
   it("shows 'Writing your new script…', a spinner, and disables inputs while the API call is in flight", async () => {
     fetchMock.mockReturnValueOnce(new Promise<Response>(() => {})); // never resolves

@@ -9,7 +9,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import Page from "@/app/page";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/link", () => ({ default: (p: { children?: React.ReactNode }) => p.children ?? null }));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children?: React.ReactNode }) => React.createElement("a", { href }, children) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
 vi.mock("@/app/components/Onboarding", () => ({ Onboarding: () => null, default: () => null }));
 
@@ -79,7 +79,7 @@ describe("web Create after a refused script", () => {
     await act(async () => root.unmount());
   });
 
-  it("returns the free attempt after sign-in is required, including repeated failures", async () => {
+  it("returns the free attempt and directs a 401 to sign-in instead of retrying", async () => {
     window.localStorage.clear();
     window.localStorage.setItem("nv_free", "1");
     const fetchMock = vi.fn(async (url: unknown) =>
@@ -100,16 +100,9 @@ describe("web Create after a refused script", () => {
     expect(window.localStorage.getItem("nv_free")).toBe("1");
     expect(JSON.stringify(root.toJSON())).toContain("Sign in to create a recording.");
 
-    const retry = () => host("button").find((b) => b.children.join("") === "Try again")!;
-    await act(async () => { retry().props.onClick(); });
-    await flush();
-    expect(requests()).toHaveLength(2);
-    expect(window.localStorage.getItem("nv_free")).toBe("1");
-
-    await act(async () => { retry().props.onClick(); });
-    await flush();
-    expect(requests()).toHaveLength(3);
-    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    expect(host("a").find((a) => a.children.join("") === "Sign in")?.props.href).toBe("/account");
+    expect(host("button").some((b) => b.children.join("") === "Try again")).toBe(false);
+    expect(host("button").find((b) => b.children.join("") === "Create my manifestation")?.props.disabled).toBe(true);
     await act(async () => root.unmount());
   });
 
