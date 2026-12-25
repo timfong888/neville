@@ -164,7 +164,7 @@ export default function Wish() {
               {accountVoice.status === "error" ? <Button small label="Retry voice lookup" onPress={retryVoice} /> : null}
             </View>
           ) : <DeliverySection
-            voiceId={c.voiceId}
+            voiceId={accountVoice.fixedVoice?.id ?? c.voiceId}
             voiceName={c.voiceName}
             fixedVoiceName={accountVoice.fixedVoice?.name}
             toneId={c.tone}

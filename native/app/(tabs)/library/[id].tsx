@@ -90,12 +90,20 @@ export default function LibraryDetail() {
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
-  const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
+  const accountId = account?.user?.id ?? "";
+  const [voiceRefresh, setVoiceRefresh] = useState(0);
+  const [accountVoice, setAccountVoice] = useState<{ accountId: string; status: "loading" | "ready" | "error"; fixedVoice: { id: string; name: string } | null }>({ accountId: "", status: "loading", fixedVoice: null });
+  const voiceReady = accountVoice.accountId === accountId && accountVoice.status === "ready";
+  const fixedVoice = voiceReady ? accountVoice.fixedVoice : null;
   useEffect(() => {
     let live = true;
-    api.voices().then((d) => { if (live) setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null); }).catch(() => undefined);
+    setAccountVoice({ accountId, status: "loading", fixedVoice: null });
+    api.voices().then(d => {
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && (!d.fixedVoice?.id || !d.fixedVoice?.name))) throw new Error("Voice unavailable");
+      if (live) setAccountVoice({ accountId, status: "ready", fixedVoice: d.voiceRoute === "adult" ? d.fixedVoice! : null });
+    }).catch(() => { if (live) setAccountVoice({ accountId, status: "error", fixedVoice: null }); });
     return () => { live = false; };
-  }, [account?.user?.id]);
+  }, [accountId, voiceRefresh]);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
@@ -498,12 +506,14 @@ export default function LibraryDetail() {
           ) : null}
         </>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: fixedVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, fixedVoice?.id)} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!voiceReady} onPress={() => voiceReady && void startRecording({ ...m, voiceId: fixedVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, fixedVoice?.id)} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
-      <DeliverySection
+      {!voiceReady && <Text style={type.muted}>Checking the recording voice…</Text>}
+      {accountVoice.accountId === accountId && accountVoice.status === "error" && <Button label="Retry voice lookup" onPress={() => setVoiceRefresh(n => n + 1)} />}
+      {voiceReady && <DeliverySection
         voiceId={fixedVoice?.id ?? rrVoiceId ?? m.voiceId}
         voiceName={fixedVoice?.name ?? describeVoice(rrVoiceId ?? m.voiceId).name}
         fixedVoiceName={fixedVoice?.name}
@@ -516,7 +526,7 @@ export default function LibraryDetail() {
         onPickSpeed={setRrSpeed}
         onPickCadence={setRrCadence}
         initiallyOpen
-      />
+      />}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">

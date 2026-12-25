@@ -292,7 +292,7 @@ function fixedVoiceRecording() {
     made: {
       title: "Neville", lines: ["My script."], note: "",
       tone: "calm", speedStep: "normal", cadenceStep: "normal",
-      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "dedicated", voiceName: "Dedicated voice", requestedVoiceId: "previous-picker", voiceRoute: "adult", starts: [] },
+      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceName: "Dedicated voice", requestedVoiceId: "previous-picker", voiceRoute: "adult", starts: [] },
     },
   };
 }
@@ -307,14 +307,25 @@ it("does not re-record a fixed voice because the picker selection differs", asyn
   expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });
 
-it.each(["script", "speed", "tone"])("still records a real %s edit with the fixed voice", async (edit) => {
+it.each(["script", "cadence"])("still records a real %s edit with the fixed voice", async (edit) => {
   const state = fixedVoiceRecording();
   if (edit === "script") mockScriptDiffers.mockReturnValue(true);
-  if (edit === "speed") state.made.speedStep = "slower";
-  if (edit === "tone") state.made.tone = "soft";
+  if (edit === "cadence") state.made.cadenceStep = "long";
   mockUseCreate.mockReturnValue(state);
-  mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "dedicated", voiceRoute: "adult" });
+  mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceRoute: "adult" });
   await render(<ReviewScript />);
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
-  expect(mockRerecord).toHaveBeenCalledWith(["My script."], "dedicated", expect.objectContaining({ originalLines: ["My script."] }));
+  expect(mockRerecord).toHaveBeenCalledWith(["My script."], "orpheus-tara", expect.objectContaining({ originalLines: ["My script."] }));
+});
+
+it.each(["tone", "speed"])("does not spend a credit for unsupported fixed-voice %s changes", async edit => {
+  const state = fixedVoiceRecording();
+  if (edit === "tone") state.made.tone = "soft";
+  else state.made.speedStep = "slower";
+  mockUseCreate.mockReturnValue(state);
+  await render(<ReviewScript />);
+  expect(screen.queryByText("Re-record with my edits")).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  expect(mockRerecord).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });

@@ -240,7 +240,7 @@ describe("fixed voice controls", () => {
   it.each([false, true])("hides the picker while preserving delivery controls (alwaysOpen=%s)", async (alwaysOpen) => {
     const onPickVoice = jest.fn();
     const onPickSpeed = jest.fn();
-    await render(<DeliverySection {...baseProps} voiceName="Old picker voice" fixedVoiceName="Dedicated voice" initiallyOpen alwaysOpen={alwaysOpen} onPickVoice={onPickVoice} onPickSpeed={onPickSpeed} />);
+    await render(<DeliverySection {...baseProps} voiceId="gemini-sulafat" voiceName="Old picker voice" fixedVoiceName="Dedicated voice" initiallyOpen alwaysOpen={alwaysOpen} onPickVoice={onPickVoice} onPickSpeed={onPickSpeed} />);
     expect(screen.getByText("Voice fixed for your account: Dedicated voice")).toBeTruthy();
     expect(screen.queryByLabelText("Voice")).toBeNull();
     expect(screen.queryByLabelText("Gender filter")).toBeNull();
@@ -248,4 +248,11 @@ describe("fixed voice controls", () => {
     expect(onPickSpeed).toHaveBeenCalledWith("faster");
     expect(onPickVoice).not.toHaveBeenCalled();
   });
+});
+
+it("offers only supported delivery controls for the fixed Tara voice", async () => {
+  await render(<DeliverySection {...baseProps} voiceId="orpheus-tara" fixedVoiceName="Tara" initiallyOpen alwaysOpen />);
+  expect(screen.queryByLabelText("Tone")).toBeNull();
+  expect(screen.queryByLabelText("Speed")).toBeNull();
+  expect(screen.getByLabelText("Pauses")).toBeTruthy();
 });

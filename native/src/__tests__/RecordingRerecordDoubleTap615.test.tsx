@@ -59,3 +59,21 @@ it("#615: a double-tap on Record with this voice sends one request with one atte
   expect(calls).toHaveLength(1);
   expect(calls[0][2].attemptId).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+it("does not offer another paid take for an unsupported fixed-voice speed change", async () => {
+  const original = mockState.made.recording;
+  mockState.made.recording = { ...original, voiceId: "orpheus-tara", voiceRoute: "adult" } as typeof original;
+  mockState.voiceId = "v1";
+  mockState.speedStep = "slower";
+  (api.rerecord as jest.Mock).mockClear();
+  try {
+    const screen = await render(<Recording />);
+    mockState.speedStep = "faster";
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Voice: Voice 1" })); });
+    expect(screen.queryByRole("button", { name: /Record with/i })).toBeNull();
+    expect(api.rerecord).not.toHaveBeenCalled();
+  } finally {
+    mockState.made.recording = original;
+    mockState.speedStep = "slower";
+  }
+});

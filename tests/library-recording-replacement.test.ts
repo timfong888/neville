@@ -134,3 +134,20 @@ it("still records a device-only script that has no existing audio to replace", a
   expect(update).toHaveBeenCalledTimes(1);
   expect(update.mock.calls[0][1]).toBeInstanceOf(Blob);
 });
+
+it("confirms and requests the standard recordable voice for a previously hidden speaker", async () => {
+  const savedVoice = recording.voiceId;
+  recording.voiceId = "orpheus-tara";
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/voices") return Response.json({ voices: [] });
+    expect(JSON.parse(init!.body as string).voiceId).toBe("orpheus-leah");
+    return new Response("audio", { headers: { "X-Voice-Id": "orpheus-leah" } });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await edit();
+    expect(el.textContent).toContain("New recording voice: Leah");
+    await act(async () => { button("Save and re-record").click(); });
+    expect(update).toHaveBeenCalledTimes(1);
+  } finally { recording.voiceId = savedVoice; }
+});

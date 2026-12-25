@@ -92,6 +92,7 @@ export default function ManifestationPage() {
   // The voice a re-recording uses: the one it was saved with, or the default
   // if that voice is no longer offered.
   const voice = resolveVoice(m.voiceId);
+  const replacementVoice = fixedVoice ?? resolveVoice(rrVoiceId || voice.id);
 
   /** Records `base`'s script with the selected voice/speed/cadence and stores it. */
   const rerecord = async (base: Manifestation) => {
@@ -106,7 +107,7 @@ export default function ManifestationPage() {
     const after = transition(state, { type: "record_tap" });
     if (after.status !== "recording") return;
 
-    const selectedVoiceId = fixedVoice?.id || rrVoiceId || voice.id;
+    const selectedVoiceId = replacementVoice.id;
     rrLock.current = true;
     try {
       const res = await fetch("/api/rerecord", {
@@ -348,7 +349,7 @@ export default function ManifestationPage() {
 
       {editing ? (
         <div className="card">
-          {voiceStatus === "ready" && <p className="small muted">New recording voice: {fixedVoice?.name || describeVoice(rrVoiceId || voice.id).name}</p>}
+          {voiceStatus === "ready" && <p className="small muted">New recording voice: {replacementVoice.name}</p>}
           <label htmlFor="title">Title</label>
           <input id="title" disabled={isRecording} type="text" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} />
           <div className="field">
@@ -357,7 +358,7 @@ export default function ManifestationPage() {
           </div>
           {scriptChanged && m.hasAudio && (
             <p className="notice">
-              The recording has the old words. Save and re-record makes a new one in the voice of {voiceStatus === "ready" ? (fixedVoice?.name || describeVoice(rrVoiceId || voice.id).name) : "the voice shown after checking"};
+              The recording has the old words. Save and re-record makes a new one in the voice of {voiceStatus === "ready" ? (replacementVoice.name) : "the voice shown after checking"};
               saving without recording removes it, and your device&apos;s own voice reads the new words.
             </p>
           )}

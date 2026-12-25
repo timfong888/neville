@@ -63,3 +63,8 @@ available. Account-backed replacements and recording a script without existing
 audio remain supported. Save without recording is still an explicit removal.
 A later device-storage change must stage audio separately and atomically switch
 the metadata reference before device-only replacement is enabled.
+
+Fixed-voice delivery controls and paid-edit comparisons use the delivered voice's
+capabilities. Tara supports cadence changes but not tone or speed controls; changing
+only unsupported settings never requests another paid take. iPhone Library also
+waits for account voice metadata and offers retry before enabling recording.

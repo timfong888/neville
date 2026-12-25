@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { CopyCode } from "../../../src/ui/CopyCode";
@@ -146,7 +147,8 @@ export default function Recording() {
       {rrReference ? <CopyCode prefix="Code" code={codeRef(rrReference)} text={referenceText(rrRef)} /> : null}
     </>
   ) : null;
-  const speedChanged = c.speedStep !== initSpeedStep;
+  const speedSupported = !voiceOverridden || deliveryCapabilities(recording!.voiceId).speed;
+  const speedChanged = speedSupported && c.speedStep !== initSpeedStep;
   const cadenceChanged = c.cadenceStep !== initCadenceStep;
   const rrBtnLabel = rrButtonLabel(
     scriptDiffers, voiceChanged, c.voiceName,
@@ -241,7 +243,7 @@ export default function Recording() {
   const back = () => { stop(); leave(); router.dismissTo("/create"); };
 
   const rerecord = async () => {
-    if (rrLock.current) return;
+    if (rrLock.current || (!scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged)) return;
     const lines = linesFromText(editScript);
     if (!lines.length) return;
     rrLock.current = true;
@@ -360,7 +362,7 @@ export default function Recording() {
         )}
         {made.title === FALLBACK_TITLE ? <Text style={s.muted}>Tap the title to rename this recording.</Text> : null}
         {titleError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{titleError}</Text> : null}
-        <Text style={s.line}>{recording?.voiceName ?? c.voiceName} · {resolveSpeed(made.speedStep ?? c.speedStep).label}</Text>
+        <Text style={s.line}>{recording?.voiceName ?? c.voiceName}{speedSupported ? ` · ${resolveSpeed(made.speedStep ?? c.speedStep).label}` : ""}</Text>
 
         {/* Progress */}
         <View style={r.rail}><View style={[r.railFill, { width: `${Math.round(progress * 100)}%` as `${number}%` }]} /></View>
@@ -447,7 +449,7 @@ export default function Recording() {
       {/* Voice sheet */}
       <VoiceSheet
         visible={voiceOpen} onClose={() => setVoiceOpen(false)}
-        voiceId={c.voiceId} voiceName={c.voiceName} fixedVoiceName={voiceOverridden ? recording?.voiceName : undefined} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
+        voiceId={voiceOverridden ? recording!.voiceId : c.voiceId} voiceName={c.voiceName} fixedVoiceName={voiceOverridden ? recording?.voiceName : undefined} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
         disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
         footer={((voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (

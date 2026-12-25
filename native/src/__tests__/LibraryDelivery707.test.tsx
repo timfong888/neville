@@ -203,6 +203,7 @@ const m = {
 import LibraryDetail from "../../app/(tabs)/library/[id]";
 
 beforeEach(() => {
+  jest.requireMock("../api").api.voices.mockReset().mockResolvedValue({ voices: [], default: "v1" });
   dsTracker.calls = [];
   mockRrStatus = "idle";
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
@@ -391,4 +392,22 @@ it("#829: the detail screen has no 'Play list from here' button", async () => {
   expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
   expect(screen.queryByText("Play list from here")).toBeNull();
   expect(screen.queryByText("Play the list from here")).toBeNull();
+});
+
+it("does not record before account voice lookup succeeds and offers retry after failure", async () => {
+  const api = jest.requireMock("../api").api;
+  let rejectLookup!: (error: Error) => void;
+  api.voices.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLookup = reject; }));
+  const { startRecording } = jest.requireMock("../rerecordSession");
+  const screen = await render(<LibraryDetail />);
+  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).not.toHaveBeenCalled();
+  await act(async () => { rejectLookup(new Error("Offline")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).not.toHaveBeenCalled();
+  api.voices.mockResolvedValueOnce({ voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } });
+  await act(async () => { fireEvent.press(screen.getByText("Retry voice lookup")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: "orpheus-tara" }), "orpheus-tara");
 });

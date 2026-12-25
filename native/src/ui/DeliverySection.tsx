@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 // Shared delivery-controls section: voice, tone, speed and pauses in one
 // expandable panel. Used on Create, the Review your script screen, the
 // player Voice tab, Deepen and Settings (issue #707).
@@ -130,6 +131,7 @@ function Controls({
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
 }: BaseProps & { voiceOnly?: boolean; contained?: boolean; onPickTone: (id: ToneId) => void; onPickSpeed: (id: SpeedStep) => void; onPickCadence: (id: CadenceStep) => void }) {
   const { colors, type: ty } = useTheme();
+  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
@@ -206,10 +208,12 @@ function Controls({
 
       {voiceOnly ? null : (
         <>
-          <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />
+          {capabilities.tone && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
 
+          {capabilities.speed && <>
           <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
           <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
+          </>}
 
           <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
           <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
@@ -247,10 +251,11 @@ export function DeliverySection(props: Props) {
   const onPickSpeed = !props.voiceOnly ? props.onPickSpeed : () => {};
   const onPickCadence = !props.voiceOnly ? props.onPickCadence : () => {};
   const { colors, type: ty } = useTheme();
+  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
   const [open, setOpen] = useState(initiallyOpen);
   const { playing, stop } = useSample();
 
-  const summary = deliveryLabel(fixedVoiceName ?? voiceName, toneId, speedStep, cadenceStep);
+  const summary = fixedVoiceName ? [fixedVoiceName, capabilities.tone ? (TONES.find(t => t.id === toneId)?.label ?? toneId) : null, capabilities.speed ? resolveSpeed(speedStep).label : null, resolveCadence(cadenceStep).label].filter(Boolean).join(" · ") : deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
 
   const close = () => {
     stop();

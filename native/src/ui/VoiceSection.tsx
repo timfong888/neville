@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 // Collapsed "Voice" section for the create screen and library item screen.
 // Shows the current choice as a one-line summary; expands to let the user pick
 // a voice (with sample playback), speed and cadence.
@@ -109,7 +110,8 @@ export function VoiceSection({ voiceId, voiceName, fixedVoiceName, speedStep, ca
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveId, voiceId, pickableVoices.length]);
 
-  const summary = voiceOptionLabel(fixedVoiceName ?? resolvedName, speedStep, cadenceStep);
+  const speedSupported = !fixedVoiceName || deliveryCapabilities(voiceId).speed;
+  const summary = speedSupported ? voiceOptionLabel(fixedVoiceName ?? resolvedName, speedStep, cadenceStep) : `${fixedVoiceName} · ${CADENCE_OPTIONS.find(c => c.id === cadenceStep)?.label ?? cadenceStep}`;
 
   const visibleVoices = applyVoiceFilters(pickableVoices, genderFilter, pitchFilter);
 
@@ -173,6 +175,7 @@ export function VoiceSection({ voiceId, voiceName, fixedVoiceName, speedStep, ca
           </View>
           </>}
 
+          {speedSupported && <>
           <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
           <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Speed">
             {SPEED_OPTIONS.map((opt) => (
@@ -190,6 +193,7 @@ export function VoiceSection({ voiceId, voiceName, fixedVoiceName, speedStep, ca
             ))}
           </View>
 
+          </>}
           <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
           <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Pauses">
             {CADENCE_OPTIONS.map((opt) => (

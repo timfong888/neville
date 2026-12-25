@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
@@ -165,8 +166,9 @@ export default function ReviewScript() {
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const recording = c.made.recording;
   const fixedVoice = recording?.voiceRoute === "adult";
-  const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
-    c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
+  const capabilities = fixedVoice ? deliveryCapabilities(recording.voiceId) : { tone: true, speed: true };
+  const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
+    (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
     c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
     (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
   const needsRerecord = scriptDiffers || deliveryDiffers;
@@ -270,7 +272,7 @@ export default function ReviewScript() {
         </View>
       ) : null}
       <DeliverySection
-        voiceId={c.voiceId}
+        voiceId={fixedVoice ? recording.voiceId : c.voiceId}
         voiceName={c.voiceName}
         fixedVoiceName={fixedVoice ? recording?.voiceName : undefined}
         toneId={c.tone}
