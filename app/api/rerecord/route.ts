@@ -5,6 +5,7 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
+import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
@@ -77,7 +78,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
-  const { lines, listenerName } = parsed.value;
+  const { lines, listenerName, originalLines, originalVoiceId, hadRecording, voiceId } = parsed.value;
   // Normalise plural forms ("16-year-olds", "sixteen years old") that findMinorAgeLine
   // does not match directly (scriptStatesMinorAge handles these in generated scripts).
   const normalizeAge = (l: string) =>
@@ -140,11 +141,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to edit this fixed-voice recording. No credit was used." });
   }
   // A fixed voice cannot fulfil a voice-only edit.
-  if (explicitRoute.voice && parsed.value.hadRecording &&
-      parsed.value.originalLines && parsed.value.originalLines.length === lines.length &&
-      parsed.value.originalLines.every((line, i) => line === lines[i]) &&
-      parsed.value.voiceId !== explicitRoute.voice.id) {
+  const unchangedScript = originalLines !== null && sameLines(originalLines, lines);
+  if (explicitRoute.voice && hadRecording && unchangedScript && voiceId !== explicitRoute.voice.id) {
     return reply(attemptId, 422, { code: "voice_fixed", error: "This recording has a fixed voice. Edit the script to re-record it." });
+  }
+  // Without the original script we cannot rule out a voice-only change.
+  const requireSelectedVoice = !markedVoiceId && hadRecording && voiceId !== null &&
+    (originalLines === null || (unchangedScript && voiceId !== originalVoiceId));
+  if (requireSelectedVoice && voice.id !== voiceId) {
+    return reply(attemptId, 422, {
+      code: "voice_failed",
+      error: "This voice is unavailable. Choose an available voice and try again. No credit was used.",
+    });
   }
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
@@ -261,9 +269,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   let speech = await tryVoice(voice, voiceMs, synthFormat);
 
-  // If the voice fails, try the default voice once before giving up. A platform
-  // refusal is final: retrying another voice cannot make the input acceptable.
-  if (!speech.ok && !speech.refused && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
+  // A different voice cannot fulfil a voice-only change or a fixed voice.
+  // A platform refusal is final regardless of the voice.
+  if (!speech.ok && !speech.refused && !requireSelectedVoice && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
@@ -294,7 +302,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       code: refused ? "not_recordable" : "voice_failed",
       error: refused
         ? "The voice platform cannot record this script."
-        : "The voice had a problem recording.",
+        : requireSelectedVoice
+          ? "The selected voice could not record this script. Try again."
+          : "The voice had a problem recording.",
       hint: refused
         ? "Edit the script and try again, or hear it in your device's own voice."
         : "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",

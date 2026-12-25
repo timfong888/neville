@@ -170,7 +170,7 @@ export default function ReviewScript() {
   const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
     (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
     ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP)) ||
-    (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
+    (!fixedVoice && c.voiceId !== (recording?.voiceId ?? c.voiceId));
   const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 

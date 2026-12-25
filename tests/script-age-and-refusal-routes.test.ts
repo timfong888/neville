@@ -1,7 +1,7 @@
 /**
  * Manifest and Rerecord, with the real synthesize() over a stubbed fetch:
- * a generated script that states a minor's age is never spoken, and only a
- * content refusal stops the voice chain (429, 5xx and timeouts do not).
+ * a generated script that states a minor's age is never spoken, and a content
+ * refusal stops the voice chain even where fallback is allowed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,7 +61,11 @@ const post = (path: string, body: object) =>
   new Request(`http://localhost/api/${path}`, { method: "POST", headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const manifest = async () => (await import("@/app/api/manifest/route")).POST(post("manifest", { want: "I am calm" }));
 const rerecord = async () =>
-  (await import("@/app/api/rerecord/route")).POST(post("rerecord", { lines: ["You are calm."], voiceId: "heygen-bram" }));
+  (await import("@/app/api/rerecord/route")).POST(post("rerecord", {
+    lines: ["You are calm."],
+    originalLines: ["You are rested."],
+    voiceId: "heygen-bram",
+  }));
 
 beforeEach(() => {
   Object.assign(state, { adult: false, lines: ["You are calm."], release: 0, refunds: 0 });

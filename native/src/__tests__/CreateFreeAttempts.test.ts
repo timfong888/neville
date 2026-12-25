@@ -109,6 +109,21 @@ describe.each([false, true])("paywall enabled: %s", (enabled) => {
   });
 });
 
+it("#887: two Create Retry taps submit one paid attempt", async () => {
+  mockPaywall = true;
+  mockAccount = { enabled: true, user: { id: "listener" } };
+  mockManifest.mockRejectedValue(new ApiError("Unavailable", 503));
+
+  expect(create()).toBe(true);
+  await finished();
+  mockManifest.mockClear();
+
+  newVariation();
+  newVariation();
+  await finished();
+  expect(mockManifest).toHaveBeenCalledTimes(1);
+});
+
 it.each([false, true])("requires a deliberate retry after a changed voice disclosure (paywall=%s)", async enabled => {
   mockPaywall = enabled;
   mockManifest.mockRejectedValue(new ApiError("Your voice changed to Tara. Create again to accept it.", 409, "voice_route_changed", undefined, { fixedVoice: { id: "orpheus-tara", name: "Tara" } }));

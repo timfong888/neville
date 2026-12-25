@@ -60,6 +60,22 @@ it("#615: a double-tap on Record with this voice sends one request with one atte
   expect(calls[0][2].attemptId).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+it("#887: Recording offers the originally requested voice if another voice spoke", async () => {
+  const original = mockState.made.recording;
+  const voiceId = mockState.voiceId;
+  const fallback = { ...original, requestedVoiceId: "v2" };
+  mockState.made.recording = fallback;
+  mockState.voiceId = "v2";
+  try {
+    const screen = await render(<Recording />);
+    await fireEvent.press(screen.getByRole("button", { name: "Voice: Voice 1" }));
+    expect(screen.getByRole("button", { name: "Record with this voice" })).toBeTruthy();
+  } finally {
+    mockState.made.recording = original;
+    mockState.voiceId = voiceId;
+  }
+});
+
 it("does not offer another paid take for an unsupported fixed-voice speed change", async () => {
   const original = mockState.made.recording;
   mockState.made.recording = { ...original, voiceId: "orpheus-tara", voiceRoute: "adult" } as typeof original;

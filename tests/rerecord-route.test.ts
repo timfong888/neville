@@ -313,9 +313,49 @@ describe("POST /api/rerecord", () => {
     expect(j.hint).toMatch(/device.*voice|voice.*device/i);
   }, 15_000);
 
-  it("falls back to the default voice when the requested voice fails", async () => {
+  it.each([true, false])("#887: refunds a failed voice-only change without trying another voice (original supplied: %s)", async (hasOriginal) => {
     speechFailsForVoice = "Charon";
-    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    const refund = vi.fn(async () => true);
+    const fulfil = vi.fn();
+    chargeOverride = { left: "3", refund, fulfil };
+
+    const res = await POST(req({
+      ...script,
+      ...(hasOriginal ? { originalLines: script.lines, originalVoiceId: "orpheus-leah" } : {}),
+      voiceId: "gemini-charon",
+    }));
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({
+      code: "voice_failed",
+      error: expect.stringMatching(/try again/i),
+      creditReturned: true,
+      creditsBalance: "4",
+    });
+    expect(chargeCalls).toBe(1);
+    expect(refund).toHaveBeenCalledOnce();
+    expect(fulfil).not.toHaveBeenCalled();
+    const speechCalls = calls.filter((c) => c.path === "/audio/speech");
+    expect(speechCalls.length).toBeGreaterThan(0);
+    for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "Charon" });
+  }, 15_000);
+
+  it("#887: rejects an unavailable voice-only pick without charging or synthesizing", async () => {
+    const res = await POST(req({
+      ...script,
+      originalLines: script.lines,
+      originalVoiceId: "orpheus-leah",
+      voiceId: "removed-voice",
+    }));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "voice_failed", error: expect.stringMatching(/choose an available voice/i) });
+    expect(chargeCalls).toBe(0);
+    expect(paths()).not.toContain("/audio/speech");
+  });
+
+  it("falls back to the default voice when the requested voice fails on a script edit", async () => {
+    speechFailsForVoice = "Charon";
+    const res = await POST(req({ ...script, originalLines: ["The old script."], originalVoiceId: "orpheus-leah", voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
   }, 15_000);

@@ -399,6 +399,7 @@ export function create(disclosedVoiceId = "standard"): boolean {
   return true;
 }
 export function newVariation(): boolean {
+  if (state.making) return false;
   const restore = spend();
   if (!restore) return false;
   void generate(nextVariant(state.variant), restore, lastDisclosedVoice);

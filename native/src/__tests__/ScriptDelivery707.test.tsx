@@ -178,6 +178,17 @@ it("AT-707-P1: voice-only change triggers re-record", async () => {
   expect(screen.getByText("Re-record with my edits")).toBeTruthy();
 });
 
+it("#887: Review Script offers the originally requested voice if another voice spoke", async () => {
+  const recording = { ...BASE_MADE.recording, requestedVoiceId: "v2" };
+  mockCreateState = { ...mockCreateState, made: { ...BASE_MADE, recording }, voiceId: "v2" };
+  const screen = await render(<ReviewScript />);
+  expect(screen.getByText("Re-record with my edits")).toBeTruthy();
+
+  mockCreateState = { ...mockCreateState, voiceId: recording.voiceId };
+  await screen.rerender(<ReviewScript />);
+  expect(screen.getByText("Record this")).toBeTruthy();
+});
+
 it("AT-707-P1: speed/cadence picks on script screen do not persist to Settings (asDefault=false)", async () => {
   await render(<ReviewScript />);
   const { onPickSpeed, onPickCadence } = deliveryTracker.lastProps as Record<string, (id: string) => void>;
