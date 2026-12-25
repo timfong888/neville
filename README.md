@@ -116,8 +116,8 @@ Limits are in `config/limits.json`:
   variable `SPEECH_ENABLED=false` does the same without a code change.
 
 Beyond these, the key's own limit and the account balance at OpenRouter apply.
-When recording is refused or fails, the page falls back to a template script
-read by the device's own voice, which costs nothing.
+When a new recording is refused or fails, the page shows a retry without script
+lines or built-in device-voice playback. Existing saved recordings are unchanged.
 
 ## Usage ledger, kill switch and budget alerts
 
@@ -140,9 +140,8 @@ read by the device's own voice, which costs nothing.
   script can be billed in part before it fails; the admin page marks them.
   A script check that answers with nothing usable is recorded as well.
   Script-writing calls are recorded unpriced (fractions of a cent). Known gap:
-  a script-writing reply that arrives but is unusable (the app then uses the
-  general script) is not recorded yet, because `writeScript` reports "template" the
-  same way whether or not a reply arrived. The ceiling and alerts are not
+  a script-writing reply that arrives but is unusable is not recorded yet.
+  The listener can retry and the reserved credit is returned. The ceiling and alerts are not
   affected: they use OpenRouter's own usage counter.
 - **Admin page.** Set `ADMIN_TOKEN` in Vercel, open `/admin/usage` and enter
   it once (a 12-hour httpOnly cookie holds a signed session whose expiry the

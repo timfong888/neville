@@ -2,6 +2,7 @@
 // POST /api/rerecord over a real ledger (PGlite). https://github.com/timfong888/neville/issues/615
 import { PGlite } from "@electric-sql/pglite";
 import path from "node:path";
+import { CREDITS } from "@/lib/credits";
 import React from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +51,7 @@ vi.mock("@/lib/server/accounts", () => ({
 }));
 vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k", OPENROUTER: "https://x" }));
 vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280 },
+  LIMITS: { maxWantChars: 280, adultExplicitTtsProvider: "orpheus-tara", adultTtsCandidates: [{ id: "orpheus-tara", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", atomic: false }] },
   generationEnabled: () => true,
   takeSlot: (ip: string) => takeSlot(ip),
   underCeiling: async () => (underCeilingOk ? { ok: true, usage: 0 } : { ok: false, refusal: { status: 503, code: "budget_unknown", error: "Paused." } }),
@@ -103,6 +104,29 @@ afterEach(async () => {
   await pg.close();
 });
 
+describe("non-adult voice-only re-recording", () => {
+  it.each([false, true])("records the chosen voice and charges one credit (adult account=%s)", async (adultAccount) => {
+    vi.stubEnv("ADULT_TIER_ENABLED", "true");
+    vi.stubEnv("ADULT_TIER_EMAILS", adultAccount ? "alice@x.test" : "someone-else@x.test");
+    const { POST } = await import("@/app/api/rerecord/route");
+    const response = await POST(new Request("https://getneville.vercel.app/api/rerecord", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({
+        lines: ["You are calm."], originalLines: ["You are calm."], hadRecording: true,
+        originalVoiceId: "gemini-achernar", voiceId: "gemini-charon",
+      }),
+    }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toMatch(/^audio\//);
+    expect(response.headers.get("X-Voice-Id")).toBe("gemini-charon");
+    expect(response.headers.get("X-Voice-Route")).toBe("standard");
+    expect(synth).toHaveBeenCalled();
+    expect(await spends()).toBe(1);
+    expect(await balance()).toBe(5 + CREDITS.freeCredits - 1);
+  });
+});
+
 describe("#615: one attempt id, one debit", () => {
   it("a different attempt id debits normally", async () => {
     const before = await (async () => { await call("a-0"); return balance(); })();
@@ -137,7 +161,7 @@ describe("#615: one attempt id, one debit", () => {
 });
 
 /** A browser fetch that hands /api/rerecord to the real route and keeps each request's attempt id. */
-function browser() {
+function browser(adultAccount = false) {
   const ids: (string | undefined)[] = [];
   const answers: Promise<Response>[] = [];
   vi.stubGlobal("window", {
@@ -158,7 +182,10 @@ function browser() {
     if (url === "/api/manifest") {
       return new Response(new Uint8Array([1, 2, 3]), { headers: { "X-Script": btoa(JSON.stringify(["You are calm."])), "X-Voice-Id": "v1" } });
     }
-    if (url === "/api/voices") return Response.json({ voices: [] });
+    if (url === "/api/voices") return Response.json({
+      voices: [{ id: "gemini-charon", name: "Charon", generate: true }],
+      ...(adultAccount ? { voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } } : {}),
+    });
     return new Response(new Uint8Array());
   }));
   return {
@@ -190,14 +217,36 @@ async function expectOneDebit(net: ReturnType<typeof browser>) {
 describe("#615: the web screens' own re-record handlers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("library Record: a double-tap debits once", async () => {
+  it("deferred Library Record: even direct repeated calls never debit", async () => {
     const net = browser();
     const Page = (await import("@/app/library/[id]/page")).default;
     let root!: ReactTestRenderer;
     await act(async () => { root = create(React.createElement(Page)); });
 
-    await doubleTap(button(root, /record/i));
+    const record = button(root, /record/i);
+    expect(record.props.disabled).toBe(true);
+    await doubleTap(record);
+    await net.settled();
+    expect(net.ids).toHaveLength(0);
+    expect(await spends()).toBe(0);
+    await act(async () => root.unmount());
+  });
+
+  it("home page keeps a non-adult recording's voice picker on an adult-enabled account", async () => {
+    vi.stubEnv("ADULT_TIER_ENABLED", "true");
+    vi.stubEnv("ADULT_TIER_EMAILS", "alice@x.test");
+    const net = browser(true);
+    const Page = (await import("@/app/page")).default;
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    await act(async () => { root.root.findAllByType("textarea")[0].props.onChange({ target: { value: "calm" } }); });
+    await act(async () => { root.root.findByProps({ className: "btn primary block" }).props.onClick(); });
+    const originalScript = root.root.findByProps({ "aria-label": "Script" }).props.value;
+    await act(async () => { button(root, /^Charon$/).props.onClick(); });
+    expect(root.root.findByProps({ "aria-label": "Script" }).props.value).toBe(originalScript);
+    await doubleTap(root.root.findByProps({ className: "btn sm primary" }));
     await expectOneDebit(net);
+    expect(await balance()).toBe(5 + CREDITS.freeCredits - 1);
     await act(async () => root.unmount());
   });
 

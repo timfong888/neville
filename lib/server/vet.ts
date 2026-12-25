@@ -4,7 +4,8 @@ import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { vetModels } from "@/lib/server/writer";
-import { buildVetSystem, explicitVerdict, findAdultAgePhrase, findMinorAgeLine, parseVetReply, verdict, type VetReasonCode } from "@/lib/rerecord";
+import { findMinorAgeLine } from "@/lib/rerecord";
+import { buildVetSystem, explicitVerdict, findAdultAgePhrase, parseVetReply, verdict, type VetReasonCode } from "@/lib/server/deepenVetSupport";
 
 export type VetModelCall = {
   model: string;

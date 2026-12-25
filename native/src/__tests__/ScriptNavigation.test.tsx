@@ -121,7 +121,10 @@ jest.mock("../paywall/PaywallSheet", () => ({
   },
 }));
 jest.mock("@/lib/paywall", () => ({ shouldShowPaywall: () => false }));
-jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
+jest.mock("../ui/DeliverySection", () => ({ DeliverySection: ({ fixedVoiceName }: { fixedVoiceName?: string }) => {
+  const { Text } = require("react-native");
+  return fixedVoiceName ? <Text>Fixed voice: {fixedVoiceName}</Text> : null;
+} }));
 
 afterEach(() => cleanup());
 
@@ -155,8 +158,8 @@ it("unmounts cleanly while creating and cancels the in-flight request via leave(
   expect(mockBack).not.toHaveBeenCalled();
 });
 
-// Case 2: tab switch — gate block arrives; Script shows it inline, never calls back()
-it("gate block after tab switch is shown inline on Script — no router.back()", async () => {
+// Case 2: tab switch — a content block stays on the failure screen, never calls back()
+it("content block after tab switch shows failure instead of the script editor", async () => {
   mockUseCreate.mockReturnValue({ ...DEFAULT_CREATE_STATE, making: true });
   const { rerender } = await render(<ReviewScript />);
   expect(screen.getByTestId("generating-screen")).toBeTruthy();
@@ -176,16 +179,15 @@ it("gate block after tab switch is shown inline on Script — no router.back()",
   });
   await rerender(<ReviewScript />);
 
-  // Script must not navigate — gate block is shown inline in the review section
   expect(mockBack).not.toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
-  // GeneratingScreen gone; review section present (Script textarea)
-  expect(screen.queryByTestId("generating-screen")).toBeNull();
-  expect(screen.getByLabelText("Script")).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByLabelText("Script")).toBeNull();
+  expect(screen.queryByText("Alternative script.")).toBeNull();
 });
 
-// Case 3: variation after first success — gate block stays on Script
-it("gate block on a variation stays inline on Script — no router.back()", async () => {
+// Case 3: a content-blocked variation replaces the editor with failure.
+it("content block on a variation shows failure without exposing an alternative script", async () => {
   // Start: first request succeeded (c.made has recording)
   mockUseCreate.mockReturnValue({
     ...DEFAULT_CREATE_STATE,
@@ -218,9 +220,10 @@ it("gate block on a variation stays inline on Script — no router.back()", asyn
   });
   await rerender(<ReviewScript />);
 
-  // Script must keep showing the result inline — no Wish back-navigation
   expect(mockBack).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Script")).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByLabelText("Script")).toBeNull();
+  expect(screen.queryByText("Alternative.")).toBeNull();
 });
 
 // Case 4: paywall error on a variation — shown on Script, never pops to Wish
@@ -280,4 +283,49 @@ it("re-record failure with no server answer: CopyCode names this attempt, not th
   const copy = mockCopyCode.mock.calls.at(-1)?.[0];
   expect(copy?.text).toContain(sent.attemptId);
   expect(copy?.text).not.toContain("first");
+});
+
+
+function fixedVoiceRecording() {
+  return {
+    ...DEFAULT_CREATE_STATE, making: false,
+    made: {
+      title: "Neville", lines: ["My script."], note: "",
+      tone: "calm", speedStep: "normal", cadenceStep: "normal",
+      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceName: "Dedicated voice", requestedVoiceId: "previous-picker", voiceRoute: "adult", starts: [] },
+    },
+  };
+}
+
+it("does not re-record a fixed voice because the picker selection differs", async () => {
+  mockUseCreate.mockReturnValue(fixedVoiceRecording());
+  await render(<ReviewScript />);
+  expect(screen.getByText("Fixed voice: Dedicated voice")).toBeTruthy();
+  expect(screen.queryByText("Re-record with my edits")).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  expect(mockRerecord).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/create/recording");
+});
+
+it.each(["script", "cadence"])("still records a real %s edit with the fixed voice", async (edit) => {
+  const state = fixedVoiceRecording();
+  if (edit === "script") mockScriptDiffers.mockReturnValue(true);
+  if (edit === "cadence") { state.made.cadenceStep = "long"; state.made.lines = ["My script.", "Another line."]; }
+  mockUseCreate.mockReturnValue(state);
+  mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceRoute: "adult" });
+  await render(<ReviewScript />);
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
+  expect(mockRerecord).toHaveBeenCalledWith(expect.any(Array), "orpheus-tara", expect.objectContaining({ originalLines: state.made.lines }));
+});
+
+it.each(["tone", "speed"])("does not spend a credit for unsupported fixed-voice %s changes", async edit => {
+  const state = fixedVoiceRecording();
+  if (edit === "tone") state.made.tone = "soft";
+  else state.made.speedStep = "slower";
+  mockUseCreate.mockReturnValue(state);
+  await render(<ReviewScript />);
+  expect(screen.queryByText("Re-record with my edits")).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  expect(mockRerecord).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });

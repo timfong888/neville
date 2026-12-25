@@ -1,3 +1,4 @@
+import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -48,7 +49,7 @@ import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice } from "@/lib/voices";
 
 /** Off unless the build sets EXPO_PUBLIC_IMAGES=1. */
 const IMAGES_ENABLED = process.env.EXPO_PUBLIC_IMAGES === "1";
@@ -90,6 +91,20 @@ export default function LibraryDetail() {
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
+  const accountId = account?.user?.id ?? "";
+  const [voiceRefresh, setVoiceRefresh] = useState(0);
+  const [accountVoice, setAccountVoice] = useState<{ accountId: string; status: "loading" | "ready" | "error"; fixedVoice: { id: string; name: string } | null }>({ accountId: "", status: "loading", fixedVoice: null });
+  const voiceReady = accountVoice.accountId === accountId && accountVoice.status === "ready";
+  const fixedVoice = voiceReady ? accountVoice.fixedVoice : null;
+  useEffect(() => {
+    let live = true;
+    setAccountVoice({ accountId, status: "loading", fixedVoice: null });
+    api.voices().then(d => {
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && (!d.fixedVoice?.id || !d.fixedVoice?.name))) throw new Error("Voice unavailable");
+      if (live) setAccountVoice({ accountId, status: "ready", fixedVoice: d.voiceRoute === "adult" ? d.fixedVoice! : null });
+    }).catch(() => { if (live) setAccountVoice({ accountId, status: "error", fixedVoice: null }); });
+    return () => { live = false; };
+  }, [accountId, voiceRefresh]);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
@@ -202,6 +217,9 @@ export default function LibraryDetail() {
     );
   }
   const recording: Manifestation = m;
+  const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
+  const recordingVoice = markedVoice;
+  const canRecordVoice = voiceReady && (!markedVoice || !!fixedVoice);
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
@@ -492,14 +510,18 @@ export default function LibraryDetail() {
           ) : null}
         </>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice} onPress={() => canRecordVoice && void startRecording({ ...m, voiceId: recordingVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, recordingVoice?.id, m.voiceId)} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
-      <DeliverySection
-        voiceId={rrVoiceId ?? m.voiceId}
-        voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
+      {voiceReady && !canRecordVoice && <Text style={type.muted}>This recording must keep its fixed voice, which is unavailable for this account.</Text>}
+      {!voiceReady && <Text style={type.muted}>Checking the recording voice…</Text>}
+      {accountVoice.accountId === accountId && accountVoice.status === "error" && <Button label="Retry voice lookup" onPress={() => setVoiceRefresh(n => n + 1)} />}
+      {voiceReady && <DeliverySection
+        voiceId={recordingVoice?.id ?? rrVoiceId ?? m.voiceId}
+        voiceName={recordingVoice?.name ?? describeVoice(rrVoiceId ?? m.voiceId).name}
+        fixedVoiceName={recordingVoice?.name}
         toneId={rrTone}
         speedStep={rrSpeed}
         cadenceStep={rrCadence}
@@ -509,7 +531,7 @@ export default function LibraryDetail() {
         onPickSpeed={setRrSpeed}
         onPickCadence={setRrCadence}
         initiallyOpen
-      />
+      />}
     </View>
   ) : (
     <View style={s.tabPanel} testID="recording-tab-edit">

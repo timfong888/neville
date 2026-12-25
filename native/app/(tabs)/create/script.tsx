@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
@@ -49,9 +50,6 @@ export default function ReviewScript() {
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
-  // Reset to show GeneratingFailedScreen whenever a new failed result arrives
-  const [showFailed, setShowFailed] = useState(true);
-  useEffect(() => { if (!c.made?.recording) setShowFailed(true); }, [c.made]);
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
@@ -81,21 +79,25 @@ export default function ReviewScript() {
   }, []);
   usePreventRemove(c.making || rerecording, noop);
 
-  if (c.making || (c.made && !c.made.recording && !c.made.gateBlock && showFailed)) {
+  if (c.making || (c.made && !c.made.recording)) {
+    const failure = c.making ? null : c.made;
     return (
       <>
         <Stack.Screen options={{ title: c.making ? "Creating…" : "Creation failed", gestureEnabled: !c.making, headerBackVisible: !c.making }} />
-        <GeneratingScreen
+        {!c.making && c.gate && !signedIn ? (
+          <Screen title="Creation failed">
+            <Gate signedIn={signedIn} />
+          </Screen>
+        ) : <GeneratingScreen
           wish={c.want}
           making={c.making}
-          failedNote={!c.making && c.made ? (c.made.note ?? undefined) : undefined}
-          supportCode={!c.making && c.made ? (c.made.supportCode ?? undefined) : undefined}
-          attemptId={!c.making && c.made ? (c.made.attemptId ?? undefined) : undefined}
-          build={!c.making && c.made ? (c.made.build ?? undefined) : undefined}
-          creditReturned={!c.making && c.made ? (c.made.creditReturned ?? false) : false}
+          failedNote={failure?.note}
+          supportCode={failure?.supportCode}
+          attemptId={failure?.attemptId}
+          build={failure?.build}
+          creditReturned={!!failure?.creditReturned && !failure.note.includes("No credit was used.")}
           onRetry={() => { newVariation(); }}
-          onEditScript={() => setShowFailed(false)}
-        />
+        />}
       </>
     );
   }
@@ -162,10 +164,13 @@ export default function ReviewScript() {
   if (!c.made) return <Redirect href="/create" />;
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
-  const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
-    c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
-    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
-    c.voiceId !== (c.made.recording?.voiceId ?? c.voiceId);
+  const recording = c.made.recording;
+  const fixedVoice = recording?.voiceRoute === "adult";
+  const capabilities = fixedVoice ? deliveryCapabilities(recording.voiceId) : { tone: true, speed: true };
+  const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
+    (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
+    ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP)) ||
+    (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
   const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 
@@ -198,8 +203,8 @@ export default function ReviewScript() {
     // is still copied under the id of this attempt, not the generation's.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
+      const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       router.push("/create/recording");
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
@@ -267,8 +272,9 @@ export default function ReviewScript() {
         </View>
       ) : null}
       <DeliverySection
-        voiceId={c.voiceId}
+        voiceId={fixedVoice ? recording.voiceId : c.voiceId}
         voiceName={c.voiceName}
+        fixedVoiceName={fixedVoice ? recording?.voiceName : undefined}
         toneId={c.tone}
         speedStep={c.speedStep}
         cadenceStep={c.cadenceStep}
@@ -282,7 +288,7 @@ export default function ReviewScript() {
         <Button
           label={needsRerecord ? "Re-record with my edits" : "Record this"}
           onPress={() => void recordThis()}
-          disabled={over > 0}
+          disabled={over > 0 || !editScript.trim()}
         />
         <Button small label="Write a new script" onPress={newVariation} />
       </View>

@@ -1,14 +1,17 @@
 "use client";
 
+import { FIXED_VOICE_HEADERS } from "@/lib/adult/voiceContract";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { displayTitle, hashOf, neutralScript, scriptLines, toYouStatement, VARIANT_COUNT } from "@/lib/script";
-import { FALLBACK_TITLE, noteForReason } from "@/lib/create";
+import { displayTitle, hashOf, toYouStatement, VARIANT_COUNT } from "@/lib/script";
+import { FALLBACK_TITLE, isPlatformRefusal, noteForReason } from "@/lib/create";
 import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
 import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
+import { readCount, writeCount, reserveCount, rollbackCount } from "@/lib/freeCountStore";
 import Link from "next/link";
 import { useRouter as useNextRouter } from "next/navigation";
-import { DEFAULT_VOICE_ID, resolveVoice, voiceBlurb } from "@/lib/voices";
+import { DEFAULT_VOICE_ID, describeVoice, resolveVoice, voiceBlurb } from "@/lib/voices";
 import { paceSupport } from "@/lib/voiceMix";
 import { ensureModeVoice, readMode } from "@/lib/modeStore";
 import { readVoiceChoice, writeVoiceChoice } from "@/lib/voiceStore";
@@ -65,21 +68,6 @@ type Made = {
 };
 
 
-function readCount(): number {
-  try {
-    return Number(window.localStorage.getItem("nv_free") ?? "0") || 0;
-  } catch {
-    return 0;
-  }
-}
-function writeCount(n: number) {
-  try {
-    window.localStorage.setItem("nv_free", String(n));
-  } catch {
-    /* private mode: the counter just resets */
-  }
-}
-
 export default function DemoPage() {
   const nextRouter = useNextRouter();
   const [stage, setStage] = useState<Stage>("form");
@@ -112,15 +100,13 @@ export default function DemoPage() {
     writeDraft({ want, name: v });
   };
   const [variant, setVariant] = useState(0);
-  // A recording made by the server for this wish. Null means the free
-  // fallback: a template script read by the device's own voice.
   const [made, setMade] = useState<Made | null>(null);
   const [renamedTitle, setRenamedTitle] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
   const [savingTitle, setSavingTitle] = useState(false);
-  // The server's own script when only the voice failed: read by the device voice.
-  const [fallback, setFallback] = useState<string[] | null>(null);
   const [note, setNote] = useState("");
+  // Generation failed: stay on the form, never a device-voice player.
+  const [refusal, setRefusal] = useState<{ message: string; signIn: boolean } | null>(null);
   const attemptId = useRef("");
   const attemptBuild = useRef("");
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -143,10 +129,7 @@ export default function DemoPage() {
   const [rrVoiceName, setRrVoiceName] = useState("");
   const [initRrVoiceId, setInitRrVoiceId] = useState("");
 
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [voiceURI, setVoiceURI] = useState("");
-  // The voice chosen in Settings. Read after load; the demo itself still speaks
-  // with the device's voice.
+  // The voice chosen in Settings.
   const [studioVoice, setStudioVoice] = useState(() => resolveVoice(DEFAULT_VOICE_ID));
   // The voice the next recording will use: the chosen one, or with Mix voices on the next in the mix.
   const [nextVoice, setNextVoice] = useState(() => resolveVoice(DEFAULT_VOICE_ID));
@@ -165,13 +148,24 @@ export default function DemoPage() {
     refreshNextVoice();
   }, [refreshNextVoice]);
   const [serverVoices, setServerVoices] = useState<ServerVoice[]>([]);
-  useEffect(() => {
-    fetch("/api/voices")
-      .then((r) => r.json() as Promise<VoicesResponse>)
-      .then((d) => setServerVoices(d.voices.filter((v) => v.generate)))
-      .catch(() => {});
+  const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
+  const activeFixedVoice = made?.voiceRoute === "adult" ? { id: made.voiceId, name: made.voiceName } : null;
+  const [voiceStatus, setVoiceStatus] = useState<"loading" | "ready" | "error">("loading");
+  const loadVoices = useCallback(async () => {
+    setVoiceStatus("loading");
+    try {
+      const response = await fetch("/api/voices", { cache: "no-store", headers: FIXED_VOICE_HEADERS });
+      if (!response.ok) throw new Error("Voice lookup failed");
+      const d = await response.json() as VoicesResponse;
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && !d.fixedVoice?.name)) throw new Error("Missing voice metadata");
+      setServerVoices(d.voices.filter((v) => v.generate));
+      setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice! : null);
+      setVoiceStatus("ready");
+    } catch {
+      setVoiceStatus("error");
+    }
   }, []);
-  const [canSpeak, setCanSpeak] = useState(true);
+  useEffect(() => { void loadVoices(); }, [loadVoices]);
   const [music, setMusic] = useState(true);
   const [volume, setVolume] = useState(0.6);
   const [playing, setPlaying] = useState(false);
@@ -207,12 +201,9 @@ export default function DemoPage() {
     prefetchMusic(choice);
   }, []);
 
-  // Without a server recording the device reads the script the server wrote,
-  // when it sent one, else a general script. It never reads the typed wish back:
-  // only the server's text model vets a wish.
-  const lines = useMemo(() => made?.lines ?? fallback ?? neutralScript(name.trim()), [made, fallback, name]);
+  const lines = made?.lines ?? [];
   const hue = useMemo(() => hashOf(want + variant) % 360, [want, variant]);
-  // Voices, free counter, and shared links.
+  // Free counter and shared links.
   useEffect(() => {
     setUsed(readCount());
     try {
@@ -225,29 +216,9 @@ export default function DemoPage() {
     setWant(d.want);
     setName(d.name);
     if (d.shared) setShared(true);
-    if (!("speechSynthesis" in window)) {
-      setCanSpeak(false);
-      return;
-    }
-    const load = () => {
-      const all = window.speechSynthesis.getVoices();
-      const lang = (navigator.language || "en").slice(0, 2);
-      const mine = all.filter((v) => v.lang.toLowerCase().startsWith(lang));
-      const list = (mine.length ? mine : all).slice(0, 40);
-      setVoices(list);
-      setVoiceURI((cur) => cur || list.find((v) => v.default)?.voiceURI || list[0]?.voiceURI || "");
-    };
-    load();
-    window.speechSynthesis.addEventListener?.("voiceschanged", load);
-    return () => {
-      window.speechSynthesis.removeEventListener?.("voiceschanged", load);
-      window.speechSynthesis.cancel();
-      bed.current?.stop();
-    };
   }, []);
 
-  // Leaving the page always ends playback, with or without a speech engine:
-  // the token bump silences pending read-along timers, and the pad stops.
+  // Leaving the page always ends playback and the music bed.
   useEffect(
     () => () => {
       token.current++;
@@ -295,9 +266,9 @@ export default function DemoPage() {
     setPlaying(false);
   }, []);
 
-  // Must run inside the tap handler: mobile browsers only allow speech and
-  // audio that start from a user gesture. All lines are queued at once.
+  // Mobile browsers require audio to start from a user gesture.
   const play = useCallback(() => {
+    if (!made) return;
     stop();
     const mine = ++token.current;
     setPlaying(true);
@@ -345,66 +316,9 @@ export default function DemoPage() {
       return;
     }
 
-    // No working speech engine: step through the lines on a timer instead.
-    const readAlong = (from: number) => {
-      const rest = lines.slice(from);
-      const dur = (l: string) => 1200 + l.length * 70;
-      rest.forEach((_l, i) => {
-        const at = rest.slice(0, i).reduce((t, l) => t + dur(l), 0);
-        setTimeout(() => token.current === mine && setIdx(from + i), at);
-      });
-      const total = rest.reduce((t, l) => t + dur(l), 0);
-      setTimeout(() => {
-        if (token.current !== mine) return;
-        stop();
-        setIdx(lines.length);
-      }, total);
-    };
+  }, [lines, made, music, stop, volume]);
 
-    if (!canSpeak) {
-      readAlong(0);
-      return;
-    }
-
-    const synth = window.speechSynthesis;
-    let failed = false;
-    const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
-    lines.forEach((text, i) => {
-      const u = new SpeechSynthesisUtterance(text);
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang;
-      }
-      u.rate = 0.82;
-      u.pitch = 0.95;
-      u.onstart = () => {
-        if (token.current !== mine) return;
-        setIdx(i);
-        bed.current?.holdDuck(true);
-      };
-      u.onend = () => token.current === mine && bed.current?.holdDuck(false);
-      u.onerror = (e) => {
-        // cancel() reports these two; anything else means the engine failed.
-        if (failed || token.current !== mine || e.error === "canceled" || e.error === "interrupted") return;
-        failed = true; // every queued line reports its own error; fall back once
-        synth.cancel();
-        setCanSpeak(false);
-        readAlong(i);
-      };
-      if (i === lines.length - 1) {
-        u.onend = () => {
-          if (token.current !== mine) return;
-          stop();
-          setIdx(lines.length);
-        };
-      }
-      synth.speak(u);
-    });
-  }, [canSpeak, lines, made, music, stop, voiceURI, volume]);
-
-  // One request writes the script and records it. If recording is off, over
-  // its limits or fails, the free fallback still gives the visitor something:
-  // a template script in the device's own voice.
+  // Only a completed recording can enter the player.
   const run = useRef(0);
   const generate = async (v: number) => {
     stop();
@@ -415,22 +329,24 @@ export default function DemoPage() {
     attemptBuild.current = "";
     setStage("making");
     setNote("");
+    setRefusal(null);
     setIdx(-1);
     let next: Made | null = null;
-    let written: string[] | null = null;
     // Repetition was asked for but could not be built: "voice" when the voice
     // cannot loop, "build" when this recording could not be cut into a loop.
     let noLoop: "" | "voice" | "build" = "";
     let why = "";
+    let signIn = false;
+    let restoreAttempt = false;
     let scriptReason: string | undefined;
     // Mix voices on: each new recording takes the next voice in the set.
-    const mixing = readMixOn();
-    const voice = mixing ? resolveVoice(peekMixVoice()) : studioVoice;
+    const mixing = !fixedVoice && readMixOn();
+    const voice = fixedVoice ? { ...studioVoice, ...fixedVoice } : mixing ? resolveVoice(peekMixVoice()) : studioVoice;
     setMakingVoice(voice);
     try {
       const res = await fetch("/api/manifest", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        headers: { ...FIXED_VOICE_HEADERS, "X-Neville-Disclosed-Voice": fixedVoice?.id ?? "standard", "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           want: want.trim(),
           name: name.trim(),
@@ -444,19 +360,19 @@ export default function DemoPage() {
           ...(scriptMode === "exact" ? { scriptMode: "exact" } : {}),
         }),
       });
+      attemptBuild.current = res.headers.get("X-Build") ?? "";
       if (res.ok) {
         const packed = atob(res.headers.get("X-Script") ?? "");
         const made = JSON.parse(new TextDecoder().decode(Uint8Array.from(packed, (c) => c.charCodeAt(0))));
         if (!Array.isArray(made) || !made.every((l) => typeof l === "string")) throw new Error("bad script");
         const audio = await res.blob();
-        attemptBuild.current = res.headers.get("X-Build") ?? "";
         const scriptSource = res.headers.get("X-Script-Source") ?? "";
         scriptReason = res.headers.get("X-Script-Reason") ?? undefined;
         const titleB64 = res.headers.get("X-Title");
         const serverTitle = titleB64 ? new TextDecoder().decode(Uint8Array.from(atob(titleB64), (c) => c.charCodeAt(0))) || undefined : undefined;
         const base = {
-          voiceId: resolveVoice(res.headers.get("X-Voice-Id")).id,
-          voiceName: resolveVoice(res.headers.get("X-Voice-Id")).name,
+          voiceId: describeVoice(res.headers.get("X-Voice-Id")).id,
+          voiceName: describeVoice(res.headers.get("X-Voice-Id")).name,
           source: scriptSource,
           ...(res.headers.get("X-Voice-Route") === "adult" ? { voiceRoute: "adult" as const } : {}),
           ...(serverTitle ? { title: serverTitle } : {}),
@@ -496,16 +412,34 @@ export default function DemoPage() {
               ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
-        const j = (await res.json().catch(() => null)) as { error?: string; lines?: unknown } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string; fixedVoice?: { id: string; name: string } | null } | null;
         why = j?.error ?? "Recording is not available just now.";
-        written = scriptLines(j?.lines);
+        if (j?.code === "voice_route_changed") {
+          setFixedVoice(j.fixedVoice ?? null);
+          setVoiceStatus("ready");
+        }
+        signIn = res.status === 401 && j?.code === "sign_in_required";
+        restoreAttempt = signIn || j?.code === "voice_route_changed" || isPlatformRefusal(j?.code, j?.reason) ||
+          (j?.code !== "not_recordable" && j?.code !== "content_policy" &&
+            (res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable"));
       }
     } catch {
       why = "The recording could not be made just now.";
+      restoreAttempt = true;
     }
     if (run.current !== mine) {
       if (next) URL.revokeObjectURL(next.url);
       if (next?.saveUrl) URL.revokeObjectURL(next.saveUrl);
+      return;
+    }
+    if (!next) {
+      if (restoreAttempt) {
+        setUsed(rollbackCount(used + 1));
+      }
+      setMade(null);
+      setEditScript("");
+      setRefusal({ message: why, signIn });
+      setStage("form");
       return;
     }
     if (next && mixing) {
@@ -514,14 +448,9 @@ export default function DemoPage() {
     }
     setMade(next);
     setRenamedTitle("");
-    setFallback(next ? null : written);
     setSavedId("");
     setNote(
-      !next
-        ? written
-          ? `${why} Here is your script in your device's own voice.`
-          : `${why} Here is a general version in your device's own voice.`
-        : [
+      [
             next.voiceRoute === "adult" ? "Using the adult voice for this recording." : "",
             next.source === "template" ? noteForReason(scriptReason) : next.source === "exact" ? "Your words, spoken to you." : "",
             noLoop === "voice"
@@ -533,7 +462,7 @@ export default function DemoPage() {
             .filter(Boolean)
             .join(" "),
     );
-    setEditScript((next?.saveLines ?? next?.lines ?? written ?? []).join("\n"));
+    setEditScript((next.saveLines ?? next.lines).join("\n"));
     setRrError("");
     setPrevMade(null);
     if (next) { setRrVoiceId(next.voiceId); setRrVoiceName(next.voiceName); setInitRrVoiceId(next.voiceId); }
@@ -551,8 +480,8 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
+        headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        body: JSON.stringify({ lines, originalLines: made.lines, originalVoiceId: made.voiceId, voiceId: activeFixedVoice?.id || rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
@@ -561,7 +490,7 @@ export default function DemoPage() {
       }
       const blob = await res.blob();
       const newUrl = URL.createObjectURL(blob);
-      const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
+      const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
       const newMade: Made = {
         ...made,
         lines,
@@ -628,48 +557,31 @@ export default function DemoPage() {
   };
 
   const create = () => {
-    if (!want.trim()) return;
-    if (used >= FREE_ANON_GENERATIONS) {
+    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim()) return;
+    const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
+    setUsed(reservation.count);
+    if (!reservation.reserved) {
       setGate(true);
       return;
     }
     setGate(false);
     setShared(false);
     setVariant(0);
-    const n = used + 1;
-    setUsed(n);
-    writeCount(n);
     void generate(0);
   };
 
   const newVariation = () => {
+    if (rrLock.current) return;
     stop();
-    if (used >= FREE_ANON_GENERATIONS) {
+    const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
+    setUsed(reservation.count);
+    if (!reservation.reserved) {
       setGate(true);
       return;
     }
-    const n = used + 1;
-    setUsed(n);
-    writeCount(n);
     const v = (variant + 1) % VARIANT_COUNT;
     setVariant(v);
     void generate(v);
-  };
-
-  const share = async () => {
-    const u = new URL(window.location.origin);
-    u.searchParams.set("w", want.trim());
-    if (name.trim()) u.searchParams.set("n", name.trim());
-    try {
-      if (navigator.share) await navigator.share({ title: made?.title ?? displayTitle(toYouStatement(want)), url: u.toString() });
-      else {
-        await navigator.clipboard.writeText(u.toString());
-        setToast("Link copied.");
-      }
-    } catch {
-      setToast("Could not share from this browser.");
-    }
-    setTimeout(() => setToast(""), 2500);
   };
 
   // Keeps this result in the library on this device: script, title and recording.
@@ -719,8 +631,8 @@ export default function DemoPage() {
     run.current++;
     setSavingTitle(false);
     setMade(null);
-    setFallback(null);
     setNote("");
+    setRefusal(null);
     writeCount(0);
     setUsed(0);
     setGate(false);
@@ -741,6 +653,27 @@ export default function DemoPage() {
           No sign-up. One tap. A short affirmation written and recorded for you.
         </p>
         <NevilleQuotesFade />
+        {refusal && (
+          <>
+            <p className="banner" role="alert">
+              {refusal.message}{" "}
+              {refusal.signIn
+                ? <Link className="chip" href="/account">Sign in</Link>
+                : <button className="chip" disabled={voiceStatus !== "ready" || !want.trim()} onClick={create}>Try again</button>}
+            </p>
+            {attemptId.current && (
+              <p className="small muted">
+                Code: {codeRef(attemptId.current)}{" "}
+                <button
+                  className="chip"
+                  onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
+                >
+                  Copy
+                </button>
+              </p>
+            )}
+          </>
+        )}
         <div className="card">
           <label htmlFor="want">What is already yours?</label>
           <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>
@@ -773,24 +706,14 @@ export default function DemoPage() {
                 onChange={(e) => editName(e.target.value)}
               />
             </div>
-            <div>
-              <label htmlFor="voice">Device voice, only if recording fails</label>
-              <select
-                id="voice"
-                value={voiceURI}
-                disabled={!voices.length}
-                onChange={(e) => setVoiceURI(e.target.value)}
-              >
-                {!voices.length && <option>Browser default</option>}
-                {voices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
-          <div className="row" role="radiogroup" aria-label="Voice">
+          {voiceStatus !== "ready" ? (
+            <p className="small muted" role="status">
+              {voiceStatus === "error" ? <>Could not check your recording voice. <button className="chip" onClick={() => void loadVoices()}>Retry voice lookup</button></> : "Checking your recording voice…"}
+            </p>
+          ) : fixedVoice ? (
+            <p className="small muted">Voice fixed for your account: {fixedVoice.name}</p>
+          ) : <div className="row" role="radiogroup" aria-label="Voice">
             <span className="small muted">Voice</span>
             {serverVoices.map((v) => (
               <span key={v.id} style={{ display: "inline-flex", gap: "2px", alignItems: "center" }}>
@@ -816,7 +739,7 @@ export default function DemoPage() {
             <Link className="chip" href="/settings#voice" title="Mix voices or choose from the full list">
               More
             </Link>
-          </div>
+          </div>}
           <div className="row">
             <div>
               <label htmlFor="repeat">Repetition after the script</label>
@@ -890,8 +813,8 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          {paceSupport(nextVoice) === "ignores" && (
-            <p className="small muted">{nextVoice.name} keeps its own pace; pauses are adjustable.</p>
+          {paceSupport(fixedVoice ? describeVoice(fixedVoice.id) : nextVoice) === "ignores" && (
+            <p className="small muted">{fixedVoice?.name ?? nextVoice.name} keeps its own pace; pauses are adjustable.</p>
           )}
           <div className="row">
             <span className="small muted">Pauses</span>
@@ -907,7 +830,7 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          <button className="btn primary block" disabled={!want.trim()} onClick={create}>
+          <button className="btn primary block" disabled={voiceStatus !== "ready" || refusal?.signIn || !want.trim()} onClick={create}>
             Create my manifestation
           </button>
           <p className="banner">
@@ -959,17 +882,6 @@ export default function DemoPage() {
         {idx >= lines.length ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}
       </p>
       {note && <p className="small muted">{note}</p>}
-      {!made && attemptId.current ? (
-        <p className="small muted">
-          Code: {codeRef(attemptId.current)}{" "}
-          <button
-            className="chip"
-            onClick={() => void navigator.clipboard.writeText(copyLine(attemptId.current, attemptBuild.current)).catch(() => undefined)}
-          >
-            Copy
-          </button>
-        </p>
-      ) : null}
 
       <div
         className={`visual${playing ? " playing" : ""}`}
@@ -997,11 +909,8 @@ export default function DemoPage() {
             ▶ {idx >= lines.length ? "Play again" : "Play"}
           </button>
         )}
-        <button className="btn sm" onClick={newVariation}>
+        <button className="btn sm" onClick={newVariation} disabled={rrRunning}>
           Write a new script
-        </button>
-        <button className="btn sm" onClick={share}>
-          Share
         </button>
         {savedId ? (
           <Link className="btn sm" href={`/library/${savedId}`}>
@@ -1048,11 +957,6 @@ export default function DemoPage() {
       <div className="toast" role="status">
         {toast}
       </div>
-      {!made && !canSpeak && (
-        <p className="small muted">
-          This browser has no built-in speech, so the lines are shown in time instead.
-        </p>
-      )}
 
       {rrRunning ? (
         <div>
@@ -1062,7 +966,7 @@ export default function DemoPage() {
       ) : (
         <>
           {/* Voice and pace for re-record */}
-          <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
+          {activeFixedVoice ? <p className="small muted">Voice fixed for your account: {activeFixedVoice.name}</p> : <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
             <span className="small muted">Re-record voice:</span>
             {serverVoices.map((v) => (
               <button
@@ -1073,7 +977,7 @@ export default function DemoPage() {
                 onClick={() => { setRrVoiceId(v.id); setRrVoiceName(v.name); }}
               >{v.name}</button>
             ))}
-          </div>
+          </div>}
           <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
             <span className="small muted">Speed:</span>
             {SPEED_OPTIONS.map((o) => (
@@ -1096,7 +1000,7 @@ export default function DemoPage() {
           {charOverage(editScript) > 0 && (
             <p className="small muted" role="alert">{charOverage(editScript)} character{charOverage(editScript) !== 1 ? "s" : ""} to cut.</p>
           )}
-          {(editEnablesRerecord(lines, editScript) || rrVoiceId !== initRrVoiceId) && (
+          {(editEnablesRerecord(lines, editScript) || (!activeFixedVoice && rrVoiceId !== initRrVoiceId)) && (
             <div className="controls">
               <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || editingTitle || savingTitle || charOverage(editScript) > 0}>
                 {rrButtonLabel(editEnablesRerecord(lines, editScript), rrVoiceId !== initRrVoiceId, rrVoiceName, false, "", false, "")}
@@ -1119,11 +1023,11 @@ export default function DemoPage() {
         </>
       )}
 
-      <p className="small muted">
-        {made
-          ? `Recorded in the voice of ${made.voiceName}. ${savedId ? "Saved in your library." : "Not kept unless you tap Save."}`
-          : "Read by your device's own voice. Nothing was recorded."}
-      </p>
+      {made && (
+        <p className="small muted">
+          Recorded in the voice of {made.voiceName}. {savedId ? "Saved in your library." : "Not kept unless you tap Save."}
+        </p>
+      )}
 
       {(gate || idx >= lines.length || left === 0) && <Gate />}
 

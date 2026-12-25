@@ -14,7 +14,7 @@ async function ownsAndLock(db: Db, userId: string, manifestationId: string): Pro
   if (!UUID.test(manifestationId)) return false;
   const owns = await db.query(
     `select 1 from manifestation m join profile p on p.id = m.profile_id
-      where p.user_id = $1 and m.id = $2::uuid for update of p`,
+      where p.user_id = $1 and m.id = $2::uuid for update of p, m`,
     [userId, manifestationId],
   );
   return owns.rows.length > 0;
@@ -22,9 +22,18 @@ async function ownsAndLock(db: Db, userId: string, manifestationId: string): Pro
 
 export type ReserveResult =
   | { ok: true; copy: ShareInput; attemptId: string }
-  | { ok: false; reason: "not_found" | "daily_limit" }
+  | { ok: false; reason: "not_found" | "daily_limit" | "not_library" }
   | { ok: false; reason: "not_shareable"; error: string };
 
+/** Eligibility is server-managed, not a field supplied by the client. */
+export async function isShareableLibraryItem(db: Db, userId: string, manifestationId: string): Promise<boolean> {
+  const result = await db.query(
+    `select 1 from manifestation m join profile p on p.id = m.profile_id
+      where p.user_id = $1 and m.id = $2::uuid and m.is_library`,
+    [userId, manifestationId],
+  );
+  return result.rows.length > 0;
+}
 /**
  * Records one attempt to share, before the paid content check runs, and
  * returns the copy to freeze: the title and script saved in the account (the
@@ -38,6 +47,7 @@ export type ReserveResult =
  */
 export async function reserveShareAttempt(db: Db, userId: string, manifestationId: string, maxChars: number): Promise<ReserveResult> {
   if (!(await ownsAndLock(db, userId, manifestationId))) return { ok: false, reason: "not_found" };
+  if (!(await isShareableLibraryItem(db, userId, manifestationId))) return { ok: false, reason: "not_library" };
   const saved = await db.query(
     `select m.title, r.script, r.voice_name, r.audio_key
        from manifestation m
@@ -65,7 +75,7 @@ export async function releaseShareAttempt(db: Db, userId: string, attemptId: str
   await db.query(`delete from share_attempt where id = $1::bigint and user_id = $2`, [attemptId, userId]);
 }
 
-export type CreateResult = { ok: true; id: string } | { ok: false; reason: "not_found" };
+export type CreateResult = { ok: true; id: string } | { ok: false; reason: "not_found" | "not_library" };
 
 /**
  * Makes a link to one of `userId`'s saved manifestations, freezing the copy
@@ -75,6 +85,7 @@ export type CreateResult = { ok: true; id: string } | { ok: false; reason: "not_
  */
 export async function createShare(db: Db, userId: string, input: ShareInput): Promise<CreateResult> {
   if (!(await ownsAndLock(db, userId, input.manifestationId))) return { ok: false, reason: "not_found" };
+  if (!(await isShareableLibraryItem(db, userId, input.manifestationId))) return { ok: false, reason: "not_library" };
   const id = randomBytes(16).toString("base64url"); // 22 characters
   await db.query(
     `insert into share_link (id, user_id, manifestation_id, title, lines, voice_name)

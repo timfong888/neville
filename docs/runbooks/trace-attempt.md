@@ -35,9 +35,10 @@ The title appears when `writeScript` returns `source: "template"` (`lib/server/w
 |---|---|
 | `filter_withheld` | Wish involves sexual content about a minor; never sent to a model |
 | `writer_timeout` | OpenRouter network timeout or abort |
-| `writer_refused` | OpenRouter returned HTTP 429 (rate limited) |
+| `writer_refused` | Platform content moderation blocked the script |
 | `writer_error` | HTTP 5xx, parse error, unusable model reply, or no model listed |
+| `voice_refused` | Platform content moderation blocked the voice recording |
 
-Voice failure (`voice_failed` event, `voice_provider_error`) shows "The voice could not be recorded" — the title stays as whatever was generated.
+Voice failure (`voice_provider_error`) shows "The voice could not be recorded" — the title stays as whatever was generated. A platform content refusal (`voice_refused`) shows "The voice platform cannot record this script."
 
 A complete API failure (network error, server 500 before the response body) is caught on the client and also shows "A moment of calm" with note "The recording could not be made just now."

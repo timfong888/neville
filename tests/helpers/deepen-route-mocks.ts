@@ -18,7 +18,7 @@ export type VizResult =
 
 export type SpeechResult =
   | { ok: true; audio: ArrayBuffer; mime: "audio/wav" | "audio/mpeg"; requests: number; ids: string[]; speedApplied: boolean; sentChars: number; starts?: number[] }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; refused?: boolean };
 
 /** What the paywall keeps for a retry of a finished attempt (lib/server/paywall.ts StoredReply). */
 export type StoredReplyLike = { body: Record<string, unknown>; headers: Record<string, string> };
@@ -205,5 +205,5 @@ export function telemetryMock() {
 }
 
 export function loggerMock() {
-  return { forAttempt: () => ({ info: () => {}, warn: () => {} }) };
+  return { forAttempt: () => ({ info: () => {}, warn: () => {}, event: () => {} }) };
 }

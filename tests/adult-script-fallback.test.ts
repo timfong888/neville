@@ -114,7 +114,7 @@ beforeEach(() => {
 const req = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
     body: JSON.stringify({ want: "Tim, you are enough", name: "Tim" }),
   });
 

@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Manifestation } from "@/lib/library/model";
 import type { OwnLink } from "@/lib/share";
 
 /** `failed`: the account's links could not be loaded, so whether one exists is unknown. */
-type State = { enabled: boolean; canCreate: boolean; links: OwnLink[]; failed?: boolean } | null;
+type State = { enabled: boolean; canCreate: boolean; eligible?: boolean; links: OwnLink[]; failed?: boolean } | null;
 
 /**
  * Make a public link to one manifestation, copy it, and revoke it. Only a
@@ -25,14 +24,14 @@ export default function SharePanel({ m, fromDevice }: { m: Manifestation; fromDe
     try {
       const q = fromDevice ? "" : `?manifestation=${encodeURIComponent(m.id)}`;
       const res = await fetch(`/api/share${q}`, { cache: "no-store" });
-      const j = (await res.json().catch(() => null)) as { enabled?: boolean; canCreate?: boolean; links?: OwnLink[]; error?: string } | null;
+      const j = (await res.json().catch(() => null)) as { enabled?: boolean; canCreate?: boolean; eligible?: boolean; links?: OwnLink[]; error?: string } | null;
       if (!res.ok) {
         // Unknown, not "none": offering to share here could make a second link.
         setState({ enabled: true, canCreate: false, links: [], failed: true });
         setMsg(j?.error ?? "Could not load your links just now. Reload to try again.");
         return;
       }
-      setState({ enabled: !!j?.enabled, canCreate: !!j?.canCreate, links: j?.links ?? [] });
+      setState({ enabled: !!j?.enabled, canCreate: !!j?.canCreate, eligible: !!j?.eligible, links: j?.links ?? [] });
       setMsg("");
     } catch {
       setState({ enabled: true, canCreate: false, links: [], failed: true });
@@ -101,13 +100,6 @@ export default function SharePanel({ m, fromDevice }: { m: Manifestation; fromDe
       <h3>Public link</h3>
       {!state.enabled ? (
         <p className="small muted">Public links are not switched on yet.</p>
-      ) : fromDevice ? (
-        <>
-          <p className="small muted">Sign in to make a public page of this manifestation. People you send it to don&apos;t need an account.</p>
-          <Link className="btn sm" href="/account">
-            Sign in to share
-          </Link>
-        </>
       ) : state.failed ? null : held ? (
         <>
           <p className="small muted">Anyone with this link can read and listen. It shows the words as they were when you shared.</p>
@@ -124,6 +116,8 @@ export default function SharePanel({ m, fromDevice }: { m: Manifestation; fromDe
             </button>
           </div>
         </>
+      ) : fromDevice || !state.eligible ? (
+        <p className="small muted">Only free library content can be shared publicly. Your own creations cannot be shared publicly.</p>
       ) : !state.canCreate ? (
         <p className="small muted">Making new public links is paused right now.</p>
       ) : (

@@ -162,6 +162,7 @@ export async function putManifestation(
   profileId: string,
   m: Manifestation,
   audio: { key: string; mime: string; bytes?: number } | null | undefined,
+  offerFree = false,
 ): Promise<string[] | null> {
   const up = await db.query(
     `insert into manifestation (id, profile_id, title, description, first_name, parent_id, focus, duration_minutes, tone, created_at, updated_at)
@@ -173,6 +174,7 @@ export async function putManifestation(
            focus = excluded.focus,
            duration_minutes = excluded.duration_minutes,
            tone = excluded.tone,
+           is_library = false,
            updated_at = now()
        where manifestation.profile_id = excluded.profile_id
      returning id`,
@@ -203,6 +205,16 @@ export async function putManifestation(
     [m.id, JSON.stringify(m.lines), m.voiceId, m.voiceName, next?.key ?? null, next?.mime ?? null, next ? (next.bytes ?? 0) : 0,
      m.lineStarts ? JSON.stringify(m.lineStarts) : null, m.lineEnds ? JSON.stringify(m.lineEnds) : null],
   );
+  if (offerFree && next?.key) {
+    const creatorIds = process.env.APP_CREATOR_USER_IDS?.split(",").map((id) => id.trim()).filter(Boolean);
+    if (creatorIds?.length) {
+      await db.query(
+        `update manifestation m set is_library = true from profile p
+          where m.id = $1 and m.profile_id = $2 and p.id = m.profile_id and p.user_id = any($3::text[])`,
+        [m.id, profileId, creatorIds],
+      );
+    }
+  }
   return old.rows.map((r) => r.audio_key).filter((k): k is string => typeof k === "string" && k !== next?.key);
 }
 

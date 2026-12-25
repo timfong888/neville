@@ -19,11 +19,10 @@ import { ENABLED_VOICES } from "@/lib/voices";
 vi.mock("server-only", () => ({}));
 
 // --- hoisted mutable state shared across mocks ---
-const { isAllowlisted, isRelaxed, vetExplicitFlag, alertFailureMock, refundMock, speechFails } =
+const { isAllowlisted, isRelaxed, alertFailureMock, refundMock, speechFails } =
   vi.hoisted(() => ({
     isAllowlisted: { value: true },
     isRelaxed: { value: false },
-    vetExplicitFlag: { value: true },
     alertFailureMock: vi.fn(),
     refundMock: vi.fn(),
     speechFails: { value: false },
@@ -36,10 +35,6 @@ vi.mock("@/lib/server/writer", () => ({
   writeAdultScript: async () => ({ ok: true, script: { lines: ["OK."], refrain: "OK.", source: "model" } }),
   scriptModels: async () => ["m"],
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
-}));
-
-vi.mock("@/lib/server/vet", () => ({
-  vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicitFlag.value, modelCalls: [] }),
 }));
 
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -55,7 +50,7 @@ vi.mock("@/lib/server/paywall", () => ({
   runPaid: (
     fn: (s: { deadlineAt?: number; charging?: boolean; charged?: unknown; timedOut?: boolean }) => Promise<Response>,
   ) => fn({ deadlineAt: Date.now() + 60_000 }),
-  charge: async () => ({ left: null, refund: refundMock, fulfil: async () => {} }),
+  charge: vi.fn(async () => ({ left: null, refund: refundMock, fulfil: async () => {} })),
   whoIsAsking: async () => ({
     email: isAllowlisted.value ? "adult@test.com" : "standard@test.com",
   }),
@@ -139,7 +134,6 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vetExplicitFlag.value = true;
   isAllowlisted.value = true;
   isRelaxed.value = false;
   speechFails.value = false;
@@ -154,7 +148,7 @@ beforeEach(() => {
 const makeReq = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({ want: "Tim, you are enough", name: "Tim" }),
   });
 
@@ -193,28 +187,15 @@ describe("orpheus-tara routing via adultExplicitTtsProvider", () => {
     assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
-  it("standard (non-adult, non-explicit) path never takes the adult explicit route", async () => {
+  it("standard (non-adult) path never takes the adult explicit route", async () => {
     isAllowlisted.value = false;
-    vetExplicitFlag.value = false;
     assertNotAdultExplicitRoute(await POST(makeReq()));
   });
 
   it("kids / standard path with no adult-tier account never takes the adult explicit route", async () => {
-    // Covers any account that is not allowlisted: kids, standard, anonymous.
     isAllowlisted.value = false;
     isRelaxed.value = false;
-    vetExplicitFlag.value = false;
     assertNotAdultExplicitRoute(await POST(makeReq()));
-  });
-
-  it("non-explicit script on an allowlisted adult does NOT take the adult explicit route", async () => {
-    // The explicit route is only taken when the classifier says explicit = true.
-    // Non-explicit adult content goes through the ordinary adultTtsFallback chain: X-Voice-Route: "standard".
-    vetExplicitFlag.value = false;
-    const res = await POST(makeReq());
-    // On the adult path but non-explicit: X-Voice-Route is "standard" (not "adult").
-    expect(res.headers.get("X-Voice-Route")).toBe("standard");
-    expect(res.headers.get("X-Voice-Route")).not.toBe("adult");
   });
 
   it(
@@ -241,7 +222,7 @@ describe("spend ledger: orpheus-tara explicit route", () => {
       const res = await POST(makeReq());
       expect(res.status).toBe(502);
       const rows = await L.ledger().recent(20);
-      const speechRow = rows.find((r) => r.kind === "speech");
+      const speechRow = rows.find((r) => r.kind === "speech" && r.model === ORPHEUS_MODEL);
       expect(speechRow).toBeDefined();
       expect(speechRow).toMatchObject({ kind: "speech", ok: false, estUsd: null });
       expect(speechRow?.model).toBe(ORPHEUS_MODEL);
@@ -276,4 +257,47 @@ describe("client voice list: orpheus-tara must not be in the picker", () => {
       expect(ENABLED_VOICES.some((v) => v.id === "orpheus-tara")).toBe(false);
     },
   );
+});
+
+it("requires an installed client update before charging for fixed-voice Create", async () => {
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
+  const request = new Request("http://localhost/api/manifest", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ want: "I am calm", voiceId: "orpheus-leo" }),
+  });
+  const response = await POST(request);
+  expect(response.status).toBe(426);
+  expect(await response.json()).toMatchObject({ code: "client_update_required" });
+  expect(charge).not.toHaveBeenCalled();
+  expect(audioModels).toHaveLength(0);
+});
+
+it.each([
+  [true, "standard", "orpheus-tara"],
+  [false, "orpheus-tara", null],
+] as const)("declines a stale disclosed voice before charging (eligible=%s)", async (eligible, disclosed, expected) => {
+  isAllowlisted.value = eligible;
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
+  const request = makeReq();
+  request.headers.set("X-Neville-Disclosed-Voice", disclosed);
+  const response = await POST(request);
+  expect(response.status).toBe(409);
+  const body = await response.json();
+  expect(body.code).toBe("voice_route_changed");
+  expect(body.fixedVoice?.id ?? null).toBe(expected);
+  expect(charge).not.toHaveBeenCalled();
+  expect(audioModels).toHaveLength(0);
+});
+
+it("records after the disclosed fixed voice matches the current route", async () => {
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
+  const request = makeReq();
+  request.headers.set("X-Neville-Disclosed-Voice", "orpheus-tara");
+  const response = await POST(request);
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledTimes(1);
+  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-tara");
 });

@@ -1,3 +1,4 @@
+import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { CopyCode } from "../../../src/ui/CopyCode";
@@ -69,6 +70,7 @@ export default function Recording() {
   const signedIn = isSignedIn(useAccount());
   const router = useRouter();
   const made = c.made;
+  const recording = made?.recording;
   const [playing, setPlaying] = useState(false);
   const [paused, setPaused] = useState(false);
   const [idx, setIdx] = useState(-1);
@@ -90,7 +92,6 @@ export default function Recording() {
   const [rrRef, setRrRef] = useState<FailureRef>({});
   const [rrCode, setRrCode] = useState<string | undefined>(undefined);
   const [prevMade, setPrevMade] = useState<typeof made>(null);
-  const [initVoiceId] = useState(() => made?.recording?.voiceId ?? c.voiceId);
   const [initSpeedStep] = useState(() => c.speedStep);
   const [initCadenceStep] = useState(() => c.cadenceStep);
 
@@ -135,7 +136,10 @@ export default function Recording() {
 
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
-  const voiceChanged = c.voiceId !== initVoiceId;
+  // When the server used a different voice (e.g. dedicated adult provider), voice-only
+  // re-records cannot honor the user's selection — block them in the UI.
+  const voiceOverridden = recording?.voiceRoute === "adult";
+  const voiceChanged = !voiceOverridden && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
   const rrReference = rrRef.supportCode ?? rrRef.attemptId;
   const rrErrorRow = rrError ? (
     <>
@@ -143,8 +147,9 @@ export default function Recording() {
       {rrReference ? <CopyCode prefix="Code" code={codeRef(rrReference)} text={referenceText(rrRef)} /> : null}
     </>
   ) : null;
-  const speedChanged = c.speedStep !== initSpeedStep;
-  const cadenceChanged = c.cadenceStep !== initCadenceStep;
+  const speedSupported = !voiceOverridden || deliveryCapabilities(recording!.voiceId).speed;
+  const speedChanged = speedSupported && c.speedStep !== (made?.speedStep ?? initSpeedStep);
+  const cadenceChanged = (!voiceOverridden || (made?.lines.length ?? 0) > 1) && c.cadenceStep !== (made?.cadenceStep ?? initCadenceStep);
   const rrBtnLabel = rrButtonLabel(
     scriptDiffers, voiceChanged, c.voiceName,
     speedChanged, resolveSpeed(c.speedStep).label,
@@ -204,7 +209,7 @@ export default function Recording() {
     if (Platform.OS === "web") return;
     if (autoPlayed.current || !made) return;
     if (stopper.current?.active()) return;
-    if (made.gateBlock) return;
+    if (made.gateBlock || (!made.recording && !c.savedId)) return;
     if (!made.recording && !canSpeak()) return;
     start();
     autoPlayed.current = true;
@@ -213,6 +218,7 @@ export default function Recording() {
 
   if (c.making) return <Redirect href="/create/script" />;
   if (!made) return <Redirect href="/create" />;
+  if (!made.recording && !c.savedId) return <Redirect href="/create/script" />;
 
   const done = idx >= made.lines.length;
   const again = () => { stop(); if (newVariation()) router.back(); };
@@ -237,7 +243,7 @@ export default function Recording() {
   const back = () => { stop(); leave(); router.dismissTo("/create"); };
 
   const rerecord = async () => {
-    if (rrLock.current) return;
+    if (rrLock.current || (!scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged)) return;
     const lines = linesFromText(editScript);
     if (!lines.length) return;
     rrLock.current = true;
@@ -250,8 +256,8 @@ export default function Recording() {
     // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
+      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalVoiceId: recording?.voiceId, originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
     } catch (e) {
@@ -269,7 +275,7 @@ export default function Recording() {
   const undoNativeRerecord = async () => {
     if (!prevMade?.recording) return;
     const r = prevMade.recording;
-    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds);
+    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds, r.requestedVoiceId, r.voiceRoute);
     setEditScript(prevMade.lines.join("\n"));
     setPrevMade(null);
     setToast("");
@@ -301,7 +307,7 @@ export default function Recording() {
           editable={!playing}
         />
         {scriptDiffers && over > 0 ? <Text style={[s.muted, { color: colors.warn, fontSize: 12 }]}>{over} char{over !== 1 ? "s" : ""} to cut.</Text> : null}
-        {(scriptDiffers || voiceChanged || speedChanged || cadenceChanged) ? (
+        {(scriptDiffers || (voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
           <Button label={rrBtnLabel} onPress={() => { setEditingScript(false); void rerecord(); }} disabled={playing || over > 0} />
         ) : null}
         {prevMade && !scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged ? (
@@ -356,7 +362,7 @@ export default function Recording() {
         )}
         {made.title === FALLBACK_TITLE ? <Text style={s.muted}>Tap the title to rename this recording.</Text> : null}
         {titleError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{titleError}</Text> : null}
-        <Text style={s.line}>{c.voiceName} · {resolveSpeed(c.speedStep).label}</Text>
+        <Text style={s.line}>{recording?.voiceName ?? c.voiceName}{speedSupported ? ` · ${resolveSpeed(made.speedStep ?? c.speedStep).label}` : ""}</Text>
 
         {/* Progress */}
         <View style={r.rail}><View style={[r.railFill, { width: `${Math.round(progress * 100)}%` as `${number}%` }]} /></View>
@@ -443,12 +449,12 @@ export default function Recording() {
       {/* Voice sheet */}
       <VoiceSheet
         visible={voiceOpen} onClose={() => setVoiceOpen(false)}
-        voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
+        voiceId={voiceOverridden ? recording!.voiceId : c.voiceId} voiceName={c.voiceName} fixedVoiceName={voiceOverridden ? recording?.voiceName : undefined} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
         disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
-        footer={(voiceChanged || speedChanged || cadenceChanged) ? (
-          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel="Record with this voice">
-            <Text style={r.recordBtnTxt}>Record with this voice</Text>
+        footer={((voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
+          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel={voiceOverridden ? "Re-record with these settings" : "Record with this voice"}>
+            <Text style={r.recordBtnTxt}>{voiceOverridden ? "Re-record with these settings" : "Record with this voice"}</Text>
           </Pressable>
         ) : null}
       />

@@ -39,7 +39,8 @@ function adoptableKey(raw: string, userId: string): { key: string; mime: "audio/
  * Create or replace. Multipart: `meta` (JSON manifestation), optional `audio`
  * (file) or `audioKey` (a recording /api/deepen already stored for this user,
  * adopted by key so it never passes through the request-body cap), optional
- * `removeAudio=1`. No audio field keeps the current recording.
+ * `removeAudio=1`. No audio field keeps the current recording. `offerFree=1`
+ * requests free catalog eligibility for an AppCreator-owned recording.
  */
 export async function PUT(req: Request, { params }: Ctx) {
   // First, before the body is read or anything is uploaded or recorded: a wrong Origin must cost nothing.
@@ -116,7 +117,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   let purge: string[] = [];
   try {
     const res = await asOwner(req, async (db, profileId) => {
-      const stale = await putManifestation(db, profileId, m, audio);
+      const stale = await putManifestation(db, profileId, m, audio, form.get("offerFree") === "1");
       if (stale === null) {
         // Not this caller's id: the upload stays on record and is removed below.
         if (reserved) purge = [reserved];

@@ -8,7 +8,7 @@ import { FALLBACK_TITLE, makeManifestation, toManifestation } from "@/lib/create
 
 vi.mock("server-only", () => ({}));
 
-type Reply = "titled" | "invalidtitle" | "wanttitle" | "futuretitle" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | `${number}`;
+type Reply = "titled" | "invalidtitle" | "wanttitle" | "futuretitle" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | "moderation_http" | "content_filter" | "msg_refusal" | "typed_policy" | "typed_refusal" | "typed_503" | `${number}`;
 let server: Server;
 // The models come from config/limits.json: the tests follow it, never a name.
 const [M1, M2] = limits.scriptModels;
@@ -37,6 +37,7 @@ const GOOD = [
 ].join("\n");
 
 const GARBAGE = "Sorry, I cannot write that: the model's own words";
+const PRIVATE = "sensitive upstream text in a provider error";
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -70,6 +71,17 @@ beforeAll(async () => {
       if (/^\d{3}$/.test(reply)) {
         res.statusCode = Number(reply);
         return res.end(JSON.stringify({ error: { message: reply } }));
+      }
+      if (reply === "moderation_http") { res.statusCode = 403; return res.end(JSON.stringify({ error: { message: "flagged by moderation" } })); }
+      if (reply === "content_filter") return res.end(JSON.stringify({ choices: [{ finish_reason: "content_filter", message: { content: null } }] }));
+      if (reply === "msg_refusal") return res.end(JSON.stringify({ choices: [{ message: { content: null, refusal: "private refusal" } }] }));
+      if (reply === "typed_policy" || reply === "typed_refusal" || reply === "typed_503") {
+        res.statusCode = reply === "typed_503" ? 503 : 200;
+        return res.end(JSON.stringify({
+          error: { message: PRIVATE, metadata: { error_type: reply === "typed_refusal" ? "refusal" : "content_policy_violation", raw: PRIVATE } },
+          choices: [{ message: { content: GOOD } }],
+          ...(res.statusCode === 200 ? { usage: { cost: reply === "typed_refusal" ? 0 : 0.002 } } : {}),
+        }));
       }
       // A 200 that is not JSON, and carries text that must never reach a log.
       if (reply === "garbage") return res.end(`${GARBAGE} <html>`);
@@ -137,6 +149,24 @@ describe("model title propagation (#538)", () => {
 });
 
 describe("writeScript", () => {
+  it.each([
+    ["typed_policy", 0.002],
+    ["typed_refusal", 0],
+    ["typed_503", null],
+  ] as const)("stops at the first model on %s and preserves known cost", async (reply, costUsd) => {
+    plan = { [M1]: [reply] };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const script = await write();
+      expect(script).toMatchObject({ source: "template", reason: "platform_refusal", costUsd, lines: [] });
+      if (costUsd !== null) expect(script.model).toBe(M1);
+      expect(asked.map(({ model }) => model)).toEqual([M1]);
+      expect(JSON.stringify({ script, logs: warn.mock.calls })).not.toContain(PRIVATE);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("uses the first model's script when it is good", async () => {
     plan = {};
     const s = await write();
@@ -416,17 +446,15 @@ describe("writeScript reason header (#176)", () => {
     vi.restoreAllMocks();
   });
 
-  it("sets script.reason per failure type and emits [ALERT] for non-withheld", async () => {
+  it("returns no script for writer failures", async () => {
     for (const [planKey, expected] of [
       [{ [M1]: ["400"] }, "http_status"],
       [{ [M1]: ["thin"] }, "unusable_reply"],
     ] as Array<[Record<string, Reply[]>, string]>) {
       plan = planKey;
       const s = await write(0, "a neutral wish");
-      expect(s).toMatchObject({ source: "template", reason: expected });
-      const alerts = error.mock.calls.filter((c: unknown[]) => c[0] === "[ALERT]");
-      expect(alerts.length).toBeGreaterThan(0);
-      expect(alerts[0][1]).toBe("script_failed");
+      expect(s).toMatchObject({ source: "template", reason: expected, lines: [] });
+      expect(error.mock.calls.filter((c: unknown[]) => c[0] === "[ALERT]")).toHaveLength(0);
       error.mockClear();
     }
   });
@@ -607,5 +635,45 @@ describe("writeVisualizationScript failure reason (P3 fix)", () => {
     // Before the fix this was always "no_model"; now it must reflect the real failure.
     expect(result.reason).toBe("writer_error");
     expect(result.reason).not.toBe("no_model");
+  });
+});
+
+describe("writeAdultScript platform refusals", () => {
+  it.each(["typed_policy", "typed_503"] as const)("does not ask a fallback model after %s", async (reply) => {
+    const previous = listed;
+    listed = limits.adultScriptModels;
+    plan = { [listed[0]]: [reply] };
+    asked.length = 0;
+    vi.resetModules();
+    try {
+      // OPENROUTER's base URL is captured on import; load after the test server starts.
+      const { writeAdultScript } = await import("@/lib/server/writer");
+      const result = await writeAdultScript({ key: KEY, want: "my journey across Japan", name: NAME, variant: 0 });
+      expect(result).toMatchObject({ ok: false, reason: "platform_refusal", called: true });
+      if (reply === "typed_policy") expect(result).toMatchObject({ costUsd: 0.002, model: listed[0] });
+      expect(asked.map(({ model }) => model)).toEqual([listed[0]]);
+    } finally {
+      listed = previous;
+    }
+  });
+});
+
+describe("writeVisualizationScript platform refusals (P1-A)", () => {
+  it.each([
+    ["http moderation 403", "moderation_http"],
+    ["content_filter finish_reason", "content_filter"],
+    ["message.refusal field", "msg_refusal"],
+    ["typed policy error with a valid-looking choice", "typed_policy"],
+    ["typed refusal on 200", "typed_refusal"],
+    ["typed policy error on a retryable status", "typed_503"],
+  ] as const)("stops at first model and returns writer_refused on %s", async (_label, reply) => {
+    const result = await writeViz(reply as Reply);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("writer_refused");
+    expect(asked.length).toBe(1);
+    if (reply === "typed_policy") expect(result.costUsd).toBe(0.002);
+    if (reply === "typed_refusal") expect(result.costUsd).toBe(0);
+    expect(JSON.stringify(result)).not.toContain(PRIVATE);
   });
 });

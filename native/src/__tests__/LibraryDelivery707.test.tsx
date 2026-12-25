@@ -52,7 +52,7 @@ jest.mock("@/lib/library/editCountSync", () => ({
 }));
 jest.mock("@/lib/rerecordState", () => ({ computeFailMessage: () => "" }));
 jest.mock("@/lib/voices", () => ({
-  resolveVoice: () => ({ id: "v1", name: "Sample Voice" }),
+  describeVoice: () => ({ id: "v1", name: "Sample Voice" }),
 }));
 jest.mock("@/lib/voice/options", () => ({
   DEFAULT_CADENCE_STEP: "natural",
@@ -146,7 +146,12 @@ jest.mock("../creditsStore", () => ({
 }));
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
-jest.mock("../api", () => ({ api: { library: { notifyScriptEdit: jest.fn() } } }));
+jest.mock("../api", () => ({
+  api: {
+    voices: jest.fn().mockResolvedValue({ voices: [], default: "v1" }),
+    library: { notifyScriptEdit: jest.fn() },
+  },
+}));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
 jest.mock("../image/Gallery", () => ({ ImageGallery: () => null }));
 
@@ -198,6 +203,7 @@ const m = {
 import LibraryDetail from "../../app/(tabs)/library/[id]";
 
 beforeEach(() => {
+  jest.requireMock("../api").api.voices.mockReset().mockResolvedValue({ voices: [], default: "v1" });
   dsTracker.calls = [];
   mockRrStatus = "idle";
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
@@ -235,7 +241,7 @@ it.each([
     listener(knownChange ? { id: m.id, title: m.title, sameAudio: false } : undefined);
   });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
-  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ tone: "sleep" }));
+  expect(startRecording.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ tone: "sleep" }));
   await act(async () => { fireEvent.press(screen.getByText("Play")); });
   const job = nowPlaying.play.mock.calls.at(-1)?.[0];
   expect(job).toBeDefined();
@@ -386,4 +392,32 @@ it("#829: the detail screen has no 'Play list from here' button", async () => {
   expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
   expect(screen.queryByText("Play list from here")).toBeNull();
   expect(screen.queryByText("Play the list from here")).toBeNull();
+});
+
+it("does not record before account voice lookup succeeds and offers retry after failure", async () => {
+  const api = jest.requireMock("../api").api;
+  let rejectLookup!: (error: Error) => void;
+  api.voices.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLookup = reject; }));
+  const { startRecording } = jest.requireMock("../rerecordSession");
+  const screen = await render(<LibraryDetail />);
+  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).not.toHaveBeenCalled();
+  await act(async () => { rejectLookup(new Error("Offline")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).not.toHaveBeenCalled();
+  api.voices.mockResolvedValueOnce({ voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } });
+  await act(async () => { fireEvent.press(screen.getByText("Retry voice lookup")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: m.voiceId }), undefined, m.voiceId);
+});
+
+
+it("keeps the picker available for a non-adult recording on an adult-enabled account", async () => {
+  jest.requireMock("../api").api.voices.mockResolvedValueOnce({
+    voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
+  });
+  const screen = await render(<LibraryDetail />);
+  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  expect(dsTracker.calls.at(-1)!.fixedVoiceName).toBeUndefined();
 });

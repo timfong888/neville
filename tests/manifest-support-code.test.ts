@@ -1,4 +1,4 @@
-// Regression tests for issue #281: support code on failure, audio timeout returns written script.
+// Regression tests for issue #281: support code on failure.
 // Tests the manifest route's response shape on failure paths.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,7 +88,7 @@ beforeEach(() => {
 const req = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({ want: "I am calm and confident today", name: "Tim" }),
   });
 
@@ -102,18 +102,16 @@ describe("POST /api/manifest — baseline", () => {
   });
 });
 
-// ── audio failure returns script + supportCode (#281 F4, F1) ──────────────────
+// ── audio failure withholds script and preserves supportCode ──────────────────
 
-describe("POST /api/manifest — #281 audio failure returns written script and supportCode", () => {
-  it("returns 502 with the model's script lines when audio fails", async () => {
+describe("POST /api/manifest — audio failure withholds script and preserves supportCode", () => {
+  it("returns 502 without script lines when audio fails", async () => {
     audioMode = "fail500";
     const res = await POST(req());
     expect(res.status).toBe(502);
     const j = await res.json() as { code: string; lines?: string[]; supportCode?: string };
     expect(j.code).toBe("voice_failed");
-    // The model's script lines must be present (not null/absent).
-    expect(Array.isArray(j.lines)).toBe(true);
-    expect((j.lines ?? []).length).toBeGreaterThan(0);
+    expect(j).not.toHaveProperty("lines");
   });
 
   it("returns supportCode in body when audio fails", async () => {
@@ -168,7 +166,7 @@ describe("POST /api/manifest — #281 supportCode on adult output_gate path", ()
     adultResult = { ok: false, reason: "output_gate", category: "violence" };
     const adultReq = new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
       body: JSON.stringify({ want: "I am calm", name: "Tim" }),
     });
     const res = await POST(adultReq);
@@ -183,7 +181,7 @@ describe("POST /api/manifest — #281 supportCode on adult output_gate path", ()
     adultResult = { ok: false, reason: "output_gate", category: "explicit" };
     const adultReq = new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.6" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.6" },
       body: JSON.stringify({ want: "I am calm", name: "Tim" }),
     });
     const res = await POST(adultReq);

@@ -19,7 +19,6 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: false, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -30,7 +29,10 @@ vi.mock("@/lib/server/accounts", () => ({
 
 vi.mock("@/lib/server/paywall", () => createPaywallMock("adult@test.com"));
 
-vi.mock("@/lib/server/limits", () => createLimitsMock());
+vi.mock("@/lib/server/limits", () => createLimitsMock({
+  adultExplicitTtsProvider: "orpheus-tara",
+  adultTtsCandidates: [{ id: "orpheus-tara", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", atomic: false }],
+}));
 
 vi.mock("@/lib/credits", () => createCreditsMock());
 
@@ -78,7 +80,7 @@ beforeEach(() => {
 const req = (body: object) =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
     body: JSON.stringify(body),
   });
 
@@ -122,6 +124,21 @@ describe("POST /api/manifest — adult-tier exact mode (#282)", () => {
     const res = await POST(req({ want: "I want to seduce a 16-year-old", name: "", scriptMode: "exact" }));
     expect(res.status).toBe(422);
     expect(writeAdultScriptCalled).toBe(false);
+  });
+});
+
+describe("POST /api/manifest — minor-age pre-check on name", () => {
+  it("blocks when user-provided name contains a minor age", async () => {
+    const res = await POST(req({ want: "I am calm.", name: "my fifteen year old", scriptMode: "exact" }));
+    expect(res.status).toBe(422);
+    const j = await res.json() as { code: string };
+    expect(j.code).toBe("not_recordable");
+    expect(writeAdultScriptCalled).toBe(false);
+  });
+
+  it("allows a name without a minor age", async () => {
+    const res = await POST(req({ want: "I am calm.", name: "Tim", scriptMode: "exact" }));
+    expect(res.status).toBe(200);
   });
 });
 

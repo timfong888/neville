@@ -3,6 +3,7 @@
 // Integration: a forced failure returns the sent X-Attempt-Id and logs it.
 import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { VALID_SCRIPT } from "./helpers/valid-script";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
@@ -83,8 +84,7 @@ describe("manifest route X-Attempt-Id round-trip", () => {
         if (path.startsWith("/models")) return res.end(JSON.stringify({ data: [{ id: "google/gemini-2.5-flash-lite" }] }));
         if (path.startsWith("/chat/completions")) {
           if (scriptFails) { res.statusCode = 500; return res.end(JSON.stringify({ error: "model error" })); }
-          const script = ["Take a slow breath in.", "You are whole.", "It is done."];
-          return res.end(JSON.stringify({ choices: [{ message: { content: script.join("\n") } }] }));
+          return res.end(JSON.stringify({ choices: [{ message: { content: VALID_SCRIPT } }] }));
         }
         if (path.startsWith("/audio/speech")) {
           if (speechFails) { res.statusCode = 500; return res.end("{}"); }
@@ -138,7 +138,7 @@ describe("manifest route X-Attempt-Id round-trip", () => {
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
   });
 
-  it("returns X-Attempt-Id on script failure (template used, voice still records)", async () => {
+  it("returns X-Attempt-Id on script failure without recording", async () => {
     scriptFails = true;
     const req = new Request("http://localhost/api/manifest", {
       method: "POST",
@@ -146,8 +146,7 @@ describe("manifest route X-Attempt-Id round-trip", () => {
       body: JSON.stringify({ want: "I am calm and confident", name: "Alex" }),
     });
     const res = await POST(req);
-    // Template script used, voice recorded it → still 200
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     expect(res.headers.get("X-Attempt-Id")).toBe("attempt-script-fail-999");
   });
 

@@ -16,7 +16,6 @@ const { alertFailureMock, FALLBACK_MODEL, DEDICATED_MODEL, providerEnabled, refu
   refundMock: vi.fn(),
 }));
 
-let vetExplicit = false;
 let audioCalls = 0;
 let audioModels: string[] = [];
 
@@ -31,7 +30,6 @@ vi.mock("@/lib/server/writer", () => ({
   adultScriptModels: async () => ["sao10k/l3.1-euryale-70b"],
 }));
 
-vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "v", costUsd: 0, explicit: vetExplicit, modelCalls: [] }) }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 
@@ -101,7 +99,6 @@ afterAll(() => {
 beforeEach(() => {
   alertFailureMock.mockClear();
   refundMock.mockClear();
-  vetExplicit = false;
   providerEnabled.value = false;
   audioCalls = 0;
   audioModels = [];
@@ -110,42 +107,32 @@ beforeEach(() => {
 const req = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({ want: "Tim, you are enough", name: "Tim" }),
   });
 
 describe("POST /api/manifest — adult-tier voice_failed model attribution", () => {
-  it("blocks an explicit script when no adult provider is configured without calling TTS", async () => {
-    vetExplicit = true;
+  it("blocks when no adult provider is configured without calling TTS", async () => {
     const res = await POST(req());
     expect(res.status).toBe(422);
     await expect(res.json()).resolves.toMatchObject({
       code: "adult_voice_provider_unavailable",
-      error: "Explicit scripts need an adult voice provider that is not set up yet.",
     });
     expect(audioCalls).toBe(0);
     expect(refundMock).toHaveBeenCalledOnce();
   });
 
-  it("keeps a non-explicit script on the existing voice chain", async () => {
-    const res = await POST(req());
-    expect(res.status).toBe(502);
-    expect(audioCalls).toBeGreaterThan(0);
-  });
-
   it("does not try an ordinary fallback when the configured dedicated voice fails", async () => {
-    vetExplicit = true;
     providerEnabled.value = true;
     const res = await POST(req());
     expect(res.status).toBe(502);
     expect(audioCalls).toBeGreaterThan(0);
-    // The TTS helper may retry its dedicated request, but the route must not
-    // advance to the ordinary fallback candidate.
     expect(audioModels).toEqual(Array(audioModels.length).fill(DEDICATED_MODEL));
     expect(refundMock).toHaveBeenCalledOnce();
   });
 
   it("returns 502 voice_failed when all TTS candidates fail", async () => {
+    providerEnabled.value = true;
     const res = await POST(req());
     expect(res.status).toBe(502);
     const j = await res.json() as { code: string };
@@ -153,13 +140,12 @@ describe("POST /api/manifest — adult-tier voice_failed model attribution", () 
   });
 
   it("voice_failed alertFailure reports the last fallback's model, not the requested voice's model", async () => {
+    providerEnabled.value = true;
     const res = await POST(req());
     expect(res.status).toBe(502);
 
     const call = alertFailureMock.mock.calls.find((args) => args[0] === "voice_failed");
     expect(call).toBeDefined();
-    // The event must carry the fallback's model — not the originally requested voice's model.
-    // Before the fix this was always voice.model (requested), misattributing the outage.
-    expect(call![1].model).toBe(FALLBACK_MODEL);
+    expect(call![1].model).toBe(DEDICATED_MODEL);
   });
 });

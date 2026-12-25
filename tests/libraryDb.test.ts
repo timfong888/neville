@@ -79,6 +79,13 @@ describe("library in Postgres", () => {
     expect(lib.manifestations[0]).toMatchObject({ hasAudio: false, lines: ["new"] });
   });
 
+  it("removes free-library provenance when a user replaces an item", async () => {
+    await db.query(`update manifestation set is_library = true where id = $1`, [A]);
+    await putManifestation(db, alice, { ...m(A, "Renamed"), lines: ["user text"] }, undefined);
+    const result = await db.query(`select is_library from manifestation where id = $1`, [A]);
+    expect(result.rows[0].is_library).toBe(false);
+  });
+
   it("never lets one person read or change another's rows", async () => {
     expect(await putManifestation(db, bob, m(A, "Hijack"), null)).toBeNull();
     expect(await renameManifestation(db, bob, A, "Hijack")).toBe(false);

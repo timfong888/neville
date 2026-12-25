@@ -39,6 +39,7 @@ jest.mock("@/lib/createGate", () => ({
   nameHintInfo: () => ({ hint: "", nameLabel: "" }),
   showResetDemo: () => false,
 }));
+jest.mock("../api", () => ({ api: { voices: jest.fn().mockResolvedValue({ voices: [] }) } }));
 jest.mock("../accountStore", () => ({ refreshAccount: jest.fn(() => Promise.resolve()), useAccountView: () => ({ account: {}, checked: true }) }));
 jest.mock("../create/session", () => ({
   clearPaywallError: jest.fn(),

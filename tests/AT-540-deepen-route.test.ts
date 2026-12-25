@@ -26,7 +26,7 @@ vi.mock("server-only", () => ({}));
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
   | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
-  | { ok: false; reason: "no_model" | "withheld" | "word_budget" };
+  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused"; costUsd?: number; model?: string };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
@@ -52,7 +52,7 @@ const mockCharged = () => ({
 // ── voice stage mock — controlled per-test via speechResult ──
 type SpeechResult =
   | { ok: true; audio: ArrayBuffer; mime: "audio/wav" | "audio/mpeg"; requests: number; ids: string[]; speedApplied: boolean; sentChars: number }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; refused?: boolean };
 const speechOf = (bytes: number, mime: "audio/wav" | "audio/mpeg" = "audio/wav"): SpeechResult => ({
   ok: true, audio: new ArrayBuffer(bytes), mime, requests: 1, ids: [], speedApplied: true, sentChars: 100,
 });
@@ -119,14 +119,19 @@ vi.mock("@/lib/server/accounts", () => ({
 }));
 
 vi.mock("@/lib/server/ledger", () => ({
-  record: async () => undefined,
+  record: recordSpend,
   estimateSpeech: async () => 0,
 }));
 
-vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
-vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+const { alertFailureSpy, captureEventSpy, recordSpend } = vi.hoisted(() => ({
+  alertFailureSpy: vi.fn(),
+  captureEventSpy: vi.fn(),
+  recordSpend: vi.fn(),
+}));
+vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: alertFailureSpy }));
+vi.mock("@/lib/server/telemetry", () => ({ captureEvent: captureEventSpy }));
 vi.mock("@/lib/server/logger", () => ({
-  forAttempt: () => ({ info: () => {}, warn: () => {} }),
+  forAttempt: () => ({ info: () => {}, warn: () => {}, event: (kind: string, fields?: Record<string, unknown>) => captureEventSpy(kind, fields) }),
 }));
 
 let server: Server;
@@ -172,6 +177,9 @@ afterEach(() => {
   storeFails = false;
   stored.length = 0;
   reserved.length = 0;
+  alertFailureSpy.mockClear();
+  captureEventSpy.mockClear();
+  recordSpend.mockClear();
 });
 
 const SCRIPT: VizResult = {
@@ -204,15 +212,15 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
   it("refund is called once when writer returns no_model", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-a"));
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(503);
     expect(refundCalls).toBe(1);
   });
 
-  it("response body carries writer_error code and retry message", async () => {
+  it("response body carries writer_unavailable code and retry message", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-b"));
     const body = await res.json() as Record<string, unknown>;
-    expect(body.code).toBe("writer_error");
+    expect(body.code).toBe("writer_unavailable");
     // PR #545 returns a specific retry prompt; main returns the generic message.
     expect(body.error).toMatch(/please try again/i);
   });
@@ -274,6 +282,43 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
   });
 });
 
+
+// ── P1-A/P1-B: writer/voice refusal parity (#879) ────────────────────────────
+
+describe("P1-A: writer_refused maps to 422 not_recordable without alertFailure (#879)", () => {
+  it("returns 422 not_recordable with content error and No credit was used.", async () => {
+    writeVizResult = { ok: false, reason: "writer_refused", costUsd: 0.012, model: "writer-model" };
+    const res = await POST(deepenRequest("attempt-p1a"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(422);
+    expect(body.code).toBe("not_recordable");
+    expect(body.reason).toBe("writer_refused");
+    expect(typeof body.error).toBe("string");
+    expect(body.error).toMatch(/content/i);
+    expect(body.error).toContain("No credit was used.");
+    expect(body.creditReturned).toBe(true);
+    expect(recordSpend).toHaveBeenCalledWith(expect.objectContaining({ route: "deepen", kind: "script", model: "writer-model", estUsd: 0.012, ok: false, attempt_id: res.headers.get("X-Attempt-Id") }));
+    expect(refundCalls).toBe(1);
+    expect(alertFailureSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("P1-B: voice_refused maps to 422 not_recordable without alertFailure (#879)", () => {
+  it("returns 422 not_recordable, no lines, captureEvent attempt_failed with voice step", async () => {
+    writeVizResult = SCRIPT;
+    speechResult = { ok: false, status: 403, message: "refused", refused: true };
+    const res = await POST(deepenRequest("attempt-p1b"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(422);
+    expect(body.code).toBe("not_recordable");
+    expect(body.reason).toBe("voice_refused");
+    expect(body).not.toHaveProperty("lines");
+    expect(body.creditReturned).toBe(true);
+    expect(refundCalls).toBe(1);
+    expect(alertFailureSpy).not.toHaveBeenCalledWith("voice_failed", expect.anything());
+    expect(captureEventSpy).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ step: "voice", reason: "voice_refused" }));
+  });
+});
 
 // ── AT-5: audio over the response cap is stored and named, not sent ──────────
 
@@ -412,7 +457,7 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
   it("writer failure, refund written: creditReturned is true", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const b = await body(await POST(deepenRequest("attempt-674-a")));
-    expect(b.code).toBe("writer_error");
+    expect(b.code).toBe("writer_unavailable");
     expect(b.creditReturned).toBe(true);
     expect(refundCalls).toBe(1);
   });
@@ -421,7 +466,7 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
     writeVizResult = { ok: false, reason: "no_model" };
     refundResult = false;
     const b = await body(await POST(deepenRequest("attempt-674-b")));
-    expect(b.code).toBe("writer_error");
+    expect(b.code).toBe("writer_unavailable");
     expect(b.creditReturned).toBe(false);
     expect(refundCalls).toBe(1);
   });
@@ -501,7 +546,7 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
     });
   const exits: [string, number, () => unknown, boolean?][] = [
     ["guard: empty want", 400, () => undefined, true],
-    ["refusal: writer has no model", 422, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
+    ["error: writer has no model", 503, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
     ["timeout: deadline passed after the charge", 504, () => { writeVizResult = SCRIPT; timeOutAfterCharge = true; }],
     ["timeout: no voice budget left", 504, () => { writeVizResult = SCRIPT; budgetNull = true; }],
     ["error: voice failed", 502, () => { writeVizResult = SCRIPT; speechResult = { ok: false, status: 500, message: "down" }; }],
