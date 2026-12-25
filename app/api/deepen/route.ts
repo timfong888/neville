@@ -225,9 +225,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const creditReturned = await charged.refund();
     await slot?.release();
     log.warn("[deepen_script_fail]", { reason: scriptResult.reason, duration: durationMinutes, voice: voice.id });
-    if (scriptResult.costUsd != null) {
-      await record({ route: "deepen", kind: "script", model: scriptResult.model ?? null, chars: 0, estUsd: scriptResult.costUsd, ok: false, attempt_id: attemptId });
-    }
+    await record({ route: "deepen", kind: "script", model: scriptResult.model ?? null, chars: 0, estUsd: scriptResult.costUsd ?? null, ok: false, attempt_id: attemptId });
     if (scriptResult.reason === "withheld") {
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
     }
@@ -390,7 +388,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, vf.status, {
       code: vf.code,
       reason: vf.reason,
-      error: vf.error,
+      error: creditReturned === true ? `${vf.error} No credit was used.` : vf.error,
       creditReturned,
       ...(vf.reason !== "voice_refused" && script.source === "model" ? { lines: script.lines } : {}),
     });

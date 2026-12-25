@@ -336,7 +336,7 @@ describe("POST /api/rerecord", () => {
     expect(speechCalls.length).toBeLessThanOrEqual(6);
   }, 15_000);
 
-  it("delivers the new picker voice on a paid re-record for an allowlisted listener", async () => {
+  it("always uses the dedicated adult voice for an allowlisted listener, ignoring the picker voice", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
@@ -345,12 +345,16 @@ describe("POST /api/rerecord", () => {
     const fulfil = vi.fn();
     const refund = vi.fn();
     chargeOverride = { left: "3", refund, fulfil };
+    // The UI prevents voice-only re-records; the route enforces the dedicated provider
+    // even when the caller sends a different voice (content safety invariant).
     const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("gemini-charon");
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+    expect(res.headers.get("X-Requested-Voice-Id")).toBe("gemini-charon");
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
     const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
     expect(speechCalls.length).toBeGreaterThan(0);
-    for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "Charon" });
+    for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "tara" });
     expect(fulfil).toHaveBeenCalledOnce();
     expect(refund).not.toHaveBeenCalled();
   });

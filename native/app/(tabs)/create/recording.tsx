@@ -136,6 +136,9 @@ export default function Recording() {
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
   const voiceChanged = c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
+  // When the server used a different voice (e.g. dedicated adult provider), voice-only
+  // re-records cannot honor the user's selection — block them in the UI.
+  const voiceOverridden = !!recording && recording.requestedVoiceId !== undefined && recording.voiceId !== recording.requestedVoiceId;
   const rrReference = rrRef.supportCode ?? rrRef.attemptId;
   const rrErrorRow = rrError ? (
     <>
@@ -302,7 +305,7 @@ export default function Recording() {
           editable={!playing}
         />
         {scriptDiffers && over > 0 ? <Text style={[s.muted, { color: colors.warn, fontSize: 12 }]}>{over} char{over !== 1 ? "s" : ""} to cut.</Text> : null}
-        {(scriptDiffers || voiceChanged || speedChanged || cadenceChanged) ? (
+        {(scriptDiffers || (voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
           <Button label={rrBtnLabel} onPress={() => { setEditingScript(false); void rerecord(); }} disabled={playing || over > 0} />
         ) : null}
         {prevMade && !scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged ? (
@@ -447,7 +450,7 @@ export default function Recording() {
         voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
         disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
-        footer={(voiceChanged || speedChanged || cadenceChanged) ? (
+        footer={((voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
           <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel="Record with this voice">
             <Text style={r.recordBtnTxt}>Record with this voice</Text>
           </Pressable>

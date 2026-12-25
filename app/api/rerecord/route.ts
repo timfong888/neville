@@ -158,14 +158,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
 
-  // A re-record can keep the dedicated voice, but it must not override a picker change.
-  const requestsAdultVoice = isAdult && parsed.value.voiceId !== null && parsed.value.voiceId === LIMITS.adultExplicitTtsProvider;
+  // Adult-tier re-records always use the dedicated provider, matching Create's routing.
+  // Voice picker changes cannot be honored for adult content; the UI shows the fixed voice
+  // and blocks voice-only re-records (native/app/(tabs)/create/recording.tsx).
   const explicitRoute = explicitVoiceRoute({
     allowlistedAdult: isAdult,
-    providerId: requestsAdultVoice ? parsed.value.voiceId : null,
+    providerId: isAdult ? LIMITS.adultExplicitTtsProvider : null,
     candidates: LIMITS.adultTtsCandidates,
   });
-  if (requestsAdultVoice && !explicitRoute.voice) {
+  if (isAdult && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
     await slot?.release();
@@ -174,10 +175,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       error: "The adult voice provider is not set up yet.",
     });
   }
+  const requestedVoice = voice;
   if (explicitRoute.voice) {
     voice = { ...voice, ...explicitRoute.voice };
   }
-  const requestedVoice = voice;
   // Look up the synthesis format from ALL_VOICES so PCM metadata is available even when
   // a voice is picker-hidden (enabled: false). Guard removed: all voice routes need this.
   const synthFormat = ALL_VOICES.find((v) => v.id === voice.id)?.format;

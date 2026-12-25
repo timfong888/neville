@@ -252,8 +252,8 @@ async function generate(variant: number, restore: () => void): Promise<void> {
           const ref = apiError ? failureRef(apiError) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
           if (restoreAttempt) restore();
-          const creditReturned = apiError?.code === "not_recordable"
-            ? apiError.data?.creditReturned === true
+          const creditReturned = apiError?.data?.creditReturned != null
+            ? apiError.data.creditReturned === true
             : !isAbort && !gateBlock;
           const made: Made = {
             title: FALLBACK_TITLE,
