@@ -58,7 +58,7 @@ const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
 });
 
 const post = (path: string, body: object) =>
-  new Request(`http://localhost/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  new Request(`http://localhost/api/${path}`, { method: "POST", headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const manifest = async () => (await import("@/app/api/manifest/route")).POST(post("manifest", { want: "I am calm" }));
 const rerecord = async () =>
   (await import("@/app/api/rerecord/route")).POST(post("rerecord", { lines: ["You are calm."], voiceId: "heygen-bram" }));

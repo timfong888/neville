@@ -88,7 +88,7 @@ beforeEach(() => {
 const req = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({ want: "I am calm and confident today", name: "Tim" }),
   });
 
@@ -166,7 +166,7 @@ describe("POST /api/manifest — #281 supportCode on adult output_gate path", ()
     adultResult = { ok: false, reason: "output_gate", category: "violence" };
     const adultReq = new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.5" },
       body: JSON.stringify({ want: "I am calm", name: "Tim" }),
     });
     const res = await POST(adultReq);
@@ -181,7 +181,7 @@ describe("POST /api/manifest — #281 supportCode on adult output_gate path", ()
     adultResult = { ok: false, reason: "output_gate", category: "explicit" };
     const adultReq = new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.6" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.6" },
       body: JSON.stringify({ want: "I am calm", name: "Tim" }),
     });
     const res = await POST(adultReq);
