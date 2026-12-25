@@ -377,7 +377,7 @@ export default function ManifestationPage() {
           {msg}
         </p>
       )}
-      {!editing && <SharePanel m={m} fromDevice={store.kind === "device"} />}
+      {!editing && <SharePanel key={`${m.id}:${m.updatedAt}`} m={m} fromDevice={store.kind === "device"} />}
       {inPlaylists.length > 0 && (
         <p className="small muted">
           In:{" "}
