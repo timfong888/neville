@@ -15,7 +15,7 @@ Source: orchestrator `docs/rules.md` section 4, "Paid-path discipline" (Tim, 202
 7. If the same file draws a P1 three times, stop. Report a design problem and propose a split. Do not start another round.
 
 ## Severity
-8. After the second fix round on a Gated paid-path PR, a P1 blocks merge only if it breaks a safety rule or charges a listener for nothing. A spend leak under the global ceiling becomes a ticket.
+8. A P0 always blocks. After the second fix round on a Gated paid-path PR, a P1 blocks merge only if it breaks a safety rule or charges a listener for nothing. A spend leak under the global ceiling becomes a ticket.
 
 ## Report
 9. End each push with the new head sha, each finding you fixed, and each finding you left with the reason.
