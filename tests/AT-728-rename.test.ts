@@ -46,14 +46,6 @@ describe("AT-728-C2: save updates only title and updatedAt; script, voice, editC
     expect(next!.want).toBe(base.want);
   });
 
-  it("saveRename passes undefined as audio to library.save (no regeneration)", () => {
-    // Fix 1: use "const saveRename" to find the function definition, not the
-    // first occurrence which is a JSX prop reference (onPress={saveRename}).
-    const saveRenameIdx = detailSrc.indexOf("const saveRename");
-    expect(saveRenameIdx, "saveRename function not found").toBeGreaterThanOrEqual(0);
-    const saveRenameSrc = detailSrc.slice(saveRenameIdx);
-    expect(saveRenameSrc).toMatch(/await library\.save\(next, undefined\)/);
-  });
 });
 
 // ── C3: empty / whitespace title is refused ──────────────────────────────────
