@@ -12,7 +12,7 @@ import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, c
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
-import { applyNamePass } from "@/lib/server/namePlacement";
+import { applyNamePass, deterministicNameFallback } from "@/lib/server/namePlacement";
 import { generateIAmTitle } from "@/lib/server/titleWriter";
 
 type Catalog = { at: number; ids: Set<string> };
@@ -159,13 +159,14 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Apply the name placement pass to a finished model script.
   const withNamePass = async (s: Script): Promise<Script> => {
     if (!opts.name) return s;
+    const fallback = () => ({ ...s, lines: deterministicNameFallback(s.lines, opts.name) });
     let left = deadline - Date.now();
-    if (left < 1) return s;
+    if (left < 1) return fallback();
     const vet = await vetModels(left);
     const vetModel = vet[0];
-    if (!vetModel) return s;
+    if (!vetModel) return fallback();
     left = deadline - Date.now();
-    if (left < 1) return s;
+    if (left < 1) return fallback();
     const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left);
     return { ...s, lines: named };
   };

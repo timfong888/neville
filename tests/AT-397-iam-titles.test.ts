@@ -40,8 +40,8 @@ describe("validateIAmTitle – format guard (regression: fails without this chec
   });
 });
 
-describe("buildFallbackIAmTitle – constructs fallback from script", () => {
-  it("builds an I AM title from first clause of first line", () => {
+describe("buildFallbackIAmTitle – provides a readable fallback", () => {
+  it("builds an I AM title when given a script", () => {
     const lines = [
       "You breathe slowly and feel at ease.",
       "The warmth in your chest is steady.",
@@ -57,6 +57,20 @@ describe("buildFallbackIAmTitle – constructs fallback from script", () => {
     const title = buildFallbackIAmTitle(["It is done.", "You are free and at peace."]);
     expect(title).toMatch(/^I AM /);
     expect(title).not.toBe("I AM IT IS DONE");
+    expect(title).toBe("I AM FREE AND AT PEACE");
+  });
+
+  it("does not clip a long or incomplete statement", () => {
+    expect(buildFallbackIAmTitle(["You are calm and at ease in every room you enter."]))
+      .toBe("I AM ENOUGH EXACTLY AS I AM");
+    expect(buildFallbackIAmTitle(["You are breathing in the"]))
+      .toBe("I AM ENOUGH EXACTLY AS I AM");
+  });
+
+  it("returns a valid complete affirmation even without script content", () => {
+    const title = buildFallbackIAmTitle([]);
+    expect(validateIAmTitle(title)).toBe(true);
+    expect(title).toBe("I AM ENOUGH EXACTLY AS I AM");
   });
 });
 

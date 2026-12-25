@@ -38,26 +38,18 @@ export function validateIAmTitle(text: string): boolean {
   return true;
 }
 
-/** Builds a fallback "I AM..." title from the first meaningful clause of the script. */
+/** Uses a complete "you are" statement, or a generic affirmation if none fits. */
 export function buildFallbackIAmTitle(lines: string[]): string {
-  const CLOSING_LOWER = "it is done.";
-  const firstLine = lines.find((l) => l.trim() && l.trim().toLowerCase() !== CLOSING_LOWER) ?? "";
-  // Take the text up to the first comma, semicolon, or the full line.
-  const clause = firstLine.split(/[,;]/)[0]?.trim() ?? firstLine;
-  const words = clause
-    .replace(/[.!?]+$/, "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 6)
-    // Convert second-person script words to first-person.
-    .map((w) => {
-      const clean = w.replace(/[.,!?;:'"]/g, "").toLowerCase();
-      if (clean === "you") return "I";
-      if (clean === "your") return "MY";
-      return w;
-    });
-  const content = words.join(" ").toUpperCase().replace(/[.!?,;:]$/, "").trim();
-  return `I AM ${content}`;
+  for (const line of lines) {
+    const match = line.trim().match(/^you are\s+([\p{L}\p{M}'’ -]+)[.!?]$/iu);
+    if (!match) continue;
+    const statement = match[1].trim();
+    const words = statement.split(/\s+/);
+    if (words.length > 8 || /\b(?:you|your)\b/i.test(statement) ||
+      /^(?:a|an|the|and|or|but|for|of|to|in|on|at|with|your|my|theirs)$/i.test(words.at(-1) ?? "")) continue;
+    return `I AM ${statement.toUpperCase()}`;
+  }
+  return "I AM ENOUGH EXACTLY AS I AM";
 }
 
 export type TitleResult = {

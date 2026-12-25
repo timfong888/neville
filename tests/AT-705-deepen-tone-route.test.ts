@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -53,18 +54,9 @@ vi.mock("@/lib/server/paywall", () => ({
   paywallEnabled: () => false,
 }));
 
-vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
-  generationEnabled: () => true,
-  takeSlot: async () => null,
-  underCeiling: async () => ({ ok: true, usage: 0 }),
-}));
+vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
 
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 vi.mock("@/lib/server/accounts", () => ({
   MAX_STORED_AUDIO_BYTES: 50_000_000,

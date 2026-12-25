@@ -28,8 +28,8 @@ vi.mock("@/config/limits.json", () => ({
     titleModel: "normal/title-model",
     adultTitleModel: "adult/title-model",
     nameEveryWords: 50,
-    nameMin: 5,
-    nameMax: 8,
+    nameMin: 0.35,
+    nameMax: 0.5,
     minGapWords: 10,
   },
 }));

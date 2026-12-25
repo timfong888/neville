@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { deterministicNameFallback, maxNonAdjacentEligibleIndices, validatePlacement } from "@/lib/server/namePlacement";
+import { deterministicNameFallback, maxNonAdjacentEligibleIndices, repairWordCount, validatePlacement, verbatimInvariant } from "@/lib/server/namePlacement";
 
 // ── Shared fixtures ───────────────────────────────────────────────────────────
 
@@ -30,6 +30,57 @@ const TEN_LINES = [
   "You are at ease in every conversation.",
   "You carry this calm wherever you go.",
 ];
+
+describe("ordinary words that match the listener's name", () => {
+  it.each([
+    ["Joy", "You feel joy in your chest."],
+    ["Grace", "You move with grace, and feel calm."],
+    ["Joy", "Joy, peace, and calm surround you."],
+    ["Grace", "With grace, and patience, you grow."],
+    ["Grace", "Grace, hope, and joy fill you."],
+    ["Joy", "Amazing grace, Joy, and peace surround you."],
+    ["Grace", "Grace, you see, is a quiet strength."],
+    ["Grace", "Grace, like a river, flows through you."],
+    ["Joy", "I cherish peace, Joy."],
+  ])("preserves ordinary language for %s", (name, line) => {
+    const result = deterministicNameFallback([line, "You are calm and confident and very relaxed now."], name);
+    expect(result[0]).toContain(line.slice(0, -1));
+    expect(verbatimInvariant(line, result[0], name)).toBe(true);
+    expect(verbatimInvariant(line, line.replace(new RegExp(name, "i"), ""), name)).toBe(false);
+  });
+
+  it("leaves ambiguous comma-delimited occurrences untouched", () => {
+    const lines = [
+      "Joy, you feel calm.",
+      "Your breathing is steady, Joy.",
+      "You know, Joy, you are safe.",
+      "Joy, your voice is clear.",
+      "I cherish peace, Joy.",
+      "You feel, Joy, the warmth within.",
+    ];
+    expect(deterministicNameFallback(lines, "Joy")).toEqual(lines);
+    expect(verbatimInvariant("I cherish peace, Joy.", "I cherish peace.", "Joy")).toBe(false);
+    expect(verbatimInvariant("You know, Joy, you are safe.", "You know, you are safe.", "Joy")).toBe(false);
+  });
+
+  it("does not accept model output that removes an ordinary matching word", () => {
+    const original = ["You feel joy in your chest.", ...TEN_LINES.slice(1, 5)];
+    const result = [
+      "You feel in your chest, Joy.",
+      original[1],
+      "Joy, you feel a quiet strength within you.",
+      original[3],
+      original[4],
+    ];
+    expect(validatePlacement(original, result, "Joy")).toBe(false);
+  });
+
+  it("does not repair an overlong reply by deleting an original ordinary word", () => {
+    const original = ["With grace, you feel calm and safe right now."];
+    const result = ["With grace, you feel calm and safe right now, Grace."];
+    expect(repairWordCount(result, original, "Grace")).toEqual(original);
+  });
+});
 
 // ── AT-532-1: validatePlacement rejects low name frequency ───────────────────
 
