@@ -49,14 +49,13 @@ export function setLedger(s: LedgerStore) {
   seenEntries.clear();
 }
 
-// Dedup: the same attempt_id + kind + route + model must not be recorded twice in this process.
-// Model is included so multiple vet model calls for the same attempt each get their own entry.
+// Separate content checks may use the same model within one attempt.
 const seenEntries = new Set<string>();
 
 /** Records one paid call. Never throws: a ledger failure must not fail the request. */
 export async function record(e: Omit<LedgerEntry, "at">): Promise<void> {
   if (e.attempt_id) {
-    const key = `${e.attempt_id}:${e.kind}:${e.route}:${e.model ?? ""}`;
+    const key = `${e.attempt_id}:${e.kind}:${e.route}:${e.model ?? ""}:${e.vetStage ?? ""}`;
     if (seenEntries.has(key)) return;
     seenEntries.add(key);
   }

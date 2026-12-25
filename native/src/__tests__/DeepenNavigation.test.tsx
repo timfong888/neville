@@ -97,6 +97,7 @@ jest.mock("expo-clipboard", () => ({
 
 // Mock @/lib/... modules that live outside native/ and can't load @babel/runtime.
 jest.mock("@/lib/library/model", () => ({
+  deepenSourceText: (m: { lines: string[]; want: string }) => (m.lines.length ? m.lines.join(" ") : m.want).slice(0, 8000),
   VARIATION_DURATIONS: [3, 5, 10],
   MAX_FOCUS: 120,
   defaultFocus: (title: string) => title,
@@ -161,6 +162,7 @@ it("pressing Create in DeepenPanel calls startDeepen and navigates to deepen-gen
   expect(mockStartDeepen).toHaveBeenCalledWith(expect.objectContaining({
     parentId: "m1",
     want: "I want peace",
+    sourceScript: "I am calm",
   }));
   expect(mockPush).toHaveBeenCalledWith("/library/deepen-generating");
 });
@@ -178,6 +180,7 @@ it("GeneratingScreen is used by both Create flow and deepen-generating route", a
   await act(async () => {});
   expect(getByTestId("logo-mark")).toBeTruthy();
   expect(getByText("I am wealthy")).toBeTruthy();
+  expect(getByText("Original recording")).toBeTruthy();
 });
 
 // ─── 3. Success opens the recording ───────────────────────────────────────────
@@ -189,6 +192,16 @@ it("deepen-generating navigates to the new recording when savedId is set", async
   await render(<DeepenGenerating />);
   await act(async () => {});
 
+  expect(mockReplace).toHaveBeenCalledWith("/library/new-recording-id");
+});
+
+it("explains a fallback before opening the saved recording", async () => {
+  mockUseDeepen.mockReturnValue({ ...IDLE_STATE, savedId: "new-recording-id", fallback: true });
+  const DeepenGenerating = require("../../app/(tabs)/library/deepen-generating").default;
+  const { getByText, getByTestId } = await render(<DeepenGenerating />);
+  expect(getByText("We couldn't create a new variation, so this recording uses your existing script instead.")).toBeTruthy();
+  expect(mockReplace).not.toHaveBeenCalled();
+  await fireEvent.press(getByTestId("btn-Open recording"));
   expect(mockReplace).toHaveBeenCalledWith("/library/new-recording-id");
 });
 

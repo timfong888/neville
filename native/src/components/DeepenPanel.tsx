@@ -7,7 +7,9 @@ import {
   VARIATION_DURATIONS,
   MAX_FOCUS,
   defaultFocus,
+  deepenSourceText,
   normaliseFocus,
+  originalDeepenWish,
 } from "@/lib/library/model";
 import { resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
@@ -18,6 +20,7 @@ import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { cancelDeepen, retryDeepen, startDeepen, useDeepen } from "../create/deepenSession";
 import { useSettings } from "../seams/settings";
+import { library } from "../seams/library";
 import { useRouter } from "expo-router";
 
 /**
@@ -101,6 +104,11 @@ export function DeepenPanel({
     startDeepen({
       parentId: m.id,
       want: m.want,
+      ...(m.parentId ? {
+        originalWish: library.load().then(({ manifestations }) => originalDeepenWish(m, manifestations), () => undefined),
+      } : {}),
+      sourceScript: m.lines.some((line) => line.trim().length > 0) ? deepenSourceText(m) : undefined,
+      sourceTitle: m.title,
       focus: normFocus,
       name: m.firstName,
       voiceId: voiceId || m.voiceId,

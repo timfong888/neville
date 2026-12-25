@@ -163,6 +163,29 @@ export function defaultFocus(title: string): string {
   return normaliseFocus(title);
 }
 
+/** Max chars the Deepen route accepts as source text (longer than the Create route's maxWantChars). */
+export const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * MAX_LINE + MAX_LINES - 1;
+
+/** The current script, or the original wish when the script is empty or whitespace-only. */
+export function deepenSourceText(m: Pick<Manifestation, "lines" | "want">): string {
+  const source = m.lines.some((line) => line.trim()) ? m.lines.join(" ") : m.want;
+  return source.slice(0, MAX_DEEPEN_SOURCE_CHARS);
+}
+
+/** Older native variations may have saved a script in `want`. Recover the wish from the root. */
+export function originalDeepenWish(recording: Manifestation, recordings: readonly Manifestation[]): string | undefined {
+  let current = recording;
+  const seen = new Set<string>();
+  while (current.parentId) {
+    if (seen.has(current.id)) return undefined;
+    seen.add(current.id);
+    const parent = recordings.find((item) => item.id === current.parentId);
+    if (!parent) return undefined;
+    current = parent;
+  }
+  return current.want.trim() || undefined;
+}
+
 /**
  * Group items for Library display: originals with their variations nested.
  * Variations whose parent no longer exists are shown as standalones.

@@ -13,10 +13,12 @@ import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { writerFailure } from "@/lib/server/writerFailure";
 import { voiceFailure } from "@/lib/server/voiceFailure";
-import { vetScript } from "@/lib/server/vet";
+import { vetScript, type Vet } from "@/lib/server/vet";
+import { deepenFallback } from "@/lib/server/deepenFallback";
+import { DEFAULT_REFRAIN } from "@/lib/prompt";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
-import { adultGate } from "@/lib/adult/gate";
+import { adultGate, sourceNameGate } from "@/lib/adult/gate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -28,12 +30,32 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+/** Fit the library's row limits without changing the phrases sent to the voice. */
+function packDisplayLines(lines: string[]) {
+  if (lines.some((line) => line.length > MAX_LINE)) return null;
+  if (lines.length <= MAX_LINES) return { lines };
+  const packed: string[] = [];
+  const first: number[] = [];
+  for (let i = 0; i < lines.length;) {
+    const slots = MAX_LINES - packed.length;
+    if (!slots) return null;
+    const count = lines.length - i - slots + 1;
+    first.push(i);
+    let line = lines[i++];
+    for (let n = 1; n < count && line.length + 1 + lines[i].length <= MAX_LINE; n++) {
+      line += ` ${lines[i++]}`;
+    }
+    packed.push(line);
+  }
+  return { lines: packed, first };
+}
 
 /** Response headers that describe the moment of generation and must not be replayed from a stored answer. */
 const STALE_ON_REPLAY = new Set(["X-Attempt-Id", "X-Build", "X-Credits-Left"]);
@@ -98,6 +120,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     tone?: unknown;
     speedStep?: unknown;
     cadenceStep?: unknown;
+    sourceScript?: unknown;
   };
   try {
     body = await req.json();
@@ -120,8 +143,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  if (!want || want.length > LIMITS.maxWantChars) {
-    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
+  // Released clients put the script in want and send sourceScript: true; they have no separate wish.
+  const legacySource = body.sourceScript === true;
+  const sourceScript = legacySource ? want : typeof body.sourceScript === "string" ? body.sourceScript.replace(/\s+/g, " ").trim() : "";
+  const maxWant = legacySource ? MAX_DEEPEN_SOURCE_CHARS : LIMITS.maxDeepenWishChars ?? LIMITS.maxWantChars;
+  if (!want || want.length > maxWant) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${maxWant} characters.` });
+  }
+  if (typeof body.sourceScript === "string" && (!sourceScript || sourceScript.length > MAX_DEEPEN_SOURCE_CHARS)) {
+    return reply(attemptId, 400, { code: "bad_request", error: `The saved script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
@@ -136,7 +166,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // speedStep / cadenceStep override the pace/tone computed values, matching the Create route pattern.
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const baseDigest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const digest = legacySource
+    ? createHash("sha256").update(`${baseDigest}:source-script`).digest("hex")
+    : sourceScript ? createHash("sha256").update(`${baseDigest}:source-script:${sourceScript}`).digest("hex") : baseDigest;
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -158,7 +191,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
   const prior = await priorAttempt(session, attemptId, async (reply) => {
     // Only replay when the stored recording was made for the same inputs (fix d).
-    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
+    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return "mismatch";
     return replayStored(reply);
   });
   if (prior) return prior;
@@ -200,11 +233,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
+  // New user input uses the hard input gate; the untrusted source is screened separately below.
+  const gate = adultGate(legacySource ? focus : `${want}\n${focus}`, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();
@@ -212,12 +242,57 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 422, { code: "content_policy", reason: gate.guidance, error: gate.guidance, creditReturned });
   }
 
+  if (sourceScript) {
+    const sourceName = sourceNameGate(sourceScript, name);
+    if (!sourceName.allowed) {
+      const creditReturned = await charged.refund();
+      await slot?.release();
+      return reply(attemptId, 422, { code: "content_policy", reason: sourceName.guidance, error: sourceName.guidance, creditReturned });
+    }
+    const sourceVet = await vetScript(key, [sourceScript], isAdult, name || undefined);
+    if (state.timedOut) return timeoutAnswer(state);
+    if (sourceVet.ok || sourceVet.reason !== "unavailable") {
+      await record({ route: "deepen", kind: "vet", vetStage: "source", model: sourceVet.model, chars: sourceScript.length, estUsd: sourceVet.costUsd, attempt_id: attemptId });
+    }
+    if (!sourceVet.ok) {
+      const creditReturned = await charged.refund();
+      // A successful provider call can be billable even when it omits usage cost.
+      if (!sourceVet.modelCalls?.some((call) => call.costUsd === null ? call.status === 200 : call.costUsd > 0)) await slot?.release();
+      return reply(attemptId, sourceVet.reason === "rejected" ? 422 : 503, {
+        code: sourceVet.reason === "rejected" ? "content_policy" : "safety_check_unavailable",
+        error: sourceVet.reason === "rejected" ? "The saved script did not pass the content check." : "The saved script could not be checked. Please try again.",
+        creditReturned,
+      });
+    }
+  }
+
   log.info("[deepen_start]", { duration: durationMinutes, voice: voice.id });
 
-  const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
-  const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+  const writerWish = legacySource ? focus : want;
+  const varReq = createVariationRequest({ parentId, want: writerWish, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
+  const writerMs = Math.max(0, (state.deadlineAt ?? started + 290_000) - Date.now() - 5_000);
+  if (writerMs === 0) return timeoutAnswer(state);
+  let scriptResult = await writeVisualizationScript({
+    key, want: writerWish, sourceScript: sourceScript || undefined, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult, timeoutMs: writerMs,
   });
+  let fallbackVet: Vet | undefined;
+  let usedFallback = false;
+  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && scriptResult.reason !== "writer_refused" && sourceScript && !state.timedOut) {
+    const lines = deepenFallback(sourceScript, durationMinutes);
+    if (lines) {
+      fallbackVet = await vetScript(key, lines, isAdult, name || undefined);
+      if (fallbackVet.ok || fallbackVet.reason !== "unavailable") {
+        await record({ route: "deepen", kind: "vet", vetStage: "fallback", model: fallbackVet.model, chars: lines.join(" ").length, estUsd: fallbackVet.costUsd, attempt_id: attemptId });
+      }
+      if (fallbackVet.ok && !state.timedOut) {
+        if (scriptResult.costUsd != null) {
+          await record({ route: "deepen", kind: "script", model: scriptResult.model ?? null, chars: 0, estUsd: scriptResult.costUsd, ok: false, attempt_id: attemptId });
+        }
+        scriptResult = { ok: true, script: { lines, source: "template", refrain: DEFAULT_REFRAIN } };
+        usedFallback = true;
+      }
+    }
+  }
 
   if (!scriptResult.ok) {
     // `creditReturned` reports what refund() did, not what it tried: it is false when every
@@ -250,11 +325,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
+  const display = packDisplayLines(script.lines);
+  if (script.source === "model" && display) state.scriptLines = display.lines;
   // Set scriptLines before the first await so the outer runPaid deadline carries the
   // script even if it fires during vetScript or a subsequent record() call.
-  if (script.source === "model") state.scriptLines = script.lines;
+  // Voice gets the original phrase boundaries; the saved display uses the packed lines.
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
+  }
+  if (!display) {
+    const creditReturned = await charged.refund();
+    await slot?.release();
+    return reply(attemptId, 422, { code: "writer_error", error: "The script could not fit in the library. Please try again.", creditReturned });
   }
 
   // Explicit-content voice isolation for adult Deepen scripts.
@@ -268,9 +350,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
-    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
-      await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
+    const scriptVet = fallbackVet ?? await vetScript(key, script.lines, true, name || undefined);
+    if (!fallbackVet && (scriptVet.ok || scriptVet.reason !== "unavailable")) {
+      await record({ route: "deepen", kind: "vet", vetStage: "output", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
     if (!scriptVet.ok && scriptVet.reason === "rejected") {
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
@@ -394,7 +476,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     });
   }
 
-  // Audio over the response cap goes into the private store the library already uses,
+  // Audio over the response cap and signed-in fallbacks go into the private store the library already uses,
   // and the client gets a path to fetch it from (/api/deepen/audio streams it, and the
   // cap does not apply to a streamed response). A signed-in caller's file is reserved
   // under their own prefix, exactly as a library upload is, so the library adopts it by
@@ -402,7 +484,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // bytes back up through the request-body cap. A file nobody saves keeps its `upload`
   // tombstone and the usual sweep removes it after ten minutes.
   let stored: { audioUrl: string; audioKey?: string } | undefined;
-  if (speech.audio.byteLength > MAX_AUDIO_BYTES) {
+  if (speech.audio.byteLength > MAX_AUDIO_BYTES || (usedFallback && session)) {
     const mime = speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav";
     let key: string;
     try {
@@ -431,11 +513,20 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     waitUntil(sweepStaleAudio().catch(() => 0));
   }
 
+  // Do not deliver a fallback as free unless the refund is confirmed.
+  if (usedFallback && !(await charged.refund())) {
+    await slot?.release();
+    return reply(attemptId, 503, { code: "refund_pending", error: "The recording could not be completed. Your credit return is pending.", creditReturned: false });
+  }
+
+  const mapLineTiming = (values: number[], end: boolean) =>
+    display.first?.map((start, i) => values[end ? (display.first?.[i + 1] ?? values.length) - 1 : start]) ?? values;
+
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(script.lines),
+    "X-Script-Lines": JSON.stringify(display.lines).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
@@ -450,12 +541,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Variation-Parent": parentId,
     "X-Variation-Focus": varReq.focus,
     "X-Variation-Duration": String(durationMinutes),
-    ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
+    ...(!usedFallback && charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
     // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
     // violated invariant omits headers rather than propagating a 500.
-    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
-    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
+    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(mapLineTiming(phraseStartsToLineStarts(speech.starts, segments), false)) } : {}),
+    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(mapLineTiming(phraseEndsToLineEnds(speech.lineEnds, segments), true)) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its
@@ -469,7 +560,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     },
   };
 
-  if (!state.timedOut) await charged.fulfil(storedReply);
+  if (!state.timedOut && usedFallback && storedReply && session && !(await charged.saveRefundedReply(storedReply))) {
+    await slot?.release();
+    return reply(attemptId, 503, { code: "replay_unavailable", error: "The recording could not be saved for retry. Your credit was returned.", creditReturned: true });
+  }
+  if (!state.timedOut && !usedFallback) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });

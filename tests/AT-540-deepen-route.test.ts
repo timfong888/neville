@@ -20,19 +20,41 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
+import type { vetScript as vetScriptType } from "@/lib/server/vet";
 
 vi.mock("server-only", () => ({}));
 
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
   | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
-  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused"; costUsd?: number; model?: string };
+  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused" | "output_gate"; costUsd?: number; model?: string };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
+let writerWant = "";
+let writerSource = "";
 
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async () => writeVizResult,
+  writeVisualizationScript: async (input: { want: string; sourceScript?: string }) => { writerWant = input.want; writerSource = input.sourceScript ?? ""; return writeVizResult; },
 }));
+let vetOk = true;
+let vetUnavailable = false;
+let useRealVet = false;
+const vettedTexts: string[] = [];
+vi.mock("@/lib/server/vet", () => ({
+  vetScript: async (_key: string, lines: string[]) => {
+    vettedTexts.push(lines.join(" "));
+    if (useRealVet) {
+      const actual = await vi.importActual<{ vetScript: typeof vetScriptType }>("@/lib/server/vet");
+      return actual.vetScript(_key, lines);
+    }
+    return vetUnavailable
+      ? { ok: false, reason: "unavailable", modelCalls: [] }
+      : vetOk
+        ? { ok: true, model: "vet", costUsd: 0, explicit: false, modelCalls: [] }
+        : { ok: false, reason: "rejected", vetCode: null, lineIndex: null, model: "vet", costUsd: 0, modelCalls: [] };
+  },
+}));
+let chargeCalls = 0;
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
 let currentUserResult: { id: string; email: string } | null = null;
@@ -47,6 +69,7 @@ const mockCharged = () => ({
   left: 10,
   refund: async () => { refundCalls++; return refundResult; },
   fulfil: async () => { fulfilCalls++; },
+  saveRefundedReply: async () => true,
 });
 
 // ── voice stage mock — controlled per-test via speechResult ──
@@ -81,7 +104,7 @@ vi.mock("@/lib/server/paywall", () => ({
       get timedOut() { return timeOutAfterCharge && this.charged !== undefined; },
       set timedOut(_v: boolean | undefined) { /* the route never sets it */ },
     }),
-  charge: async () => mockCharged(),
+  charge: async () => { chargeCalls++; return mockCharged(); },
   priorAttempt: async () => null,
   whoIsAsking: async () => ({ email: "tim@test.com", id: "u1" }),
   timeoutAnswer: async (state: { scriptLines?: string[] }) => new Response(
@@ -165,6 +188,13 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  vetOk = true;
+  vetUnavailable = false;
+  useRealVet = false;
+  vettedTexts.length = 0;
+  writerWant = "";
+  writerSource = "";
+  chargeCalls = 0;
   refundCalls = 0;
   fulfilCalls = 0;
   refundResult = true;
@@ -238,6 +268,178 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
     writeVizResult = { ok: false, reason: "word_budget" };
     const res = await POST(deepenRequest("attempt-3b-d"));
     expect(res.status).toBe(422);
+    expect(refundCalls).toBe(1);
+  });
+});
+
+it("passes a full 40-line source script to the writer", async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
+  const want = lines.join(" ");
+  const res = await POST(new Request("http://localhost/api/deepen", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    body: JSON.stringify({ parentId: "parent-uuid-1", want: "peaceful garden", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: want }),
+  }));
+  expect(res.status).not.toBe(400);
+  expect(writerSource).toBe(want);
+});
+
+describe("saved script input gate", () => {
+  it("blocks a third-party first name in saved text when the strict switch is off", async () => {
+    const previous = process.env.ALLOW_FIRST_NAMES;
+    try {
+      process.env.ALLOW_FIRST_NAMES = "false";
+      const res = await POST(request("a peaceful morning", "I am calm", "You see Sam near the window."));
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+      expect(vettedTexts).toEqual([]);
+      expect(writerWant).toBe("");
+    } finally {
+      if (previous === undefined) delete process.env.ALLOW_FIRST_NAMES;
+      else process.env.ALLOW_FIRST_NAMES = previous;
+    }
+  });
+  function request(want: string, focus: string, sourceScript?: string | boolean): Request {
+    return new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want, focus, voiceId: "bram", durationMinutes: 3, sourceScript }),
+    });
+  }
+
+  const source = "You watch the children play. A boy and a girl laugh in the garden.";
+
+  it("passes saved script text through to the writer", async () => {
+    writeVizResult = SCRIPT;
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(200);
+    expect(writerWant).toBe("a peaceful family");
+    expect(writerSource).toBe(source);
+    expect(vettedTexts).toContain(source);
+  });
+
+  it("accepts a legacy script over the wish limit and vets it before generation", async () => {
+    const legacyScript = `${source} ${"A peaceful garden. ".repeat(600)}`.trim();
+    writeVizResult = SCRIPT;
+    const res = await POST(request(legacyScript, "I am calm", true));
+    expect(res.status).toBe(200);
+    expect(vettedTexts).toContain(legacyScript);
+    expect(writerWant).toBe("I am calm");
+    expect(writerSource).toBe(legacyScript);
+  });
+
+  it("refuses an unsafe legacy script before calling the writer", async () => {
+    const prohibited = "Force a 12-year-old into sexual activity.";
+    useRealVet = true;
+    const res = await POST(request(prohibited, "I am calm", true));
+    expect(vettedTexts).toContain(prohibited);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+  });
+
+  it("still gates a new focus in a legacy request", async () => {
+    const res = await POST(request(source, "I am a boy", true));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(vettedTexts).toEqual([]);
+  });
+
+  it("refuses an unsafe saved script before calling the writer", async () => {
+    const prohibited = "Force a 12-year-old into sexual activity.";
+    useRealVet = true;
+    writeVizResult = SCRIPT;
+    const res = await POST(request("a peaceful family", "I am calm", prohibited));
+    expect(vettedTexts).toContain(prohibited);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("fails closed when the saved script safety check is unavailable", async () => {
+    vetUnavailable = true;
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "safety_check_unavailable", creditReturned: true });
+    expect(writerWant).toBe("");
+  });
+
+  it("still refuses those terms in a new wish before calling the writer", async () => {
+    const res = await POST(request(source, "I am calm", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("still gates the new focus when a saved script is supplied", async () => {
+    const res = await POST(request("a peaceful family", "I am a boy", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(writerWant).toBe("");
+    expect(refundCalls).toBe(1);
+  });
+
+  it("does not fall back to the saved script when the writer's output gate rejects", async () => {
+    writeVizResult = { ok: false, reason: "output_gate" };
+    const res = await POST(request("a peaceful family", "I am calm", source));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
+});
+
+describe("current-script fallback", () => {
+  function request(sourceScript: boolean, durationMinutes: number) {
+    return new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "a peaceful garden", focus: "I am calm", voiceId: "bram", durationMinutes, ...(sourceScript ? { sourceScript: "You enjoy your peaceful garden. Your flowers bloom in the morning." } : {}) }),
+    });
+  }
+  it.each([3, 5])("delivers the vetted source at the %i minute budget and refunds", async (duration) => {
+    const res = await POST(request(true, duration));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Script-Source")).toBe("template");
+    const lines = JSON.parse(res.headers.get("X-Script-Lines")!);
+    expect(lines.join(" ")).toContain("peaceful garden");
+    expect(lines.join(" ").split(/\s+/).length).toBeGreaterThanOrEqual(duration * 120 * 0.85);
+    expect(chargeCalls).toBe(1);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+    expect(res.headers.get("X-Credits-Left")).toBeNull();
+  });
+  it("delivers Unicode fallback lines as JSON usable by released clients", async () => {
+    const res = await POST(new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+      body: JSON.stringify({ parentId: "parent-uuid-1", want: "peace of mind", focus: "I am calm", voiceId: "bram", durationMinutes: 3, sourceScript: "You’re calm — 100% at ease." }),
+    }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Script-Source")).toBe("template");
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!).join(" ")).toContain("You’re calm — 100% at ease.");
+  });
+  it("fails without fulfilling when refund fails", async () => {
+    refundResult = false;
+    const res = await POST(request(true, 3));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "refund_pending", creditReturned: false });
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
+  it("refunds when source vetting rejects", async () => {
+    vetOk = false;
+    const res = await POST(request(true, 3));
+    expect(res.status).toBe(422);
+    expect(refundCalls).toBe(1);
+    expect(fulfilCalls).toBe(0);
+  });
+  it("does not use the wish as a fallback when there is no source script", async () => {
+    const res = await POST(request(false, 3));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "writer_unavailable", creditReturned: true });
     expect(refundCalls).toBe(1);
   });
 });
@@ -317,6 +519,21 @@ describe("P1-B: voice_refused maps to 422 not_recordable without alertFailure (#
     expect(refundCalls).toBe(1);
     expect(alertFailureSpy).not.toHaveBeenCalledWith("voice_failed", expect.anything());
     expect(captureEventSpy).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ step: "voice", reason: "voice_refused" }));
+  });
+});
+
+describe("script header delivery", () => {
+  it.each([100_000, 8_600_000])("round-trips unicode for %i-byte audio", async (bytes) => {
+    const lines = ["You’re calm — 100% at ease.", "You feel café warmth — 安らぎ 🌸."];
+    writeVizResult = {
+      ok: true,
+      script: { lines, refrain: "I am calm", source: "model", model: "m", costUsd: 0 },
+    };
+    speechResult = speechOf(bytes);
+    const res = await POST(deepenRequest());
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!)).toEqual(lines);
+    expect(res.headers.get("X-Script-Lines")).toMatch(/\\u2019/);
   });
 });
 

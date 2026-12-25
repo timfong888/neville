@@ -47,9 +47,9 @@ function storedReply(withKey: boolean): Response {
 }
 const audioReply = () => new Response(new Uint8Array(1024), { headers: { "content-type": "audio/wav" } });
 
-function fakeStore(kind: "device" | "account") {
+function fakeStore(kind: "device" | "account", manifestations: Manifestation[] = []) {
   const save = vi.fn<(m: Manifestation, audio?: Blob | StoredAudio | null) => Promise<void>>().mockResolvedValue(undefined);
-  const store = { kind, saveManifestation: save } as unknown as LibraryStore;
+  const store = { kind, saveManifestation: save, load: async () => ({ manifestations, playlists: [] }) } as unknown as LibraryStore;
   return { store, save };
 }
 
@@ -62,10 +62,10 @@ const button = (root: ReturnType<typeof create>, text: string) =>
   root.root.findAll((n) => n.type === "button" && n.children.join("") === text)[0];
 const text = (root: ReturnType<typeof create>) => root.root.findAll((n) => typeof n.type === "string").map((n) => n.children.filter((c) => typeof c === "string").join("")).join("\n");
 
-async function render(store: LibraryStore) {
+async function render(store: LibraryStore, m: Manifestation = M) {
   const onDone = vi.fn();
   let root!: ReturnType<typeof create>;
-  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store, onDone })); });
+  act(() => { root = create(React.createElement(DeepenPanel, { m, store, onDone })); });
   await act(async () => { button(root, "Deepen this recording").props.onClick(); });
   return { root, onDone };
 }
@@ -79,6 +79,84 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
+it.each([true, false])("deepens an older variation with original recording present: %s", async (hasRoot) => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const older = { ...M, id: "old", parentId: M.id, want: "A boy and girl play in the garden.", lines: ["You see the flowers bloom."] };
+  const { store, save } = fakeStore("account", hasRoot ? [M, older] : [older]);
+  const { root } = await render(store, older);
+  await create_(root);
+  const request = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+  expect(request).toMatchObject({ sourceScript: older.lines[0], want: hasRoot ? M.want : request.focus });
+  expect(save.mock.calls[0][0].want).toBe(hasRoot ? M.want : older.want);
+});
+
+it("sends the original wish separately from the current script", async () => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const { store } = fakeStore("account");
+  const { root } = await render(store);
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBe("You rise with the morning.");
+});
+
+it("keeps the original payload and attempt ID when the library changes before a paid retry", async () => {
+  const older = { ...M, id: "old", parentId: M.id, lines: ["You see the flowers bloom."] };
+  let library = [M, older];
+  const { store } = fakeStore("account");
+  store.load = async () => ({ manifestations: library, playlists: [] });
+  fetchMock.mockRejectedValueOnce(new Error("lost response")).mockResolvedValueOnce(storedReply(true));
+  const { root } = await render(store, older);
+  await create_(root);
+  library = [older];
+  await create_(root, "Try again");
+  const first = fetchMock.mock.calls[0][1]!;
+  const second = fetchMock.mock.calls[1][1]!;
+  expect(second.body).toBe(first.body);
+  expect((second.headers as Record<string, string>)["X-Attempt-Id"]).toBe((first.headers as Record<string, string>)["X-Attempt-Id"]);
+});
+
+it("sends a full-length script and saves Unicode response lines", async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
+  const returned = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];
+  const reply = storedReply(true);
+  reply.headers.set("X-Script-Lines", JSON.stringify(returned).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+  fetchMock.mockResolvedValueOnce(reply);
+  const { store, save } = fakeStore("account");
+  const { root } = await render(store, { ...M, lines });
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBe(lines.join(" "));
+  expect(save.mock.calls[0][0].lines).toEqual(returned);
+});
+
+it("sends the wish when script lines contain only whitespace", async () => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const { store } = fakeStore("account");
+  const { root } = await render(store, { ...M, lines: [" ", "\t"] });
+  await create_(root);
+  const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+  expect(body.want).toBe(M.want);
+  expect(body.sourceScript).toBeUndefined();
+});
+
+it("explains a fallback before opening the saved recording, including after a save retry", async () => {
+  const reply = storedReply(true);
+  reply.headers.set("X-Script-Source", "template");
+  fetchMock.mockResolvedValueOnce(reply);
+  const { store, save } = fakeStore("account");
+  save.mockRejectedValueOnce(new Error("save failed"));
+  const { root, onDone } = await render(store);
+  await create_(root);
+  await create_(root, "Try again");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(text(root)).toContain("uses your existing script instead");
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => { button(root, "Open recording").props.onClick(); });
+  expect(onDone).toHaveBeenCalledWith(save.mock.calls[1][0].id);
+});
+
 
 it.each([true, false])("shows the voice refusal, with the no-charge confirmation only for creditReturned=%s", async (creditReturned) => {
   const error = "The voice platform cannot record this script.";
@@ -198,7 +276,7 @@ describe("AT-3-web: attempt ID is stable across retries of the same submission",
 describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) response", () => {
   it("after a 422, the next submit sends a different X-Attempt-Id", async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123" }), { status: 422 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123", creditReturned: true }), { status: 422 }))
       .mockResolvedValueOnce(storedReply(true));
     const { store } = fakeStore("account");
     const { root } = await render(store);
@@ -215,6 +293,67 @@ describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) res
     expect(id2["X-Attempt-Id"]).toBeTruthy();
     // A fresh ID must be minted: a repeated ID would look like a duplicate to the server.
     expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  });
+});
+
+describe("unconfirmed refunds retain the attempt ID", () => {
+  it("uses a new attempt after the ledger confirms a pending refund", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "attempt_refunded", error: "Refunded." }), { status: 409 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+    await create_(root);
+    await create_(root, "Try again");
+    await create_(root, "Try again");
+    const ids = fetchMock.mock.calls.map((call) => ((call[1] as RequestInit).headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[1]);
+  });
+
+  it.each([
+    { code: "refund_pending", creditReturned: false },
+    { code: "voice_failed", creditReturned: false },
+    { code: "writer_error" },
+  ])("reuses the ID after $code, including after cancel and reopen, until refund confirmation", async (failure) => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...failure, error: "Please retry." }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Still pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Returned.", creditReturned: true }), { status: 422 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    await act(async () => { button(root, "Cancel").props.onClick(); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    await create_(root);
+    await create_(root, "Try again");
+    await create_(root);
+
+    const ids = fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+    expect(ids[3]).not.toBe(ids[0]);
+  });
+
+  it("does not offer a fresh attempt when a pending refund is followed by an already-used response", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "refund_pending", error: "Pending.", creditReturned: false }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "attempt_already_used", error: "Still pending." }), { status: 409 }))
+      .mockResolvedValueOnce(storedReply(true));
+    const { store } = fakeStore("account");
+    const { root } = await render(store);
+
+    await create_(root);
+    await create_(root, "Try again");
+    expect(button(root, "Try again anyway")).toBeUndefined();
+    await create_(root, "Try again");
+    const ids = fetchMock.mock.calls.map(([, init]) => (init!.headers as Record<string, string>)["X-Attempt-Id"]);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
   });
 });
 

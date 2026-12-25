@@ -4,6 +4,8 @@
 // kept on the device and saved to Library when it arrives (src/create/saveRecovery.ts). A save
 // that keeps failing is offered again from the Library screen's banner.
 import { useEffect, useRef } from "react";
+import { Text, View } from "react-native";
+import { Button } from "../../../src/ui/Button";
 import { Redirect, Stack, useIsFocused, useRouter } from "expo-router";
 import { useDeepen, retryDeepen, cancelDeepen } from "../../../src/create/deepenSession";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
@@ -24,18 +26,28 @@ export default function DeepenGenerating() {
   // Switching tabs leaves it mounted under the Library tab; a result that lands then stays in
   // the Library and is opened when the user comes back here, not over their current screen.
   useEffect(() => {
-    if (focused && d.savedId) {
+    if (focused && d.savedId && !d.fallback) {
       router.replace(`/library/${d.savedId}`);
     }
-  }, [focused, d.savedId, router]);
+  }, [focused, d.savedId, d.fallback, router]);
 
   if (coldEntry) return <Redirect href="/library" />;
+  if (d.savedId && d.fallback) {
+    return (
+      <View>
+        <Text accessibilityRole="alert">We couldn't create a new variation, so this recording uses your existing script instead.</Text>
+        <Button label="Open recording" onPress={() => router.replace(`/library/${d.savedId}`)} />
+      </View>
+    );
+  }
+
 
   return (
     <>
       <Stack.Screen options={{ title: d.making ? "Creating…" : "Creation failed", headerShown: false }} />
       <GeneratingScreen
         wish={d.wish}
+        wishLabel="Original recording"
         making={d.making}
         failedNote={failed ? (d.failedNote ?? undefined) : undefined}
         supportCode={d.supportCode ?? undefined}

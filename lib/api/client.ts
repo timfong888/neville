@@ -149,6 +149,7 @@ export type WishRequest = {
 export type DeepenRequest = {
   parentId: string;
   want: string;
+  sourceScript?: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -168,6 +169,11 @@ export type VariationRecording = Recording & {
   /** Duration that was used. */
   durationMinutes?: 3 | 5 | 10;
 };
+
+/** The JSON script from the Deepen response. */
+export function readDeepenScript(header: string | null): string[] {
+  return header ? (JSON.parse(header) as string[]) : [];
+}
 
 /** Line start times from the `X-Line-Starts` header, or undefined unless they are all sound. */
 export function readStarts(header: string | null, count: number): number[] | undefined {
@@ -343,8 +349,7 @@ export function createApi(opts: ApiOptions) {
     /** Creates a guided-visualization variation of a recording. */
     async deepen(req: DeepenRequest, opts: { attemptId?: string } = {}): Promise<VariationRecording> {
       const res = await call("/api/deepen", withAttemptId(json(req), opts.attemptId));
-      const linesHeader = res.headers.get("X-Script-Lines");
-      const lines = linesHeader ? (JSON.parse(linesHeader) as string[]) : [];
+      const lines = readDeepenScript(res.headers.get("X-Script-Lines"));
       const titleHeader = res.headers.get("X-Script-Title") ?? undefined;
       const focus = res.headers.get("X-Variation-Focus") ?? undefined;
       const rawDur = Number(res.headers.get("X-Variation-Duration") ?? "5");

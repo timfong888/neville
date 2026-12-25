@@ -54,6 +54,23 @@ export type AdultGateResult =
 // Mirrored from lib/image/gate.ts; kept local to avoid coupling.
 const PROPER_NAME = /\b[A-Z][a-z]{2,}\s+[A-Z][a-z]{2,}\b/;
 
+/** Apply the real-person rule to saved narration without treating its prose as a new wish. */
+export function sourceNameGate(source: string, listenerFirstName?: string): AdultGateResult {
+  const text = listenerFirstName ? stripListenerName(source, listenerFirstName) : source;
+  if (PROPER_NAME.test(text) || PUBLIC_FIGURE.test(text) || LIKENESS.test(source)) {
+    return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+  }
+  if (!allowFirstNamesFlag()) {
+    // Sentence-opening narration words are not names; names elsewhere remain subject to
+    // the same strict switch as names in a newly entered wish.
+    const narration = text.replace(/(?:^|[.!?]\s+)(You|Your|The|This|That|There|We|Our|Imagine|Notice|Feel|Breathe|Take|Let|Now|Each|Every|As|In|It)\b/g, "");
+    if (LONE_NAME.test(narration)) {
+      return { allowed: false, reason: "real_person", guidance: GUIDANCE.real_person };
+    }
+  }
+  return { allowed: true };
+}
+
 // Phrases indicating a request to base content on a photo or likeness of a real person.
 const LIKENESS =
   /\b(?:looks? like|style of|resembl\w+|impersonat\w+|my (?:photo|picture|selfie|image|face)|uploaded? (?:photo|image)|reference (?:photo|image)|from (?:a |my |this )?(?:photo|selfie|picture|image)|based on (?:a |my |this )?(?:photo|selfie|picture|image)|using (?:a |my |this )?(?:photo|selfie|picture|image))\b/i;

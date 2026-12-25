@@ -8,17 +8,23 @@
 import { useSyncExternalStore } from "react";
 import { type Manifestation, type VariationDuration } from "@/lib/library/model";
 import { describeVoice } from "@/lib/voices";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, type VariationRecording } from "@/lib/api/client";
 import { type SpeedStep, type CadenceStep } from "@/lib/voice/options";
 import { failureRef } from "@/lib/failureRef";
 import { newAttemptId } from "@/lib/attemptId";
 import { keepAndSave, retryPendingSave } from "./saveRecovery";
 import { reportUnanswered } from "../reportFailure";
+import { api } from "../api";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's wish — shown in GeneratingScreen. */
+  /** The original wish, retained on the saved variation. */
   want: string;
+  originalWish?: Promise<string | undefined>;
+  /** The parent recording's current script text, if present. */
+  sourceScript?: string;
+  /** The parent recording's title — shown on the wait screen. */
+  sourceTitle?: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -42,6 +48,7 @@ export type DeepenState = {
   /** True only when the server confirmed the refund was written. */
   creditReturned: boolean;
   savedId: string | null;
+  fallback: boolean;
   /** parentId of the recording whose Deepen this session belongs to.
    *  DeepenPanel uses this to avoid showing a stale error from a different recording. */
   parentId: string | null;
@@ -55,6 +62,7 @@ const IDLE: Omit<DeepenState, "wish"> = {
   build: null,
   creditReturned: false,
   savedId: null,
+  fallback: false,
   parentId: null,
 };
 
@@ -63,6 +71,7 @@ let storedParams: DeepenParams | null = null;
 let storedAttemptId: string | null = null;
 /** The current attempt's paid result when it arrived but could not be saved. Retry saves it again; no new API call. */
 let unsavedResultId: string | null = null;
+let unsavedFallback = false;
 
 const subs = new Set<() => void>();
 const set = (p: Partial<DeepenState>): void => {
@@ -76,13 +85,15 @@ export const useDeepen = (): DeepenState => useSyncExternalStore(subscribe, snap
 let run = 0;
 
 async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
-  let r: Awaited<ReturnType<(typeof import("../api"))["api"]["deepen"]>>;
+  let r: VariationRecording;
+  let originalWish: string | undefined;
   try {
-    const { api } = await import("../api");
+    originalWish = params.originalWish ? await params.originalWish : params.want;
     r = await api.deepen(
       {
         parentId: params.parentId,
-        want: params.want,
+        want: originalWish ?? (params.sourceScript ? params.focus : params.want),
+        sourceScript: params.sourceScript,
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,
@@ -99,7 +110,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
     const ref = failureRef(e, { attemptId });
-    const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
+    const creditReturned = e instanceof ApiError && (e.data?.creditReturned === true || e.code === "attempt_refunded");
     set({ making: false, failedNote: reason, supportCode: ref.supportCode ?? null, attemptId: ref.attemptId ?? null, build: ref.build ?? null, creditReturned });
     return;
   }
@@ -110,7 +121,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
-    want: params.want,
+    want: originalWish ?? params.want,
     firstName: params.name,
     lines: r.lines,
     voiceId: usedVoice.id,
@@ -135,10 +146,11 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   if (!saved.ok) reportUnanswered("deepen", attemptId, saved.reason, true);
   if (run !== mine) return; // the user left or started another Deepen; the Library banner covers a failure
   if (saved.ok) {
-    set({ making: false, savedId: variation.id });
+    set({ making: false, savedId: variation.id, fallback: r.source === "template" });
     return;
   }
   unsavedResultId = variation.id;
+  unsavedFallback = r.source === "template";
   set({ making: false, failedNote: saved.reason, supportCode: null, attemptId: null, creditReturned: false });
 }
 
@@ -147,8 +159,9 @@ export function startDeepen(params: DeepenParams): void {
   storedParams = params;
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
+  unsavedFallback = false;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.want, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle || params.want, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -165,12 +178,12 @@ export function retryDeepen(): void {
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.want, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
         unsavedResultId = null;
-        set({ making: false, savedId: id });
+        set({ making: false, savedId: id, fallback: unsavedFallback });
       } else {
         set({ making: false, failedNote: saved.reason });
       }
@@ -182,7 +195,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.want, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 

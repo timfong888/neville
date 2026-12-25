@@ -12,9 +12,23 @@
 // Fixtures: neutral phrases only; no explicit sexual content.
 
 import { describe, expect, it } from "vitest";
-import { adultGate } from "@/lib/adult/gate";
+import { adultGate, sourceNameGate } from "@/lib/adult/gate";
 import { PUBLIC_FIGURE_SEEDS } from "@/lib/rerecord";
 import { buildVetSystem } from "@/lib/server/deepenVetSupport";
+
+it("screens saved-script names under the strict switch without blocking ordinary narration", () => {
+  const previous = process.env.ALLOW_FIRST_NAMES;
+  try {
+    process.env.ALLOW_FIRST_NAMES = "false";
+    expect(sourceNameGate("You see Sam by the window.").allowed).toBe(false);
+    expect(sourceNameGate("Sam waits by the window.").allowed).toBe(false);
+    expect(sourceNameGate("You wake gently. The room is quiet.").allowed).toBe(true);
+    expect(sourceNameGate("You hear Sam calling.", "Sam").allowed).toBe(true);
+  } finally {
+    if (previous === undefined) delete process.env.ALLOW_FIRST_NAMES;
+    else process.env.ALLOW_FIRST_NAMES = previous;
+  }
+});
 
 // ── AT-1: lone first name passes gate; vet prompt allows single first names ──
 
