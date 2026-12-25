@@ -567,7 +567,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    if (failure.reason === "output_gate" || failure.reason === "platform_refusal" || failure.reason === "timeout") return { ok: false, reason: failure.reason, ...(model ? { model } : {}), tries };
+    if (failure.reason === "output_gate" || failure.reason === "timeout") return { ok: false, reason: failure.reason, ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
 

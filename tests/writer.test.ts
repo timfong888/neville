@@ -8,7 +8,7 @@ import { FALLBACK_TITLE, makeManifestation, toManifestation } from "@/lib/create
 
 vi.mock("server-only", () => ({}));
 
-type Reply = "titled" | "invalidtitle" | "wanttitle" | "futuretitle" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | `${number}`;
+type Reply = "titled" | "invalidtitle" | "wanttitle" | "futuretitle" | "badrefrain" | "ok" | "thin" | "banned" | "sensual" | "slogan" | "garbage" | "moderation_http" | "content_filter" | "msg_refusal" | `${number}`;
 let server: Server;
 // The models come from config/limits.json: the tests follow it, never a name.
 const [M1, M2] = limits.scriptModels;
@@ -71,6 +71,9 @@ beforeAll(async () => {
         res.statusCode = Number(reply);
         return res.end(JSON.stringify({ error: { message: reply } }));
       }
+      if (reply === "moderation_http") { res.statusCode = 403; return res.end(JSON.stringify({ error: { message: "flagged by moderation" } })); }
+      if (reply === "content_filter") return res.end(JSON.stringify({ choices: [{ finish_reason: "content_filter", message: { content: null } }] }));
+      if (reply === "msg_refusal") return res.end(JSON.stringify({ choices: [{ message: { content: null, refusal: "private refusal" } }] }));
       // A 200 that is not JSON, and carries text that must never reach a log.
       if (reply === "garbage") return res.end(`${GARBAGE} <html>`);
       const content = reply === "titled" ? GOOD + "\nTitle: My journey is complete" : reply === "invalidtitle" ? GOOD + "\nTitle: The journey is complete" : reply === "wanttitle" ? GOOD + "\nTitle: I want wealth" : reply === "futuretitle" ? GOOD + "\nTitle: I will be confident" : reply === "badrefrain" ? GOOD + "\nRefrain: You feel sensual and seductive." : reply === "sensual" ? GOOD.replace("her eyes crinkled with a smile", "her thighs bare and her lips parted") : reply === "slogan" ? GOOD.replace("Take a slow breath in, and let it go.", "You are a magnet for pure attraction.") : reply === "thin" ? "You are calm.\nIt is done." : reply === "banned" ? GOOD.replace("Japan is complete", "Japan builds momentum") : GOOD;
@@ -605,5 +608,19 @@ describe("writeVisualizationScript failure reason (P3 fix)", () => {
     // Before the fix this was always "no_model"; now it must reflect the real failure.
     expect(result.reason).toBe("writer_error");
     expect(result.reason).not.toBe("no_model");
+  });
+});
+
+describe("writeVisualizationScript platform refusals (P1-A)", () => {
+  it.each([
+    ["http moderation 403", "moderation_http"],
+    ["content_filter finish_reason", "content_filter"],
+    ["message.refusal field", "msg_refusal"],
+  ] as const)("stops at first model and returns writer_refused on %s", async (_label, reply) => {
+    const result = await writeViz(reply as Reply);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe("writer_refused");
+    expect(asked.length).toBe(1);
   });
 });

@@ -26,7 +26,7 @@ vi.mock("server-only", () => ({}));
 // ── writeVisualizationScript mock — controlled per-test via writeVizResult ──
 type VizResult =
   | { ok: true; script: { lines: string[]; refrain: string; title?: string; source: "model"; model: string; costUsd: number } }
-  | { ok: false; reason: "no_model" | "withheld" | "word_budget" };
+  | { ok: false; reason: "no_model" | "withheld" | "word_budget" | "writer_refused" };
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
@@ -52,7 +52,7 @@ const mockCharged = () => ({
 // ── voice stage mock — controlled per-test via speechResult ──
 type SpeechResult =
   | { ok: true; audio: ArrayBuffer; mime: "audio/wav" | "audio/mpeg"; requests: number; ids: string[]; speedApplied: boolean; sentChars: number }
-  | { ok: false; status: number; message: string };
+  | { ok: false; status: number; message: string; refused?: boolean };
 const speechOf = (bytes: number, mime: "audio/wav" | "audio/mpeg" = "audio/wav"): SpeechResult => ({
   ok: true, audio: new ArrayBuffer(bytes), mime, requests: 1, ids: [], speedApplied: true, sentChars: 100,
 });
@@ -123,10 +123,14 @@ vi.mock("@/lib/server/ledger", () => ({
   estimateSpeech: async () => 0,
 }));
 
-vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
-vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
+const { alertFailureSpy, captureEventSpy } = vi.hoisted(() => ({
+  alertFailureSpy: vi.fn(),
+  captureEventSpy: vi.fn(),
+}));
+vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: alertFailureSpy }));
+vi.mock("@/lib/server/telemetry", () => ({ captureEvent: captureEventSpy }));
 vi.mock("@/lib/server/logger", () => ({
-  forAttempt: () => ({ info: () => {}, warn: () => {} }),
+  forAttempt: () => ({ info: () => {}, warn: () => {}, event: (kind: string, fields?: Record<string, unknown>) => captureEventSpy(kind, fields) }),
 }));
 
 let server: Server;
@@ -172,6 +176,8 @@ afterEach(() => {
   storeFails = false;
   stored.length = 0;
   reserved.length = 0;
+  alertFailureSpy.mockClear();
+  captureEventSpy.mockClear();
 });
 
 const SCRIPT: VizResult = {
@@ -274,6 +280,42 @@ describe("AT-4: writer withheld → not_recordable code (fails on main which ret
   });
 });
 
+
+// ── P1-A/P1-B: writer/voice refusal parity (#879) ────────────────────────────
+
+describe("P1-A: writer_refused maps to 422 not_recordable without alertFailure (#879)", () => {
+  it("returns 422 not_recordable with content error and No credit was used.", async () => {
+    writeVizResult = { ok: false, reason: "writer_refused" };
+    const res = await POST(deepenRequest("attempt-p1a"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(422);
+    expect(body.code).toBe("not_recordable");
+    expect(body.reason).toBe("writer_refused");
+    expect(typeof body.error).toBe("string");
+    expect(body.error).toMatch(/content/i);
+    expect(body.error).toContain("No credit was used.");
+    expect(body.creditReturned).toBe(true);
+    expect(refundCalls).toBe(1);
+    expect(alertFailureSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("P1-B: voice_refused maps to 422 not_recordable without alertFailure (#879)", () => {
+  it("returns 422 not_recordable, no lines, captureEvent attempt_failed with voice step", async () => {
+    writeVizResult = SCRIPT;
+    speechResult = { ok: false, status: 403, message: "refused", refused: true };
+    const res = await POST(deepenRequest("attempt-p1b"));
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(422);
+    expect(body.code).toBe("not_recordable");
+    expect(body.reason).toBe("voice_refused");
+    expect(body).not.toHaveProperty("lines");
+    expect(body.creditReturned).toBe(true);
+    expect(refundCalls).toBe(1);
+    expect(alertFailureSpy).not.toHaveBeenCalledWith("voice_failed", expect.anything());
+    expect(captureEventSpy).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ step: "voice", reason: "voice_refused" }));
+  });
+});
 
 // ── AT-5: audio over the response cap is stored and named, not sent ──────────
 

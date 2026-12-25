@@ -4,9 +4,10 @@ import type { POST as DeepenPost } from "@/app/api/deepen/route";
 import type { deepenRequest } from "./helpers/deepen-route-mocks";
 
 vi.mock("server-only", () => ({}));
-const { state, alerts, storage, voiceMode } = await vi.hoisted(async () => ({
+const { state, alerts, storage, voiceMode, captureEventSpy } = await vi.hoisted(async () => ({
   state: (await import("./helpers/deepen-route-mocks")).newDeepenState(),
   alerts: vi.fn(), storage: vi.fn(), voiceMode: { enabled: false },
+  captureEventSpy: vi.fn(),
 }));
 const H = () => import("./helpers/deepen-route-mocks");
 vi.mock("@/lib/server/writer", async (original) => {
@@ -26,8 +27,8 @@ vi.mock("@/lib/server/accounts", async () => ({ ...(await H()).accountsMock(stat
 vi.mock("@/lib/server/tts", async () => (await H()).ttsMock(state));
 vi.mock("@/lib/server/ledger", async () => (await H()).ledgerMock());
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: alerts }));
-vi.mock("@/lib/server/telemetry", async () => (await H()).telemetryMock());
-vi.mock("@/lib/server/logger", async () => (await H()).loggerMock());
+vi.mock("@/lib/server/telemetry", () => ({ captureEvent: captureEventSpy }));
+vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => {}, warn: () => {}, event: (kind: string, fields?: Record<string, unknown>) => captureEventSpy(kind, fields) }) }));
 vi.mock("@/lib/server/openrouter", () => ({ OPENROUTER: "https://provider.test", apiKey: () => "test-key" }));
 
 let POST: typeof DeepenPost;
@@ -39,7 +40,7 @@ beforeAll(async () => {
   reset = () => h.resetDeepenState(state);
   ({ POST } = await import("@/app/api/deepen/route"));
 });
-afterEach(() => { reset(); alerts.mockClear(); storage.mockClear(); voiceMode.enabled = false; vi.unstubAllGlobals(); });
+afterEach(() => { reset(); alerts.mockClear(); storage.mockClear(); captureEventSpy.mockClear(); voiceMode.enabled = false; vi.unstubAllGlobals(); });
 
 describe("Deepen provider failures", () => {
   it.each([
@@ -68,7 +69,12 @@ describe("Deepen provider failures", () => {
     expect(calls).toBeGreaterThan(0);
     if (reason === "writer_refused") expect(calls).toBe(1);
     expect(state.refunds).toBe(1);
-    expect(alerts).toHaveBeenCalledWith("script_failed", expect.objectContaining({ route: "deepen", reason }));
+    if (reason === "writer_refused") {
+      expect(alerts).not.toHaveBeenCalledWith("script_failed", expect.anything());
+      expect(captureEventSpy).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ route: "deepen", step: "script", reason: "writer_refused" }));
+    } else {
+      expect(alerts).toHaveBeenCalledWith("script_failed", expect.objectContaining({ route: "deepen", reason }));
+    }
     expect(state.synthCalls).toHaveLength(0);
     expect(storage).not.toHaveBeenCalled();
     expect(state.fulfilled).toHaveLength(0);
@@ -87,6 +93,7 @@ describe("Deepen provider failures", () => {
     expect(state.synthCalls).toHaveLength(1);
     expect(storage).not.toHaveBeenCalled();
     expect(state.fulfilled).toHaveLength(0);
-    expect(alerts).toHaveBeenCalledWith("voice_failed", expect.objectContaining({ route: "deepen", reason: "voice_refused" }));
+    expect(alerts).not.toHaveBeenCalledWith("voice_failed", expect.anything());
+    expect(captureEventSpy).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({ route: "deepen", step: "voice", reason: "voice_refused" }));
   });
 });

@@ -12,6 +12,7 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
 import { writerFailure } from "@/lib/server/writerFailure";
+import { voiceFailure } from "@/lib/server/voiceFailure";
 import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
@@ -230,6 +231,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (scriptResult.reason === "output_gate") {
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
+    if (scriptResult.reason === "writer_refused") {
+      const failed = writerFailure({ source: "template", reason: "platform_refusal" })!;
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: failed.reason });
+      return reply(attemptId, failed.status, {
+        code: failed.code, reason: failed.reason,
+        error: creditReturned ? `${failed.error} No credit was used.` : failed.error,
+        creditReturned,
+      });
+    }
     const failure = writerFailure({ source: "template", reason: scriptResult.reason })!;
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason === "word_budget" ? "word_budget" : failure.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
     if (scriptResult.reason === "word_budget") {
@@ -368,11 +378,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!speech.ok) {
     const creditReturned = await charged.refund();
     await slot?.release();
-    alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, ...(speech.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
-    if (speech.refused) {
-      return reply(attemptId, 422, { code: "not_recordable", reason: "voice_refused", error: "The voice platform could not record this script because of its content. Try rewording it.", creditReturned });
+    const vf = voiceFailure(speech.refused === true);
+    if (vf.reason === "voice_refused") {
+      log.event("attempt_failed", { route: "deepen", step: "voice", reason: vf.reason });
+    } else {
+      alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
     }
-    return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
+    return reply(attemptId, vf.status, {
+      code: vf.code,
+      reason: vf.reason,
+      error: vf.error,
+      creditReturned,
+      ...(vf.reason !== "voice_refused" && script.source === "model" ? { lines: script.lines } : {}),
+    });
   }
 
   // Audio over the response cap goes into the private store the library already uses,

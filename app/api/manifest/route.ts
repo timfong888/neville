@@ -4,6 +4,7 @@ import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
 import { writerFailure, type WriterFailure } from "@/lib/server/writerFailure";
+import { voiceFailure } from "@/lib/server/voiceFailure";
 import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
@@ -352,12 +353,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
-      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, ...(speech?.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
+      const vf = voiceFailure(speech?.refused === true);
+      if (vf.reason === "voice_refused") {
+        log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
+      } else {
+        alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
+      }
       const creditReturned = await charged.refund();
-      const refused = speech?.refused === true;
-      return reply(attemptId, refused ? 422 : 502, {
-        code: refused ? "not_recordable" : "voice_failed",
-        error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+      return reply(attemptId, vf.status, {
+        code: vf.code,
+        error: vf.error,
         ...(creditReturned ? { creditReturned: true } : {}),
       });
     }
@@ -527,12 +532,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // for a long script), so it is recorded, unpriced.
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
-    alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, ...(speech?.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
+    const vf = voiceFailure(speech?.refused === true);
+    if (vf.reason === "voice_refused") {
+      log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
+    } else {
+      alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    }
     const creditReturned = await charged.refund();
-    const refused = speech?.refused === true;
-    return reply(attemptId, refused ? 422 : 502, {
-      code: refused ? "not_recordable" : "voice_failed",
-      error: refused ? "The voice platform cannot record this script." : "The voice could not be recorded just now. Please try again.",
+    return reply(attemptId, vf.status, {
+      code: vf.code,
+      error: vf.error,
       ...(creditReturned ? { creditReturned } : {}),
       // Why the template was used, when it was: the client can show a reason-specific note.
       ...(script.source === "template" && script.reason ? { reason: script.reason } : {}),
