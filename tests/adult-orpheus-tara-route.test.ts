@@ -50,7 +50,7 @@ vi.mock("@/lib/server/paywall", () => ({
   runPaid: (
     fn: (s: { deadlineAt?: number; charging?: boolean; charged?: unknown; timedOut?: boolean }) => Promise<Response>,
   ) => fn({ deadlineAt: Date.now() + 60_000 }),
-  charge: async () => ({ left: null, refund: refundMock, fulfil: async () => {} }),
+  charge: vi.fn(async () => ({ left: null, refund: refundMock, fulfil: async () => {} })),
   whoIsAsking: async () => ({
     email: isAllowlisted.value ? "adult@test.com" : "standard@test.com",
   }),
@@ -259,13 +259,16 @@ describe("client voice list: orpheus-tara must not be in the picker", () => {
   );
 });
 
-it("uses the fixed adult voice for an installed client without the capability header", async () => {
+it("requires an installed client update before charging for fixed-voice Create", async () => {
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
   const request = new Request("http://localhost/api/manifest", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ want: "I am calm", voiceId: "orpheus-leo" }),
   });
   const response = await POST(request);
-  expect(response.status).toBe(200);
-  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-tara");
-  expect(response.headers.get("X-Voice-Route")).toBe("adult");
+  expect(response.status).toBe(426);
+  expect(await response.json()).toMatchObject({ code: "client_update_required" });
+  expect(charge).not.toHaveBeenCalled();
+  expect(audioModels).toHaveLength(0);
 });

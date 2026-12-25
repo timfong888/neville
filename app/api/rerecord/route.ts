@@ -1,3 +1,4 @@
+import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -112,9 +113,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const tester = isUnlimited(session);
   if (tester && session) console.info("[tester]", session.id);
   const isAdult = isAdultTierUser(session?.email ?? null);
+  const markedVoiceId = isFixedRecordingVoice(parsed.value.originalVoiceId)
+    ? parsed.value.originalVoiceId : isFixedRecordingVoice(parsed.value.voiceId) ? parsed.value.voiceId : null;
+  if (markedVoiceId && !isAdult) {
+    return reply(attemptId, 403, { code: "voice_fixed_unavailable", error: "This recording must keep its fixed voice, which is unavailable for this account. No credit was used." });
+  }
   const explicitRoute = explicitVoiceRoute({
     allowlistedAdult: isAdult,
-    providerId: isAdult ? LIMITS.adultExplicitTtsProvider : null,
+    providerId: isAdult ? markedVoiceId ?? LIMITS.adultExplicitTtsProvider : null,
     candidates: LIMITS.adultTtsCandidates,
   });
   // A fixed voice cannot fulfil a voice-only edit. Refuse before reserving credit.

@@ -409,5 +409,5 @@ it("does not record before account voice lookup succeeds and offers retry after 
   api.voices.mockResolvedValueOnce({ voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } });
   await act(async () => { fireEvent.press(screen.getByText("Retry voice lookup")); });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
-  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: "orpheus-tara" }), "orpheus-tara");
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: "orpheus-tara" }), "orpheus-tara", m.voiceId);
 });

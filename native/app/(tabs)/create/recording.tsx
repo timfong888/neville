@@ -148,8 +148,8 @@ export default function Recording() {
     </>
   ) : null;
   const speedSupported = !voiceOverridden || deliveryCapabilities(recording!.voiceId).speed;
-  const speedChanged = speedSupported && c.speedStep !== initSpeedStep;
-  const cadenceChanged = c.cadenceStep !== initCadenceStep;
+  const speedChanged = speedSupported && c.speedStep !== (made?.speedStep ?? initSpeedStep);
+  const cadenceChanged = (!voiceOverridden || (made?.lines.length ?? 0) > 1) && c.cadenceStep !== (made?.cadenceStep ?? initCadenceStep);
   const rrBtnLabel = rrButtonLabel(
     scriptDiffers, voiceChanged, c.voiceName,
     speedChanged, resolveSpeed(c.speedStep).label,
@@ -256,7 +256,7 @@ export default function Recording() {
     // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalVoiceId: recording?.voiceId, originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");

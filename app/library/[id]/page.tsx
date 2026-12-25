@@ -1,6 +1,6 @@
 "use client";
 
-import { FIXED_VOICE_HEADERS } from "@/lib/adult/voiceContract";
+import { FIXED_VOICE_HEADERS, isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 
 import LibraryError from "@/app/components/LibraryError";
 import EditableTitle from "@/app/components/EditableTitle";
@@ -29,6 +29,14 @@ export default function ManifestationPage() {
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const editSaveLock = useRef(false);
+  const pendingTake = useRef<{ item: Manifestation; audio: Blob; balance: string | null } | null>(null);
+  const [hasPendingTake, setHasPendingTake] = useState(false);
+  useEffect(() => {
+    if (!hasPendingTake) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasPendingTake]);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [msg, setMsg] = useState("");
@@ -92,12 +100,36 @@ export default function ManifestationPage() {
   // The voice a re-recording uses: the one it was saved with, or the default
   // if that voice is no longer offered.
   const voice = resolveVoice(m.voiceId);
-  const replacementVoice = fixedVoice ?? resolveVoice(rrVoiceId || voice.id);
+  const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
+  const replacementVoice = markedVoice ?? fixedVoice ?? resolveVoice(rrVoiceId || voice.id);
+  const fixedVoiceUnavailable = !!markedVoice && !fixedVoice;
+
+  const savePendingTake = async () => {
+    const take = pendingTake.current;
+    if (!take) return;
+    await store.updateManifestation(take.item, take.audio);
+    pendingTake.current = null;
+    setHasPendingTake(false);
+    dispatch({ type: "server_done" });
+    setEditing(false);
+    setMsg("");
+  };
+  const retrySave = async () => {
+    if (!pendingTake.current || rrLock.current || editSaveLock.current) return;
+    rrLock.current = true;
+    setSavingEdit(true);
+    dispatch({ type: "record_tap" });
+    dispatch({ type: "server_charged", balance: pendingTake.current.balance });
+    try { await savePendingTake(); }
+    catch { dispatch({ type: "server_failed", reason: "The recording is still waiting to be saved. Retry saving without using another credit.", creditReturned: false }); }
+    finally { rrLock.current = false; setSavingEdit(false); }
+  };
 
   /** Records `base`'s script with the selected voice/speed/cadence and stores it. */
   const rerecord = async (base: Manifestation) => {
+    if (pendingTake.current) { await retrySave(); return; }
     if (deviceReplacementBlocked) { setMsg(deviceReplacementMessage); return; }
-    if (rrLock.current || voiceStatus !== "ready") return;
+    if (rrLock.current || voiceStatus !== "ready" || fixedVoiceUnavailable) return;
     const state = sameLines(base.lines, m.lines) ? rrState : savedNotRecorded();
     if (state !== rrState) dispatch({ type: "edit_saved" });
     dispatch({ type: "record_tap" });
@@ -113,7 +145,7 @@ export default function ManifestationPage() {
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({ lines: base.lines, originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
+        body: JSON.stringify({ lines: base.lines, originalLines: m.hasAudio ? m.lines : undefined, originalVoiceId: m.voiceId, hadRecording: m.hasAudio, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as {
@@ -150,18 +182,16 @@ export default function ManifestationPage() {
       const lineStarts = readStarts(res.headers.get("X-Line-Starts"), base.lines.length);
       const lineEnds = readEnds(res.headers.get("X-Line-Ends"), base.lines.length);
       const blob = await res.blob();
-      try {
-        await store.updateManifestation(
-          { ...withRecordingTiming(base, lineStarts, lineEnds), voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
-          blob,
-        );
-      } catch {
-        dispatch({ type: "server_failed", reason: "The new recording was made but this browser could not save it. Free some space and try again.", creditReturned: false });
-        return;
+      pendingTake.current = {
+        item: { ...withRecordingTiming(base, lineStarts, lineEnds), voiceId: used.id, voiceName: used.name, speedStep: rrSpeed, cadenceStep: rrCadence, updatedAt: Date.now() },
+        audio: blob,
+        balance: creditsBalanceHeader,
+      };
+      setHasPendingTake(true);
+      try { await savePendingTake(); }
+      catch {
+        dispatch({ type: "server_failed", reason: "Your recording is ready, but could not be saved. Keep this page open and retry saving without using another credit.", creditReturned: false });
       }
-      dispatch({ type: "server_done" });
-      setEditing(false);
-      setMsg("");
     } catch (e) {
       const reason = e instanceof ApiError ? e.message : "The recording could not be made just now.";
       const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
@@ -172,7 +202,7 @@ export default function ManifestationPage() {
   };
 
   const saveEdits = async (andRecord = false) => {
-    if (editSaveLock.current || rrLock.current) return;
+    if (editSaveLock.current || rrLock.current || pendingTake.current) return;
     if (andRecord && deviceReplacementBlocked) { setMsg(deviceReplacementMessage); return; }
     const t = cleanTitle(title);
     if (!t || !newLines.length) {
@@ -241,7 +271,7 @@ export default function ManifestationPage() {
   };
 
   const inPlaylists = lib.playlists.filter((p) => p.itemIds.includes(m.id));
-  const isRecording = savingEdit || rrState.status === "recording" || rrState.status === "charged";
+  const isRecording = hasPendingTake || savingEdit || rrState.status === "recording" || rrState.status === "charged";
   const rrMsg = (() => {
     switch (rrState.status) {
       case "saved_not_recorded": return "Script saved. Record it to hear your edit.";
@@ -272,6 +302,24 @@ export default function ManifestationPage() {
       }} />
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 
+      {hasPendingTake && <div className="notice" role="status">
+        <p>Your completed recording is waiting to be saved. Keep this page open.</p>
+        <button className="btn primary" disabled={savingEdit || rrState.status === "charged" || rrState.status === "recording"} onClick={() => void retrySave()}>Retry saving — no new credit</button>
+        <button className="btn sm" onClick={() => {
+          const take = pendingTake.current;
+          if (!take) return;
+          const url = URL.createObjectURL(take.audio);
+          const link = document.createElement("a");
+          link.href = url; link.download = `${take.item.title || "recording"}.${take.audio.type.includes("wav") ? "wav" : "mp3"}`;
+          link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }}>Download recording</button>
+        <button className="btn sm" disabled={savingEdit || rrState.status === "charged" || rrState.status === "recording"} onClick={() => {
+          if (!window.confirm("Discard this completed recording? Its credit has already been used. Your original recording stays saved.")) return;
+          pendingTake.current = null; setHasPendingTake(false);
+          dispatch({ type: "edit_saved" });
+        }}>Discard unsaved recording</button>
+      </div>}
+      {voiceStatus === "ready" && fixedVoiceUnavailable && <p className="notice">This recording must keep its fixed voice, which is unavailable for this account.</p>}
       {deviceReplacementBlocked && <p className="notice">{deviceReplacementMessage} <Link href="/">Create a new recording</Link></p>}
       {voiceStatus === "loading" && <p role="status">Checking the recording voice…</p>}
       {voiceStatus === "error" && <p role="alert">The recording voice could not be checked. <button onClick={() => void loadVoices()}>Retry voice lookup</button></p>}
@@ -323,7 +371,7 @@ export default function ManifestationPage() {
 
       {!editing && voiceStatus === "ready" && (
         <div className="card">
-          {fixedVoice ? <p className="small muted">Voice fixed for your account: {fixedVoice.name}</p> : <div className="field">
+          {markedVoice || fixedVoice ? <p className="small muted">Fixed recording voice: {replacementVoice.name}</p> : <div className="field">
             <label htmlFor="rr-voice">Voice</label>
             <select id="rr-voice" value={rrVoiceId} onChange={(e) => setRrVoiceId(e.target.value)}>
               {CURATED_VOICE_IDS.map((vid) => {
@@ -365,7 +413,7 @@ export default function ManifestationPage() {
           <div className="controls">
             {scriptChanged ? (
               <>
-                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked}>
+                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked || fixedVoiceUnavailable}>
                   Save and re-record
                 </button>
                 <button className="btn sm" onClick={() => saveEdits()} disabled={isRecording}>
@@ -388,7 +436,7 @@ export default function ManifestationPage() {
             Edit title and script
           </button>
           {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && (
-            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked}>
+            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked || fixedVoiceUnavailable}>
               Re-record
             </button>
           )}

@@ -548,3 +548,22 @@ testSlotAccounting({
   setSpeechFails: (fails) => { speechFails = fails; },
   ips: ["10.88.0.1", "10.88.0.2"],
 });
+
+it("refuses replacing a marked fixed voice after eligibility is lost before charging", async () => {
+  const response = await POST(req({ ...script, originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" }));
+  expect(response.status).toBe(403);
+  expect(await response.json()).toMatchObject({ code: "voice_fixed_unavailable" });
+  expect(chargeCalls).toBe(0);
+  expect(calls.filter(c => c.path.startsWith("/audio/speech"))).toHaveLength(0);
+});
+it("preserves the original marked voice on a genuine edit regardless of the requested picker", async () => {
+  process.env.ADULT_TIER_ENABLED = "true";
+  process.env.ADULT_TIER_EMAILS = "adult@test.com";
+  session.value = { id: "adult-user", email: "adult@test.com" };
+  // Even a changed account default must not change the marked recording's voice.
+  (limits as unknown as { adultExplicitTtsProvider: string }).adultExplicitTtsProvider = "different-default";
+  const response = await POST(req({ lines: ["New words."], originalLines: ["Old words."], originalVoiceId: "orpheus-tara", voiceId: "gemini-charon" }));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+  expect(chargeCalls).toBe(1);
+});

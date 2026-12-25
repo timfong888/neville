@@ -310,12 +310,12 @@ it("does not re-record a fixed voice because the picker selection differs", asyn
 it.each(["script", "cadence"])("still records a real %s edit with the fixed voice", async (edit) => {
   const state = fixedVoiceRecording();
   if (edit === "script") mockScriptDiffers.mockReturnValue(true);
-  if (edit === "cadence") state.made.cadenceStep = "long";
+  if (edit === "cadence") { state.made.cadenceStep = "long"; state.made.lines = ["My script.", "Another line."]; }
   mockUseCreate.mockReturnValue(state);
   mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceRoute: "adult" });
   await render(<ReviewScript />);
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
-  expect(mockRerecord).toHaveBeenCalledWith(["My script."], "orpheus-tara", expect.objectContaining({ originalLines: ["My script."] }));
+  expect(mockRerecord).toHaveBeenCalledWith(expect.any(Array), "orpheus-tara", expect.objectContaining({ originalLines: state.made.lines }));
 });
 
 it.each(["tone", "speed"])("does not spend a credit for unsupported fixed-voice %s changes", async edit => {

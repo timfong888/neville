@@ -55,7 +55,7 @@ export function editSaved(id: string): void {
 }
 
 /** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Idempotent if already recording (double-tap guard). */
-export async function startRecording(m: Manifestation, chosenVoiceId?: string): Promise<void> {
+export async function startRecording(m: Manifestation, chosenVoiceId?: string, originalVoiceId = m.voiceId): Promise<void> {
   const id = m.id;
   const after = dispatch(id, { type: "record_tap" });
   if (after.status !== "recording") return; // guard rejected (double-tap or wrong state)
@@ -65,7 +65,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
   const attemptId = newAttemptId();
   let received = false;
   try {
-    const r = await api.rerecord(m.lines, voiceId, { originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
+    const r = await api.rerecord(m.lines, voiceId, { originalVoiceId, originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

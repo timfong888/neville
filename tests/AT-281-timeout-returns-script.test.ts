@@ -58,7 +58,7 @@ for (const adult of [false, true]) {
       vi.stubEnv("ADULT_TIER_ENABLED", adult ? "true" : "false");
       vi.stubEnv("ADULT_TIER_EMAILS", "user@test.com");
     });
-    const request = () => new Request("http://localhost/api/manifest", { method: "POST", body: JSON.stringify({ want: "I am calm and confident", voiceId: "bram" }) });
+    const request = () => new Request("http://localhost/api/manifest", { method: "POST", headers: { "X-Neville-Voice-Contract": "fixed-v1" }, body: JSON.stringify({ want: "I am calm and confident", voiceId: "bram" }) });
 
     it.each([
       ["content refusal", { ok: false, status: 400, message: "refused", refused: true }, 422, "not_recordable"],

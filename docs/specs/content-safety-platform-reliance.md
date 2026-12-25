@@ -38,7 +38,10 @@ fall back to an ordinary voice picker.
 send the comparison, show the fixed voice, and do not submit picker-only changes
 on that route. An explicit unchanged-script request for a different voice is
 refused before reserving credit, whether or not the client sends
-`X-Neville-Voice-Contract`. That header no longer controls routing.
+`X-Neville-Voice-Contract`. That header no longer controls re-record routing. Initial Create requires it for
+fixed-voice accounts: older installed clients would otherwise interpret the returned
+voice as a change and automatically buy another take. They receive an update-required
+response before any credit reservation.
 
 Installed clients that omit comparison fields still record script edits in the
 fixed adult voice; their picker voice is ignored. Without the original script,
@@ -49,7 +52,10 @@ voice-only detection requires comparison metadata from those clients.
 Web Library waits for the same voice metadata before confirming a paid replacement.
 Save and re-record retains the old words and audio until the replacement succeeds;
 a provider failure or exhausted balance leaves the old take available and the edit
-in the editor. Save without recording remains an explicit removal of old audio.
+in the editor. If uploading a completed take fails, the page retains the audio and
+metadata for save-only retry without another synthesis or charge. Download is also
+available; users must keep the page open until saved or downloaded. Save without
+recording remains an explicit removal of old audio.
 Provider text limits apply within every stitched line; subrequests are joined back
 into the logical line before cadence gaps and line timing are calculated.
 
@@ -68,3 +74,7 @@ Fixed-voice delivery controls and paid-edit comparisons use the delivered voice'
 capabilities. Tara supports cadence changes but not tone or speed controls; changing
 only unsupported settings never requests another paid take. iPhone Library also
 waits for account voice metadata and offers retry before enabling recording.
+
+Marked recordings retain their original dedicated voice even if the account default
+changes. If the account loses access, re-recording is refused before charging; the
+old audio remains playable. Current clients send `originalVoiceId` as provenance.

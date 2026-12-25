@@ -1,3 +1,4 @@
+import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -216,6 +217,9 @@ export default function LibraryDetail() {
     );
   }
   const recording: Manifestation = m;
+  const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
+  const recordingVoice = markedVoice ?? fixedVoice;
+  const canRecordVoice = voiceReady && (!markedVoice || !!fixedVoice);
 
   // ─── Derived playback values ───────────────────────────────────────────────
 
@@ -506,17 +510,18 @@ export default function LibraryDetail() {
           ) : null}
         </>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!voiceReady} onPress={() => voiceReady && void startRecording({ ...m, voiceId: fixedVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, fixedVoice?.id)} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice} onPress={() => canRecordVoice && void startRecording({ ...m, voiceId: recordingVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, recordingVoice?.id, m.voiceId)} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
+      {voiceReady && !canRecordVoice && <Text style={type.muted}>This recording must keep its fixed voice, which is unavailable for this account.</Text>}
       {!voiceReady && <Text style={type.muted}>Checking the recording voice…</Text>}
       {accountVoice.accountId === accountId && accountVoice.status === "error" && <Button label="Retry voice lookup" onPress={() => setVoiceRefresh(n => n + 1)} />}
       {voiceReady && <DeliverySection
-        voiceId={fixedVoice?.id ?? rrVoiceId ?? m.voiceId}
-        voiceName={fixedVoice?.name ?? describeVoice(rrVoiceId ?? m.voiceId).name}
-        fixedVoiceName={fixedVoice?.name}
+        voiceId={recordingVoice?.id ?? rrVoiceId ?? m.voiceId}
+        voiceName={recordingVoice?.name ?? describeVoice(rrVoiceId ?? m.voiceId).name}
+        fixedVoiceName={recordingVoice?.name}
         toneId={rrTone}
         speedStep={rrSpeed}
         cadenceStep={rrCadence}

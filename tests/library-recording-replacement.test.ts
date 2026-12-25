@@ -101,8 +101,15 @@ it.each(["success", "failure"])("locks edits and competing saves through replace
   else {
     const draft = el.querySelector<HTMLTextAreaElement>("#script")!;
     expect(draft.value).toBe("New words");
-    expect(draft.disabled).toBe(false);
-    expect(button("Save and re-record").disabled).toBe(false);
+    expect(draft.disabled).toBe(true);
+    expect(button("Save and re-record").disabled).toBe(true);
+    const paidAudio = update.mock.calls[0][1];
+    update.mockResolvedValueOnce(undefined);
+    await act(async () => { button("Retry saving — no new credit").click(); });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1][1]).toBe(paidAudio);
+    expect(vi.mocked(fetch).mock.calls.filter(call => call[0] === "/api/rerecord")).toHaveLength(1);
+    expect(el.querySelector("#script")).toBeNull();
   }
 });
 
@@ -135,19 +142,17 @@ it("still records a device-only script that has no existing audio to replace", a
   expect(update.mock.calls[0][1]).toBeInstanceOf(Blob);
 });
 
-it("confirms and requests the standard recordable voice for a previously hidden speaker", async () => {
+it("keeps a marked voice fixed and blocks replacement after eligibility is lost", async () => {
   const savedVoice = recording.voiceId;
   recording.voiceId = "orpheus-tara";
-  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === "/api/voices") return Response.json({ voices: [] });
-    expect(JSON.parse(init!.body as string).voiceId).toBe("orpheus-leah");
-    return new Response("audio", { headers: { "X-Voice-Id": "orpheus-leah" } });
-  });
+  const fetcher = vi.fn(async () => Response.json({ voices: [] }));
   vi.stubGlobal("fetch", fetcher);
   try {
     await edit();
-    expect(el.textContent).toContain("New recording voice: Leah");
+    expect(el.textContent).toContain("New recording voice: Tara");
+    expect(button("Save and re-record").disabled).toBe(true);
     await act(async () => { button("Save and re-record").click(); });
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   } finally { recording.voiceId = savedVoice; }
 });

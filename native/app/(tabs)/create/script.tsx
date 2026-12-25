@@ -169,7 +169,7 @@ export default function ReviewScript() {
   const capabilities = fixedVoice ? deliveryCapabilities(recording.voiceId) : { tone: true, speed: true };
   const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
     (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
-    c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
+    ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP)) ||
     (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
   const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
@@ -203,7 +203,7 @@ export default function ReviewScript() {
     // is still copied under the id of this attempt, not the generation's.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
+      const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       router.push("/create/recording");
     } catch (e) {

@@ -134,6 +134,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (paywallEnabled()) throw e;
     session = null;
   }
+  // Older installed clients cannot interpret a fixed delivered voice and would
+  // automatically charge for a second take. Require an update before any debit.
+  if (isAdultTierUser(session?.email ?? null) && req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
+    return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to create recordings with your account's fixed voice. No credit was used." });
+  }
   const tester = isUnlimited(session);
   if (tester && session) log.info("[tester]", { userId: session.id });
   const relaxed = isFilterRelaxed(session);
