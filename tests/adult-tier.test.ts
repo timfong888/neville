@@ -136,7 +136,7 @@ describe("classifyScript — refuses blocked output", () => {
   });
 
   it("refuses script containing violence", () => {
-    const r = classifyScript(["Blood drips from the wound.", "It is done."]);
+    const r = classifyScript(["He stabbed her with the knife.", "It is done."]);
     expect(r.verdict).toBe("refuse");
     if (r.verdict === "refuse") expect(r.category).toBe("violence");
   });
