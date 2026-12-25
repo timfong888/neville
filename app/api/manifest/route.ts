@@ -1,4 +1,3 @@
-import { supportsFixedVoice } from "@/lib/adult/voiceContract";
 import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -266,7 +265,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     let spent = adultScript.source === "model";
     const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
     const explicitRoute = explicitVoiceRoute({
-      allowlistedAdult: supportsFixedVoice(req),
+      allowlistedAdult: true,
       providerId: LIMITS.adultExplicitTtsProvider,
       candidates: LIMITS.adultTtsCandidates,
     });
@@ -280,7 +279,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       if (!spent) await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
-    if (supportsFixedVoice(req) && !explicitRoute.voice) {
+    if (!explicitRoute.voice) {
       log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
       const creditReturned = await charged.refund();
       if (!spent) await slot?.release();

@@ -26,9 +26,19 @@ describe("account voice disclosure", () => {
     limits.adultExplicitTtsProvider = "orpheus-tara";
     currentUser.mockResolvedValue({ id: "fixed-account", email: "fixed@example.com" });
     const legacy = await (await GET(new Request("http://localhost/api/voices"))).json();
-    expect(legacy).not.toHaveProperty("fixedVoice");
+    expect(legacy).toMatchObject({ voiceRoute: "adult", fixedVoice: { id: "orpheus-tara" } });
     const response = await GET(req);
     expect(await response.json()).toMatchObject({ voiceRoute: "adult", fixedVoice: { id: "orpheus-tara" } });
+  });
+
+  it("does not offer an ordinary picker when the fixed provider is unavailable", async () => {
+    vi.stubEnv("ADULT_TIER_ENABLED", "true");
+    vi.stubEnv("ADULT_TIER_EMAILS", "fixed@example.com");
+    limits.adultExplicitTtsProvider = "missing-provider";
+    currentUser.mockResolvedValue({ id: "fixed-account", email: "fixed@example.com" });
+    const response = await GET(req);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "adult_voice_provider_unavailable" });
   });
 
   it("keeps the standard picker for signed-out listeners", async () => {

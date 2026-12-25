@@ -14,7 +14,7 @@
 // that test also FAILS on main (orpheus-tara is in ENABLED_VOICES on main).
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
+import { ENABLED_VOICES } from "@/lib/voices";
 
 vi.mock("server-only", () => ({}));
 
@@ -259,15 +259,13 @@ describe("client voice list: orpheus-tara must not be in the picker", () => {
   );
 });
 
-it("keeps the selected non-default voice for an installed client without the fixed-voice contract", async () => {
+it("uses the fixed adult voice for an installed client without the capability header", async () => {
   const request = new Request("http://localhost/api/manifest", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ want: "I am calm", voiceId: "orpheus-leo" }),
   });
   const response = await POST(request);
   expect(response.status).toBe(200);
-  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-leo");
-  expect(response.headers.get("X-Voice-Route")).toBe("standard");
-  // Installed Script Review compares this resolved ID to its selection.
-  expect(resolveVoice(response.headers.get("X-Voice-Id")).id).toBe("orpheus-leo");
+  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+  expect(response.headers.get("X-Voice-Route")).toBe("adult");
 });

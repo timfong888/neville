@@ -338,7 +338,7 @@ describe("POST /api/rerecord", () => {
     expect(speechCalls.length).toBeLessThanOrEqual(6);
   }, 15_000);
 
-  it("always uses the dedicated adult voice for an allowlisted listener, ignoring the picker voice", async () => {
+  it.each([true, false])("records a genuine edit in the fixed adult voice (contract=%s)", async (contract) => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
@@ -348,7 +348,9 @@ describe("POST /api/rerecord", () => {
     const refund = vi.fn();
     chargeOverride = { left: "3", refund, fulfil };
     // A script edit still records, while the dedicated provider overrides the picker.
-    const res = await POST(req({ ...script, originalLines: ["The previous script."], voiceId: "gemini-charon" }));
+    const request = req({ ...script, originalLines: ["The previous script."], voiceId: "gemini-charon" });
+    if (!contract) request.headers.delete("X-Neville-Voice-Contract");
+    const res = await POST(request);
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
     expect(res.headers.get("X-Requested-Voice-Id")).toBe("gemini-charon");
@@ -356,6 +358,7 @@ describe("POST /api/rerecord", () => {
     const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
     expect(speechCalls.length).toBeGreaterThan(0);
     for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "tara" });
+    expect(chargeCalls).toBe(1);
     expect(fulfil).toHaveBeenCalledOnce();
     expect(refund).not.toHaveBeenCalled();
   });
@@ -372,17 +375,19 @@ describe("POST /api/rerecord", () => {
     legacy.headers.delete("X-Neville-Voice-Contract");
     const res = await POST(legacy);
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("gemini-charon");
-    expect(res.headers.get("X-Voice-Route")).toBe("standard");
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
     expect(fulfil).toHaveBeenCalledOnce();
   });
 
-  it("refuses a dedicated voice-only change before reserving a credit", async () => {
+  it.each([true, false])("refuses a dedicated voice-only change before reserving a credit (contract=%s)", async (contract) => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";
     session.value = { id: "adult-user", email: "adult@test.com" };
     (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
-    const res = await POST(req({ ...script, originalLines: script.lines, voiceId: "gemini-charon" }));
+    const request = req({ ...script, originalLines: script.lines, voiceId: "gemini-charon" });
+    if (!contract) request.headers.delete("X-Neville-Voice-Contract");
+    const res = await POST(request);
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ code: "voice_fixed", error: expect.stringMatching(/voice is fixed for your account/i) });
     expect(chargeCalls).toBe(0);
