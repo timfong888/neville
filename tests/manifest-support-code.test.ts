@@ -2,7 +2,7 @@
 // Tests the manifest route's response shape on failure paths.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLimitsMock } from "./name-frequency-fixture";
+import { createCreditsMock, createLimitsMock, createPaywallMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -33,23 +33,11 @@ vi.mock("@/lib/server/accounts", () => ({
   currentUser: async () => ({ id: "u1", email: "user@test.com", emailVerified: true }),
 }));
 
-vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
-  charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
-  whoIsAsking: async () => ({ email: "user@test.com" }),
-  timeoutResponse: () => new Response("timeout", { status: 503 }),
-  timeoutAnswer: () => new Response("timeout", { status: 503 }),
-  voiceBudget: (_: unknown, ms: number) => ms,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/server/paywall", () => createPaywallMock("user@test.com"));
 
 vi.mock("@/lib/server/limits", () => createLimitsMock());
 
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 // ── test HTTP server: controls audio outcome ───────────────────────────────────
 

@@ -4,7 +4,7 @@
 // - Support code present on timeout responses.
 // These tests fail without the fix: the timeout response omits the script lines.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLimitsMock } from "./name-frequency-fixture";
+import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -63,11 +63,7 @@ vi.mock("@/lib/server/paywall", () => ({
 
 vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
 
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 import { createServer, type Server } from "node:http";
 

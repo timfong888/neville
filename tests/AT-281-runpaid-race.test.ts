@@ -4,7 +4,7 @@
 // ctx.lines) but returning a bare 504 timeout — the same path as the real timer.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLimitsMock } from "./name-frequency-fixture";
+import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -51,11 +51,7 @@ vi.mock("@/lib/server/paywall", () => ({
 
 vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
 
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 let server: Server;
 let POST: (req: Request) => Promise<Response>;

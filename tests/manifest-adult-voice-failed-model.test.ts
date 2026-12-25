@@ -4,7 +4,7 @@
 // falls through to a different provider.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLimitsMock } from "./name-frequency-fixture";
+import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -57,11 +57,7 @@ vi.mock("@/lib/server/limits", () => createLimitsMock({
   get adultExplicitTtsProvider() { return providerEnabled.value ? "dedicated-adult" : null; },
 }));
 
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 let server: Server;
 let POST: (req: Request) => Promise<Response>;

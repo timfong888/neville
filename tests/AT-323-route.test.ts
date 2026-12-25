@@ -4,7 +4,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLimitsMock } from "./name-frequency-fixture";
+import { createCreditsMock, createLimitsMock, createPaywallMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -31,21 +31,9 @@ vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/accounts", () => ({
   currentUser: async () => ({ id: "u1", email: "adult@test.com", emailVerified: true }),
 }));
-vi.mock("@/lib/server/paywall", () => ({
-  runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
-  charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
-  whoIsAsking: async () => ({ email: "adult@test.com" }),
-  timeoutResponse: () => new Response("timeout", { status: 503 }),
-  timeoutAnswer: () => new Response("timeout", { status: 503 }),
-  voiceBudget: (_: unknown, ms: number) => ms,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/server/paywall", () => createPaywallMock("adult@test.com"));
 vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
-vi.mock("@/lib/credits", () => ({
-  isFilterRelaxed: () => false,
-  isUnlimited: () => false,
-  paywallEnabled: () => false,
-}));
+vi.mock("@/lib/credits", () => createCreditsMock());
 
 type AdultResult = { ok: false; reason: "no_model" | "output_gate"; category?: string } | { ok: true; script: { lines: string[]; refrain: string; source: string; model: string; costUsd: number } };
 let writeAdultScriptResult: AdultResult = { ok: false, reason: "no_model" };
