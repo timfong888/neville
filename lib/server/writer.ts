@@ -3,6 +3,7 @@
 import "server-only";
 import limits from "@/config/limits.json";
 import { OPENROUTER } from "@/lib/server/openrouter";
+import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
@@ -85,16 +86,24 @@ export type Script = {
 /** Why the last try did not give a script. */
 type Failure = { reason: "http_status" | "timeout" | "unusable_reply" | "exception" | "no_model" | "withheld" | "output_gate" | "platform_refusal"; status?: number; error?: string };
 
-type WriterReply = { choices?: Array<{ finish_reason?: string | null; message?: { content?: unknown; refusal?: unknown } }>; usage?: { cost?: unknown } };
+type WriterReply = {
+  error?: OpenRouterError;
+  choices?: Array<{ error?: OpenRouterError; finish_reason?: string | null; message?: { content?: unknown; refusal?: unknown } }>;
+  usage?: { cost?: unknown };
+};
 
 function refusedReply(json: WriterReply): boolean {
-  return json.choices?.some((choice) => choice.finish_reason === "content_filter" || (typeof choice.message?.refusal === "string" && choice.message.refusal.trim().length > 0)) ?? false;
+  return hasModerationMarker(json?.error) || (json?.choices?.some((choice) =>
+    hasModerationMarker(choice.error) || choice.finish_reason === "content_filter" ||
+    (typeof choice.message?.refusal === "string" && choice.message.refusal.trim().length > 0)
+  ) ?? false);
 }
 
 /** Only explicit provider moderation signals are refusals, never a status alone. */
 async function refusedHttp(res: Response): Promise<boolean> {
   try {
-    const json = await res.json() as { error?: { code?: unknown; type?: unknown; message?: unknown; metadata?: { raw?: unknown } } };
+    const json: WriterReply = await res.json();
+    if (refusedReply(json)) return true;
     const error = json?.error;
     return [error?.code, error?.type, error?.message, error?.metadata?.raw].some((value) =>
       typeof value === "string" && /\b(content[_ -]?filter(?:ed|ing)?|content[_ -]?moderation|moderation[_ -]?(?:blocked|error)|(?:flagged|blocked|rejected).{0,80}moderation|moderation.{0,80}(?:flagged|blocked|rejected)|safety[_ -]?(?:filter|block))\b/i.test(value)
@@ -138,7 +147,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     if (failure.reason === "withheld") {
       captureEvent("script_withheld", { route: "manifest", reason: code, attempt_id: opts.attemptId });
     }
-    return { lines: failure.reason === "withheld" ? neutralScript(opts.name) : [], source: "template", reason: failure.reason, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN };
+    return { lines: failure.reason === "withheld" ? neutralScript(opts.name) : [], source: "template", reason: failure.reason, costUsd: priced ? cost : null, ...(priced ? { model } : {}), refrain: DEFAULT_REFRAIN };
   };
   // Adds an "I AM..." title to a finished model script after the name pass.
   // Falls back to a built-in clause if the title call fails or returns bad output.
@@ -261,6 +270,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         m++;
         continue;
       }
+      if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (refusedReply(json)) {
         failure = { reason: "platform_refusal", status: res.status };
         return template();
@@ -270,10 +280,6 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
       const rawLines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
-      if (typeof json.usage?.cost === "number") {
-        cost += json.usage.cost;
-        priced = true;
-      }
       if (lines) {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
@@ -358,7 +364,7 @@ const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 export type AdultScriptResult =
   | { ok: true; script: Script }
   /** `called` is false only when no model was asked, so nothing was billed. */
-  | { ok: false; reason: "output_gate" | "no_model" | "platform_refusal" | "timeout"; category?: string; called: boolean };
+  | { ok: false; reason: "output_gate" | "no_model" | "platform_refusal" | "timeout"; category?: string; called: boolean; model?: string; costUsd?: number | null };
 
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
@@ -379,7 +385,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
   const template = (): AdultScriptResult => {
     console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: failure.reason === "timeout" ? "timeout" : "no_model", called: model !== undefined };
+    return { ok: false, reason: failure.reason === "timeout" ? "timeout" : "no_model", called: model !== undefined, ...(priced ? { costUsd: cost, model } : {}) };
   };
 
   try {
@@ -421,7 +427,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           const ms = Date.now() - tryStart;
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "platform_refusal", status: res.status, ms }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "platform_refusal", status: res.status, elapsedMs: ms });
-          return { ok: false, reason: "platform_refusal", called: true };
+          return { ok: false, reason: "platform_refusal", called: true, model, ...(priced ? { costUsd: cost } : {}) };
         }
         failure = { reason: "http_status", status: res.status };
         const ms1 = Date.now() - tryStart;
@@ -439,11 +445,12 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         if (failure.reason !== "timeout") return template();
         continue;
       }
+      if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (refusedReply(json)) {
         const ms = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "platform_refusal", ms }));
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "platform_refusal", elapsedMs: ms });
-        return { ok: false, reason: "platform_refusal", called: true };
+        return { ok: false, reason: "platform_refusal", called: true, model, ...(priced ? { costUsd: cost } : {}) };
       }
       const text = json.choices?.[0]?.message?.content;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
@@ -456,7 +463,6 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         : null;
       // One-pass phrase repair: same contract as writeScript.
       const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
-      if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.
@@ -517,7 +523,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
+  | { ok: false; reason: string; model?: string; costUsd?: number | null; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
 /**
  * Write a guided-visualization script.
@@ -568,7 +574,7 @@ export async function writeVisualizationScript(opts: {
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     if (failure.reason === "output_gate" || failure.reason === "timeout") return { ok: false, reason: failure.reason, ...(model ? { model } : {}), tries };
-    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
+    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), ...(failure.reason === "platform_refusal" && priced ? { costUsd: cost } : {}), tries };
   };
 
   try {
@@ -651,6 +657,7 @@ export async function writeVisualizationScript(opts: {
         m++;
         continue;
       }
+      if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (refusedReply(json)) {
         failure = { reason: "platform_refusal", status: res.status };
         tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
@@ -664,7 +671,6 @@ export async function writeVisualizationScript(opts: {
         ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
-      if (typeof json.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
       if (lines && opts.isAdult) {
         const verdict = classifyScript(lines);
         if (verdict.verdict === "refuse") {

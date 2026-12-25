@@ -4,13 +4,15 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/manifest/route";
 import { POST as deepen } from "@/app/api/deepen/route";
+import limits from "@/config/limits.json";
 import type * as Limits from "@/lib/server/limits";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
 
 vi.mock("server-only", () => ({}));
-const telemetry = vi.hoisted(() => vi.fn());
+const { alerts, ledgerRecord, telemetry } = vi.hoisted(() => ({ alerts: vi.fn(), ledgerRecord: vi.fn(), telemetry: vi.fn() }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: telemetry }));
+vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: alerts }));
 vi.mock("@/lib/server/accounts", () => ({
   accountsEnabled: () => true,
   currentUser: async () => ({ id: "alice", name: "Alice", email: "alice@example.test", image: null, emailVerified: true }),
@@ -22,18 +24,26 @@ vi.mock("@/lib/server/limits", async (original) => ({
   takeSlot: async () => ({ refusal: null, release: async () => undefined }),
   underCeiling: async () => ({ ok: true, usage: 0 }),
 }));
-vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
+vi.mock("@/lib/server/ledger", () => ({ record: ledgerRecord, estimateSpeech: async () => 0 }));
 let pg: PGlite;
+let refundSucceeds: boolean;
 vi.mock("@/lib/server/db", () => ({
   dbConfigured: () => true,
-  getPool: () => ({ query: (q: string, p?: unknown[]) => pg.query(q, p) }),
+  getPool: () => ({
+    query: async (q: string, p?: unknown[]) => {
+      if (!refundSucceeds && q.includes("values ($1, $2, 'refund'")) throw new Error("refund write failed");
+      return pg.query(q, p);
+    },
+  }),
   withTx: <T>(fn: (db: unknown) => Promise<T>) => pg.transaction((tx) => fn({ query: (q: string, p?: unknown[]) => tx.query(q, p) })),
 }));
 
-let mode: "refusal" | "content_filter" | "message_refusal" | "timeout" | "outage";
+let mode: "refusal" | "content_filter" | "message_refusal" | "billed_unusable" | "timeout" | "outage";
+let audioMode: "ok" | "refusal" | "fallback";
 let audioCalls: string[];
 let writerCalls: number;
-const fetchProvider = vi.fn(async (input: string | URL | Request) => {
+const writerCost = 0.015;
+const fetchProvider = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input);
   if (url.endsWith("/models")) return Response.json({ data: [] });
   if (url.endsWith("/chat/completions")) {
@@ -42,9 +52,13 @@ const fetchProvider = vi.fn(async (input: string | URL | Request) => {
     if (mode === "refusal") return Response.json({ error: { message: "Your input was flagged by moderation." } }, { status: 403 });
     if (mode === "content_filter") return Response.json({ choices: [{ finish_reason: "content_filter", message: { content: null } }] });
     if (mode === "message_refusal") return Response.json({ choices: [{ message: { content: null, refusal: "unsafe provider text" } }] });
+    if (mode === "billed_unusable" && writerCalls === 1) return Response.json({ choices: [], usage: { cost: writerCost } });
     return Response.json({ error: { message: "service unavailable" } }, { status: 503 });
   }
-  audioCalls.push(url);
+  const { voice } = JSON.parse(String(init?.body)) as { voice: string };
+  audioCalls.push(voice);
+  if (audioMode === "refusal") return Response.json({ error: { message: "Content policy" } }, { status: 451 });
+  if (audioMode === "fallback" && voice === "Charon") return Response.json({ error: { message: "Invalid voice" } }, { status: 404 });
   return new Response(new Uint8Array(48000), { headers: { "Content-Type": "audio/pcm;rate=24000" } });
 });
 
@@ -64,9 +78,14 @@ beforeEach(async () => {
   vi.stubEnv("UNLIMITED_USER_IDS", "");
   vi.stubEnv("RELAXED_FILTER_EMAILS", "");
   vi.stubEnv("RELAXED_FILTER_IDS", "");
+  vi.stubEnv("ADULT_TIER_ENABLED", "false");
   vi.stubGlobal("fetch", fetchProvider);
   telemetry.mockClear();
+  alerts.mockClear();
+  ledgerRecord.mockClear();
   fetchProvider.mockClear();
+  refundSucceeds = true;
+  audioMode = "ok";
   audioCalls = [];
   writerCalls = 0;
   await pg.query("delete from credit_ledger where user_id = 'alice'");
@@ -99,6 +118,17 @@ describe("Deepen writer failures with the credit ledger", () => {
   });
 });
 
+function allowlistAdult() {
+  vi.stubEnv("ADULT_TIER_ENABLED", "true");
+  vi.stubEnv("ADULT_TIER_EMAILS", "alice@example.test");
+}
+
+const create = (input: Record<string, unknown> = {}) => POST(new Request("http://localhost/api/manifest", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-real-ip": "10.0.0.1" },
+  body: JSON.stringify({ want: "I am calm and confident", ...input }),
+}));
+
 describe("manifest writer failures", () => {
   it.each([
     ["refusal", 422, "not_recordable", "writer_refused", false],
@@ -108,18 +138,12 @@ describe("manifest writer failures", () => {
     ["outage", 503, "writer_unavailable", "writer_error", false],
     ["refusal", 422, "not_recordable", "writer_refused", true],
     ["timeout", 503, "adult_writer_unavailable", "writer_timeout", true],
-  ] as const)("returns no recording or charge for %s", async (failure, status, code, reason, adult) => {
+    ["outage", 503, "adult_writer_unavailable", "writer_error", true],
+  ] as const)("returns no recording or charge for %s (%#)", async (failure, status, code, reason, adult) => {
     mode = failure;
-    if (adult) {
-      vi.stubEnv("ADULT_TIER_ENABLED", "true");
-      vi.stubEnv("ADULT_TIER_EMAILS", "alice@example.test");
-    }
+    if (adult) allowlistAdult();
     const before = await balance();
-    const response = await POST(new Request("http://localhost/api/manifest", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.1" },
-      body: JSON.stringify({ want: "I am calm and confident" }),
-    }));
+    const response = await create();
     const body = await response.json();
     expect(response.status).toBe(status);
     expect(body).toMatchObject({ code, creditReturned: true, reason });
@@ -132,7 +156,63 @@ describe("manifest writer failures", () => {
     expect(audioCalls).toEqual([]);
     expect(await balance()).toBe(before);
     const failures = telemetry.mock.calls.filter(([event]) => event === "attempt_failed");
-    expect(failures).toHaveLength(1);
-    expect(failures[0][1]).toMatchObject({ route: "manifest", step: "script", reason });
+    if (reason === "writer_refused") {
+      expect(failures).toEqual([["attempt_failed", expect.objectContaining({ route: "manifest", step: "script", reason })]]);
+      expect(alerts).not.toHaveBeenCalled();
+    } else {
+      expect(failures).toEqual([]);
+      expect(alerts).toHaveBeenCalledWith(adult ? "adult_models_unavailable" : "script_failed", expect.objectContaining({
+        route: "manifest", step: "script", reason, attempt_id: response.headers.get("X-Attempt-Id"),
+      }));
+    }
+  });
+
+  it.each([false, true])("records known provider spend before returning a writer failure (adult=%s)", async (adult) => {
+    mode = "billed_unusable";
+    if (adult) allowlistAdult();
+    const response = await create();
+
+    expect(response.status).toBe(503);
+    expect(audioCalls).toEqual([]);
+    expect(ledgerRecord.mock.calls).toEqual([[expect.objectContaining({
+      route: "manifest", kind: "script", source: "template", ok: false, model: expect.any(String),
+      chars: 0, estUsd: writerCost, attempt_id: response.headers.get("X-Attempt-Id"),
+    })]]);
+  });
+});
+
+describe("manifest voice outcomes", () => {
+  it.each([
+    [false, true],
+    [false, false],
+    [true, true],
+    [true, false],
+  ])("reports a voice refusal and confirms only a successful refund (adult=%s, refund=%s)", async (adult, refunded) => {
+    if (adult) allowlistAdult();
+    audioMode = "refusal";
+    refundSucceeds = refunded;
+    const response = await create({ scriptMode: "exact", voiceId: "gemini-charon" });
+    const body = await response.json();
+
+    expect(response.status).toBe(422);
+    expect(body).toMatchObject({ code: "not_recordable", reason: "voice_refused" });
+    expect(body.error).toBe(`The voice platform cannot record this script.${refunded ? " No credit was used." : ""}`);
+    expect(body.creditReturned).toBe(refunded ? true : undefined);
+    expect(await balance()).toBe(refunded ? 5 : 4);
+    expect(audioCalls).toContain(adult ? "tara" : "Charon");
+    expect(new Set(audioCalls).size).toBe(1);
+    expect(alerts).not.toHaveBeenCalled();
+    expect(telemetry).toHaveBeenCalledWith("attempt_failed", expect.objectContaining({
+      route: "manifest", step: "voice", reason: "voice_refused",
+    }));
+  });
+
+  it.each([false, true])("sends both the actual and requested voice ids on success (adult=%s)", async (adult) => {
+    if (adult) allowlistAdult();
+    else audioMode = "fallback";
+    const response = await create({ scriptMode: "exact", voiceId: "gemini-charon" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Voice-Id")).toBe(adult ? limits.adultExplicitTtsProvider : limits.standardTtsFallback[0].id);
+    expect(response.headers.get("X-Requested-Voice-Id")).toBe("gemini-charon");
   });
 });

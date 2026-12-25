@@ -21,13 +21,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("web Create after a refused script", () => {
   it.each([
-    [422, "not_recordable", "The voice platform cannot record this script."],
-    [502, "voice_failed", "The voice could not be recorded just now."],
-    [504, "timeout", "The recording took too long."],
-    [429, "rate_limited", "Please try again later."],
-    [503, "off", "Recording is switched off."],
-    [422, "content_policy", "The script did not pass the content check."],
-  ])("shows retry with no playback after %s %s", async (status, code, message) => {
+    [422, "not_recordable", undefined, "This script cannot be recorded.", true],
+    [422, "not_recordable", "writer_refused", "The writing platform refused this wish.", false],
+    [422, "not_recordable", "voice_refused", "The voice platform cannot record this script.", false],
+    [502, "voice_failed", undefined, "The voice could not be recorded just now.", false],
+    [504, "timeout", undefined, "The recording took too long.", false],
+    [429, "rate_limited", undefined, "Please try again later.", false],
+    [503, "off", undefined, "Recording is switched off.", false],
+    [422, "content_policy", undefined, "The script did not pass the content check.", true],
+  ] as const)("shows retry with no playback after %s %s (%s)", async (status, code, reason, message, counted) => {
     window.localStorage.clear();
     const speak = vi.fn();
     const copy = vi.fn().mockResolvedValue(undefined);
@@ -35,7 +37,7 @@ describe("web Create after a refused script", () => {
     vi.stubGlobal("speechSynthesis", { speak, cancel: () => undefined, getVoices: () => [], addEventListener: () => undefined, removeEventListener: () => undefined });
     vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
       String(url) === "/api/manifest"
-        ? Response.json({ code, error: message, lines: ["Must never be presented or spoken."] }, { status, headers: { "X-Build": "test-build" } })
+        ? Response.json({ code, reason, error: message, lines: ["Must never be presented or spoken."] }, { status, headers: { "X-Build": "test-build" } })
         : Response.json({}),
     ));
     let root!: ReactTestRenderer;
@@ -67,12 +69,11 @@ describe("web Create after a refused script", () => {
     await act(async () => { retry().props.onClick(); });
     await flush();
     expect(requests()).toHaveLength(2);
-    const refused = code === "not_recordable" || code === "content_policy";
-    expect(window.localStorage.getItem("nv_free")).toBe(refused ? "2" : "0");
+    expect(window.localStorage.getItem("nv_free")).toBe(counted ? "2" : "0");
     await act(async () => { retry().props.onClick(); });
     await flush();
-    expect(requests()).toHaveLength(refused ? 2 : 3);
-    expect(JSON.stringify(root.toJSON()).includes("Keep this, in a voice you choose")).toBe(refused);
+    expect(requests()).toHaveLength(counted ? 2 : 3);
+    expect(JSON.stringify(root.toJSON()).includes("Keep this, in a voice you choose")).toBe(counted);
     expect(host("textarea")).toHaveLength(1);
     expect(speak).not.toHaveBeenCalled();
     await act(async () => root.unmount());

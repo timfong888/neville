@@ -14,7 +14,7 @@ Create and re-record do not send scripts to a separate model vet. Deepen retains
 
 ## Failed new recordings
 
-If a new recording fails, including a platform refusal, outage or timeout, Create and Deepen return no script lines for device playback. The listener sees the failure and can retry; the built-in device voice is not a fallback. Existing saved recordings keep their playback behavior.
+Create withholds script lines when a new recording fails. Deepen withholds them on platform refusals but may return them after an operational voice failure or timeout. Existing saved recordings keep their playback behavior.
 
 ## Public share links
 

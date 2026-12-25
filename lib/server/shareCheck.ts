@@ -59,8 +59,7 @@ export async function checkShareText(key: string, lines: string[], title?: strin
     const costUsd = typeof json.usage?.cost === "number" ? json.usage.cost : null;
     const call = { model, costUsd, answered: true };
     if (typeof reply !== "string" || !reply.trim()) return { result: "unavailable", call };
-    // Anything but a clear OK is a refusal. Accept "OK" or "OK: ..." forms.
-    return { result: /^\W*ok\b/i.test(reply.trim()) ? "ok" : "flagged", call };
+    return { result: reply.trim().toUpperCase() === "OK" ? "ok" : "flagged", call };
   } catch {
     return failed;
   }

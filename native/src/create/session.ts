@@ -1,7 +1,7 @@
 // The Create flow's state, shared by its three screens: the wish being typed, the
 // free-creation count, and the script and recording once made. Rules are in lib/create.ts.
 import { useSyncExternalStore } from "react";
-import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
+import { FALLBACK_TITLE, FREE_STORAGE_KEY, type Made, type ScriptMode, SCRIPT_MODE_KEY, isPlatformRefusal, makeManifestation, nextVariant, noteForReason, parseCount, pickOnCreate, seeSettingsVoice, toManifestation, wishRequest } from "@/lib/create";
 import { newAttemptId, codeRef } from "@/lib/attemptId";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, resolveTone, type ToneId } from "@/lib/delivery";
@@ -13,7 +13,7 @@ import { lineStarts } from "@/lib/audio";
 import { detectPaywallError, type PaywallError } from "@/lib/paywall";
 import { ApiError, type Recording } from "@/lib/api/client";
 import { failureRef } from "@/lib/failureRef";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice, resolveVoice } from "@/lib/voices";
 import { FALLBACK_VOICE_ID } from "../seams/voiceConstants";
 import { currentView } from "../accountStore";
 import { api } from "../api";
@@ -204,19 +204,23 @@ async function generate(variant: number, restore: () => void): Promise<void> {
         } else if (r === undefined && !(caughtErr instanceof ApiError) && (attempt === 1 || run !== mine)) {
           reportFailure("network", "network_error");
         }
+        const apiError = caughtErr instanceof ApiError ? caughtErr : undefined;
+        const gateBlock = apiError?.code === "content_policy" || apiError?.code === "not_recordable";
+        const platformRefusal = isPlatformRefusal(apiError?.code, apiError?.data?.reason);
+        const restoreAttempt = !gateBlock || platformRefusal;
         if (run !== mine) {
-          if (r === undefined && !(caughtErr instanceof ApiError && (caughtErr.code === "content_policy" || caughtErr.code === "not_recordable"))) restore();
+          if (r === undefined && restoreAttempt) restore();
           return;
         }
 
         if (r !== undefined) {
           asked = { ...wish, speedStep, cadenceStep, tone };
-          const voice = resolveVoice(r.voiceId);
+          const voice = describeVoice(r.voiceId);
           const made: Made = {
             title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
             lines: r.lines,
             note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
             ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
             attemptId: r.attemptId ?? attemptId,
             ...(r.build ? { build: r.build } : {}),
@@ -236,19 +240,21 @@ async function generate(variant: number, restore: () => void): Promise<void> {
         }
 
         const isAbort = caughtErr instanceof Error && caughtErr.name === "AbortError";
-        if (caughtErr instanceof ApiError || isAbort) {
+        if (apiError || isAbort) {
           // Server responded (ApiError) or watchdog fired (AbortError) — no retry.
           const withReset = (err: ApiError) =>
             err.code === "visitor_full" || err.code === "day_full"
               ? `${err.message} It resets at midnight UTC.`
               : err.message;
-          const why = isAbort
-            ? "This is taking too long. A recording may already have been used. Check your balance, then try again."
-            : caughtErr instanceof ApiError ? withReset(caughtErr) : "Recording is not available just now.";
-          const ref = caughtErr instanceof ApiError ? failureRef(caughtErr) : undefined;
+          const why = apiError
+            ? withReset(apiError)
+            : "This is taking too long. A recording may already have been used. Check your balance, then try again.";
+          const ref = apiError ? failureRef(apiError) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
-          const gateBlock = caughtErr instanceof ApiError && (caughtErr.code === "content_policy" || caughtErr.code === "not_recordable");
-          if (!gateBlock) restore();
+          if (restoreAttempt) restore();
+          const creditReturned = apiError?.code === "not_recordable"
+            ? apiError.data?.creditReturned === true
+            : !isAbort && !gateBlock;
           const made: Made = {
             title: FALLBACK_TITLE,
             lines: [],
@@ -258,7 +264,8 @@ async function generate(variant: number, restore: () => void): Promise<void> {
             ...(isAbort ? { supportCode: codeRef(attemptId) } : support ? { supportCode: support } : {}),
             ...(ref?.build ? { build: ref.build } : {}),
             ...(gateBlock ? { gateBlock: true as const } : {}),
-            ...(!isAbort && !gateBlock ? { creditReturned: true as const } : {}),
+            ...(platformRefusal ? { platformRefusal: true as const } : {}),
+            ...(creditReturned ? { creditReturned: true as const } : {}),
           };
           asked = { ...wish, speedStep, cadenceStep, tone };
           set({ making: false, made });
@@ -323,7 +330,7 @@ async function generate(variant: number, restore: () => void): Promise<void> {
   if (made.networkError) {
     reportFailure("network", "network_error", made.attemptId ?? attemptId);
   }
-  if (!made.recording && !made.gateBlock) restore();
+  if (!made.recording && (!made.gateBlock || made.platformRefusal)) restore();
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
@@ -408,10 +415,10 @@ export function reset(): void {
  * Also updates the saved library item when `savedId` is set. Timing belongs to the
  * audio, so it is replaced with the new one's, or cleared when there is none.
  */
-export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[]): Promise<void> {
+export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[], requestedVoiceId?: string): Promise<void> {
   const made = state.made;
   if (!made) return;
-  const used = resolveVoice(voiceId);
+  const used = describeVoice(voiceId);
   const updated: Made = {
     ...made,
     lines,
@@ -420,6 +427,7 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       mime,
       voiceId: used.id,
       voiceName: used.name,
+      ...(requestedVoiceId ? { requestedVoiceId } : {}),
       starts: starts ?? lineStarts(lines),
       ...(starts ? { audioStarts: starts } : {}),
       ...(lineEnds ? { audioEnds: lineEnds } : {}),

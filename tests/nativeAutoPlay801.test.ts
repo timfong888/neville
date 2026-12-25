@@ -252,6 +252,23 @@ describe("#801: auto-play on arrival at Your Recording", () => {
     expect(mockPlay).toHaveBeenCalledTimes(1);
   });
 
+  it("names the voice that spoke and does not offer another recording for the unchanged picker selection", () => {
+    mockState.made = {
+      lines: ["I am calm"],
+      title: "My affirmation",
+      note: "",
+      recording: {
+        audio: new ArrayBuffer(8), mime: "audio/mpeg", starts: [0],
+        voiceId: "orpheus-tara", voiceName: "Tara", requestedVoiceId: mockState.voiceId,
+      },
+    };
+    act(() => { renderer = create(React.createElement(Recording)); });
+    expect(renderer!.root.findAllByType("Text").some((text) => text.children.join("") === "Tara · Normal")).toBe(true);
+    act(() => { renderer!.root.findByProps({ accessibilityLabel: "Voice: Voice" }).props.onPress(); });
+    expect(renderer!.root.findByProps({ testID: "voice-sheet-modal" }).props.visible).toBe(true);
+    expect(renderer!.root.findAllByProps({ accessibilityLabel: "Record with this voice" })).toHaveLength(0);
+  });
+
   it("does not auto-play when gateBlock is true", () => {
     mockState.made = {
       lines: ["Content was refused"],

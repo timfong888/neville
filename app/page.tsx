@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { displayTitle, hashOf, toYouStatement, VARIANT_COUNT } from "@/lib/script";
-import { FALLBACK_TITLE, noteForReason } from "@/lib/create";
+import { FALLBACK_TITLE, isPlatformRefusal, noteForReason } from "@/lib/create";
 import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
 import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
@@ -322,7 +322,7 @@ export default function DemoPage() {
     // cannot loop, "build" when this recording could not be cut into a loop.
     let noLoop: "" | "voice" | "build" = "";
     let why = "";
-    let operationalFailure = false;
+    let restoreAttempt = false;
     let scriptReason: string | undefined;
     // Mix voices on: each new recording takes the next voice in the set.
     const mixing = readMixOn();
@@ -397,14 +397,15 @@ export default function DemoPage() {
               ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
-        const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string } | null;
         why = j?.error ?? "Recording is not available just now.";
-        operationalFailure = j?.code !== "not_recordable" && j?.code !== "content_policy" &&
-          ((res.status === 401 && j?.code === "sign_in_required") || res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable");
+        restoreAttempt = isPlatformRefusal(j?.code, j?.reason) ||
+          (j?.code !== "not_recordable" && j?.code !== "content_policy" &&
+            ((res.status === 401 && j?.code === "sign_in_required") || res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable"));
       }
     } catch {
       why = "The recording could not be made just now.";
-      operationalFailure = true;
+      restoreAttempt = true;
     }
     if (run.current !== mine) {
       if (next) URL.revokeObjectURL(next.url);
@@ -412,7 +413,7 @@ export default function DemoPage() {
       return;
     }
     if (!next) {
-      if (operationalFailure) {
+      if (restoreAttempt) {
         setUsed(rollbackCount(used + 1));
       }
       setMade(null);

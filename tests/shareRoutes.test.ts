@@ -203,8 +203,8 @@ describe("POST /api/share: the model safety check", () => {
     expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ route: "share", kind: "vet", estUsd: 0.0001, ok: true }));
   });
 
-  it("flagged text is refused, no link is made, and the attempt still counts", async () => {
-    model.mockImplementation(async () => reply("NO"));
+  it.each(["NO", "OK: do not publish this."])("verdict %j is refused, no link is made, and the attempt still counts", async (verdict) => {
+    model.mockImplementation(async () => reply(verdict));
     const res = await share();
     expect(res.status).toBe(422);
     expect((await res.json()).code).toBe("not_shareable");

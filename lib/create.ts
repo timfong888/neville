@@ -8,7 +8,7 @@ import { codeRef } from "@/lib/attemptId";
 import { MAX_NAME, MAX_WANT, type Draft } from "@/lib/draftStore";
 import type { Manifestation } from "@/lib/library/model";
 import { VARIANT_COUNT, displayTitle, toYouStatement } from "@/lib/script";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice, resolveVoice } from "@/lib/voices";
 import type { ToneId } from "@/lib/delivery";
 import type { SpeedStep, CadenceStep } from "@/lib/voice/options";
 
@@ -110,6 +110,8 @@ export type Made = {
   note: string;
   recording: {
     audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string;
+    /** Voice selection this take was requested with, distinct from the actual voice. */
+    requestedVoiceId?: string;
     /** Start shares (0–1) for playback timing. May be audio-based or character-count estimated. */
     starts: number[];
     /** Only set when starts came from actual audio timing (X-Line-Starts header). */
@@ -125,8 +127,10 @@ export type Made = {
   supportCode?: string;
   /** Short build tag from the server, included in the Copy reference line. */
   build?: string;
-  /** True when the manifest route refused the wish at the input gate (content_policy). */
+  /** A content refusal; the user must not be offered a script to play. */
   gateBlock?: boolean;
+  /** A provider refusal, not a local policy block; restore the free attempt. */
+  platformRefusal?: true;
   /** True when all adult writer models failed and the route returned adult_writer_unavailable. */
   adultWriterFailed?: true;
   /** True when the failure path confirmed the credit was not consumed (e.g. network error, quota block). */
@@ -138,6 +142,11 @@ export type Made = {
   /** True when the failure was a network error that never reached the server (request did not start). */
   networkError?: true;
 };
+
+/** Untagged not_recordable responses may be local blocks, not provider refusals. */
+export function isPlatformRefusal(code: string | undefined, reason: string | undefined): boolean {
+  return code === "not_recordable" && (reason === "writer_refused" || reason === "voice_refused");
+}
 
 /** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
 const withReset = (e: ApiError): string => (e.code === "visitor_full" || e.code === "day_full" ? `${e.message} It resets at midnight UTC.` : e.message);
@@ -163,12 +172,12 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await api.manifest(wishRequest(w), { attemptId });
-      const voice = resolveVoice(r.voiceId);
+      const voice = describeVoice(r.voiceId);
       return {
         title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
         lines: r.lines,
         note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
         ...(r.build ? { build: r.build } : {}),
@@ -181,8 +190,9 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
         const support = ref.supportCode ?? ref.attemptId;
         const gateBlock = e.code === "content_policy";
         const adultWriterFailed = e.code === "adult_writer_unavailable";
-        // The voice platform refused the script: the message only, nothing to read aloud.
         const refused = e.code === "not_recordable";
+        const platformRefusal = isPlatformRefusal(e.code, e.data?.reason);
+        const creditReturned = refused ? e.data?.creditReturned === true : !gateBlock && !adultWriterFailed;
         return {
           title: FALLBACK_TITLE,
           lines: [],
@@ -192,8 +202,9 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
           ...(support ? { supportCode: support } : {}),
           ...(ref.build ? { build: ref.build } : {}),
           ...(gateBlock || refused ? { gateBlock: true as const } : {}),
+          ...(platformRefusal ? { platformRefusal: true as const } : {}),
           ...(adultWriterFailed ? { adultWriterFailed: true as const } : {}),
-          ...(!gateBlock && !adultWriterFailed ? { creditReturned: true as const } : {}),
+          ...(creditReturned ? { creditReturned: true as const } : {}),
         };
       }
       // Network / timeout error on first attempt — retry once with the same attempt ID.

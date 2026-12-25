@@ -8,7 +8,7 @@ import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
-import { isUnlimited, paywallEnabled } from "@/lib/credits";
+import { costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
@@ -249,14 +249,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
     console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
     alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
-    await charged.refund();
-    const wasCharged = charged.left !== null && charged.left !== "unlimited";
-    const balanceAfterRefund =
-      charged.left === "unlimited" ? "unlimited"
-      : charged.left !== null ? String(Number(charged.left) + 1)
+    const refunded = await charged.refund();
+    const creditReturned = refunded && charged.left !== null && charged.left !== "unlimited";
+    const balanceAfterRefund = refunded && charged.left !== null
+      ? charged.left === "unlimited" ? "unlimited" : String(Number(charged.left) + costOf("rerecord"))
       : undefined;
     const refused = speech.refused === true;
-    const rrFailRes = NextResponse.json({
+    return reply(attemptId, refused ? 422 : 502, {
       code: refused ? "not_recordable" : "voice_failed",
       error: refused
         ? "The voice platform cannot record this script."
@@ -264,12 +263,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       hint: refused
         ? "Edit the script and try again, or hear it in your device's own voice."
         : "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
-      attemptId,
-      supportCode: attemptId.replace(/-/g, "").slice(0, 8),
-      ...(wasCharged ? { creditReturned: true } : {}),
+      ...(creditReturned ? { creditReturned: true } : {}),
       ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
-    }, { status: refused ? 422 : 502 });
-    return rrFailRes;
+    });
   }
   await record({
     route: "rerecord",

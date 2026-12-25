@@ -3,15 +3,21 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import limits from "@/config/limits.json";
+import type { Charged } from "@/lib/server/paywall";
 import { testSlotAccounting } from "./helpers/slot-accounting";
 
 vi.mock("server-only", () => ({}));
 
 /** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
 let budgetNull = false;
+let chargeOverride: Charged | undefined;
 vi.mock("@/lib/server/paywall", async (importOriginal) => {
   const actual = (await importOriginal()) as typeof import("@/lib/server/paywall");
-  return { ...actual, voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)) };
+  return {
+    ...actual,
+    charge: async (...args: Parameters<typeof actual.charge>) => chargeOverride ?? actual.charge(...args),
+    voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)),
+  };
 });
 
 const { session } = vi.hoisted(() => ({ session: { value: null as { id: string; email: string } | null } }));
@@ -88,6 +94,7 @@ beforeEach(() => {
   speechRefuses = false;
   speechFailsForVoice = "";
   budgetNull = false;
+  chargeOverride = undefined;
   session.value = null;
   (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
   (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
@@ -262,6 +269,25 @@ describe("POST /api/rerecord", () => {
     expect(speechCalls.length).toBeGreaterThan(0);
     for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "Charon" });
     expect((await L.ledger().recent(10))[0]).toMatchObject({ kind: "speech", ok: false, estUsd: null });
+  });
+
+  it.each([true, false])("publishes a restored balance for a platform refusal only after refund=%s", async (refunded) => {
+    speechRefuses = true;
+    const refund = vi.fn(async () => refunded);
+    chargeOverride = { left: "3", refund, fulfil: async () => undefined };
+
+    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    const body = await res.json();
+
+    expect(res.status).toBe(422);
+    expect(body.code).toBe("not_recordable");
+    expect(refund).toHaveBeenCalledOnce();
+    if (refunded) {
+      expect(body).toMatchObject({ creditReturned: true, creditsBalance: "4" });
+    } else {
+      expect(body).not.toHaveProperty("creditReturned");
+      expect(body).not.toHaveProperty("creditsBalance");
+    }
   });
 
   it("voice_failed carries a plain-words error and a hint with suggestions", async () => {

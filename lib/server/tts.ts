@@ -1,9 +1,11 @@
 // One place that turns text into audio through OpenRouter. Used by the voice
 // bake-off (/api/speak) and by the app itself (/api/manifest).
 import "server-only";
+import { setTimeout as delay } from "node:timers/promises";
 import { MAX_AUDIO_BYTES, endShares, fitPause, fitPauses, silenceBytes, splitAtPausesEx, startShares, stitchPcm } from "@/lib/delivery";
 import { normalizePcm16 } from "@/lib/loudness";
 import { OPENROUTER } from "@/lib/server/openrouter";
+import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 
 // Models that only return raw PCM; we wrap it in a WAV header so browsers can play it.
 const PCM_ONLY = /^(heygen\/|google\/gemini)/;
@@ -243,7 +245,7 @@ export async function synthesize(opts: {
     // record line by line instead, where they can be. (When the pauses were
     // found and shortened and it is still too long, the speech alone is too
     // long, and line by line would fail the same way: no second recording.)
-    if (!one.ok && one.status === 413 && Date.now() - started < (opts.timeoutMs ?? 55_000) / 2) {
+    if (!one.ok && !one.refused && one.status === 413 && Date.now() - started < (opts.timeoutMs ?? 55_000) / 2) {
       const again = await synthesize({ ...opts, atomic: false, timeoutMs: (opts.timeoutMs ?? 55_000) - (Date.now() - started) });
       // The first take was recorded and billed in full, so the ledger counts it too.
       const discarded = one.sentChars ?? atomicText(opts.lines).length;
@@ -273,7 +275,6 @@ export async function synthesize(opts: {
 
   const one = async (part: string): Promise<Piece> => {
     for (const withSpeed of wantSpeed && !speedRefused ? [true, false] : [false]) {
-      let res: Response | null = null;
       // A provider error (5xx) or a dropped connection is usually brief: HeyGen
       // answers about 1 request in 16 with a 500. A script is recorded line by
       // line, so without a retry one such answer loses the whole recording (#73).
@@ -281,6 +282,7 @@ export async function synthesize(opts: {
         const left = deadline - Date.now();
         if (left < 1000) return { ok: false, status: 504, message: "The voice service did not answer in time." };
         sentChars += part.length;
+        let res: Response | null;
         try {
           res = await fetch(`${OPENROUTER}/audio/speech`, {
             method: "POST",
@@ -298,46 +300,48 @@ export async function synthesize(opts: {
         } catch {
           res = null;
         }
+        if (res) {
+          const contentType = res.headers.get("content-type");
+          if (res.ok && !contentType?.includes("application/json")) {
+            // Resolve an interrupted body as a failed piece, so parallel requests
+            // still finish and a refusal among them takes precedence.
+            let audio: ArrayBuffer;
+            try {
+              audio = await res.arrayBuffer();
+            } catch {
+              return { ok: false, status: 502, message: "The voice service did not return audio." };
+            }
+            if (!audio.byteLength) return { ok: false, status: 502, message: "The voice service did not return audio." };
+            if (withSpeed) speedSent = true;
+            return { ok: true, audio, contentType, id: res.headers.get("X-Generation-Id") };
+          }
+          const json: { error?: OpenRouterError } | null = await res.json().catch(() => null);
+          const error = json?.error;
+          const message = typeof error?.message === "string" ? error.message.slice(0, 300) : "";
+          // Check the body before either retry: a refusal cannot be fixed by waiting or removing speed.
+          if (hasModerationMarker(error) || isContentRefusal(res.status, message)) {
+            return { ok: false, status: res.ok ? 422 : res.status, message: "The voice service could not record this text because of its content.", refused: true };
+          }
+        }
         const transient = !res || res.status >= 500;
         const wait = RETRY_DELAYS_MS[attempt];
-        if (!transient || wait === undefined || deadline - Date.now() < wait + 2000) break;
-        await res?.body?.cancel().catch(() => {});
-        await new Promise((r) => setTimeout(r, wait));
-      }
-      if (!res) return { ok: false, status: 504, message: "The voice service did not answer in time." };
-      if (!res.ok) {
-        let message = `OpenRouter returned ${res.status}.`;
-        try {
-          const j = (await res.json()) as { error?: { message?: string } };
-          if (j.error?.message) message = j.error.message.slice(0, 300);
-        } catch {
-          /* keep the generic message */
+        if (transient && wait !== undefined && deadline - Date.now() >= wait + 2000) {
+          await delay(wait);
+          continue;
         }
-        // A content refusal cannot be fixed by removing speed — bail immediately.
-        // isContentRefusal requires specific content keywords so speed-param errors
-        // ("speed is unsupported") are not misclassified here.
-        if (isContentRefusal(res.status, message)) {
-          return { ok: false, status: res.status, message, refused: true };
-        }
+        if (!res) return { ok: false, status: 504, message: "The voice service did not answer in time." };
         // A model that does not know `speed` may answer 400 or 422. Ask again without it.
         if (withSpeed && (res.status === 400 || res.status === 422)) {
           speedRefused = true;
-          continue;
+          break;
         }
         return {
           ok: false,
           status: res.status === 402 ? 402 : 502,
-          message,
+          message: res.ok ? "The voice service did not return audio." : `OpenRouter returned ${res.status}.`,
           refused: false,
         };
       }
-      if (withSpeed) speedSent = true;
-      return {
-        ok: true,
-        audio: await res.arrayBuffer(),
-        contentType: res.headers.get("content-type"),
-        id: res.headers.get("X-Generation-Id"),
-      };
     }
     return { ok: false, status: 502, message: "The voice service refused the request." };
   };
@@ -477,28 +481,28 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
   const lines = opts.lines!;
   const scriptLines = lines.slice(0, lines.length - tail);
   const body = scriptLines.slice(0, -1);
+  const extra = lines.slice(scriptLines.length).join(" ").trim();
   // Too short for a take of its own: record every line on its own instead.
-  if (body.length < 2) return synthesize({ ...opts, atomic: false });
+  if (body.length < 2) {
+    if (extra) return synthesize({ ...opts, atomic: false });
+    const script = await synthesize({ ...opts, atomic: false, lines: scriptLines, text: scriptLines.join("\n\n"), tail: 0 });
+    return script.ok ? { ...script, tailDropped: true } : script;
+  }
   const closing = scriptLines[scriptLines.length - 1];
-  const extra = lines.slice(scriptLines.length).join(" ");
   const single = (text: string) => synthesize({ ...opts, atomic: false, text, lines: undefined, pauseMs: 0, tail: 0 });
   const [first, end, refrain] = await Promise.all([
     // The body's pauses leave room for the pause before the closing and for
     // the closing and refrain themselves (a generous 8 s of speech at 24 kHz).
     synthesize({ ...opts, lines: body, tail: 0, reserveBytes: silenceBytes(opts.pauseMs ?? 0, 24000) + 24000 * 2 * 8 }),
     single(closing),
-    single(extra),
+    extra ? single(extra) : undefined,
   ]);
-  const sent = (first.sentChars ?? 0) + (end.sentChars ?? 0) + (refrain.sentChars ?? 0);
-  if (!first.ok || !end.ok) {
-    // Prefer a content refusal from any concurrent piece over an operational failure.
-    const refused = [first, end, refrain].find((r) => !r.ok && r.refused);
-    if (refused && !refused.ok) return { ...refused, sentChars: sent };
-    if (!first.ok) return { ...first, sentChars: sent };
-    if (!end.ok) return { ...end, sentChars: sent };
-  }
-  // A content refusal on the refrain must not be silently dropped.
-  if (!refrain.ok && refrain.refused) return { ...refrain, sentChars: sent };
+  const sent = (first.sentChars ?? 0) + (end.sentChars ?? 0) + (refrain?.sentChars ?? 0);
+  // Refusals, including on the optional refrain, take precedence over other failures.
+  const refused = [first, end, refrain].find((r) => r && !r.ok && r.refused);
+  if (refused && !refused.ok) return { ...refused, sentChars: sent };
+  if (!first.ok) return { ...first, sentChars: sent };
+  if (!end.ok) return { ...end, sentChars: sent };
   const rate = new DataView(first.audio).getUint32(24, true);
   const sameRate = (x: Extract<Speech, { ok: true }>) => x.mime === "audio/wav" && new DataView(x.audio).getUint32(24, true) === rate;
   if (first.mime !== "audio/wav" || !sameRate(end)) {
@@ -512,18 +516,17 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
   const room = tailMaxBytes - 44 - a0(first) - (end.audio.byteLength - 44);
   const pauseMs = Math.min(first.pauseMs ?? opts.pauseMs ?? 0, Math.max(0, Math.floor((room / 2 / rate) * 1000)));
   const gap = new ArrayBuffer(silenceBytes(pauseMs, rate));
-  const useRefrain = refrain.ok && sameRate(refrain);
-  const r = useRefrain ? refrain.audio.slice(44) : new ArrayBuffer(0);
-  let audio = wav(join(useRefrain ? [a, gap, c, r] : [a, gap, c]), rate);
-  let dropped = !useRefrain;
-  if (audio.byteLength > tailMaxBytes && useRefrain) {
+  const r = refrain?.ok && a0(refrain) > 0 && sameRate(refrain) ? refrain.audio.slice(44) : null;
+  let audio = wav(join(r ? [a, gap, c, r] : [a, gap, c]), rate);
+  let dropped = r === null;
+  if (audio.byteLength > tailMaxBytes && r) {
     audio = wav(join([a, gap, c]), rate);
     dropped = true;
   }
   if (audio.byteLength > tailMaxBytes) {
     return { ok: false, status: 502, message: "The recording came out too long to send.", sentChars: sent };
   }
-  const total = a.byteLength + gap.byteLength + c.byteLength + (dropped ? 0 : r.byteLength);
+  const total = a.byteLength + gap.byteLength + c.byteLength + (dropped ? 0 : (r?.byteLength ?? 0));
   const at = (bytes: number) => Math.round((bytes / total) * 10000) / 10000;
   const starts = [
     ...(first.starts ?? [0]).map((x) => at(x * a.byteLength)),
@@ -540,8 +543,8 @@ async function withRecordedTail(opts: Parameters<typeof synthesize>[0], tail: nu
   return {
     ...first,
     audio,
-    requests: first.requests + end.requests + (refrain.ok ? refrain.requests : 1),
-    ids: [...first.ids, ...end.ids, ...(refrain.ok ? refrain.ids : [])],
+    requests: first.requests + end.requests + (refrain?.ok ? refrain.requests : extra ? 1 : 0),
+    ids: [...first.ids, ...end.ids, ...(refrain?.ok ? refrain.ids : [])],
     sentChars: sent,
     starts,
     ...(lineEnds ? { lineEnds } : {}),

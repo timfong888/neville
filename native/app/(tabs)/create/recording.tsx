@@ -69,6 +69,7 @@ export default function Recording() {
   const signedIn = isSignedIn(useAccount());
   const router = useRouter();
   const made = c.made;
+  const recording = made?.recording;
   const [playing, setPlaying] = useState(false);
   const [paused, setPaused] = useState(false);
   const [idx, setIdx] = useState(-1);
@@ -90,7 +91,6 @@ export default function Recording() {
   const [rrRef, setRrRef] = useState<FailureRef>({});
   const [rrCode, setRrCode] = useState<string | undefined>(undefined);
   const [prevMade, setPrevMade] = useState<typeof made>(null);
-  const [initVoiceId] = useState(() => made?.recording?.voiceId ?? c.voiceId);
   const [initSpeedStep] = useState(() => c.speedStep);
   const [initCadenceStep] = useState(() => c.cadenceStep);
 
@@ -135,7 +135,7 @@ export default function Recording() {
 
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
-  const voiceChanged = c.voiceId !== initVoiceId;
+  const voiceChanged = c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
   const rrReference = rrRef.supportCode ?? rrRef.attemptId;
   const rrErrorRow = rrError ? (
     <>
@@ -252,7 +252,7 @@ export default function Recording() {
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds);
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
     } catch (e) {
@@ -270,7 +270,7 @@ export default function Recording() {
   const undoNativeRerecord = async () => {
     if (!prevMade?.recording) return;
     const r = prevMade.recording;
-    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds);
+    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds, r.requestedVoiceId);
     setEditScript(prevMade.lines.join("\n"));
     setPrevMade(null);
     setToast("");
@@ -357,7 +357,7 @@ export default function Recording() {
         )}
         {made.title === FALLBACK_TITLE ? <Text style={s.muted}>Tap the title to rename this recording.</Text> : null}
         {titleError ? <Text accessibilityRole="alert" style={[s.muted, { color: colors.warn }]}>{titleError}</Text> : null}
-        <Text style={s.line}>{c.voiceName} · {resolveSpeed(c.speedStep).label}</Text>
+        <Text style={s.line}>{recording?.voiceName ?? c.voiceName} · {resolveSpeed(made.speedStep ?? c.speedStep).label}</Text>
 
         {/* Progress */}
         <View style={r.rail}><View style={[r.railFill, { width: `${Math.round(progress * 100)}%` as `${number}%` }]} /></View>

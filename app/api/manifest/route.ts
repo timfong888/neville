@@ -175,9 +175,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await slot?.release();
     return charged.response;
   }
-  const rejectWriter = async (failure: WriterFailure) => {
+  const recordFailedWriter = async ({ costUsd, model }: { costUsd?: number | null; model?: string }) => {
+    if (costUsd == null) return;
+    // The provider billed the attempt, but it produced no recordable script.
+    await record({ route: "manifest", kind: "script", source: "template", model: model ?? null, chars: 0, estUsd: costUsd, ok: false, attempt_id: attemptId });
+  };
+  const rejectWriter = async (failure: WriterFailure, alert: "script_failed" | "adult_models_unavailable", model?: string) => {
     const creditReturned = await charged.refund();
-    log.event("attempt_failed", { route: "manifest", step: "script", reason: failure.reason });
+    if (failure.reason === "writer_refused") {
+      log.event("attempt_failed", { route: "manifest", step: "script", reason: failure.reason });
+    } else {
+      alertFailure(alert, { route: "manifest", step: "script", reason: failure.reason, model: model ?? null, voice: voice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    }
     return reply(attemptId, failure.status, {
       code: failure.code,
       reason: failure.reason,
@@ -238,6 +247,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
+        await recordFailedWriter(adultResult);
         if (adultResult.reason === "output_gate") {
           // The writer ran and was billed, so the daily slot stays counted.
           await charged.refund();
@@ -245,7 +255,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         }
         if (!adultResult.called) await slot?.release();
         const failure = writerFailure({ source: "template", reason: adultResult.reason })!;
-        return rejectWriter(failure.code === "writer_unavailable" ? { ...failure, code: "adult_writer_unavailable" } : failure);
+        return rejectWriter(failure.code === "writer_unavailable" ? { ...failure, code: "adult_writer_unavailable" } : failure, "adult_models_unavailable", adultResult.model);
       } else {
         adultScript = adultResult.script;
       }
@@ -353,8 +363,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
-      const vf = voiceFailure(speech?.refused === true);
-      if (vf.reason === "voice_refused") {
+      const refused = speech?.refused === true;
+      const vf = voiceFailure(refused);
+      if (refused) {
         log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
       } else {
         alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
@@ -362,7 +373,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const creditReturned = await charged.refund();
       return reply(attemptId, vf.status, {
         code: vf.code,
-        error: vf.error,
+        error: refused && creditReturned ? `${vf.error} No credit was used.` : vf.error,
+        ...(refused ? { reason: vf.reason } : {}),
         ...(creditReturned ? { creditReturned: true } : {}),
       });
     }
@@ -416,7 +428,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
   const failedWriter = writerFailure(script);
-  if (failedWriter) return rejectWriter(failedWriter);
+  if (failedWriter) {
+    await recordFailedWriter(script);
+    return rejectWriter(failedWriter, "script_failed", script.model);
+  }
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
@@ -532,8 +547,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // for a long script), so it is recorded, unpriced.
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
-    const vf = voiceFailure(speech?.refused === true);
-    if (vf.reason === "voice_refused") {
+    const refused = speech?.refused === true;
+    const vf = voiceFailure(refused);
+    if (refused) {
       log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
     } else {
       alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
@@ -541,10 +557,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const creditReturned = await charged.refund();
     return reply(attemptId, vf.status, {
       code: vf.code,
-      error: vf.error,
+      error: refused && creditReturned ? `${vf.error} No credit was used.` : vf.error,
       ...(creditReturned ? { creditReturned } : {}),
-      // Why the template was used, when it was: the client can show a reason-specific note.
-      ...(script.source === "template" && script.reason ? { reason: script.reason } : {}),
+      // A provider refusal takes priority over any reason the template was used.
+      reason: refused ? vf.reason : script.source === "template" ? script.reason : undefined,
     });
   }
 

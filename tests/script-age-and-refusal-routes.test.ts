@@ -30,7 +30,10 @@ vi.mock("@/lib/server/paywall", async (orig) => ({
   whoIsAsking: async () => ({}),
   charge: async () => ({ left: "1", refund: async () => { state.refunds++; return true; }, fulfil: async () => undefined }),
 }));
-vi.mock("@/lib/credits", () => ({ isFilterRelaxed: () => false, isUnlimited: () => false, paywallEnabled: () => false }));
+vi.mock(import("@/lib/credits"), async (original) => ({
+  ...(await original()),
+  isFilterRelaxed: () => false, isUnlimited: () => false, paywallEnabled: () => false,
+}));
 vi.mock("@/lib/adult/tier", () => ({ isAdultTierUser: () => state.adult }));
 vi.mock("@/lib/server/openrouter", () => ({ OPENROUTER: "http://voice.test", apiKey: () => "k" }));
 vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => ({ id: "u1", email: "a@x.test" }) }));

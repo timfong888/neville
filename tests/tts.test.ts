@@ -572,6 +572,91 @@ describe("synthesize with format:pcm (Orpheus, #289)", () => {
   });
 });
 
+describe("provider refusals and broken response bodies", () => {
+  const model = "google/gemini-3.8-flash-lite-tts";
+  const voice = "Sulafat";
+  const privateText = "private text echoed by the upstream voice service";
+  const refrain = "The house is yours.";
+
+  it.each([
+    [422, { flagged_input: privateText, reasons: [privateText] }, "Invalid request."],
+    [413, { error_type: "refusal" }, "Invalid request."],
+    [503, { error_type: "content_policy_violation", raw: privateText }, "Service unavailable."],
+    [200, { error_type: "refusal" }, privateText],
+    [403, {}, `Your input was flagged by moderation: ${privateText}`],
+  ] as const)("does not retry or reveal details for a refusal on HTTP %i", async (status, metadata, message) => {
+    const synthesize = await load();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { message, metadata } }, { status }),
+    );
+    try {
+      const atomic = status === 413;
+      const out = await synthesize({
+        key: "k", model, voice, text: lines[0], speed: 0.85,
+        ...(atomic ? { lines, atomic, pauseMs: 500 } : {}),
+      });
+      expect(out).toMatchObject({
+        ok: false, status: status === 200 ? 422 : status, refused: true,
+        sentChars: (atomic ? lines.join(" [pause] ") : lines[0]).length,
+      });
+      expect(JSON.stringify(out)).not.toContain(privateText);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it.each([false, true])("keeps a concurrent refusal when another response body fails (atomic=%s)", async (atomic) => {
+    const synthesize = await load();
+    const body = atomic ? lines.slice(0, -1).join(" [pause] ") : lines[0];
+    const refused = atomic ? refrain : lines[1];
+    const { promise: bodyFailed, resolve: release } = Promise.withResolvers<void>();
+    const broken = new Response(null, { headers: { "Content-Type": "audio/pcm" } });
+    vi.spyOn(broken, "arrayBuffer").mockImplementationOnce(() => {
+      release();
+      if (atomic) return Promise.reject(new TypeError(privateText));
+      throw new TypeError(privateText);
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const { input } = JSON.parse(String(init?.body));
+      if (input === body) return broken;
+      if (input === refused) {
+        await bodyFailed;
+        return Response.json({ error: { message: privateText, metadata: { flagged_input: privateText } } }, { status: 403 });
+      }
+      return new Response(new ArrayBuffer(4800), { headers: { "Content-Type": "audio/pcm;rate=24000" } });
+    });
+    try {
+      const out = await synthesize({
+        key: "k", model, voice, text: "", pauseMs: 500, atomic,
+        lines: atomic ? [...lines, refrain] : lines, tail: atomic ? 1 : 0,
+      });
+      const sentChars = body.length + refused.length + lines[2].length;
+      expect(out).toMatchObject({ ok: false, status: 403, refused: true, sentChars });
+      expect(JSON.stringify(out)).not.toContain(privateText);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it.each(["", "   ", refrain])("drops an absent or empty recorded refrain (%j) without claiming a start for it", async (tail) => {
+    const synthesize = await load();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const { input } = JSON.parse(String(init?.body));
+      return new Response(new ArrayBuffer(input === tail ? 0 : 4800), { headers: { "Content-Type": "audio/pcm;rate=24000" } });
+    });
+    try {
+      const out = await synthesize({ key: "k", model, voice, text: "", lines: [...lines, tail], tail: 1, pauseMs: 500, atomic: true });
+      expect(out).toMatchObject({ ok: true, tailDropped: true });
+      if (out.ok) expect(out.starts).toHaveLength(lines.length);
+      expect(fetchMock).toHaveBeenCalledTimes(tail.trim() ? 3 : 2);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+});
+
 describe("isContentRefusal", () => {
   it.each<[number, string, boolean]>([
     [403, "Your input was flagged by moderation.", true],
