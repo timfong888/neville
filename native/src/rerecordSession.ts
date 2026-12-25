@@ -8,6 +8,7 @@ import { failureRef } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
 import { newAttemptId } from "@/lib/attemptId";
 import { resolveVoice, describeVoice } from "@/lib/voices";
+import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import type { Manifestation } from "@/lib/library/model";
 import { PAYWALL_ENABLED } from "./config";
 import { api } from "./api";
@@ -65,7 +66,14 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
   const attemptId = newAttemptId();
   let received = false;
   try {
-    const r = await api.rerecord(m.lines, voiceId, { originalVoiceId, originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
+    const pendingEdit = m.hasAudio && m.hasUnrecordedEdit && !isFixedRecordingVoice(originalVoiceId);
+    const r = await api.rerecord(m.lines, voiceId, {
+      originalVoiceId,
+      ...(pendingEdit ? { hasUnrecordedEdit: true } : { originalLines: m.hasAudio ? m.lines : undefined }),
+      hadRecording: m.hasAudio,
+      speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}),
+      listenerName: m.firstName || undefined, attemptId,
+    });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

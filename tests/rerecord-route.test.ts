@@ -353,11 +353,19 @@ describe("POST /api/rerecord", () => {
     expect(paths()).not.toContain("/audio/speech");
   });
 
-  it("falls back to the default voice when the requested voice fails on a script edit", async () => {
+  it.each([
+    { originalLines: ["The old script."] },
+    { hasUnrecordedEdit: true },
+  ])("falls back to the default voice when the requested voice fails on a script edit (%j)", async (edit) => {
     speechFailsForVoice = "Charon";
-    const res = await POST(req({ ...script, originalLines: ["The old script."], originalVoiceId: "orpheus-leah", voiceId: "gemini-charon" }));
+    const refund = vi.fn(async () => true);
+    const fulfil = vi.fn();
+    chargeOverride = { left: "3", refund, fulfil };
+    const res = await POST(req({ ...script, ...edit, hadRecording: true, originalVoiceId: "orpheus-leah", voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
+    expect(fulfil).toHaveBeenCalledOnce();
+    expect(refund).not.toHaveBeenCalled();
   }, 15_000);
 
   it("returns voice_failed when both the requested voice and the default fail", async () => {
