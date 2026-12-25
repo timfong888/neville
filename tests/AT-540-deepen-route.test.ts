@@ -19,6 +19,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type * as Writer from "@/lib/server/writer";
 import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
@@ -30,8 +31,9 @@ type VizResult =
 
 let writeVizResult: VizResult = { ok: false, reason: "no_model" };
 
+const { writeVisualization } = vi.hoisted(() => ({ writeVisualization: vi.fn() }));
 vi.mock("@/lib/server/writer", () => ({
-  writeVisualizationScript: async () => writeVizResult,
+  writeVisualizationScript: writeVisualization.mockImplementation(async () => writeVizResult),
 }));
 
 // ── currentUser mock — controlled per-test via currentUserResult ──
@@ -172,6 +174,7 @@ afterEach(() => {
   budgetNull = false;
   currentUserResult = null;
   writeVizResult = { ok: false, reason: "no_model" };
+  writeVisualization.mockClear();
   speechResult = speechOf(100_000);
   refusal = null;
   storeFails = false;
@@ -187,7 +190,7 @@ const SCRIPT: VizResult = {
   script: { lines: ["You wake before the light.", "The house is quiet.", "You rise easily."], refrain: "I am a natural early riser", title: "Early light", source: "model", model: "m", costUsd: 0 },
 };
 
-function deepenRequest(attemptId?: string): Request {
+function deepenRequest(attemptId?: string, input: { want?: string; sourceScript?: string | true } = {}): Request {
   return new Request("http://localhost/api/deepen", {
     method: "POST",
     headers: {
@@ -202,9 +205,60 @@ function deepenRequest(attemptId?: string): Request {
       name: "Tim",
       voiceId: "bram",
       durationMinutes: 3,
+      ...input,
     }),
   });
 }
+
+describe("Deepen writer inputs", () => {
+  const source = Array.from({ length: 40 }, () => "You wake before the light. ".repeat(14).trim()).join(" ");
+
+  it("records a variation with the actual writer given the full current script, wish and focus", async () => {
+    const { writeVisualizationScript } = await vi.importActual<typeof Writer>("@/lib/server/writer");
+    writeVisualization.mockImplementationOnce(writeVisualizationScript);
+    const narration = "You see dawn light softly falling across the floor.";
+    const overBudget = Array<string>(50).fill(narration).join("\n");
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/models") ? Response.json({ data: [] })
+        : Response.json({ choices: [{ message: { content: overBudget } }] }),
+    );
+    try {
+      const res = await POST(deepenRequest("deepen-current-script", { sourceScript: source }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("audio/wav");
+      expect(fulfilCalls).toBe(1);
+      expect(refundCalls).toBe(0);
+      expect(writeVisualization).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        sourceScript: source, want: "wake up refreshed every morning", focus: "I am a natural early riser",
+      }));
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("uses the focus as the wish when a legacy client sends only the script in want", async () => {
+    writeVizResult = SCRIPT;
+    const res = await POST(deepenRequest("deepen-legacy-script", { want: source, sourceScript: true }));
+    expect(res.status).toBe(200);
+    expect(writeVisualization).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sourceScript: source, want: "I am a natural early riser",
+    }));
+  });
+
+  it.each(["  ", "a".repeat(16_040)])("rejects an empty or oversized source script (case %#)", async (sourceScript) => {
+    const res = await POST(deepenRequest("deepen-invalid-source", { sourceScript }));
+    expect(res.status).toBe(400);
+    expect(writeVisualization).not.toHaveBeenCalled();
+  });
+
+  it("blocks a stated minor age in the current script before calling the writer", async () => {
+    writeVizResult = SCRIPT;
+    const res = await POST(deepenRequest("deepen-source-safety", { sourceScript: "She is 15 years old." }));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "content_policy" });
+    expect(writeVisualization).not.toHaveBeenCalled();
+  });
+});
 
 // ── AT-3b: writer failure → exactly one refund ───────────────────────────────
 
