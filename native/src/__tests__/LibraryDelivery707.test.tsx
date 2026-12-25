@@ -52,7 +52,7 @@ jest.mock("@/lib/library/editCountSync", () => ({
 }));
 jest.mock("@/lib/rerecordState", () => ({ computeFailMessage: () => "" }));
 jest.mock("@/lib/voices", () => ({
-  resolveVoice: () => ({ id: "v1", name: "Sample Voice" }),
+  describeVoice: () => ({ id: "v1", name: "Sample Voice" }),
 }));
 jest.mock("@/lib/voice/options", () => ({
   DEFAULT_CADENCE_STEP: "natural",
@@ -146,7 +146,12 @@ jest.mock("../creditsStore", () => ({
 }));
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
-jest.mock("../api", () => ({ api: { library: { notifyScriptEdit: jest.fn() } } }));
+jest.mock("../api", () => ({
+  api: {
+    voices: jest.fn().mockResolvedValue({ voices: [], default: "v1" }),
+    library: { notifyScriptEdit: jest.fn() },
+  },
+}));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
 jest.mock("../image/Gallery", () => ({ ImageGallery: () => null }));
 
@@ -235,7 +240,7 @@ it.each([
     listener(knownChange ? { id: m.id, title: m.title, sameAudio: false } : undefined);
   });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
-  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ tone: "sleep" }));
+  expect(startRecording.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ tone: "sleep" }));
   await act(async () => { fireEvent.press(screen.getByText("Play")); });
   const job = nowPlaying.play.mock.calls.at(-1)?.[0];
   expect(job).toBeDefined();

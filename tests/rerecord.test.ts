@@ -4,7 +4,7 @@ import { findMinorAgeLine, parseRerecord } from "@/lib/rerecord";
 describe("re-record request", () => {
   it("accepts a tidy script and keeps the voice id", () => {
     const r = parseRerecord({ lines: ["  You are calm.  ", "", "You are  here."], voiceId: "x" }, 700);
-    expect(r).toEqual({ ok: true, value: { lines: ["You are calm.", "You are here."], voiceId: "x", speedStep: null, cadenceStep: null, tone: null, listenerName: null } });
+    expect(r).toEqual({ ok: true, value: { lines: ["You are calm.", "You are here."], originalLines: null, hadRecording: true, voiceId: "x", speedStep: null, cadenceStep: null, tone: null, listenerName: null } });
   });
 
   it("passes tone through to the parsed value", () => {
