@@ -193,7 +193,7 @@ afterEach(() => { mounted?.unmount(); mounted = null; });
 
 // ── Home Play ────────────────────────────────────────────────────────────────
 describe("#767 Home Play plays the full list", () => {
-  it("until-stopped, loop toggle off: every recording once, from the hero, loop: false", async () => {
+  it("AC-767-01 until-stopped, loop toggle off: every recording once, from the hero, loop: false", async () => {
     seedLibrary();
     h.kv.set(LOOP_KEY, "off");
     mounted = await mountHome();

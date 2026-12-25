@@ -53,8 +53,7 @@ jobs:
       # Build the Expo web export.
       # Output lands in native/dist — the playwright.config.ts serves it from there.
       - name: Build Expo web export
-        working-directory: native
-        run: ./node_modules/.bin/expo export --platform web
+        run: bash .github/scripts/verify-check.sh web-export
         env:
           EXPO_PUBLIC_PAYWALL: ${{ env.EXPO_PUBLIC_PAYWALL }}
 
@@ -74,7 +73,7 @@ jobs:
 
       # Run the suite.
       - name: Run E2E tests
-        run: node_modules/.bin/playwright test --config e2e/playwright.config.ts
+        run: bash .github/scripts/verify-check.sh e2e
         env:
           CI: "true"
 
@@ -104,4 +103,11 @@ jobs:
         with:
           name: playwright-traces
           path: e2e/test-results/
+          if-no-files-found: ignore
+      - name: Archive verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.job }}
+          path: ${{ runner.temp }}/verification/*.json
           if-no-files-found: ignore
