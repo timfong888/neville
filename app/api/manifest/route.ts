@@ -3,6 +3,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer";
+import { writerFailure, type WriterFailure } from "@/lib/server/writerFailure";
 import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
@@ -173,6 +174,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await slot?.release();
     return charged.response;
   }
+  const rejectWriter = async (failure: WriterFailure) => {
+    const creditReturned = await charged.refund();
+    log.event("attempt_failed", { route: "manifest", step: "script", reason: failure.reason });
+    return reply(attemptId, failure.status, {
+      code: failure.code,
+      reason: failure.reason,
+      error: creditReturned ? `${failure.error} No credit was used.` : failure.error,
+      creditReturned,
+    });
+  };
   state.charged = charged;
   if (state.timedOut) {
     // The deadline already passed while the credit was being taken: give it back and stop.
@@ -231,10 +242,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
           await charged.refund();
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
-        // no_model: every adult writer model failed — return error, never a generic script (#337, #323).
-        try { await charged.refund(); } finally { if (!adultResult.called) await slot?.release(); }
-        alertFailure("adult_models_unavailable", { route: "manifest", reason: adultResult.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
-        return reply(attemptId, 503, { code: "adult_writer_unavailable", error: "All adult writer models are unavailable right now. Please try again." });
+        if (!adultResult.called) await slot?.release();
+        const failure = writerFailure({ source: "template", reason: adultResult.reason })!;
+        return rejectWriter(failure.code === "writer_unavailable" ? { ...failure, code: "adult_writer_unavailable" } : failure);
       } else {
         adultScript = adultResult.script;
       }
@@ -400,6 +410,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
   }
+  const failedWriter = writerFailure(script);
+  if (failedWriter) return rejectWriter(failedWriter);
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });

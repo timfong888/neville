@@ -416,17 +416,15 @@ describe("writeScript reason header (#176)", () => {
     vi.restoreAllMocks();
   });
 
-  it("sets script.reason per failure type and emits [ALERT] for non-withheld", async () => {
+  it("returns no script for writer failures", async () => {
     for (const [planKey, expected] of [
       [{ [M1]: ["400"] }, "http_status"],
       [{ [M1]: ["thin"] }, "unusable_reply"],
     ] as Array<[Record<string, Reply[]>, string]>) {
       plan = planKey;
       const s = await write(0, "a neutral wish");
-      expect(s).toMatchObject({ source: "template", reason: expected });
-      const alerts = error.mock.calls.filter((c: unknown[]) => c[0] === "[ALERT]");
-      expect(alerts.length).toBeGreaterThan(0);
-      expect(alerts[0][1]).toBe("script_failed");
+      expect(s).toMatchObject({ source: "template", reason: expected, lines: [] });
+      expect(error.mock.calls.filter((c: unknown[]) => c[0] === "[ALERT]")).toHaveLength(0);
       error.mockClear();
     }
   });

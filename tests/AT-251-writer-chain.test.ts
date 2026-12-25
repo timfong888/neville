@@ -236,7 +236,7 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
     expect(modelRequested.filter((m) => m === MODEL_B).length).toBeGreaterThan(0);
   });
 
-  it("all models unusable returns source:'template' (generic as last resort)", async () => {
+  it("all models unusable return no script", async () => {
     modelRequested = [];
     vi.resetModules();
     vi.doMock("@/config/limits.json", () => ({ default: writerLimits([MODEL_A]) }));
@@ -249,6 +249,7 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
       attemptId: "at251-all-fail",
     });
     expect(result.source).toBe("template");
+    expect(result.lines).toEqual([]);
   });
 });
 

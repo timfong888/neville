@@ -27,7 +27,24 @@ beforeAll(async () => {
       if (path.startsWith("/models")) return res.end(JSON.stringify({ data: [{ id: "google/gemini-2.5-flash-lite" }] }));
       if (path.startsWith("/chat/completions")) {
         return res.end(JSON.stringify({
-          choices: [{ message: { content: JSON.stringify({ lines: ["I am at peace."], refrain: "Peace." }) } }],
+          choices: [{ message: { content: [
+            "Take a slow breath in, and let it go.",
+            "You stand in a quiet room filled with morning light.",
+            "The window is open and the air feels warm.",
+            "Your feet rest on the floor and your shoulders soften.",
+            "You hear a bird singing beyond the window.",
+            "You notice the gentle warmth of the sun.",
+            "Your breathing is slow and easy now.",
+            "The room around you feels peaceful and familiar.",
+            "You feel calm and confident in this moment.",
+            "A soft breeze moves through the open window.",
+            "You take another breath and feel your body relax.",
+            "Your thoughts settle as you enjoy the quiet.",
+            "The warmth of the light stays with you.",
+            "You feel steady and comfortable just as you are.",
+            "This calm feeling belongs to you now.",
+            "It is done.",
+          ].join("\n") } }],
           usage: { total_tokens: 10 },
           model: "test/model",
         }));

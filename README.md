@@ -140,9 +140,8 @@ lines or built-in device-voice playback. Existing saved recordings are unchanged
   script can be billed in part before it fails; the admin page marks them.
   A script check that answers with nothing usable is recorded as well.
   Script-writing calls are recorded unpriced (fractions of a cent). Known gap:
-  a script-writing reply that arrives but is unusable (the app then uses the
-  general script) is not recorded yet, because `writeScript` reports "template" the
-  same way whether or not a reply arrived. The ceiling and alerts are not
+  a script-writing reply that arrives but is unusable is not recorded yet.
+  The listener can retry and the reserved credit is returned. The ceiling and alerts are not
   affected: they use OpenRouter's own usage counter.
 - **Admin page.** Set `ADMIN_TOKEN` in Vercel, open `/admin/usage` and enter
   it once (a 12-hour httpOnly cookie holds a signed session whose expiry the
