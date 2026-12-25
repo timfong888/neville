@@ -6,7 +6,7 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { CLOSING, DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
@@ -100,17 +100,17 @@ function refusedReply(json: WriterReply): boolean {
 }
 
 /** Only explicit provider moderation signals are refusals, never a status alone. */
-async function refusedHttp(res: Response): Promise<boolean> {
+async function readHttpFailure(res: Response): Promise<{ refused: boolean; cost?: unknown }> {
   try {
     const json: WriterReply = await res.json();
-    if (refusedReply(json)) return true;
     const error = json?.error;
-    if (error?.code === "content_filter" || error?.type === "content_filter") return true;
-    return [error?.message, error?.metadata?.raw].some((value) =>
-      typeof value === "string" && /\b(content[_ -]?filtered|(?:flagged|blocked|rejected).{0,80}moderation|moderation.{0,80}(?:flagged|blocked|rejected)|safety[_ -]?block)\b/i.test(value)
-    );
+    const refused = refusedReply(json) || error?.code === "content_filter" || error?.type === "content_filter" ||
+      [error?.message, error?.metadata?.raw].some((value) =>
+        typeof value === "string" && /\b(content[_ -]?filtered|(?:flagged|blocked|rejected).{0,80}moderation|moderation.{0,80}(?:flagged|blocked|rejected)|safety[_ -]?block)\b/i.test(value)
+      );
+    return { refused, cost: json?.usage?.cost };
   } catch {
-    return false;
+    return { refused: false };
   }
 }
 
@@ -252,7 +252,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         continue;
       }
       if (!res.ok) {
-        if (await refusedHttp(res)) {
+        if ((await readHttpFailure(res)).refused) {
           failure = { reason: "platform_refusal", status: res.status };
           return template();
         }
@@ -424,7 +424,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         continue;
       }
       if (!res.ok) {
-        if (await refusedHttp(res)) {
+        if ((await readHttpFailure(res)).refused) {
           const ms = Date.now() - tryStart;
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "platform_refusal", status: res.status, ms }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "platform_refusal", status: res.status, elapsedMs: ms });
@@ -524,7 +524,39 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; costUsd?: number | null; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }> };
+  | { ok: false; reason: string; model?: string; detail?: string; tries?: Array<{ model: string; ms: number; outcome: string }>; costUsd?: number };
+
+const sentenceSegmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+
+/** Keep the longest complete opening that fits, then append the canonical closing. */
+function trimVisualization(lines: string[], spoken: string, minWords: number, maxWords: number, maxChars: number, minLines: number): string[] | null {
+  const closingChars = CLOSING.length + 1;
+  const closingWords = CLOSING.split(" ").length;
+  const body = spoken.slice(0, -closingChars);
+  let words = 0;
+  let cut = 0;
+  // Treat phrase breaks as spaces; a sentence can span several spoken lines.
+  for (const { index, segment } of sentenceSegmenter.segment(body)) {
+    const sentence = segment.trimEnd();
+    const end = index + sentence.length;
+    if (end + closingChars > maxChars) break;
+    words += sentence.split(/\s+/).length;
+    if (words + closingWords > maxWords) break;
+    if (words >= minWords && /[.!?][\p{Pe}\p{Pf}'"]*$/u.test(sentence)) cut = end;
+  }
+  if (!cut) return null;
+
+  const trimmed: string[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    if (offset >= cut) break;
+    trimmed.push(line.slice(0, cut - offset));
+    offset += line.length + 1;
+  }
+  if (trimmed.length < minLines) return null;
+  trimmed.push(CLOSING);
+  return trimmed;
+}
 
 /**
  * Write a guided-visualization script.
@@ -575,10 +607,18 @@ export async function writeVisualizationScript(opts: {
   let variant = opts.variant;
   const tries: Array<{ model: string; ms: number; outcome: string }> = [];
 
-  const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    if (failure.reason === "output_gate" || failure.reason === "timeout") return { ok: false, reason: failure.reason, ...(model ? { model } : {}), tries };
-    return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), ...(failure.reason === "platform_refusal" && priced ? { costUsd: cost } : {}), tries };
+  const addCost = (amount: unknown) => {
+    if (typeof amount === "number" && Number.isFinite(amount)) {
+      cost += amount;
+      priced = true;
+    }
+  };
+  const fail = (
+    reason = failure.reason === "output_gate" || failure.reason === "timeout" ? failure.reason : publicReason(failure),
+    detail?: string,
+  ): VisualizationScriptResult => {
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, detail, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+    return { ok: false, reason, ...(model ? { model } : {}), ...(detail ? { detail } : {}), tries, ...(priced ? { costUsd: cost } : {}) };
   };
 
   try {
@@ -589,7 +629,8 @@ export async function writeVisualizationScript(opts: {
     let wordBudgetRetryPending: "short" | "long" | null = null;
     const modelWeight = (id: string) =>
       id.startsWith("x-ai/grok-") || id.startsWith("nousresearch/hermes-") ? 2 : 1;
-    for (let i = 0; m < models.length; i++) {
+    while (m < models.length) {
+      // A word-budget retry keeps the current model and recalculates its share.
       const left = deadline - Date.now();
       if (left < 1) break;
       model = models[m];
@@ -646,7 +687,9 @@ export async function writeVisualizationScript(opts: {
         continue;
       }
       if (!res.ok) {
-        if (await refusedHttp(res)) {
+        const httpFailure = await readHttpFailure(res);
+        addCost(httpFailure.cost);
+        if (httpFailure.refused) {
           failure = { reason: "platform_refusal", status: res.status };
           tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
           return fail();
@@ -669,7 +712,7 @@ export async function writeVisualizationScript(opts: {
         m++;
         continue;
       }
-      if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      addCost(json?.usage?.cost);
       if (refusedReply(json)) {
         failure = { reason: "platform_refusal", status: res.status };
         tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
@@ -680,7 +723,8 @@ export async function writeVisualizationScript(opts: {
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
       const rawLines = titleParts
-        ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
+        // Validate the full reply before either length cap can discard unsafe text.
+        ? cleanLines(titleParts.script, Infinity, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (lines && opts.isAdult) {
@@ -718,8 +762,15 @@ export async function writeVisualizationScript(opts: {
           if (!fixed.length) break;
           lines = fixed;
         }
-        const wordCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
-        if (wordCount < minWords || wordCount > maxWords) {
+        const spoken = lines.join(" ");
+        const wordCount = spoken.split(/\s+/).length;
+        const tooLong = wordCount > maxWords || spoken.length > scaledMaxChars;
+        const trimmed = tooLong
+          ? trimVisualization(lines, spoken, minWords, maxWords, scaledMaxChars, scaledMinLines)
+          : null;
+        if (trimmed) {
+          lines = trimmed;
+        } else if (wordCount < minWords || tooLong) {
           const ms = Date.now() - tryStart;
           console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: "word_budget", length: replyLen }));
           tries.push({ model, ms, outcome: "word_budget" });
@@ -728,7 +779,7 @@ export async function writeVisualizationScript(opts: {
             // Retry once with an instruction matching the direction of the miss.
             wordBudgetRetryPending = wordCount < minWords ? "short" : "long";
             variant++;
-            continue; // same m, next i
+            continue;
           }
           // Already retried for word_budget; move to the next model.
           wordBudgetRetryPending = null;
@@ -737,12 +788,11 @@ export async function writeVisualizationScript(opts: {
             variant++;
             continue;
           }
-          return { ok: false, reason: "word_budget", detail: `${wordCount} words, budget ${minWords}–${maxWords}`, tries };
+          return fail("word_budget", `${wordCount} words, budget ${minWords}–${maxWords}`);
         }
         if (opts.isAdult) {
-          // These lines can differ from the ones checked above: on the last model the pronoun
-          // transform and the thank-you filter have run, and removing a line can join words into
-          // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
+          // Speech gets exactly these lines. Recheck after the pronoun transform, thank-you
+          // filter, or sentence trim, and include the title alongside the final text.
           const finalVerdict = classifyScript(titleParts?.title ? [...lines, titleParts.title] : lines);
           if (finalVerdict.verdict === "refuse") {
             const ms = Date.now() - tryStart;

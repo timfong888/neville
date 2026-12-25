@@ -5,6 +5,7 @@
  * state leakage via useSyncExternalStore.
  */
 import { startDeepen, retryDeepen, getDeepenState } from "../create/deepenSession";
+import { ApiError } from "@/lib/api/client";
 
 jest.mock("../api", () => ({ api: { deepen: jest.fn() } }));
 jest.mock("../create/saveRecovery", () => ({
@@ -12,8 +13,8 @@ jest.mock("../create/saveRecovery", () => ({
   retryPendingSave: jest.fn(),
 }));
 jest.mock("@/lib/voices", () => ({ describeVoice: () => ({ id: "v1", name: "Voice" }) }));
-jest.mock("@/lib/attemptId", () => ({ newAttemptId: () => "attempt-1" }));
-jest.mock("@/lib/api/client", () => ({ ApiError: class ApiError extends Error {} }));
+jest.mock("@/lib/attemptId", () => ({ newAttemptId: jest.fn(() => "attempt-1") }));
+jest.mock("@/lib/api/client", () => jest.requireActual("@/lib/api/client"));
 
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
@@ -43,7 +44,7 @@ it("retains fallback status and the recording title after a failed save is retri
   api.deepen.mockResolvedValueOnce({ id: "new-id", audio: new ArrayBuffer(1), mime: "audio/wav", lines: ["line"], voiceId: "v1", source: "template" });
   recovery.keepAndSave.mockResolvedValueOnce({ ok: false, reason: "save failed" });
   recovery.retryPendingSave.mockResolvedValueOnce({ ok: true });
-  startDeepen({ parentId: "m1", want: "Original wish", sourceScript: "line", sourceTitle: "My recording", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
+  startDeepen({ parentId: "m1", want: "Older saved script", originalWish: Promise.resolve("Original wish"), sourceScript: "line", sourceTitle: "My recording", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
   await flush();
   expect(api.deepen).toHaveBeenLastCalledWith(expect.objectContaining({ want: "Original wish", sourceScript: "line" }), expect.anything());
   expect(recovery.keepAndSave).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -54,4 +55,21 @@ it("retains fallback status and the recording title after a failed save is retri
   await flush();
   expect(getDeepenState()).toEqual(expect.objectContaining({ savedId: "new-id", fallback: true }));
   expect(api.deepen).toHaveBeenCalledTimes(1);
+});
+
+it("reuses an uncertain attempt until the ledger confirms the refund", async () => {
+  const { api } = jest.requireMock("../api") as { api: { deepen: jest.Mock } };
+  const { newAttemptId } = jest.requireMock("@/lib/attemptId") as { newAttemptId: jest.Mock };
+  newAttemptId.mockReturnValueOnce("first").mockReturnValueOnce("fresh");
+  api.deepen.mockReset()
+    .mockRejectedValueOnce(new ApiError("Refund pending.", 503, "refund_pending"))
+    .mockRejectedValueOnce(new ApiError("Refunded.", 409, "attempt_refunded"))
+    .mockRejectedValueOnce(new Error("Provider unavailable."));
+  startDeepen({ parentId: "m1", want: "Original wish", focus: "I am calm", name: "Tim", voiceId: "v1", durationMinutes: 5 });
+  await flush();
+  retryDeepen();
+  await flush();
+  retryDeepen();
+  await flush();
+  expect(api.deepen.mock.calls.map(([, options]) => options.attemptId)).toEqual(["first", "first", "fresh"]);
 });

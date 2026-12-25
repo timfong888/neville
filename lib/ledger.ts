@@ -13,6 +13,8 @@ export type LedgerEntry = {
   model: string | null;
   /** Script step only: who wrote it. A template script is not a paid call and is not ledgered; see [script_fallback]. */
   source?: "model" | "template" | "exact";
+  /** Distinguishes separate content checks within one generation attempt. */
+  vetStage?: "source" | "fallback" | "output";
   voiceId?: string;
   /** The voice id the client originally requested (before server fallback). */
   requested_voice_id?: string;

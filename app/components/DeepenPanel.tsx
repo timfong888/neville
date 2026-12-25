@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, deepenSourceText, normaliseFocus } from "@/lib/library/model";
+import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, deepenSourceText, normaliseFocus, originalDeepenWish } from "@/lib/library/model";
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { readStarts, readEnds, readDeepenScript } from "@/lib/api/client";
@@ -96,13 +96,15 @@ export function DeepenPanel({
     const attemptId = attemptIdRef.current;
     setMsg("Writing your new script…");
     try {
+      const originalWish = m.parentId ? originalDeepenWish(m, (await store.load()).manifestations) : m.want;
+      const sourceScript = m.lines.some((line) => line.trim()) ? deepenSourceText(m) : undefined;
       const res = await fetch("/api/deepen", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           parentId: m.id,
-          want: m.want,
-          sourceScript: m.lines.some((line) => line.trim().length > 0) ? deepenSourceText(m) : undefined,
+          want: originalWish ?? (sourceScript ? normFocus : m.want),
+          sourceScript,
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
@@ -113,7 +115,7 @@ export function DeepenPanel({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string; creditReturned?: boolean } | null;
-        if (!refundUnconfirmedRef.current && (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay")) {
+        if (j?.code === "attempt_fulfilled_no_replay" || (!refundUnconfirmedRef.current && j?.code === "attempt_already_used")) {
           setDupeUsed(true);
           setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
           setMsg("");
@@ -163,7 +165,7 @@ export function DeepenPanel({
       const variation: Manifestation = {
         id: crypto.randomUUID(),
         title: scriptTitle || usedFocus,
-        want: m.want,
+        want: originalWish ?? m.want,
         firstName: m.firstName,
         lines,
         voiceId: usedVoice.id,

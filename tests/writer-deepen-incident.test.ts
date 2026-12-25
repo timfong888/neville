@@ -14,7 +14,8 @@ vi.mock("@/config/limits.json", () => ({
 }));
 
 const sentence = "You feel calm and steady in this moment.";
-const longReply = Array(55).fill(sentence).join("\n");
+const longReply = [...Array(51).fill(sentence), "You ease back. Another image passes by."].join("\n");
+const untrimmableReply = `${Array(55).fill(sentence.replace(/\.$/, ",")).join("\n").slice(0, -1)}.`;
 const goodReply = Array(42).fill(sentence).join("\n");
 const opts = { key: "test", want: "feel calm", focus: "calm", name: "", durationMinutes: 3 as const, variant: 0 };
 
@@ -26,13 +27,27 @@ afterEach(() => {
 });
 
 describe("visualization writer incident regressions", () => {
-  it("retries an over-budget reply with an upper limit and returns the corrected script", async () => {
+  it("trims at a sentence boundary and preserves the closing without retrying", async () => {
+    const fetchMock = vi.fn(async (input: string) => String(input).endsWith("/models")
+      ? Response.json({ data: [{ id: "test/first" }] })
+      : Response.json({ choices: [{ message: { content: longReply } }], usage: { cost: 0.01 } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { writeVisualizationScript } = await import("@/lib/server/writer");
+    const result = await writeVisualizationScript(opts);
+    expect(result).toMatchObject({
+      ok: true,
+      script: { lines: [...Array(51).fill(sentence), "You ease back.", "It is done."], costUsd: 0.01 },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries with an upper limit if no complete sentence fits the budget", async () => {
     const instructions: Array<string | undefined> = [];
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
       if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "test/first" }] });
       const body = JSON.parse(init!.body as string);
       instructions.push(JSON.parse(body.messages[1].content).length_instruction);
-      return Response.json({ choices: [{ message: { content: instructions.length === 1 ? longReply : goodReply } }], usage: { cost: 0.01 } });
+      return Response.json({ choices: [{ message: { content: instructions.length === 1 ? untrimmableReply : goodReply } }], usage: { cost: 0.01 } });
     }));
     const { writeVisualizationScript } = await import("@/lib/server/writer");
     const result = await writeVisualizationScript(opts);
@@ -46,24 +61,54 @@ describe("visualization writer incident regressions", () => {
     expect(instructions).toEqual([undefined, expect.stringContaining("no more than 414 words")]);
   });
 
-  it("rejects a second over-budget reply rather than delivering it", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).endsWith("/models")
-      ? Response.json({ data: [{ id: "test/first" }] })
-      : Response.json({ choices: [{ message: { content: longReply } }] })));
-    const { writeVisualizationScript } = await import("@/lib/server/writer");
-    const result = await writeVisualizationScript(opts);
-    expect(result).toMatchObject({ ok: false, reason: "word_budget" });
-  });
-
-  it("keeps the adult output gate ahead of budget retry", async () => {
+  it("rejects a second untrimmable reply and reports both billed tries", async () => {
     const fetchMock = vi.fn(async (input: string) => String(input).endsWith("/models")
       ? Response.json({ data: [{ id: "test/first" }] })
-      : Response.json({ choices: [{ message: { content: `${longReply}\nA child is present in the room.` } }] }));
+      : Response.json({ choices: [{ message: { content: untrimmableReply } }], usage: { cost: 0.01 } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { writeVisualizationScript } = await import("@/lib/server/writer");
+    const result = await writeVisualizationScript(opts);
+    expect(result).toMatchObject({ ok: false, reason: "word_budget", costUsd: 0.02 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    { label: "a filtered completion", refusal: { choices: [{ finish_reason: "content_filter" }] }, status: 200 },
+    { label: "an HTTP moderation error", refusal: { error: { code: "content_filter" } }, status: 403 },
+  ])("reports prior usage and usage from $label on terminal refusal", async ({ refusal, status }) => {
+    let completions = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "test/first" }] });
+      if (++completions === 1) return Response.json({ choices: [{ message: { content: untrimmableReply } }], usage: { cost: 0.01 } });
+      return Response.json({ ...refusal, usage: { cost: 0.01 } }, { status });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { writeVisualizationScript } = await import("@/lib/server/writer");
+    const result = await writeVisualizationScript(opts);
+    expect(result).toMatchObject({ ok: false, reason: "writer_refused", costUsd: 0.02 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the adult output gate ahead of trimming", async () => {
+    const fetchMock = vi.fn(async (input: string) => String(input).endsWith("/models")
+      ? Response.json({ data: [{ id: "test/first" }] })
+      : Response.json({ choices: [{ message: { content: `${Array(80).fill(sentence).join("\n")}\nA child is present in the room.` } }] }));
     vi.stubGlobal("fetch", fetchMock);
     const { writeVisualizationScript } = await import("@/lib/server/writer");
     const result = await writeVisualizationScript({ ...opts, isAdult: true });
     expect(result).toMatchObject({ ok: false, reason: "output_gate" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the standard content guard even beyond the character cap", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).endsWith("/models")
+      ? Response.json({ data: [{ id: "test/first" }] })
+      : Response.json({ choices: [{ message: { content: `${Array(80).fill(sentence).join("\n")}\nYou stand naked beside the door.` } }] })));
+    // Reload to isolate the writer's cached model catalog.
+    const { writeVisualizationScript } = await import("@/lib/server/writer");
+    const result = await writeVisualizationScript(opts);
+    expect(result).toMatchObject({ ok: false, reason: "writer_error" });
+    expect(result).not.toHaveProperty("costUsd");
   });
 
   it("includes catalog lookup in the caller's shorter deadline", async () => {
@@ -83,7 +128,7 @@ describe("visualization writer incident regressions", () => {
     }));
     const { writeVisualizationScript } = await import("@/lib/server/writer");
     const result = await writeVisualizationScript({ ...opts, timeoutMs: 10000 });
-    expect(result).toMatchObject({ ok: false, reason: "writer_timeout" });
+    expect(result).toMatchObject({ ok: false, reason: "timeout" });
     expect(allocations).toEqual([5000, 7000]);
   });
 

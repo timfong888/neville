@@ -20,6 +20,7 @@ export type DeepenParams = {
   parentId: string;
   /** The original wish, retained on the saved variation. */
   want: string;
+  originalWish?: Promise<string | undefined>;
   /** The parent recording's current script text, if present. */
   sourceScript?: string;
   /** The parent recording's title — shown on the wait screen. */
@@ -85,11 +86,13 @@ let run = 0;
 
 async function run_deepen(params: DeepenParams, mine: number, attemptId: string): Promise<void> {
   let r: VariationRecording;
+  let originalWish: string | undefined;
   try {
+    originalWish = params.originalWish ? await params.originalWish : params.want;
     r = await api.deepen(
       {
         parentId: params.parentId,
-        want: params.want,
+        want: originalWish ?? (params.sourceScript ? params.focus : params.want),
         sourceScript: params.sourceScript,
         focus: params.focus,
         name: params.name,
@@ -107,7 +110,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     if (run !== mine) return;
     const reason = e instanceof Error ? e.message : "Could not create the variation.";
     const ref = failureRef(e, { attemptId });
-    const creditReturned = e instanceof ApiError ? e.data?.creditReturned === true : false;
+    const creditReturned = e instanceof ApiError && (e.data?.creditReturned === true || e.code === "attempt_refunded");
     set({ making: false, failedNote: reason, supportCode: ref.supportCode ?? null, attemptId: ref.attemptId ?? null, build: ref.build ?? null, creditReturned });
     return;
   }
@@ -118,7 +121,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
-    want: params.want,
+    want: originalWish ?? params.want,
     firstName: params.name,
     lines: r.lines,
     voiceId: usedVoice.id,

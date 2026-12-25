@@ -30,12 +30,32 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+/** Fit the library's row limits without changing the phrases sent to the voice. */
+function packDisplayLines(lines: string[]) {
+  if (lines.some((line) => line.length > MAX_LINE)) return null;
+  if (lines.length <= MAX_LINES) return { lines };
+  const packed: string[] = [];
+  const first: number[] = [];
+  for (let i = 0; i < lines.length;) {
+    const slots = MAX_LINES - packed.length;
+    if (!slots) return null;
+    const count = lines.length - i - slots + 1;
+    first.push(i);
+    let line = lines[i++];
+    for (let n = 1; n < count && line.length + 1 + lines[i].length <= MAX_LINE; n++) {
+      line += ` ${lines[i++]}`;
+    }
+    packed.push(line);
+  }
+  return { lines: packed, first };
+}
 
 /** Response headers that describe the moment of generation and must not be replayed from a stored answer. */
 const STALE_ON_REPLAY = new Set(["X-Attempt-Id", "X-Build", "X-Credits-Left"]);
@@ -226,7 +246,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const sourceVet = await vetScript(key, [sourceScript], isAdult, name || undefined);
     if (state.timedOut) return timeoutAnswer(state);
     if (sourceVet.ok || sourceVet.reason !== "unavailable") {
-      await record({ route: "deepen", kind: "vet", model: sourceVet.model, chars: sourceScript.length, estUsd: sourceVet.costUsd, attempt_id: attemptId });
+      await record({ route: "deepen", kind: "vet", vetStage: "source", model: sourceVet.model, chars: sourceScript.length, estUsd: sourceVet.costUsd, attempt_id: attemptId });
     }
     if (!sourceVet.ok) {
       const creditReturned = await charged.refund();
@@ -250,11 +270,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   });
   let fallbackVet: Vet | undefined;
   let usedFallback = false;
-  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && sourceScript && !state.timedOut) {
+  if (!scriptResult.ok && scriptResult.reason !== "withheld" && scriptResult.reason !== "output_gate" && scriptResult.reason !== "writer_refused" && sourceScript && !state.timedOut) {
     const lines = deepenFallback(sourceScript, durationMinutes);
     if (lines) {
       fallbackVet = await vetScript(key, lines, isAdult, name || undefined);
+      if (fallbackVet.ok || fallbackVet.reason !== "unavailable") {
+        await record({ route: "deepen", kind: "vet", vetStage: "fallback", model: fallbackVet.model, chars: lines.join(" ").length, estUsd: fallbackVet.costUsd, attempt_id: attemptId });
+      }
       if (fallbackVet.ok && !state.timedOut) {
+        if (scriptResult.costUsd != null) {
+          await record({ route: "deepen", kind: "script", model: scriptResult.model ?? null, chars: 0, estUsd: scriptResult.costUsd, ok: false, attempt_id: attemptId });
+        }
         scriptResult = { ok: true, script: { lines, source: "template", refrain: DEFAULT_REFRAIN } };
         usedFallback = true;
       }
@@ -292,11 +318,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
+  const display = packDisplayLines(script.lines);
+  if (script.source === "model" && display) state.scriptLines = display.lines;
   // Set scriptLines before the first await so the outer runPaid deadline carries the
   // script even if it fires during vetScript or a subsequent record() call.
-  if (script.source === "model") state.scriptLines = script.lines;
+  // Voice gets the original phrase boundaries; the saved display uses the packed lines.
   if (script.source === "model" || (script.costUsd ?? 0) > 0) {
     await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, attempt_id: attemptId });
+  }
+  if (!display) {
+    const creditReturned = await charged.refund();
+    await slot?.release();
+    return reply(attemptId, 422, { code: "writer_error", error: "The script could not fit in the library. Please try again.", creditReturned });
   }
 
   // Explicit-content voice isolation for adult Deepen scripts.
@@ -311,8 +344,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceProvider: string | null = null;
   if (isAdult) {
     const scriptVet = fallbackVet ?? await vetScript(key, script.lines, true, name || undefined);
-    if (scriptVet.ok || scriptVet.reason !== "unavailable") {
-      await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
+    if (!fallbackVet && (scriptVet.ok || scriptVet.reason !== "unavailable")) {
+      await record({ route: "deepen", kind: "vet", vetStage: "output", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
     if (!scriptVet.ok && scriptVet.reason === "rejected") {
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
@@ -479,11 +512,14 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 503, { code: "refund_pending", error: "The recording could not be completed. Your credit return is pending.", creditReturned: false });
   }
 
+  const mapLineTiming = (values: number[], end: boolean) =>
+    display.first?.map((start, i) => values[end ? (display.first?.[i + 1] ?? values.length) - 1 : start]) ?? values;
+
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(script.lines).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
+    "X-Script-Lines": JSON.stringify(display.lines).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
     "X-Script-Source": script.source,
     ...(script.title ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
@@ -502,8 +538,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
     // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
     // violated invariant omits headers rather than propagating a 500.
-    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments)) } : {}),
-    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments)) } : {}),
+    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(mapLineTiming(phraseStartsToLineStarts(speech.starts, segments), false)) } : {}),
+    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(mapLineTiming(phraseEndsToLineEnds(speech.lineEnds, segments), true)) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its

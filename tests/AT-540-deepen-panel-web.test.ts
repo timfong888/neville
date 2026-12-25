@@ -47,9 +47,9 @@ function storedReply(withKey: boolean): Response {
 }
 const audioReply = () => new Response(new Uint8Array(1024), { headers: { "content-type": "audio/wav" } });
 
-function fakeStore(kind: "device" | "account") {
+function fakeStore(kind: "device" | "account", manifestations: Manifestation[] = []) {
   const save = vi.fn<(m: Manifestation, audio?: Blob | StoredAudio | null) => Promise<void>>().mockResolvedValue(undefined);
-  const store = { kind, saveManifestation: save } as unknown as LibraryStore;
+  const store = { kind, saveManifestation: save, load: async () => ({ manifestations, playlists: [] }) } as unknown as LibraryStore;
   return { store, save };
 }
 
@@ -79,6 +79,17 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
+it.each([true, false])("deepens an older variation with original recording present: %s", async (hasRoot) => {
+  fetchMock.mockResolvedValueOnce(storedReply(true));
+  const older = { ...M, id: "old", parentId: M.id, want: "A boy and girl play in the garden.", lines: ["You see the flowers bloom."] };
+  const { store, save } = fakeStore("account", hasRoot ? [M, older] : [older]);
+  const { root } = await render(store, older);
+  await create_(root);
+  const request = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+  expect(request).toMatchObject({ sourceScript: older.lines[0], want: hasRoot ? M.want : request.focus });
+  expect(save.mock.calls[0][0].want).toBe(hasRoot ? M.want : older.want);
+});
+
 it("sends the original wish separately from the current script", async () => {
   fetchMock.mockResolvedValueOnce(storedReply(true));
   const { store } = fakeStore("account");

@@ -424,7 +424,8 @@ describe("current-script fallback", () => {
   });
   it("does not use the wish as a fallback when there is no source script", async () => {
     const res = await POST(request(false, 3));
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "writer_unavailable", creditReturned: true });
     expect(refundCalls).toBe(1);
   });
 });
