@@ -126,6 +126,7 @@ describe("AT-1: fixture adult reply is processed, not rejected (AT-6: fails on m
       attemptId: "at323-at1a",
     });
     expect(result.ok).toBe(true);
+    if (result.ok) expect(result.script.title).toBe("My desire is real");
   });
 
   it("AT-1b: reply missing a Title: line returns ok:true with title:undefined (repaired, not rejected)", async () => {

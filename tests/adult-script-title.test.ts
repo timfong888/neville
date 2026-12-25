@@ -93,8 +93,8 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-describe("AT-2 (305/397): writeAdultScript title is in I AM format", () => {
-  it("returns ok:true with an I AM format title from the title model", async () => {
+describe("AT-2 (305/397): writeAdultScript title is a first-person belief", () => {
+  it("returns the script model's title", async () => {
     const { writeAdultScript } = await import("@/lib/server/writer");
     const result = await writeAdultScript({
       key: "test",
@@ -105,9 +105,7 @@ describe("AT-2 (305/397): writeAdultScript title is in I AM format", () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // Title must be in I AM format (issue 397 supersedes the belief-style title from 305)
-      expect(result.script.title).toMatch(/^I AM /);
-      expect(result.script.title).toBe(result.script.title?.toUpperCase());
+      expect(result.script.title).toBe("I am calm");
       // Title label from script writer must not appear in the spoken lines
       expect(result.script.lines.join(" ")).not.toMatch(/Title:/i);
     }
@@ -123,7 +121,7 @@ describe("AT-2 (305/397): writeAdultScript title is in I AM format", () => {
     });
     if (result.ok && result.script.title !== undefined) {
       expect(result.script.title.length).toBeGreaterThan(0);
-      expect(result.script.title).toMatch(/^I AM /);
+      expect(result.script.title).toBe("I am calm");
     }
   });
 });

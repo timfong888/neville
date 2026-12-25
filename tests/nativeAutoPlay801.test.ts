@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, create } from "react-test-renderer";
 
+const mockRename = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+
 const mockPlay = vi.fn(() => ({
   stop: vi.fn(),
   active: () => false,
@@ -117,7 +119,7 @@ vi.mock("@/native/src/create/session", () => ({
   pickCadence: vi.fn().mockResolvedValue(true),
   pickSpeed: vi.fn().mockResolvedValue(true),
   pickVoice: vi.fn().mockResolvedValue(true),
-  renameRecording: vi.fn().mockResolvedValue(undefined),
+  renameRecording: mockRename,
   save: vi.fn().mockResolvedValue("lib-1"),
   updateMade: vi.fn().mockResolvedValue(undefined),
 }));
@@ -157,6 +159,7 @@ vi.mock("@/native/src/create/pauseWatch", () => ({
 }));
 
 vi.mock("@/lib/create", () => ({
+  FALLBACK_TITLE: "A moment of calm",
   LIBRARY_TAB_ROUTE: "/library",
   playlistLabel: (id: string) => (id ? "Open playlist" : "Add to playlist"),
 }));
@@ -196,6 +199,7 @@ describe("#801: auto-play on arrival at Your Recording", () => {
 
   beforeEach(() => {
     mockPlay.mockClear();
+    mockRename.mockClear();
     mockCanSpeak = false;
     mockPlatform.OS = "ios";
     mockState.making = false;
@@ -210,6 +214,36 @@ describe("#801: auto-play on arrival at Your Recording", () => {
   afterEach(() => {
     act(() => { renderer?.unmount(); });
     renderer = null;
+  });
+
+  it("edits the title inline, saves once on return and blur, and rejects an empty title", async () => {
+    act(() => { renderer = create(React.createElement(Recording)); });
+    act(() => { renderer!.root.findByProps({ accessibilityLabel: "Edit title" }).props.onPress(); });
+    let input = renderer!.root.findByProps({ accessibilityLabel: "Recording title" });
+    expect(input.props.value).toBe("My affirmation");
+    expect(input.props.selectTextOnFocus).toBe(true);
+    act(() => { input.props.onChangeText("  I sleep deeply  "); });
+    input = renderer!.root.findByProps({ accessibilityLabel: "Recording title" });
+    await act(async () => { input.props.onSubmitEditing(); input.props.onBlur(); });
+    expect(mockRename).toHaveBeenCalledTimes(1);
+    expect(mockRename).toHaveBeenCalledWith("I sleep deeply");
+
+    act(() => { renderer!.root.findByProps({ accessibilityLabel: "Edit title" }).props.onPress(); });
+    input = renderer!.root.findByProps({ accessibilityLabel: "Recording title" });
+    act(() => { input.props.onChangeText("   "); });
+    input = renderer!.root.findByProps({ accessibilityLabel: "Recording title" });
+    await act(async () => { input.props.onBlur(); });
+    expect(mockRename).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a title edit on Escape without saving", () => {
+    act(() => { renderer = create(React.createElement(Recording)); });
+    act(() => { renderer!.root.findByProps({ accessibilityLabel: "Edit title" }).props.onPress(); });
+    const input = renderer!.root.findByProps({ accessibilityLabel: "Recording title" });
+    act(() => { input.props.onChangeText("New title"); });
+    act(() => { input.props.onKeyPress({ nativeEvent: { key: "Escape" } }); input.props.onBlur(); });
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(renderer!.root.findByProps({ accessibilityLabel: "Edit title" })).toBeTruthy();
   });
 
   it("calls play() on mount when a recording exists", () => {

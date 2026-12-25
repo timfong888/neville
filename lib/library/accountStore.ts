@@ -89,6 +89,15 @@ export class AccountStore implements LibraryStore {
     return undefined;
   }
 
+  async renameManifestation(id: string, title: string): Promise<void> {
+    await ok(await fetch(`/api/library/manifestations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    }));
+    changed();
+  }
+
   async deleteManifestation(id: string): Promise<void> {
     await ok(await fetch(`/api/library/manifestations/${id}`, { method: "DELETE" }));
     changed();

@@ -168,6 +168,7 @@ vi.mock("@/native/src/create/pauseWatch", () => ({
 }));
 
 vi.mock("@/lib/create", () => ({
+  FALLBACK_TITLE: "A moment of calm",
   LIBRARY_TAB_ROUTE: "/library",
   playlistLabel: (id: string) => (id ? "Open playlist" : "Add to playlist"),
 }));

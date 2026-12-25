@@ -433,15 +433,21 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
   }
 }
 
+// Serialize title writes so a slower earlier rename cannot overwrite a later one.
+let titleWrites: Promise<void> = Promise.resolve();
+function persistTitle(id: string, title: string): Promise<void> {
+  const write = titleWrites.then(() => library.rename(id, title));
+  titleWrites = write.catch(() => undefined);
+  return write;
+}
+
 /** Updates the title of the in-memory recording and the saved library item when savedId is set. */
 export async function renameRecording(title: string): Promise<void> {
   const made = state.made;
   if (!made) return;
-  set({ made: { ...made, title } });
-  if (state.savedId) {
-    const existing = await library.get(state.savedId);
-    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
-  }
+  const id = state.savedId;
+  if (id) await persistTitle(id, title);
+  if (state.made && state.made.attemptId === made.attemptId) set({ made: { ...state.made, title } });
 }
 
 /** Keeps the result in the Library on this device and gives its id. Rejects with a message to show. */
@@ -453,14 +459,13 @@ export async function save(): Promise<string> {
   const audio = made.recording ? { bytes: new Uint8Array(made.recording.audio), mime: made.recording.mime } : null;
   await library.save(toManifestation(made, asked, id), audio);
   // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
-  // renameRecording creates a new state.made object but preserves attemptId, so the check survives a rename.
+  // A rename preserves attemptId, so the check survives a title change.
   const currentMade = state.made;
   if (currentMade != null && currentMade.attemptId === made.attemptId) {
     set({ savedId: id });
     // If renameRecording was called while save was in-flight, the saved title is stale.
     if (currentMade.title !== made.title) {
-      const saved = await library.get(id);
-      if (saved) await library.save({ ...saved, title: currentMade.title, updatedAt: Date.now() });
+      await persistTitle(id, currentMade.title);
     }
   }
   return id;

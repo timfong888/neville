@@ -60,6 +60,15 @@ function safeRefrain(refrain: string | null, wish: string): string {
   return refrain && !grammarIssue([refrain]) && !sexualIn([refrain], wish) && !thankYouIn([refrain]) ? refrain : DEFAULT_REFRAIN;
 }
 
+/** Extract a fulfilled present-tense belief, not a wish or future promise. */
+function splitBeliefTitle(raw: string, name: string): { script: string; title: string | null } {
+  const parts = splitTitle(raw, name);
+  if (parts.title && /\b(?:want|wants|wish|wishes|hope|hopes|will|would|shall|should|could|might|gonna)\b|\b(?:i|we)['’]ll\b/i.test(parts.title)) {
+    return { ...parts, title: null };
+  }
+  return parts;
+}
+
 export type Script = {
   lines: string[];
   source: "model" | "template" | "exact";
@@ -120,6 +129,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // Adds an "I AM..." title to a finished model script after the name pass.
   // Falls back to a built-in clause if the title call fails or returns bad output.
   const addIAmTitle = async (s: Script): Promise<Script> => {
+    if (s.title) return s;
     const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
     const left = deadline - Date.now();
     if (!titleModel || left < 1) return s;
@@ -235,7 +245,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       }
       const text = json.choices?.[0]?.message?.content;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
-      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
       const rawLines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (typeof json.usage?.cost === "number") {
@@ -402,7 +412,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       }
       const text = json.choices?.[0]?.message?.content;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
-      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
       // The output gate (classifyScript) handles content appropriateness instead.
@@ -423,14 +433,11 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
           return { ok: false, reason: "output_gate", category: verdict.category };
         }
-        const msOk = Date.now() - tryStart;
-        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
-        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
-        let titleForScript: string | undefined;
+        let titleForScript = titleParts?.title ?? undefined;
         const titleLeft = deadline - Date.now();
-        if (adultTitleModel && titleLeft > 0) {
+        if (!titleForScript && adultTitleModel && titleLeft > 0) {
           const { title: t } = await generateIAmTitle({
             key: opts.key,
             lines,
@@ -440,6 +447,19 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           });
           titleForScript = t;
         }
+        // The selected title is displayed alongside the script and can itself contain
+        // prohibited content, whether it came from the script or the title model.
+        const finalVerdict = classifyScript(titleForScript ? [...lines, titleForScript] : lines);
+        if (finalVerdict.verdict === "refuse") {
+          const msGate = Date.now() - tryStart;
+          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+          console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
+          captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
+          return { ok: false, reason: "output_gate", category: finalVerdict.category };
+        }
+        const msOk = Date.now() - tryStart;
+        console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
+        captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "ok", elapsedMs: msOk });
         const script: Script = { lines, source: "model", model, costUsd: priced ? cost : null, refrain: DEFAULT_REFRAIN, ...(titleForScript ? { title: titleForScript } : {}) };
         return { ok: true, script };
       }
@@ -594,7 +614,7 @@ export async function writeVisualizationScript(opts: {
       const text = json.choices?.[0]?.message?.content;
       const replyLen = typeof text === "string" ? text.length : 0;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
-      const titleParts = parts ? splitTitle(parts.script, opts.name) : null;
+      const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
       const rawLines = titleParts
         ? cleanLines(titleParts.script, scaledMaxChars, opts.want, { lines: scaledMinLines, words: scaledMinWords }, opts.isAdult ? { skipSexual: true } : undefined)
         : null;
@@ -660,7 +680,7 @@ export async function writeVisualizationScript(opts: {
           // These lines can differ from the ones checked above: on the last model the pronoun
           // transform and the thank-you filter have run, and removing a line can join words into
           // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
-          const finalVerdict = classifyScript(lines);
+          const finalVerdict = classifyScript(titleParts?.title ? [...lines, titleParts.title] : lines);
           if (finalVerdict.verdict === "refuse") {
             const ms = Date.now() - tryStart;
             console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));

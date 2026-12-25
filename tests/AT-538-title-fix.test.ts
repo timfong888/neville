@@ -93,7 +93,7 @@ describe("AT-538-3: recording screen tap-to-rename (direct — no Edit Recording
     // If the user opens the editor and blurs without typing, titleDraft === made.title so no rename fires.
     expect(src).toContain("made?.title");
     expect(src).toContain("titleDraft");
-    expect(src).toContain("t !== made.title");
+    expect(src).toContain("t === made.title");
   });
 
   it("session.ts exports renameRecording", () => {
@@ -125,7 +125,7 @@ describe("AT-538-4: save() race condition uses attemptId not object identity", (
     // The title written to the library entry must come from the pre-await snapshot (currentMade).
     // If it read state.made.title after the async library.get call, a new variation completing
     // during that await could have its title overwritten into the previous recording's library entry.
-    expect(src).toContain("title: currentMade.title");
+    expect(src).toContain("persistTitle(id, currentMade.title)");
     expect(src).not.toContain("title: state.made.title");
     expect(src).not.toContain("title: state.made?.title");
   });

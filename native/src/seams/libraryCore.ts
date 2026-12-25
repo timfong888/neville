@@ -153,6 +153,16 @@ export function makeFileLibrary(files: LibraryFiles, tag: () => string = randomT
       }
       if (audio !== undefined && old !== names[m.id]) await drop(old);
     }),
+    rename: (id, title) => change(async () => {
+      const doc = await readStrict();
+      const item = doc.lib.manifestations.find((m) => m.id === id);
+      if (!item) return;
+      const recordedAt = item.hasAudio && item.recordedAt === undefined ? { recordedAt: item.updatedAt } : {};
+      const lib = { ...doc.lib, manifestations: doc.lib.manifestations.map((m) =>
+        m.id === id ? { ...m, title, updatedAt: Date.now(), ...recordedAt } : m,
+      ) };
+      await write({ lib, audio: doc.audio }, { id, title, sameAudio: true });
+    }),
     remove: (id) => change(async () => {
       const doc = await readStrict();
       // Only an id the app made can name a recording. Any other id removes the record alone.

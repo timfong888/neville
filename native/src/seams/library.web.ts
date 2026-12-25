@@ -41,6 +41,14 @@ export const library: DeviceLibrary = {
       pending = undefined;
     }
   }),
+  rename: (id, title) => inTurn(async () => {
+    pending = { id, title, sameAudio: true };
+    try {
+      await store.renameManifestation(id, title);
+    } finally {
+      pending = undefined;
+    }
+  }),
   remove: (id) => inTurn(async () => {
     urls.forget(id);
     await store.deleteManifestation(id);

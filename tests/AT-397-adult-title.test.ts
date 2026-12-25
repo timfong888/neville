@@ -1,6 +1,6 @@
-// AT-3 (issue 397): adult path uses adultTitleModel.
+// AT-3 (issue 397): adult title selection and fallback.
 import { createServer, type Server } from "node:http";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -34,10 +34,6 @@ vi.mock("@/config/limits.json", () => ({
   },
 }));
 
-vi.mock("@/lib/adult/outputGate", () => ({
-  classifyScript: () => ({ verdict: "allow" }),
-}));
-
 const GOOD_SCRIPT_LINES = [
   "Title: I am calm",
   "Take a slow breath in and let it settle.",
@@ -55,6 +51,14 @@ const GOOD_SCRIPT_LINES = [
 ];
 
 let server: Server;
+let scriptTitle: string | null = "I am calm";
+let generatedTitle = "I AM CALM AND AT PEACE";
+
+beforeEach(() => {
+  scriptTitle = "I am calm";
+  generatedTitle = "I AM CALM AND AT PEACE";
+  TITLE_MODEL_CALLED.length = 0;
+});
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -71,13 +75,13 @@ beforeAll(async () => {
           // This is a title call: record the model and return a valid I AM title.
           TITLE_MODEL_CALLED.push(parsed.model ?? "");
           return res.end(JSON.stringify({
-            choices: [{ message: { content: "I AM CALM AND AT PEACE" } }],
+            choices: [{ message: { content: generatedTitle } }],
             usage: { cost: 0.0001 },
           }));
         }
         // Script call: return a valid script.
         return res.end(JSON.stringify({
-          choices: [{ message: { content: `${GOOD_SCRIPT_LINES.join("\n")}\n\nRefrain: You are calm.` } }],
+          choices: [{ message: { content: `${[...(scriptTitle ? [`Title: ${scriptTitle}`] : []), ...GOOD_SCRIPT_LINES.slice(1)].join("\n")}\n\nRefrain: You are calm.` } }],
           usage: { cost: 0.001 },
         }));
       }
@@ -97,8 +101,8 @@ afterAll(() => {
   delete process.env.OPENROUTER_API_KEY;
 });
 
-describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title", () => {
-  it("sets title from adultTitleModel and title is in I AM format", async () => {
+describe("AT-3 (397): writeAdultScript title selection", () => {
+  it("prefers a valid title from the script without calling the title model", async () => {
     const { writeAdultScript } = await import("@/lib/server/writer");
     const result = await writeAdultScript({
       key: "test",
@@ -109,13 +113,68 @@ describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title",
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // Title must be in "I AM" format
-      expect(result.script.title).toMatch(/^I AM /);
-      expect(result.script.title).toBe("I AM CALM AND AT PEACE");
-      // The title call should have used adultTitleModel, not the script model
-      expect(TITLE_MODEL_CALLED.some((m) => m === "adult/title-model")).toBe(true);
-      expect(TITLE_MODEL_CALLED.every((m) => m !== ADULT_MODEL)).toBe(true);
+      expect(result.script.title).toBe("I am calm");
+      expect(TITLE_MODEL_CALLED).toEqual([]);
     }
+  });
+
+  it("uses adultTitleModel when the script has no title", async () => {
+    scriptTitle = null;
+    // Load after beforeAll configures the server URL read at module initialization.
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({
+      key: "test",
+      want: "I want to feel calm",
+      name: "Alex",
+      variant: 0,
+      attemptId: "at3-fallback-test",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.script.title).toBe("I AM CALM AND AT PEACE");
+      expect(TITLE_MODEL_CALLED).toEqual(["adult/title-model"]);
+    }
+  });
+
+  it("generates a title when the script title is not a first-person belief", async () => {
+    scriptTitle = "Calm is everywhere";
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({ key: "test", want: "feel calm", name: "Alex", variant: 0 });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.script.title).toBe("I AM CALM AND AT PEACE");
+    expect(TITLE_MODEL_CALLED).toEqual(["adult/title-model"]);
+  });
+
+  it.each(["I want wealth", "I will be confident"])("replaces the unfulfilled title %s", async (title) => {
+    scriptTitle = title;
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({ key: "test", want: "feel calm", name: "Alex", variant: 0 });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.script.title).toBe("I AM CALM AND AT PEACE");
+    expect(TITLE_MODEL_CALLED).toEqual(["adult/title-model"]);
+  });
+
+  it("refuses a prohibited script-provided title without logging success", async () => {
+    scriptTitle = "I am a child";
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const { writeAdultScript } = await import("@/lib/server/writer");
+      const result = await writeAdultScript({ key: "test", want: "feel calm", name: "Alex", variant: 0 });
+      expect(result).toMatchObject({ ok: false, reason: "output_gate", category: "minor" });
+      expect(TITLE_MODEL_CALLED).toEqual([]);
+      expect(info.mock.calls.some((call) => String(call[1]).includes('"outcome":"ok"'))).toBe(false);
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("refuses a prohibited generated title", async () => {
+    scriptTitle = null;
+    generatedTitle = "I AM A CHILD";
+    const { writeAdultScript } = await import("@/lib/server/writer");
+    const result = await writeAdultScript({ key: "test", want: "feel calm", name: "Alex", variant: 0 });
+    expect(result).toMatchObject({ ok: false, reason: "output_gate", category: "minor" });
+    expect(TITLE_MODEL_CALLED).toEqual(["adult/title-model"]);
   });
 
   it("title does not appear in spoken script lines", async () => {
@@ -126,6 +185,7 @@ describe("AT-3 (397): writeAdultScript uses adultTitleModel for the I AM title",
       name: "Alex",
       variant: 0,
     });
+    expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.script.lines.join(" ")).not.toMatch(/Title:/i);
     }

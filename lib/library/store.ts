@@ -22,6 +22,7 @@ export interface LibraryStore {
   /** Replaces the record. `audio: null` removes the stored recording. */
   /** Returns the server-confirmed edit count when this was a script edit. */
   updateManifestation(m: Manifestation, audio?: Blob | null): Promise<number | undefined>;
+  renameManifestation(id: string, title: string): Promise<void>;
   deleteManifestation(id: string): Promise<void>;
   getAudio(id: string): Promise<Blob | null>;
   savePlaylist(p: Playlist): Promise<void>;
@@ -123,6 +124,11 @@ export class DeviceStore implements LibraryStore {
     const lib = this.read();
     this.write({ ...lib, manifestations: lib.manifestations.map((x) => (x.id === m.id ? { ...m, hasAudio } : x)) });
     return undefined;
+  }
+
+  async renameManifestation(id: string, title: string): Promise<void> {
+    const lib = this.read();
+    this.write({ ...lib, manifestations: lib.manifestations.map((m) => m.id === id ? { ...m, title } : m) });
   }
 
   async deleteManifestation(id: string): Promise<void> {

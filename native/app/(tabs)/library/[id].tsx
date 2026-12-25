@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
@@ -79,6 +79,8 @@ export default function LibraryDetail() {
   const [renaming, setRenaming] = useState(false);
   const [renameText, setRenameText] = useState("");
   const [renameMsg, setRenameMsg] = useState("");
+  const [renameSaving, setRenameSaving] = useState(false);
+  const titleEditing = useRef(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [creditsError, setCreditsError] = useState(false);
   const [deepenIsActive, setDeepenIsActive] = useState(false);
@@ -316,16 +318,17 @@ export default function LibraryDetail() {
   // Only the title and updatedAt change. The player hears of the save from the library and keeps
   // playing with the new title (#728); nothing here touches it.
   const saveRename = async () => {
+    if (!titleEditing.current) return;
+    titleEditing.current = false;
+    setRenaming(false);
     const renamed = applyRename(m, renameText);
-    if (!renamed) { setRenameMsg("Title cannot be empty."); return; }
-    // Preserve a stable recording timestamp for legacy items before updatedAt is bumped.
-    const next = m.hasAudio && m.recordedAt === undefined ? { ...renamed, recordedAt: m.updatedAt } : renamed;
+    if (!renamed || renamed.title === m.title) return;
+    setRenameSaving(true);
     try {
-      await library.save(next, undefined);
-      setM(next);
-      setRenaming(false);
+      await library.rename(m.id, renamed.title);
       setRenameMsg("");
     } catch (e) { setRenameMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
+    finally { setRenameSaving(false); }
   };
 
   const remove = async () => {
@@ -376,11 +379,34 @@ export default function LibraryDetail() {
     <View style={s.hero}>
       <View style={s.titleRow}>
         {active || playlistActive ? <View style={s.dot} /> : null}
-        <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
-        <Pressable style={s.renameBtn} accessibilityRole="button" accessibilityLabel="Rename recording" disabled={isRecording} accessibilityState={{ disabled: isRecording }} onPress={() => { setRenameText(m.title); setRenameMsg(""); setRenaming(true); }}>
-          <Text style={s.renameBtnText}>✏</Text>
-        </Pressable>
+        {renaming ? (
+          <TextInput
+            accessibilityLabel="Recording title"
+            value={renameText}
+            onChangeText={setRenameText}
+            onBlur={saveRename}
+            onSubmitEditing={saveRename}
+            onKeyPress={({ nativeEvent }) => {
+              if (nativeEvent.key === "Escape") {
+                titleEditing.current = false;
+                setRenaming(false);
+              }
+            }}
+            maxLength={MAX_TITLE}
+            autoFocus
+            selectTextOnFocus
+            returnKeyType="done"
+            style={s.h1}
+          />
+        ) : (
+          <Pressable style={[s.titleRow, { flex: 1, minHeight: 44 }]} accessibilityRole="button" accessibilityLabel="Edit title" disabled={isRecording || renameSaving} accessibilityState={{ disabled: isRecording || renameSaving }} onPress={() => { setRenameText(m.title); setRenameMsg(""); titleEditing.current = true; setRenaming(true); }}>
+            <Text style={s.h1} accessibilityRole="header" numberOfLines={1}>{displayTitle(m.title) || "Untitled"}</Text>
+            <Text style={s.renameBtnText} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">✏</Text>
+          </Pressable>
+        )}
       </View>
+      {m.title === FALLBACK_TITLE ? <Text style={type.muted}>Tap the title to rename this recording.</Text> : null}
+      {renameMsg ? <Text accessibilityRole="alert" style={s.warn}>{renameMsg}</Text> : null}
       <Text style={type.muted} numberOfLines={1}>
         {m.voiceName || "Voice"}{active && sessInfo ? ` · ${sessInfo}` : m.hasAudio ? ` · Recorded ${new Date(m.recordedAt ?? m.updatedAt).toLocaleDateString()}` : ""}
       </Text>
@@ -498,30 +524,6 @@ export default function LibraryDetail() {
   return (
     <>
       <Stack.Screen options={{ title: m.title ?? "Recording" }} />
-      {renaming ? (
-        <Modal transparent animationType="fade" onRequestClose={() => setRenaming(false)}>
-          <View style={s.renameOverlay}>
-            <View style={s.renameDialog}>
-              <Text style={s.renameDialogTitle}>Rename recording</Text>
-              <TextInput
-                accessibilityLabel="Recording title"
-                value={renameText}
-                onChangeText={setRenameText}
-                maxLength={MAX_TITLE}
-                style={s.input}
-                placeholderTextColor={colors.muted}
-                autoFocus
-                selectTextOnFocus
-              />
-              {renameMsg ? <Text accessibilityLiveRegion="polite" style={s.warn}>{renameMsg}</Text> : null}
-              <View style={s.acts}>
-                <Button kind="primary" label="Save" onPress={saveRename} />
-                <Button label="Cancel" onPress={() => { setRenaming(false); setRenameMsg(""); }} />
-              </View>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
       <Screen hero={hero} scrollRef={pageScrollRef} scrollEnabled={deepenIsActive || selectedTab === "voice"} fill>
         {m.hasAudio && rrState.status === "saved_not_recorded" ? (
           <View testID="edited-not-recorded-banner" style={s.editedBanner}>
@@ -579,10 +581,6 @@ function makeDetailStyles(colors: ThemeColors) {
     scriptLine: { color: colors.text, fontSize: 15, lineHeight: 26, paddingVertical: 3, paddingHorizontal: space.sm, borderRadius: 6 },
     scriptCurrent: { fontWeight: "600" as const, backgroundColor: colors.nightRaised, borderLeftWidth: 3, borderLeftColor: colors.violet },
     scriptPast: { color: colors.muted },
-    renameBtn: { minWidth: 44, minHeight: 44, alignItems: "center" as const, justifyContent: "center" as const, paddingHorizontal: space.sm },
     renameBtnText: { color: colors.muted, fontSize: 16 },
-    renameOverlay: { flex: 1, backgroundColor: colors.overlay, alignItems: "center" as const, justifyContent: "center" as const, padding: space.lg },
-    renameDialog: { width: "100%" as const, backgroundColor: colors.card, borderRadius: radius.md, padding: space.lg, gap: space.md },
-    renameDialogTitle: { color: colors.text, fontSize: 16, fontWeight: "600" as const },
   });
 }

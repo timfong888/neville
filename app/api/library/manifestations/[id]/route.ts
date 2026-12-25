@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanTitle } from "@/lib/library/model";
 import { audioType, currentUser, MAX_AUDIO_BYTES, MAX_STORED_AUDIO_BYTES, purgeAudio, reserveAudioKey, storeAudio, storedAudioBytes } from "@/lib/server/accounts";
 import { getPool } from "@/lib/server/db";
 import {
@@ -13,6 +14,7 @@ import {
   MAX_ACCOUNT_AUDIO_BYTES,
   MAX_ACCOUNT_RECORDINGS,
   putManifestation,
+  renameManifestation,
   uploadRefusal,
 } from "@/lib/server/libraryDb";
 import { asOwner } from "@/lib/server/libraryRoute";
@@ -142,6 +144,27 @@ export async function PUT(req: Request, { params }: Ctx) {
     }
     throw e;
   }
+}
+
+export async function PATCH(req: Request, { params }: Ctx) {
+  if (!sameSiteRequest(req)) return NextResponse.json({ error: "Wrong origin." }, { status: 403 });
+  const { id } = await params;
+  if (!isId(id)) return NextResponse.json({ error: "Bad id." }, { status: 400 });
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Bad title." }, { status: 400 });
+  }
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).title : undefined;
+  const title = typeof raw === "string" ? cleanTitle(raw) : "";
+  if (!title) return NextResponse.json({ error: "A title is needed." }, { status: 400 });
+  return asOwner(req, async (db, profileId) => {
+    if (!await renameManifestation(db, profileId, id, title)) {
+      return NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true });
+  });
 }
 
 class QuotaExceeded extends Error {}

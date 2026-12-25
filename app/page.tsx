@@ -32,6 +32,7 @@ import Onboarding from "@/app/components/Onboarding";
 import { WaitingPhrasesWeb } from "@/app/components/WaitingPhrasesWeb";
 import { NevilleQuotesFade } from "@/app/components/NevilleQuotesFade";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
+import EditableTitle from "@/app/components/EditableTitle";
 
 type Stage = "form" | "making" | "player";
 
@@ -114,6 +115,9 @@ export default function DemoPage() {
   // A recording made by the server for this wish. Null means the free
   // fallback: a template script read by the device's own voice.
   const [made, setMade] = useState<Made | null>(null);
+  const [renamedTitle, setRenamedTitle] = useState("");
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [savingTitle, setSavingTitle] = useState(false);
   // The server's own script when only the voice failed: read by the device voice.
   const [fallback, setFallback] = useState<string[] | null>(null);
   const [note, setNote] = useState("");
@@ -405,6 +409,7 @@ export default function DemoPage() {
   const generate = async (v: number) => {
     stop();
     const mine = ++run.current;
+    setSavingTitle(false);
     const aid = newAttemptId();
     attemptId.current = aid;
     attemptBuild.current = "";
@@ -508,6 +513,7 @@ export default function DemoPage() {
       refreshNextVoice();
     }
     setMade(next);
+    setRenamedTitle("");
     setFallback(next ? null : written);
     setSavedId("");
     setNote(
@@ -585,7 +591,7 @@ export default function DemoPage() {
           const store = await resolveStore();
           const audio = await (await fetch(newUrl)).blob();
           await store.saveManifestation(
-            { id: savedId, title: newMade.source === "template" ? (note || newMade.voiceName) : (newMade.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}), ...(newMade.ends ? { lineEnds: newMade.ends } : {}) },
+            { id: savedId, title: renamedTitle || (newMade.source === "template" ? FALLBACK_TITLE : (newMade.title ?? displayTitle(toYouStatement(want)))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}), ...(newMade.ends ? { lineEnds: newMade.ends } : {}) },
             audio,
           );
         } catch { /* library save failure is non-fatal: in-memory audio still plays */ }
@@ -613,7 +619,7 @@ export default function DemoPage() {
           const kept = savedRecording(old);
           const audio = await (await fetch(kept.url)).blob();
           await store.saveManifestation(
-            { id: savedId, title: old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(kept.starts ? { lineStarts: kept.starts } : {}), ...(kept.ends ? { lineEnds: kept.ends } : {}) },
+            { id: savedId, title: renamedTitle || (old.source === "template" ? FALLBACK_TITLE : (old.title ?? displayTitle(toYouStatement(want)))), want: want.trim(), firstName: name.trim(), lines: old.saveLines ?? old.lines, voiceId: old.voiceId, voiceName: old.voiceName, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(kept.starts ? { lineStarts: kept.starts } : {}), ...(kept.ends ? { lineEnds: kept.ends } : {}) },
             audio,
           );
         } catch { /* non-fatal */ }
@@ -678,7 +684,7 @@ export default function DemoPage() {
       await (await resolveStore()).saveManifestation(
         {
           id,
-          title: made?.source === "template" ? FALLBACK_TITLE : made ? (made.title ?? displayTitle(toYouStatement(want))) : FALLBACK_TITLE,
+          title: renamedTitle || (made?.source === "template" ? FALLBACK_TITLE : made ? (made.title ?? displayTitle(toYouStatement(want))) : FALLBACK_TITLE),
           want: want.trim(),
           firstName: name.trim(),
           lines: made?.saveLines ?? lines,
@@ -711,6 +717,7 @@ export default function DemoPage() {
   const reset = () => {
     stop();
     run.current++;
+    setSavingTitle(false);
     setMade(null);
     setFallback(null);
     setNote("");
@@ -930,10 +937,24 @@ export default function DemoPage() {
   }
 
   const current = idx >= 0 && idx < lines.length ? lines[idx] : null;
+  const playerTitle = renamedTitle || (made?.source === "template" ? FALLBACK_TITLE : (made?.title ?? displayTitle(toYouStatement(want))));
+  const renameTitle = async (title: string) => {
+    const mine = run.current;
+    setSavingTitle(true);
+    try {
+      if (savedId) {
+        const store = await resolveStore();
+        await store.renameManifestation(savedId, title);
+      }
+      if (run.current === mine) setRenamedTitle(title);
+    } finally {
+      if (run.current === mine) setSavingTitle(false);
+    }
+  };
 
   return (
     <>
-      <h1>{made?.source === "template" ? FALLBACK_TITLE : (made?.title ?? displayTitle(toYouStatement(want)))}</h1>
+      <EditableTitle title={playerTitle} onSave={renameTitle} disabled={saving || savingTitle || rrRunning} onEditingChange={setEditingTitle} />
       <p className="lede">
         {idx >= lines.length ? "Finished. Play it again, or try a new variation." : "Tap play, close your eyes."}
       </p>
@@ -987,11 +1008,11 @@ export default function DemoPage() {
             ✓ Saved
           </Link>
         ) : (
-          <button className="btn sm" onClick={save} disabled={saving}>
+          <button className="btn sm" onClick={save} disabled={saving || editingTitle || savingTitle}>
             {saving ? "Saving…" : "Save"}
           </button>
         )}
-        <button className="btn sm" onClick={goToPlaylist} disabled={saving}>
+        <button className="btn sm" onClick={goToPlaylist} disabled={saving || editingTitle || savingTitle}>
           {playlistLabel(savedId)}
         </button>
         <button
@@ -1077,11 +1098,11 @@ export default function DemoPage() {
           )}
           {(editEnablesRerecord(lines, editScript) || rrVoiceId !== initRrVoiceId) && (
             <div className="controls">
-              <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || charOverage(editScript) > 0}>
+              <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || editingTitle || savingTitle || charOverage(editScript) > 0}>
                 {rrButtonLabel(editEnablesRerecord(lines, editScript), rrVoiceId !== initRrVoiceId, rrVoiceName, false, "", false, "")}
               </button>
               {prevMade && (
-                <button className="btn sm ghost" onClick={undoRerecord}>
+                <button className="btn sm ghost" onClick={undoRerecord} disabled={editingTitle || savingTitle}>
                   Undo
                 </button>
               )}
@@ -1089,7 +1110,7 @@ export default function DemoPage() {
           )}
           {prevMade && !editEnablesRerecord(lines, editScript) && rrVoiceId === initRrVoiceId && (
             <div className="controls">
-              <button className="btn sm ghost" onClick={undoRerecord}>
+              <button className="btn sm ghost" onClick={undoRerecord} disabled={editingTitle || savingTitle}>
                 Undo re-record
               </button>
             </div>
@@ -1112,6 +1133,7 @@ export default function DemoPage() {
           onClick={() => {
             stop();
             run.current++;
+            setSavingTitle(false);
             setStage("form");
             setShared(false);
           }}
