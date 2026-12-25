@@ -27,9 +27,12 @@ beforeEach(() => {
   localStorage.clear();
   library.item = null;
   library.update.mockReset();
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/voices"
-    ? { json: async () => ({ voices: [] }) }
-    : { ok: false, json: async () => ({ error: "Unavailable" }) }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === "/api/voices") return Response.json({ voices: [] });
+    return new Response(new Uint8Array([0]), {
+      headers: { "Content-Type": "audio/wav", "X-Script": btoa(JSON.stringify(["You are calm."])) },
+    });
+  }));
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

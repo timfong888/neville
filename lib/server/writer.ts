@@ -490,7 +490,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
-          return { ok: false, reason: "output_gate", category: finalVerdict.category };
+          return { ok: false, reason: "output_gate", category: finalVerdict.category, called: true };
         }
         const msOk = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));
