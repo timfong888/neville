@@ -199,6 +199,19 @@ it("renders MagicDust with reduceMotion=true when Reduce Motion is on (slow puls
   expect(reducedCalls.length).toBeGreaterThan(0);
 });
 
+it("shows a content refusal and confirmed refund on mobile", async () => {
+  await render(
+    <GeneratingScreen
+      {...baseProps}
+      making={false}
+      failedNote="The voice platform could not record this script because of its content. Try rewording it."
+      creditReturned
+    />,
+  );
+  expect(screen.getByText(/because of its content/)).toBeTruthy();
+  expect(screen.getByText("Your recording balance was restored.")).toBeTruthy();
+});
+
 // P1 clipboard: CopyCode receives the full attemptId as `text`, not just the short supportCode.
 it("passes full attemptId as text to CopyCode when both supportCode and attemptId are provided", async () => {
   await render(

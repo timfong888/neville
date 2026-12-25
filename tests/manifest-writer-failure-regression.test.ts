@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/manifest/route";
+import { POST as deepen } from "@/app/api/deepen/route";
 import type * as Limits from "@/lib/server/limits";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
@@ -77,6 +78,26 @@ async function balance() {
   const result = await pg.query<{ balance: number }>("select coalesce(sum(delta), 0)::int as balance from credit_ledger where user_id = 'alice'");
   return Number(result.rows[0].balance);
 }
+
+describe("Deepen writer failures with the credit ledger", () => {
+  it.each(["refusal", "timeout", "outage"] as const)("refunds %s before audio", async (failure) => {
+    mode = failure;
+    const before = await balance();
+    const response = await deepen(new Request("http://localhost/api/deepen", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.1" },
+      body: JSON.stringify({ parentId: "parent", want: "I am calm", focus: "I am calm", durationMinutes: 3 }),
+    }));
+    const body = await response.json();
+    expect(response.status).toBe(failure === "refusal" ? 422 : 503);
+    expect(body.code).toBe(failure === "refusal" ? "not_recordable" : "writer_unavailable");
+    expect(body.reason).toBe(failure === "refusal" ? "writer_refused" : failure === "timeout" ? "writer_timeout" : "writer_error");
+    expect(body.creditReturned).toBe(true);
+    expect(await balance()).toBe(before);
+    expect(audioCalls).toEqual([]);
+    expect(body).not.toHaveProperty("lines");
+  });
+});
 
 describe("manifest writer failures", () => {
   it.each([

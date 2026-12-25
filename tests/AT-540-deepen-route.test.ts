@@ -204,15 +204,15 @@ describe("AT-3b: writer failure — exactly one refund per request (issue #540)"
   it("refund is called once when writer returns no_model", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-a"));
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(503);
     expect(refundCalls).toBe(1);
   });
 
-  it("response body carries writer_error code and retry message", async () => {
+  it("response body carries writer_unavailable code and retry message", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const res = await POST(deepenRequest("attempt-3b-b"));
     const body = await res.json() as Record<string, unknown>;
-    expect(body.code).toBe("writer_error");
+    expect(body.code).toBe("writer_unavailable");
     // PR #545 returns a specific retry prompt; main returns the generic message.
     expect(body.error).toMatch(/please try again/i);
   });
@@ -412,7 +412,7 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
   it("writer failure, refund written: creditReturned is true", async () => {
     writeVizResult = { ok: false, reason: "no_model" };
     const b = await body(await POST(deepenRequest("attempt-674-a")));
-    expect(b.code).toBe("writer_error");
+    expect(b.code).toBe("writer_unavailable");
     expect(b.creditReturned).toBe(true);
     expect(refundCalls).toBe(1);
   });
@@ -421,7 +421,7 @@ describe("PR #674 P1: creditReturned is the refund's real outcome", () => {
     writeVizResult = { ok: false, reason: "no_model" };
     refundResult = false;
     const b = await body(await POST(deepenRequest("attempt-674-b")));
-    expect(b.code).toBe("writer_error");
+    expect(b.code).toBe("writer_unavailable");
     expect(b.creditReturned).toBe(false);
     expect(refundCalls).toBe(1);
   });
@@ -501,7 +501,7 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
     });
   const exits: [string, number, () => unknown, boolean?][] = [
     ["guard: empty want", 400, () => undefined, true],
-    ["refusal: writer has no model", 422, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
+    ["error: writer has no model", 503, () => { writeVizResult = { ok: false, reason: "no_model" }; }],
     ["timeout: deadline passed after the charge", 504, () => { writeVizResult = SCRIPT; timeOutAfterCharge = true; }],
     ["timeout: no voice budget left", 504, () => { writeVizResult = SCRIPT; budgetNull = true; }],
     ["error: voice failed", 502, () => { writeVizResult = SCRIPT; speechResult = { ok: false, status: 500, message: "down" }; }],

@@ -11,6 +11,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { writeVisualizationScript } from "@/lib/server/writer";
+import { writerFailure } from "@/lib/server/writerFailure";
 import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
@@ -229,11 +230,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (scriptResult.reason === "output_gate") {
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
-    alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
+    const failure = writerFailure({ source: "template", reason: scriptResult.reason })!;
+    alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason === "word_budget" ? "word_budget" : failure.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
     if (scriptResult.reason === "word_budget") {
       return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned });
     }
-    return reply(attemptId, 422, { code: "writer_error", error: "The script writer could not complete your request. Please try again.", creditReturned });
+    return reply(attemptId, failure.status, { code: failure.code, reason: failure.reason, error: creditReturned ? `${failure.error} No credit was used.` : failure.error, creditReturned });
   }
 
   const script = scriptResult.script;
@@ -366,7 +368,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!speech.ok) {
     const creditReturned = await charged.refund();
     await slot?.release();
-    alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, ...(speech.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
+    if (speech.refused) {
+      return reply(attemptId, 422, { code: "not_recordable", reason: "voice_refused", error: "The voice platform could not record this script because of its content. Try rewording it.", creditReturned });
+    }
     return reply(attemptId, 502, { code: "voice_failed", error: "The voice could not be recorded just now.", creditReturned, ...(script.source === "model" ? { lines: script.lines } : {}) });
   }
 

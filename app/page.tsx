@@ -400,7 +400,7 @@ export default function DemoPage() {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
         why = j?.error ?? "Recording is not available just now.";
         operationalFailure = j?.code !== "not_recordable" && j?.code !== "content_policy" &&
-          (res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable");
+          ((res.status === 401 && j?.code === "sign_in_required") || res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable");
       }
     } catch {
       why = "The recording could not be made just now.";

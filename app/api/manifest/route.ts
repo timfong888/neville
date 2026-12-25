@@ -352,7 +352,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
-      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
+      alertFailure("voice_failed", { route: "manifest", model: usedModel, voice: usedId, status: speech?.status, ...(speech?.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
       const creditReturned = await charged.refund();
       const refused = speech?.refused === true;
       return reply(attemptId, refused ? 422 : 502, {
@@ -527,7 +527,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // for a long script), so it is recorded, unpriced.
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
-    alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("voice_failed", { route: "manifest", model: voice.model, voice: voice.id, status: speech?.status, ...(speech?.refused ? { reason: "voice_refused" } : {}), elapsedMs: Date.now() - started, attempt_id: attemptId });
     const creditReturned = await charged.refund();
     const refused = speech?.refused === true;
     return reply(attemptId, refused ? 422 : 502, {

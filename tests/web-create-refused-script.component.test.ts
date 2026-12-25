@@ -78,6 +78,40 @@ describe("web Create after a refused script", () => {
     await act(async () => root.unmount());
   });
 
+  it("returns the free attempt after sign-in is required, including repeated failures", async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("nv_free", "1");
+    const fetchMock = vi.fn(async (url: unknown) =>
+      String(url) === "/api/manifest"
+        ? Response.json({ code: "sign_in_required", error: "Sign in to create a recording." }, { status: 401 })
+        : Response.json({}),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const host = (type: string) => root.root.findAll((n) => n.type === type);
+    await act(async () => { host("textarea")[0].props.onChange({ target: { value: "I am calm" } }); });
+    await act(async () => { host("button").find((b) => b.children.join("").includes("Create"))!.props.onClick(); });
+    await flush();
+
+    const requests = () => fetchMock.mock.calls.filter(([url]) => url === "/api/manifest");
+    expect(requests()).toHaveLength(1);
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    expect(JSON.stringify(root.toJSON())).toContain("Sign in to create a recording.");
+
+    const retry = () => host("button").find((b) => b.children.join("") === "Try again")!;
+    await act(async () => { retry().props.onClick(); });
+    await flush();
+    expect(requests()).toHaveLength(2);
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+
+    await act(async () => { retry().props.onClick(); });
+    await flush();
+    expect(requests()).toHaveLength(3);
+    expect(window.localStorage.getItem("nv_free")).toBe("1");
+    await act(async () => root.unmount());
+  });
+
   it("retains another tab's counted recording when an attempt fails", async () => {
     window.localStorage.clear();
     const { promise: pending, resolve: finish } = Promise.withResolvers<Response>();

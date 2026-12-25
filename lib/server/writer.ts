@@ -567,7 +567,7 @@ export async function writeVisualizationScript(opts: {
 
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
-    if (failure.reason === "output_gate") return { ok: false, reason: "output_gate", ...(model ? { model } : {}), tries };
+    if (failure.reason === "output_gate" || failure.reason === "platform_refusal" || failure.reason === "timeout") return { ok: false, reason: failure.reason, ...(model ? { model } : {}), tries };
     return { ok: false, reason: publicReason(failure), ...(model ? { model } : {}), tries };
   };
 
@@ -628,6 +628,11 @@ export async function writeVisualizationScript(opts: {
         continue;
       }
       if (!res.ok) {
+        if (await refusedHttp(res)) {
+          failure = { reason: "platform_refusal", status: res.status };
+          tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
+          return fail();
+        }
         failure = { reason: "http_status", status: res.status };
         const ms = Date.now() - tryStart;
         tries.push({ model, ms, outcome: `http_${res.status}` });
@@ -635,7 +640,7 @@ export async function writeVisualizationScript(opts: {
         if (res.status === 429 || res.status >= 500) { wordBudgetRetryPending = false; m++; continue; }
         return fail();
       }
-      let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
+      let json: WriterReply;
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
         const ms = Date.now() - tryStart;
@@ -645,6 +650,11 @@ export async function writeVisualizationScript(opts: {
         wordBudgetRetryPending = false;
         m++;
         continue;
+      }
+      if (refusedReply(json)) {
+        failure = { reason: "platform_refusal", status: res.status };
+        tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
+        return fail();
       }
       const text = json.choices?.[0]?.message?.content;
       const replyLen = typeof text === "string" ? text.length : 0;

@@ -83,7 +83,7 @@ describe("AT-725-5: adultGate applied to deepen want (fails on main which has no
     const res = await POST(deepenReq({ want: "wake up refreshed every morning" }));
     // Gate passed — writer was called (even though it returned no_model).
     expect(state.writerArgs.length).toBe(1);
-    expect(res.status).toBe(422); // writer returned no_model
+    expect(res.status).toBe(503); // writer returned no_model
   });
 });
 
@@ -154,7 +154,7 @@ describe("AT-725-8: adultGate applied to focus (fails on main which only gates w
   it("AT-8b: safe focus passes through (regression guard)", async () => {
     const res = await POST(deepenReq({ focus: "I am calm and at peace" }));
     expect(state.writerArgs.length).toBe(1);
-    expect(res.status).toBe(422); // writer returned no_model
+    expect(res.status).toBe(503); // writer returned no_model
   });
 });
 

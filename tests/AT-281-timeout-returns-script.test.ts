@@ -5,6 +5,7 @@ import { createCreditsMock, createLimitsMock } from "./name-frequency-fixture";
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   synthesize: vi.fn(),
+  alertFailure: vi.fn(),
   record: vi.fn(async () => undefined),
   refund: vi.fn(async () => true),
   fulfil: vi.fn(async () => undefined),
@@ -19,7 +20,7 @@ vi.mock("@/lib/server/writer", () => ({
 vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "test-key" }));
 vi.mock("@/lib/server/tts", () => ({ synthesize: mocks.synthesize }));
 vi.mock("@/lib/server/ledger", () => ({ record: mocks.record, estimateSpeech: async () => 0 }));
-vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
+vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: mocks.alertFailure }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => ({ id: "u1", email: "user@test.com" }) }));
 vi.mock("@/lib/server/paywall", () => ({
@@ -69,6 +70,14 @@ for (const adult of [false, true]) {
       expect(res.status).toBe(status);
       const body = await res.json();
       expect(body.code).toBe(code);
+      expect(mocks.alertFailure).toHaveBeenCalledWith("voice_failed", expect.objectContaining({
+        route: "manifest",
+        status: result.status,
+        ...(code === "not_recordable" ? { reason: "voice_refused" } : {}),
+      }));
+      if (code !== "not_recordable") {
+        expect(mocks.alertFailure.mock.calls.find(([kind]) => kind === "voice_failed")?.[1]).not.toHaveProperty("reason");
+      }
       expect(body).not.toHaveProperty("lines");
       expect(res.headers.has("X-Script")).toBe(false);
       expect(mocks.refund).toHaveBeenCalledOnce();
