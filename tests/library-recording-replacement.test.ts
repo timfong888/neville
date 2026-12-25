@@ -2,13 +2,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-const { update, recording } = vi.hoisted(() => ({
+const { update, recording, storeKind } = vi.hoisted(() => ({
+  storeKind: { value: "account" as "account" | "device" },
   update: vi.fn(),
   recording: { id: "r", title: "Calm", want: "calm", firstName: "", lines: ["Old words"], voiceId: "gemini-charon", voiceName: "Charon", hasAudio: true, createdAt: 1, updatedAt: 1 },
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "r" }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("@/lib/library/useLibrary", () => ({ useLibrary: () => ({ lib: { manifestations: [recording], playlists: [] }, ready: true, store: { updateManifestation: update } }) }));
+vi.mock("@/lib/library/useLibrary", () => ({ useLibrary: () => ({ lib: { manifestations: [recording], playlists: [] }, ready: true, store: { kind: storeKind.value, updateManifestation: update } }) }));
 vi.mock("@/app/components/PlaylistPlayer", () => ({ default: () => createElement("button", null, "Play original recording") }));
 vi.mock("@/app/components/SharePanel", () => ({ default: () => null }));
 vi.mock("@/app/components/DeepenPanel", () => ({ DeepenPanel: () => null }));
@@ -26,7 +27,7 @@ async function edit() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-beforeEach(() => { update.mockReset(); el = document.createElement("div"); document.body.append(el); root = createRoot(el); });
+beforeEach(() => { storeKind.value = "account"; recording.hasAudio = true; update.mockReset(); el = document.createElement("div"); document.body.append(el); root = createRoot(el); });
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.unstubAllGlobals(); });
 it("waits for voice disclosure and confirms the same voice sent for replacement", async () => {
   const pending = Promise.withResolvers<Response>();
@@ -103,4 +104,33 @@ it.each(["success", "failure"])("locks edits and competing saves through replace
     expect(draft.disabled).toBe(false);
     expect(button("Save and re-record").disabled).toBe(false);
   }
+});
+
+it("defers existing device-only replacement before charging or changing storage", async () => {
+  storeKind.value = "device";
+  const fetcher = vi.fn(async () => voices());
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => { root.render(createElement(Page)); });
+  expect(button("Play original recording")).toBeTruthy();
+  expect(button("Re-record").disabled).toBe(true);
+  expect(el.textContent).toContain("create a new recording instead of replacing its audio");
+  await edit();
+  expect(button("Save and re-record").disabled).toBe(true);
+  await act(async () => { button("Save and re-record").click(); });
+  expect(fetcher.mock.calls).toHaveLength(1); // metadata only; no paid request
+  expect(update).not.toHaveBeenCalled();
+  // Explicitly saving without recording remains a separate, disclosed action.
+  expect(button("Save without recording").disabled).toBe(false);
+  await act(async () => { button("Save without recording").click(); });
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ lines: ["New words"] }), null);
+});
+it("still records a device-only script that has no existing audio to replace", async () => {
+  storeKind.value = "device";
+  recording.hasAudio = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/voices" ? voices() : new Response("audio", { headers: { "X-Voice-Id": "orpheus-tara" } })));
+  await edit();
+  expect(button("Save and re-record").disabled).toBe(false);
+  await act(async () => { button("Save and re-record").click(); });
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update.mock.calls[0][1]).toBeInstanceOf(Blob);
 });

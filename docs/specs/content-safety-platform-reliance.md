@@ -52,3 +52,14 @@ a provider failure or exhausted balance leaves the old take available and the ed
 in the editor. Save without recording remains an explicit removal of old audio.
 Provider text limits apply within every stitched line; subrequests are joined back
 into the logical line before cadence gaps and line timing are calculated.
+
+### Deferred device-only replacement
+
+Replacing existing audio in browser-only Library storage is excluded from this
+rollout. Its IndexedDB audio and localStorage metadata do not share a commit, so
+an interrupted replacement could destroy the old take. Library blocks that paid
+action before requesting speech; playback and creating a new recording remain
+available. Account-backed replacements and recording a script without existing
+audio remain supported. Save without recording is still an explicit removal.
+A later device-storage change must stage audio separately and atomically switch
+the metadata reference before device-only replacement is enabled.

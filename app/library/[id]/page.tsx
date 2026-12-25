@@ -85,6 +85,8 @@ export default function ManifestationPage() {
     );
   }
 
+  const deviceReplacementBlocked = store.kind === "device" && m.hasAudio;
+  const deviceReplacementMessage = "To keep this device-only recording safe, create a new recording instead of replacing its audio.";
   const newLines = linesFromText(text);
   const scriptChanged = !sameLines(newLines, m.lines);
   // The voice a re-recording uses: the one it was saved with, or the default
@@ -93,6 +95,7 @@ export default function ManifestationPage() {
 
   /** Records `base`'s script with the selected voice/speed/cadence and stores it. */
   const rerecord = async (base: Manifestation) => {
+    if (deviceReplacementBlocked) { setMsg(deviceReplacementMessage); return; }
     if (rrLock.current || voiceStatus !== "ready") return;
     const state = sameLines(base.lines, m.lines) ? rrState : savedNotRecorded();
     if (state !== rrState) dispatch({ type: "edit_saved" });
@@ -169,6 +172,7 @@ export default function ManifestationPage() {
 
   const saveEdits = async (andRecord = false) => {
     if (editSaveLock.current || rrLock.current) return;
+    if (andRecord && deviceReplacementBlocked) { setMsg(deviceReplacementMessage); return; }
     const t = cleanTitle(title);
     if (!t || !newLines.length) {
       setMsg("A title and at least one line are needed.");
@@ -267,6 +271,7 @@ export default function ManifestationPage() {
       }} />
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 
+      {deviceReplacementBlocked && <p className="notice">{deviceReplacementMessage} <Link href="/">Create a new recording</Link></p>}
       {voiceStatus === "loading" && <p role="status">Checking the recording voice…</p>}
       {voiceStatus === "error" && <p role="alert">The recording voice could not be checked. <button onClick={() => void loadVoices()}>Retry voice lookup</button></p>}
       {!editing && (
@@ -359,7 +364,7 @@ export default function ManifestationPage() {
           <div className="controls">
             {scriptChanged ? (
               <>
-                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording || voiceStatus !== "ready"}>
+                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked}>
                   Save and re-record
                 </button>
                 <button className="btn sm" onClick={() => saveEdits()} disabled={isRecording}>
@@ -382,7 +387,7 @@ export default function ManifestationPage() {
             Edit title and script
           </button>
           {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && (
-            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording || voiceStatus !== "ready"}>
+            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording || voiceStatus !== "ready" || deviceReplacementBlocked}>
               Re-record
             </button>
           )}
