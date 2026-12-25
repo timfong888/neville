@@ -18,7 +18,7 @@ import { deepenFallback } from "@/lib/server/deepenFallback";
 import { DEFAULT_REFRAIN } from "@/lib/prompt";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
-import { adultGate } from "@/lib/adult/gate";
+import { adultGate, sourceNameGate } from "@/lib/adult/gate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -191,7 +191,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // nothing is generated, so neither the daily caps nor the spend ceiling should stand between the caller and it.
   const prior = await priorAttempt(session, attemptId, async (reply) => {
     // Only replay when the stored recording was made for the same inputs (fix d).
-    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
+    if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return "mismatch";
     return replayStored(reply);
   });
   if (prior) return prior;
@@ -243,6 +243,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   if (sourceScript) {
+    const sourceName = sourceNameGate(sourceScript, name);
+    if (!sourceName.allowed) {
+      const creditReturned = await charged.refund();
+      await slot?.release();
+      return reply(attemptId, 422, { code: "content_policy", reason: sourceName.guidance, error: sourceName.guidance, creditReturned });
+    }
     const sourceVet = await vetScript(key, [sourceScript], isAdult, name || undefined);
     if (state.timedOut) return timeoutAnswer(state);
     if (sourceVet.ok || sourceVet.reason !== "unavailable") {
@@ -250,7 +256,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
     if (!sourceVet.ok) {
       const creditReturned = await charged.refund();
-      await slot?.release();
+      // A successful provider call can be billable even when it omits usage cost.
+      if (!sourceVet.modelCalls?.some((call) => call.costUsd === null ? call.status === 200 : call.costUsd > 0)) await slot?.release();
       return reply(attemptId, sourceVet.reason === "rejected" ? 422 : 503, {
         code: sourceVet.reason === "rejected" ? "content_policy" : "safety_check_unavailable",
         error: sourceVet.reason === "rejected" ? "The saved script did not pass the content check." : "The saved script could not be checked. Please try again.",

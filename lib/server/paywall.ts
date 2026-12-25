@@ -58,13 +58,14 @@ function duplicateAnswer(status: DuplicateStatus | undefined, balance: number): 
 export async function priorAttempt(
   session: SignedIn | null | undefined,
   attemptId: string,
-  replay: (reply: StoredReply) => Promise<Response | null>,
+  replay: (reply: StoredReply) => Promise<Response | null | "mismatch">,
 ): Promise<Response | null> {
   if (!paywallEnabled() || !session || !dbConfigured()) return null;
   const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
   if (!prior) return null;
   if (prior.responseMeta && (prior.status === "fulfilled" || (prior.responseMeta.refundedFallback === true && (prior.status === "refunded" || prior.status === "inflight")))) {
     const sent = await replay(prior.responseMeta as StoredReply);
+    if (sent === "mismatch") return duplicateAnswer(prior.status, prior.balance);
     if (sent) return sent;
     // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
     await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);

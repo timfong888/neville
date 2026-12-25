@@ -100,6 +100,22 @@ it("sends the original wish separately from the current script", async () => {
   expect(body.sourceScript).toBe("You rise with the morning.");
 });
 
+it("keeps the original payload and attempt ID when the library changes before a paid retry", async () => {
+  const older = { ...M, id: "old", parentId: M.id, lines: ["You see the flowers bloom."] };
+  let library = [M, older];
+  const { store } = fakeStore("account");
+  store.load = async () => ({ manifestations: library, playlists: [] });
+  fetchMock.mockRejectedValueOnce(new Error("lost response")).mockResolvedValueOnce(storedReply(true));
+  const { root } = await render(store, older);
+  await create_(root);
+  library = [older];
+  await create_(root, "Try again");
+  const first = fetchMock.mock.calls[0][1]!;
+  const second = fetchMock.mock.calls[1][1]!;
+  expect(second.body).toBe(first.body);
+  expect((second.headers as Record<string, string>)["X-Attempt-Id"]).toBe((first.headers as Record<string, string>)["X-Attempt-Id"]);
+});
+
 it("sends a full-length script and saves Unicode response lines", async () => {
   const lines = Array.from({ length: 40 }, (_, i) => String(i % 10).repeat(400));
   const returned = ["It’s peaceful — 100% calm", "A literal %20 stays unchanged"];

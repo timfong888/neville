@@ -20,6 +20,7 @@ const scriptCost = 0.012;
 const vetCost = 0.003;
 const speechCost = 0.002;
 const synthesize = vi.fn();
+const releaseSlot = vi.fn();
 let pg: PGlite;
 
 vi.mock("server-only", () => ({}));
@@ -42,7 +43,7 @@ vi.mock("@/lib/server/accounts", () => ({
 vi.mock("@/lib/server/limits", () => ({
   LIMITS: limits,
   generationEnabled: () => true,
-  takeSlot: async () => ({ refusal: null, release: async () => undefined }),
+  takeSlot: async () => ({ refusal: null, release: releaseSlot }),
   underCeiling: async () => ({ ok: true, usage: 0 }),
 }));
 vi.mock("@/lib/server/tts", () => ({ synthesize }));
@@ -52,7 +53,7 @@ vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 
 const completion = (content: string, cost: number) => Response.json({ choices: [{ message: { content } }], usage: { cost } });
 
-function mockOpenRouter(mode: "success" | "refusal" | "outage", fallbackVerdict = "OK") {
+function mockOpenRouter(mode: "success" | "refusal" | "outage", fallbackVerdict = "OK", sourceVerdict = "OK") {
   const writerPrompts: string[][] = [];
   const vettedLines: string[][] = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
@@ -70,7 +71,7 @@ function mockOpenRouter(mode: "success" | "refusal" | "outage", fallbackVerdict 
       if (request.model === vetModel) {
         const { lines } = JSON.parse(prompts[0]) as { lines: string[] };
         vettedLines.push(lines);
-        return completion(lines.length === 1 && lines[0] === source ? "OK" : fallbackVerdict, vetCost);
+        return completion(lines.length === 1 && lines[0] === source ? sourceVerdict : fallbackVerdict, vetCost);
       }
       if (request.model === writerModel) {
         writerPrompts.push(prompts);
@@ -114,6 +115,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
+  releaseSlot.mockReset();
   vi.resetModules();
   vi.stubEnv("OPENROUTER_BASE_URL", "https://router.example.test");
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
@@ -180,6 +182,16 @@ describe("POST /api/deepen with the real writer and paywall", () => {
     const costs = await attemptCosts("cycle-refusal");
     expect(costs).toContainEqual(expect.objectContaining({ kind: "script", model: writerModel, estUsd: scriptCost, ok: false }));
     expect(costs.some((entry) => entry.kind === "speech")).toBe(false);
+  });
+
+  it("keeps the daily slot after a billed source-vet rejection", async () => {
+    mockOpenRouter("success", "OK", "NO");
+    const response = await deepen("cycle-source-rejected");
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+    expect(await balance()).toBe(10);
+    expect(releaseSlot).not.toHaveBeenCalled();
+    expect(synthesize).not.toHaveBeenCalled();
   });
 
   it("refunds a writer outage but delivers separately vetted source audio", async () => {

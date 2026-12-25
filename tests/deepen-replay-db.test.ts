@@ -126,6 +126,10 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     const changed = await deepen("a-6", "I am calm", 5); // different focus and duration
     expect(changed.status).toBe(409);
     expect(await changed.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
+    const { rows } = await pg.query(`select response_meta from credit_ledger where user_id = 'alice' and once_key = 'attempt:a-6'`);
+    expect((rows[0] as { response_meta: unknown } | undefined)?.response_meta).not.toBeNull();
+    const original = await deepen("a-6");
+    expect(original.status).toBe(200);
     expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
     expect(takeSlot).toHaveBeenCalledTimes(1); // replay was answered before the daily cap
     expect(await balance("alice")).toBe(9); // one debit
@@ -207,6 +211,7 @@ describe("refunded source fallback replay", () => {
     expect(row.rows[0].fulfilled_at).toBeNull();
     const changed = await deepen("fallback-1", "I am calm", 3, "Al", 0, true);
     expect(changed.status).toBe(409);
+    expect((await deepen("fallback-1", undefined, 3, "Al", 0, true)).status).toBe(200);
   });
 
   it("clears the refunded replay when its audio is adopted", async () => {

@@ -285,6 +285,20 @@ it("passes a full 40-line source script to the writer", async () => {
 });
 
 describe("saved script input gate", () => {
+  it("blocks a third-party first name in saved text when the strict switch is off", async () => {
+    const previous = process.env.ALLOW_FIRST_NAMES;
+    try {
+      process.env.ALLOW_FIRST_NAMES = "false";
+      const res = await POST(request("a peaceful morning", "I am calm", "You see Sam near the window."));
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ code: "content_policy", creditReturned: true });
+      expect(vettedTexts).toEqual([]);
+      expect(writerWant).toBe("");
+    } finally {
+      if (previous === undefined) delete process.env.ALLOW_FIRST_NAMES;
+      else process.env.ALLOW_FIRST_NAMES = previous;
+    }
+  });
   function request(want: string, focus: string, sourceScript?: string | boolean): Request {
     return new Request("http://localhost/api/deepen", {
       method: "POST",

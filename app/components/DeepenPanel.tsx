@@ -52,6 +52,7 @@ export function DeepenPanel({
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
   // Generated lazily on first submit; retained while a refund is unconfirmed.
   const attemptIdRef = useRef<string | null>(null);
+  const requestRef = useRef<{ id: string; body: string; originalWish: string | null | undefined; focus: string; duration: VariationDuration; tone: ToneId } | null>(null);
   const refundUnconfirmedRef = useRef(false);
 
   useEffect(() => {
@@ -78,6 +79,7 @@ export function DeepenPanel({
         await store.saveManifestation(variation, audio);
         pendingRef.current = null;
         attemptIdRef.current = null;
+        requestRef.current = null;
         setPendingState(false);
         setMsg("");
         if (fallback) setFallbackId(variation.id);
@@ -91,27 +93,34 @@ export function DeepenPanel({
       return;
     }
 
-    const normFocus = normaliseFocus(focus);
     if (!attemptIdRef.current) attemptIdRef.current = crypto.randomUUID();
     const attemptId = attemptIdRef.current;
     setMsg("Writing your new script…");
     try {
-      const originalWish = m.parentId ? originalDeepenWish(m, (await store.load()).manifestations) : m.want;
-      const sourceScript = m.lines.some((line) => line.trim()) ? deepenSourceText(m) : undefined;
+      if (!requestRef.current || requestRef.current.id !== attemptId) {
+        const originalWish = m.parentId ? originalDeepenWish(m, (await store.load()).manifestations) : m.want;
+        const sourceScript = m.lines.some((line) => line.trim()) ? deepenSourceText(m) : undefined;
+        const normFocus = normaliseFocus(focus);
+        requestRef.current = {
+          id: attemptId, originalWish, focus: normFocus, duration, tone,
+          body: JSON.stringify({
+            parentId: m.id,
+            want: originalWish ?? (sourceScript ? normFocus : m.want),
+            sourceScript,
+            focus: normFocus,
+            name: m.firstName,
+            voiceId: voiceId || m.voiceId,
+            durationMinutes: duration,
+            variant: 0,
+            tone,
+          }),
+        };
+      }
+      const request = requestRef.current!;
       const res = await fetch("/api/deepen", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({
-          parentId: m.id,
-          want: originalWish ?? (sourceScript ? normFocus : m.want),
-          sourceScript,
-          focus: normFocus,
-          name: m.firstName,
-          voiceId: voiceId || m.voiceId,
-          durationMinutes: duration,
-          variant: 0,
-          tone,
-        }),
+        body: request.body,
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string; creditReturned?: boolean } | null;
@@ -125,7 +134,7 @@ export function DeepenPanel({
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
         // Reuse the attempt until the server confirms the credit was returned.
         refundUnconfirmedRef.current = j?.creditReturned !== true && j?.code !== "attempt_refunded";
-        if (!refundUnconfirmedRef.current) attemptIdRef.current = null;
+        if (!refundUnconfirmedRef.current) { attemptIdRef.current = null; requestRef.current = null; }
         const refund = j?.creditReturned === true && !/(?:No credit was used|Your recording balance was restored)\.$/.test(reason)
           ? " Your recording balance was restored." : "";
         setError(`${reason}${refund}${code}`);
@@ -140,9 +149,9 @@ export function DeepenPanel({
       const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
       // What was recorded, as the server says: a retry answered with the first try's recording (#616) keeps its
       // own focus and duration even if the form was edited in between.
-      const usedFocus = res.headers.get("X-Variation-Focus") || normFocus;
+      const usedFocus = res.headers.get("X-Variation-Focus") || request.focus;
       const headerDuration = Number(res.headers.get("X-Variation-Duration"));
-      const usedDuration = VARIATION_DURATIONS.includes(headerDuration as VariationDuration) ? (headerDuration as VariationDuration) : duration;
+      const usedDuration = VARIATION_DURATIONS.includes(headerDuration as VariationDuration) ? (headerDuration as VariationDuration) : request.duration;
       const lineStarts = readStarts(res.headers.get("X-Line-Starts"), lines.length);
       const lineEnds = readEnds(res.headers.get("X-Line-Ends"), lines.length);
       // A recording too long for one response is already in the account's storage and the
@@ -165,7 +174,7 @@ export function DeepenPanel({
       const variation: Manifestation = {
         id: crypto.randomUUID(),
         title: scriptTitle || usedFocus,
-        want: originalWish ?? m.want,
+        want: request.originalWish ?? m.want,
         firstName: m.firstName,
         lines,
         voiceId: usedVoice.id,
@@ -176,7 +185,7 @@ export function DeepenPanel({
         parentId: m.id,
         focus: usedFocus,
         durationMinutes: usedDuration,
-        tone,
+        tone: request.tone,
         ...(lineStarts ? { lineStarts } : {}),
         ...(lineEnds ? { lineEnds } : {}),
       };
@@ -188,6 +197,7 @@ export function DeepenPanel({
       await store.saveManifestation(variation, audio);
       pendingRef.current = null;
       attemptIdRef.current = null;
+      requestRef.current = null;
       setPendingState(false);
       setMsg("");
       if (fallback) setFallbackId(variation.id);
@@ -272,7 +282,7 @@ export function DeepenPanel({
         <div className="deepen-error" ref={errorRef} role="alert">
           <p className="small">{error}</p>
           {dupeUsed ? (
-            <button className="btn sm" onClick={() => { setDupeUsed(false); attemptIdRef.current = null; void submit(); }} disabled={loading}>
+            <button className="btn sm" onClick={() => { setDupeUsed(false); attemptIdRef.current = null; requestRef.current = null; void submit(); }} disabled={loading}>
               Try again anyway
             </button>
           ) : (
@@ -288,7 +298,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; if (!refundUnconfirmedRef.current) attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; if (!refundUnconfirmedRef.current) { attemptIdRef.current = null; requestRef.current = null; } setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel
