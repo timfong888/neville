@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { safeAttemptId } from "@/lib/attemptIdCheck";
+import { telemetryIdentity } from "@/lib/server/telemetryIdentity";
 
 export type SafeProps = {
   source?: string;
@@ -59,6 +60,8 @@ function failureUuidKey(p: SafeProps): string | null {
 export function resetSentKeys(): void { sentKeys.clear(); }
 
 export function captureEvent(event: string, properties: SafeProps): void {
+  const distinctId = telemetryIdentity();
+  if (!distinctId) return;
   const dk = dedupKey(event, properties);
   if (dk) {
     if (sentKeys.has(dk)) return;
@@ -75,7 +78,7 @@ export function captureEvent(event: string, properties: SafeProps): void {
       fetch("https://us.i.posthog.com/capture/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: key, event, distinct_id: "server", properties: sent, ...(uuid ? { uuid } : {}) }),
+        body: JSON.stringify({ api_key: key, event, distinct_id: distinctId, properties: sent, ...(uuid ? { uuid } : {}) }),
         signal: AbortSignal.timeout(2000),
       }),
     )

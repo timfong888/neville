@@ -10,6 +10,7 @@ vi.mock("@/lib/server/failureStore", () => ({
 }));
 
 import { recordFailureDurable } from "@/lib/server/failureStore";
+import type { withTelemetryIdentity as WithTelemetryIdentity } from "@/lib/server/attemptHeaders";
 
 const ID = "aaaaaaaa-bbbb-4bbb-8bbb-000000000001";
 type Sent = { uuid?: string; event: string; properties: Record<string, unknown> };
@@ -18,6 +19,7 @@ let sent: Sent[] = [];
 let alertFailure: typeof import("@/lib/server/alertFailure").alertFailure;
 let resetSentKeys: () => void;
 let attemptReply: typeof import("@/lib/server/attemptHeaders").attemptReply;
+let withTelemetryIdentity: typeof WithTelemetryIdentity;
 let POST: (req: Request) => Promise<Response>;
 
 beforeAll(async () => {
@@ -26,7 +28,7 @@ beforeAll(async () => {
   vi.stubEnv("KV_REST_API_URL", "");
   ({ alertFailure } = await import("@/lib/server/alertFailure"));
   ({ resetSentKeys } = await import("@/lib/server/telemetry"));
-  ({ attemptReply } = await import("@/lib/server/attemptHeaders"));
+  ({ attemptReply, withTelemetryIdentity } = await import("@/lib/server/attemptHeaders"));
   ({ POST } = await import("@/app/api/events/route"));
 });
 
@@ -44,8 +46,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 10));
+const anonymousHeaders = { "X-Neville-Anonymous-Id": ID };
 const post = (body: unknown) =>
-  POST(new Request("https://neville.test/api/events", { method: "POST", body: JSON.stringify(body) }));
+  POST(new Request("https://neville.test/api/events", { method: "POST", headers: anonymousHeaders, body: JSON.stringify(body) }));
+const inRequest = (work: () => void) =>
+  withTelemetryIdentity(new Request("https://neville.test", { headers: anonymousHeaders }), async () => work());
 
 describe("#587 server failures", () => {
   it.each([
@@ -54,7 +59,7 @@ describe("#587 server failures", () => {
     ["manifest_timeout", "setup"],
     ["adult_models_unavailable", "script"],
   ] as const)("%s carries attempt_id, step, reason and build", async (kind, step) => {
-    alertFailure(kind, { route: "manifest", attempt_id: ID });
+    await inRequest(() => alertFailure(kind, { route: "manifest", attempt_id: ID }));
     await flush();
     expect(sent).toHaveLength(1);
     expect(sent[0].properties).toMatchObject({ attempt_id: ID, step, build: "abcdef01" });
@@ -63,16 +68,18 @@ describe("#587 server failures", () => {
 
   it("buckets the failure under the reason PostHog received", async () => {
     vi.mocked(recordFailureDurable).mockClear();
-    alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+    await inRequest(() => alertFailure("voice_failed", { route: "manifest", attempt_id: ID }));
     await flush();
     expect(recordFailureDurable).toHaveBeenCalledWith("voice_failed:voice_provider_error", ID);
   });
 
   it("the same occurrence recorded twice is one stored event, across server instances too", async () => {
-    alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
-    alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
-    resetSentKeys(); // a second serverless instance has its own memory
-    alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+    await inRequest(() => {
+      alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+      alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+      resetSentKeys(); // a second serverless instance has its own memory
+      alertFailure("voice_failed", { route: "manifest", attempt_id: ID });
+    });
     await flush();
     // PostHog keeps one event per (uuid, event, distinct_id, day).
     expect(sent).toHaveLength(2);
@@ -81,7 +88,7 @@ describe("#587 server failures", () => {
   });
 
   it("records an unhandled route error, then rethrows it", async () => {
-    const req = new Request("https://neville.test/api/manifest", { method: "POST", headers: { "X-Attempt-Id": ID } });
+    const req = new Request("https://neville.test/api/manifest", { method: "POST", headers: { ...anonymousHeaders, "X-Attempt-Id": ID } });
     await expect(attemptReply(req, async () => { throw new Error("I am secret wish text"); })).rejects.toThrow("secret wish text");
     await flush();
     expect(sent).toHaveLength(1);
@@ -91,7 +98,7 @@ describe("#587 server failures", () => {
 
   it("sends an email-shaped X-Attempt-Id as 'unknown', from a crash or an alert", async () => {
     const email = "tim@example.com";
-    const req = new Request("https://neville.test/api/deepen", { method: "POST", headers: { "X-Attempt-Id": email } });
+    const req = new Request("https://neville.test/api/deepen", { method: "POST", headers: { ...anonymousHeaders, "X-Attempt-Id": email } });
     await expect(attemptReply(req, async (attemptId) => {
       alertFailure("voice_failed", { route: "deepen", attempt_id: attemptId });
       throw new Error("boom");

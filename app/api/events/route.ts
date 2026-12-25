@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 import { ipAddress, waitUntil } from "@vercel/functions";
 import { captureEvent } from "@/lib/server/telemetry";
+import { withTelemetryIdentity } from "@/lib/server/attemptHeaders";
 import { recordFailureDurable } from "@/lib/server/failureStore";
 import { redisEnv } from "@/lib/server/redis";
 import { BUILD } from "@/lib/server/build";
@@ -80,12 +81,14 @@ export async function POST(req: Request) {
   const attemptId = typeof b.attempt_id === "string" && isValidAttemptId(b.attempt_id) ? b.attempt_id : undefined;
   const route = code(b.route, KNOWN_ROUTES);
   const reason = code(b.reason_code, KNOWN_REASON_CODES) ?? "network";
-  captureEvent(event, {
-    source: "client",
-    ...(attemptId ? { attempt_id: attemptId } : {}),
-    ...(route ? { route } : {}),
-    ...(BUILD ? { build: BUILD } : {}),
-    ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason } : {}),
+  await withTelemetryIdentity(req, async () => {
+    captureEvent(event, {
+      source: "client",
+      ...(attemptId ? { attempt_id: attemptId } : {}),
+      ...(route ? { route } : {}),
+      ...(BUILD ? { build: BUILD } : {}),
+      ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason } : {}),
+    });
   });
   if (event === "attempt_failed") {
     // Write under a client-only namespace so the privileged daily triage reader

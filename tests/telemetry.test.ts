@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
+vi.mock("@/lib/server/telemetryIdentity", () => ({ telemetryIdentity: () => "account-1" }));
 
 async function freshModule() {
   vi.resetModules();
@@ -42,7 +43,7 @@ describe("captureEvent", () => {
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(body.api_key).toBe("phc_testkey");
     expect(body.event).toBe("script_failed");
-    expect(body.distinct_id).toBe("server");
+    expect(body.distinct_id).toBe("account-1");
     const props = body.properties as Record<string, unknown>;
     expect(props.route).toBe("manifest");
     expect(props.reason).toBe("timeout");

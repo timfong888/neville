@@ -12,6 +12,7 @@ import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { resolveVoice } from "@/lib/voices";
 import { newAttemptId } from "@/lib/attemptId";
+import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { VET_REASON_MESSAGES, type VetReasonCode } from "@/lib/rerecord";
 import { ApiError, readStarts, readEnds } from "@/lib/api/client";
@@ -83,7 +84,7 @@ export default function ManifestationPage() {
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId() },
+        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({ lines: base.lines, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
       });
       if (!res.ok) {
