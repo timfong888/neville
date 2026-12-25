@@ -144,9 +144,16 @@ export const getCreateState = () => state;
 let run = 0;
 let countGeneration = 0;
 let currentAttemptId = "";
+let lastDisclosedVoice = "standard";
+function rememberVoiceDisclosure(error: unknown) {
+  if (error instanceof ApiError && error.code === "voice_route_changed") {
+    lastDisclosedVoice = error.data?.fixedVoice?.id ?? "standard";
+  }
+}
 /** The wish the current `made` was asked for. The form can change afterwards. */
 let asked: { want: string; name: string; speedStep?: string; cadenceStep?: string; tone?: string } = { want: "", name: "" };
-async function generate(variant: number, restore: () => void): Promise<void> {
+async function generate(variant: number, restore: () => void, disclosedVoiceId: string): Promise<void> {
+  lastDisclosedVoice = disclosedVoiceId;
   const mine = ++run;
   const attemptId = newAttemptId();
   currentAttemptId = attemptId;
@@ -191,9 +198,10 @@ async function generate(variant: number, restore: () => void): Promise<void> {
         let r: Recording | undefined;
         let caughtErr: unknown;
         try {
-          r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal });
+          r = await api.manifest(wishRequest({ ...wish, variant, ...chosen, voiceId, scriptMode, speedStep, cadenceStep, tone }), { attemptId, signal: controller.signal, disclosedVoiceId });
         } catch (e) {
           caughtErr = e;
+          rememberVoiceDisclosure(e);
         }
         clearTimeout(timeoutId);
         timeoutId = undefined;
@@ -316,8 +324,9 @@ async function generate(variant: number, restore: () => void): Promise<void> {
   const made = await makeManifestation({
     manifest: async (...args) => {
       try {
-        return await api.manifest(...args);
+        return await api.manifest(args[0], { ...args[1], disclosedVoiceId });
       } catch (e) {
+        rememberVoiceDisclosure(e);
         if (e instanceof ApiError && e.status >= 500) {
           reportFailure("network", e.status === 504 ? "timeout" : "server_error");
         }
@@ -382,17 +391,17 @@ function spend(): (() => void) | null {
 }
 
 /** Starts a recording for the typed wish. False when there is no wish, no free creation left, or a request is already in flight. */
-export function create(): boolean {
+export function create(disclosedVoiceId = "standard"): boolean {
   if (state.making || !state.want.trim()) return false;
   const restore = spend();
   if (!restore) return false;
-  void generate(0, restore);
+  void generate(0, restore, disclosedVoiceId);
   return true;
 }
 export function newVariation(): boolean {
   const restore = spend();
   if (!restore) return false;
-  void generate(nextVariant(state.variant), restore);
+  void generate(nextVariant(state.variant), restore, lastDisclosedVoice);
   return true;
 }
 /** Back to the wish step. A request still running is dropped. */

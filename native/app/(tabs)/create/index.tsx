@@ -89,7 +89,7 @@ export default function Wish() {
       return;
     }
     // Start the progress screen as soon as generation is accepted.
-    if (create()) {
+    if (create(accountVoice.fixedVoice?.id ?? "standard")) {
       router.push("/create/script");
     }
   };

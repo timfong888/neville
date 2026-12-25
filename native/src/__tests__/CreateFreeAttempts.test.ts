@@ -108,3 +108,18 @@ describe.each([false, true])("paywall enabled: %s", (enabled) => {
     expect(getCreateState().used).toBe(0);
   });
 });
+
+it.each([false, true])("requires a deliberate retry after a changed voice disclosure (paywall=%s)", async enabled => {
+  mockPaywall = enabled;
+  mockManifest.mockRejectedValue(new ApiError("Your voice changed to Tara. Create again to accept it.", 409, "voice_route_changed", undefined, { fixedVoice: { id: "orpheus-tara", name: "Tara" } }));
+  expect(create("standard")).toBe(true);
+  await finished();
+  expect(mockManifest).toHaveBeenCalledTimes(1);
+  expect(mockManifest.mock.calls[0][1]?.disclosedVoiceId).toBe("standard");
+  expect(getCreateState().used).toBe(0);
+  expect(getCreateState().made?.note).toContain("Tara");
+  newVariation();
+  await finished();
+  expect(mockManifest).toHaveBeenCalledTimes(2);
+  expect(mockManifest.mock.calls[1][1]?.disclosedVoiceId).toBe("orpheus-tara");
+});

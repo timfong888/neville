@@ -16,7 +16,7 @@ import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
-import { ALL_VOICES, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
+import { ALL_VOICES, ENABLED_VOICES, resolveVoice, describeVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
@@ -138,6 +138,21 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // automatically charge for a second take. Require an update before any debit.
   if (isAdultTierUser(session?.email ?? null) && req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
     return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to create recordings with your account's fixed voice. No credit was used." });
+  }
+  const disclosedVoice = req.headers.get("X-Neville-Disclosed-Voice");
+  const currentRoute = explicitVoiceRoute({
+    allowlistedAdult: isAdultTierUser(session?.email ?? null),
+    providerId: LIMITS.adultExplicitTtsProvider,
+    candidates: LIMITS.adultTtsCandidates,
+  });
+  const currentVoice = currentRoute.voice?.id ?? "standard";
+  if (disclosedVoice !== null && disclosedVoice !== currentVoice) {
+    return reply(attemptId, 409, {
+      code: "voice_route_changed",
+      error: `Your recording voice changed to ${currentRoute.voice ? describeVoice(currentRoute.voice.id).name : "your selected standard voice"}. Create again to accept this voice. No credit was used.`,
+      voiceRoute: currentRoute.voice ? "adult" : "standard",
+      fixedVoice: currentRoute.voice ? { id: currentRoute.voice.id, name: describeVoice(currentRoute.voice.id).name } : null,
+    });
   }
   const tester = isUnlimited(session);
   if (tester && session) log.info("[tester]", { userId: session.id });

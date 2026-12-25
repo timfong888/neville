@@ -272,3 +272,32 @@ it("requires an installed client update before charging for fixed-voice Create",
   expect(charge).not.toHaveBeenCalled();
   expect(audioModels).toHaveLength(0);
 });
+
+it.each([
+  [true, "standard", "orpheus-tara"],
+  [false, "orpheus-tara", null],
+] as const)("declines a stale disclosed voice before charging (eligible=%s)", async (eligible, disclosed, expected) => {
+  isAllowlisted.value = eligible;
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
+  const request = makeReq();
+  request.headers.set("X-Neville-Disclosed-Voice", disclosed);
+  const response = await POST(request);
+  expect(response.status).toBe(409);
+  const body = await response.json();
+  expect(body.code).toBe("voice_route_changed");
+  expect(body.fixedVoice?.id ?? null).toBe(expected);
+  expect(charge).not.toHaveBeenCalled();
+  expect(audioModels).toHaveLength(0);
+});
+
+it("records after the disclosed fixed voice matches the current route", async () => {
+  const { charge } = await import("@/lib/server/paywall");
+  vi.mocked(charge).mockClear();
+  const request = makeReq();
+  request.headers.set("X-Neville-Disclosed-Voice", "orpheus-tara");
+  const response = await POST(request);
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledTimes(1);
+  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+});

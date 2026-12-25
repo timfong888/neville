@@ -45,6 +45,7 @@ export type CreditsResponse = {
 
 /** Safe fields retained from an unsuccessful API response. */
 export type ApiErrorData = {
+  fixedVoice?: { id: string; name: string } | null;
   code?: string;
   balance?: number;
   creditReturned?: boolean;
@@ -229,7 +230,7 @@ export function createApi(opts: ApiOptions) {
     const extra = (await opts.headers?.()) ?? {};
     const res = await doFetch(`${base}${path}`, { cache: "no-store", ...(opts.credentials ? { credentials: opts.credentials } : {}), ...init, headers: { ...FIXED_VOICE_HEADERS, ...extra, ...(init.headers as Record<string, string>) } });
     if (res.ok) return res;
-    const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string; lines?: unknown; balance?: unknown; creditReturned?: unknown; hint?: unknown; supportCode?: unknown; attemptId?: unknown } | null;
+    const j = (await res.json().catch(() => null)) as { fixedVoice?: { id?: unknown; name?: unknown } | null; error?: string; code?: string; reason?: string; lines?: unknown; balance?: unknown; creditReturned?: unknown; hint?: unknown; supportCode?: unknown; attemptId?: unknown } | null;
     const lines = Array.isArray(j?.lines) && j.lines.every((l) => typeof l === "string") ? (j.lines as string[]) : undefined;
     const supportCode = typeof j?.supportCode === "string" && j.supportCode
       ? j.supportCode
@@ -248,6 +249,7 @@ export function createApi(opts: ApiOptions) {
           ...(attemptId ? { attemptId } : {}),
           ...(build ? { build } : {}),
           ...(typeof j.reason === "string" && j.reason ? { reason: j.reason } : {}),
+          ...(j.fixedVoice === null ? { fixedVoice: null } : typeof j.fixedVoice?.id === "string" && typeof j.fixedVoice?.name === "string" ? { fixedVoice: { id: j.fixedVoice.id, name: j.fixedVoice.name } } : {}),
         }
       : undefined;
     throw new ApiError(j?.error ?? `Request failed (${res.status}).`, res.status, j?.code, lines, data);
@@ -331,9 +333,13 @@ export function createApi(opts: ApiOptions) {
     },
 
     /** A wish in; a script and its recording out. One paid request. */
-    async manifest(req: WishRequest, opts: { attemptId?: string; signal?: AbortSignal } = {}): Promise<Recording> {
-      const { attemptId, signal } = opts;
-      return recording(await call("/api/manifest", { ...withAttemptId(json(req), attemptId), ...(signal ? { signal } : {}) }));
+    async manifest(req: WishRequest, opts: { attemptId?: string; signal?: AbortSignal; disclosedVoiceId?: string } = {}): Promise<Recording> {
+      const { attemptId, signal, disclosedVoiceId } = opts;
+      const init = withAttemptId(json(req), attemptId);
+      return recording(await call("/api/manifest", { ...init, ...(signal ? { signal } : {}), headers: {
+        ...(init.headers as Record<string, string>),
+        ...(disclosedVoiceId !== undefined ? { "X-Neville-Disclosed-Voice": disclosedVoiceId } : {}),
+      } }));
     },
     /** Records an existing script again, in one voice. */
     async rerecord(lines: string[], voiceId: string, opts: { originalVoiceId?: string; originalLines?: string[]; hadRecording?: boolean; speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {

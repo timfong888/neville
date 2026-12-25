@@ -188,3 +188,23 @@ describe("Create discloses the account voice before charging", () => {
     await act(async () => root.unmount());
   });
 });
+
+it("refreshes a stale Create disclosure without an automatic retry or free-attempt loss", async () => {
+  window.localStorage.clear();
+  const fetcher = vi.fn(async (url: unknown, init?: RequestInit) => {
+    if (String(url) !== "/api/manifest") return Response.json({ voices: [] });
+    expect(new Headers(init?.headers).get("X-Neville-Disclosed-Voice")).toBe("standard");
+    return Response.json({ code: "voice_route_changed", error: "Your voice changed to Tara. Create again to accept it.", fixedVoice: { id: "orpheus-tara", name: "Tara" } }, { status: 409 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(React.createElement(Page)); });
+  await act(async () => { root.root.findByType("textarea").props.onChange({ target: { value: "I am calm" } }); });
+  await act(async () => { root.root.findAllByType("button").find(b => b.children.join("") === "Create my manifestation")!.props.onClick(); });
+  await flush();
+  expect(fetcher.mock.calls.filter(([url]) => url === "/api/manifest")).toHaveLength(1);
+  expect(window.localStorage.getItem("nv_free")).toBe("0");
+  expect(JSON.stringify(root.toJSON())).toContain("Voice fixed for your account: ");
+  expect(JSON.stringify(root.toJSON())).toContain("Tara");
+  await act(async () => root.unmount());
+});

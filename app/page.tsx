@@ -346,7 +346,7 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/manifest", {
         method: "POST",
-        headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        headers: { ...FIXED_VOICE_HEADERS, "X-Neville-Disclosed-Voice": fixedVoice?.id ?? "standard", "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           want: want.trim(),
           name: name.trim(),
@@ -412,10 +412,14 @@ export default function DemoPage() {
               ends: plain && allStarts && allEnds ? trimmedShares(allEnds, made.length, allStarts[made.length]) : readEnds(res.headers.get("X-Line-Ends"), made.length),
             };
       } else {
-        const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string } | null;
+        const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string; fixedVoice?: { id: string; name: string } | null } | null;
         why = j?.error ?? "Recording is not available just now.";
+        if (j?.code === "voice_route_changed") {
+          setFixedVoice(j.fixedVoice ?? null);
+          setVoiceStatus("ready");
+        }
         signIn = res.status === 401 && j?.code === "sign_in_required";
-        restoreAttempt = signIn || isPlatformRefusal(j?.code, j?.reason) ||
+        restoreAttempt = signIn || j?.code === "voice_route_changed" || isPlatformRefusal(j?.code, j?.reason) ||
           (j?.code !== "not_recordable" && j?.code !== "content_policy" &&
             (res.status === 429 || res.status >= 500 || j?.code === "voice_failed" || j?.code === "timeout" || j?.code === "adult_voice_provider_unavailable"));
       }

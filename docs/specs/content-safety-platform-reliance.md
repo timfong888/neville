@@ -74,3 +74,9 @@ The fixed-voice rule follows the recording marker, not account eligibility. An
 explicitly standard recording retains paid voice-only changes even on an eligible
 account. Older clients that omit saved-voice provenance on such accounts must
 update before re-recording, because the server cannot classify that recording.
+
+Current Create clients send `X-Neville-Disclosed-Voice` with the fixed voice ID or
+`standard`. Before reserving credit, Manifest compares it with the current account
+route. A mismatch returns 409 with the updated voice and spends no credit. The
+client displays the change and requires a deliberate Create/retry action; it does
+not automatically synthesize after refreshing the disclosure.
