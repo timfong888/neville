@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   account: null as { enabled: boolean; user: { id: string } } | null,
   manifest: vi.fn(),
   rerecord: vi.fn(),
+  clientEvent: vi.fn().mockResolvedValue(undefined),
   write: vi.fn().mockResolvedValue(undefined),
   push: vi.fn(),
 }));
@@ -34,7 +35,7 @@ vi.mock("@/native/src/accountStore", () => ({
   useAccount: () => h.account,
   currentView: () => ({ account: h.account, checked: true }),
 }));
-vi.mock("@/native/src/api", () => ({ api: { manifest: h.manifest, rerecord: h.rerecord } }));
+vi.mock("@/native/src/api", () => ({ api: { manifest: h.manifest, rerecord: h.rerecord, clientEvent: (...args: unknown[]) => h.clientEvent(...args) } }));
 vi.mock("@/native/src/profileNameStore", () => ({ getFirstName: () => "" }));
 vi.mock("@/native/src/seams/kv", () => ({ kv: { set: h.write } }));
 vi.mock("@/native/src/seams/library", () => ({ library: {} }));
@@ -139,6 +140,16 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     expect(h.push).toHaveBeenCalledWith("/create/recording");
     expect(h.rerecord).not.toHaveBeenCalled();
   });
+});
+
+it("does not report a confirmed refund when the server denies it for an operational error", async () => {
+  h.paywall = true;
+  h.account = { enabled: true, user: { id: "signed-in-user" } };
+  h.manifest.mockRejectedValue(new ApiError("Could not generate a recording.", 503, "writer_error", undefined, { creditReturned: false }));
+  const review = await renderReview();
+  await act(async () => { expect(session.create()).toBe(true); });
+  const { creditReturned } = review.root.findByType("GeneratingScreen").props;
+  expect(creditReturned).toBeFalsy();
 });
 
 it.each([

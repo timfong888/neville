@@ -192,7 +192,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
         const adultWriterFailed = e.code === "adult_writer_unavailable";
         const refused = e.code === "not_recordable";
         const platformRefusal = isPlatformRefusal(e.code, e.data?.reason);
-        const creditReturned = refused ? e.data?.creditReturned === true : !gateBlock && !adultWriterFailed;
+        const creditReturned = refused ? e.data?.creditReturned === true : !gateBlock && !adultWriterFailed && e.data?.creditReturned !== false;
         return {
           title: FALLBACK_TITLE,
           lines: [],
