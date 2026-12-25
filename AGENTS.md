@@ -21,4 +21,4 @@ Source: orchestrator `docs/rules.md` section 4, "Paid-path discipline" (Tim, 202
 9. End each push with the new head sha, each finding you fixed, and each finding you left with the reason.
 
 ## Merging
-10. A Blocks session may merge a Gated PR itself (Tim, 2026-12-25: "Yes, I want Blocks to merge Gate PRs"). Merge only when the whole gate holds on the exact head: required CI green, status not failing, `sinatra / review` success with no open P0 or P1, Aikido green or triaged, and an independent read-only PASS on that head (Tim, 2026-12-25: "Yes", keep it). Name the head sha in the merge call. Sinatra tasks never merge.
+10. A Blocks session may merge a Gated PR itself (Tim, 2026-12-25: "Yes, I want Blocks to merge Gate PRs"). Merge only when the Gated merge gate in `.blocks/review.md` holds on the exact head. That gate includes the independent read-only PASS and the CodeAnt review on that sha (Tim, 2026-12-25: "Yes", keep the PASS). Findings that rule 8 allows do not block. Name the head sha in the merge call. Sinatra tasks never merge.
