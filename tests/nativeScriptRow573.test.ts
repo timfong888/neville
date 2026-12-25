@@ -32,7 +32,7 @@ function availableWidth(screenW: number): number {
 }
 
 const LABEL = "Script";
-const CHIP_LABELS = ["Enhance with AI", "Exactly my words"];
+const CHIP_LABELS = ["Make it longer", "Your words"];
 
 describe("Create screen Script row layout (GH-573)", () => {
   // --- Style contract ---
@@ -111,7 +111,7 @@ describe("Create screen Script row layout (GH-573)", () => {
 
   it("chip text at SE stays fully visible: adjustsFontSizeToFit scales font rather than truncating", () => {
     // Each chip gets ~114.5 pt at SE; after 24 pt padding, the text area is ~90.5 pt.
-    // "Exactly my words" (16 chars × 8 pt/char upper bound = 128 pt) exceeds this.
+    // "Make it longer" (14 chars × 8 pt/char upper bound = 112 pt) exceeds this.
     // adjustsFontSizeToFit shrinks the font to fit — every character is visible (no ellipsis).
     // minimumFontScale={0.7} sets a floor of 9.8 pt so text stays legible.
     const src = readFileSync(UI_SRC, "utf-8");

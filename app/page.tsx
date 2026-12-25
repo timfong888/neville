@@ -788,7 +788,7 @@ export default function DemoPage() {
               aria-pressed={scriptMode === "enhance"}
               onClick={() => setScriptMode("enhance")}
             >
-              Enhance with AI
+              Make it longer
             </button>
             <button
               type="button"
@@ -796,7 +796,7 @@ export default function DemoPage() {
               aria-pressed={scriptMode === "exact"}
               onClick={() => setScriptMode("exact")}
             >
-              Exactly my words
+              Your words
             </button>
           </div>
           <div className="row">

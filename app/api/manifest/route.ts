@@ -6,9 +6,11 @@ import { type Script, writeScript, writeAdultScript } from "@/lib/server/writer"
 import { writerFailure, type WriterFailure } from "@/lib/server/writerFailure";
 import { voiceFailure } from "@/lib/server/voiceFailure";
 import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
-import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, addNameToExactLines, exactLines, splitPhraseLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
+import { translateWish, TRANSLATE_MODEL } from "@/lib/translate";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { adultGate } from "@/lib/adult/gate";
+import { classifyScript } from "@/lib/adult/outputGate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
@@ -21,6 +23,7 @@ import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } fr
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
+import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -250,6 +253,62 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   // Script generation may use this window only. Speech has its own fixed window.
   let writeScriptTimeoutMs = SCRIPT_BUDGET_MS;
+  let exactWasTranslated = false;
+
+  async function buildExactScript(w: string, n: string): Promise<Script> {
+    try {
+      const translated = await translateWish(w, { key: key ?? "", timeoutMs: writeScriptTimeoutMs });
+      const phraseLines = splitPhraseLines(translated.lines);
+      const withName = n ? addNameToExactLines(phraseLines, n) : phraseLines;
+      // Refrain from whole sentences (pre-split, no name) so it loops cleanly — mirrors exactLines()
+      let refrain = translated.lines[0] ?? "";
+      for (const s of translated.lines) if (s.length > refrain.length) refrain = s;
+      if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
+      if (translated.source === "model") {
+        exactWasTranslated = true;
+        const translateChars = translated.lines.join(" ").length;
+        try {
+          await record({ route: "manifest", kind: "script", source: "exact", model: TRANSLATE_MODEL, chars: translateChars, estUsd: null, attempt_id: attemptId });
+        } catch (ledgerErr) {
+          log.event("translate_ledger_failed", { error: String(ledgerErr) });
+        }
+      }
+      return { lines: withName, source: "exact", refrain, title: translated.title ?? displayTitle(toYouStatement(w)) };
+    } catch (err) {
+      log.event("translate_wish_fallback", { error: String(err) });
+      const { lines, refrain } = exactLines(w, n);
+      return { lines, source: "exact", refrain, title: displayTitle(toYouStatement(w)) };
+    }
+  }
+
+  const translationKey = key;
+  const translationCharge = charged;
+
+  // Model translation is generated text, not trusted user input. Check everything
+  // that can be spoken, including the optional refrain, before either voice path.
+  async function vetExactTranslation(script: Script): Promise<Response | null> {
+    if (!exactWasTranslated) return null;
+    const spoken = [...script.lines, script.refrain];
+    const outputGate = adultGate(spoken.join(" "), name);
+    if (!outputGate.allowed) {
+      log.info("[adult_gate_block]", { reason: outputGate.reason, class: "adult_gate", route: "manifest" });
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", reason: outputGate.guidance, error: outputGate.guidance });
+    }
+    if (classifyScript(spoken).verdict === "refuse") {
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+    }
+    const exactVet = await vetScript(translationKey, spoken, true, name || undefined);
+    for (const call of exactVet.modelCalls) {
+      await record({ route: "manifest", kind: "vet", model: call.model, chars: spoken.join(" ").length, estUsd: call.costUsd, ok: call.status === 200, attempt_id: attemptId });
+    }
+    if (!exactVet.ok) {
+      try { await translationCharge.refund(); } finally { await slot?.release(); }
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
+    }
+    return null;
+  }
 
   if (isAdult) {
     let adultScript: Script | undefined;
@@ -259,8 +318,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         log.event("script_withheld", { route: "manifest" });
         adultScript = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN };
       } else {
-        const { lines, refrain } = exactLines(want, name);
-        adultScript = { lines, source: "exact", refrain, title: displayTitle(toYouStatement(want)) };
+        adultScript = await buildExactScript(want, name);
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
@@ -281,6 +339,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     }
     if (adultScript !== undefined) {
+    const exactRefusal = await vetExactTranslation(adultScript);
+    if (exactRefusal) return exactRefusal;
     // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
     let spent = adultScript.source === "model";
     const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
@@ -441,8 +501,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const category = wishSexualisesMinorCategory(want);
       script = { lines: neutralScript(name), source: "template", reason: "withheld", refrain: DEFAULT_REFRAIN, ...(category ? {} : {}) };
     } else {
-      const { lines, refrain } = exactLines(want, name);
-      script = { lines, source: "exact", refrain, title: displayTitle(toYouStatement(want)) };
+      script = await buildExactScript(want, name);
     }
   } else {
     script = await writeScript({ key, want, name, variant, toneNote: tone.scriptNote, relaxed, attemptId, voiceId: voice.id, voiceModel: voice.model, timeoutMs: writeScriptTimeoutMs });
@@ -452,6 +511,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await recordFailedWriter(script);
     return rejectWriter(failedWriter, "script_failed", script.model);
   }
+  const exactRefusal = await vetExactTranslation(script);
+  if (exactRefusal) return exactRefusal;
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
