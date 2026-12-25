@@ -38,7 +38,7 @@ describe("web Create after a refused script", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: unknown) =>
       String(url) === "/api/manifest"
         ? Response.json({ code, reason, error: message, lines: ["Must never be presented or spoken."] }, { status, headers: { "X-Build": "test-build" } })
-        : Response.json({}),
+        : Response.json({ voices: [] }),
     ));
     let root!: ReactTestRenderer;
     await act(async () => { root = create(React.createElement(Page)); });
@@ -85,7 +85,7 @@ describe("web Create after a refused script", () => {
     const fetchMock = vi.fn(async (url: unknown) =>
       String(url) === "/api/manifest"
         ? Response.json({ code: "sign_in_required", error: "Sign in to create a recording." }, { status: 401 })
-        : Response.json({}),
+        : Response.json({ voices: [] }),
     );
     vi.stubGlobal("fetch", fetchMock);
     let root!: ReactTestRenderer;
@@ -146,6 +146,45 @@ describe("web Create after a refused script", () => {
     await flush();
     expect(window.localStorage.getItem("nv_free")).toBe("2");
     expect(JSON.stringify(root.toJSON())).toContain("Keep this, in a voice you choose");
+    await act(async () => root.unmount());
+  });
+});
+
+describe("Create discloses the account voice before charging", () => {
+  it("waits for account metadata, then names the fixed voice instead of offering the picker", async () => {
+    window.localStorage.clear();
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn((url: unknown) => String(url) === "/api/voices" ? promise : Promise.resolve(Response.json({})));
+    vi.stubGlobal("fetch", fetchMock);
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    const button = () => root.root.findAllByType("button").find((b) => b.children.join("") === "Create my manifestation")!;
+    await act(async () => { root.root.findByType("textarea").props.onChange({ target: { value: "I am calm" } }); });
+    expect(button().props.disabled).toBe(true);
+    await act(async () => { button().props.onClick(); });
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/manifest")).toBe(false);
+    await act(async () => { resolve(Response.json({ voices: [{ id: "ordinary", name: "Ordinary", generate: true }], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } })); });
+    await flush();
+    expect(JSON.stringify(root.toJSON())).toContain("Voice fixed for your account: ");
+    expect(JSON.stringify(root.toJSON())).toContain("Tara");
+    expect(root.root.findAll((n) => n.props.role === "radiogroup" && n.props["aria-label"] === "Voice")).toHaveLength(0);
+    expect(button().props.disabled).toBe(false);
+    await act(async () => root.unmount());
+  });
+
+  it("keeps Create disabled after a failed voice lookup and allows retry", async () => {
+    window.localStorage.clear();
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503 })).mockResolvedValue(Response.json({ voices: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(React.createElement(Page)); });
+    await flush();
+    const buttons = () => root.root.findAllByType("button");
+    await act(async () => { root.root.findByType("textarea").props.onChange({ target: { value: "I am calm" } }); });
+    expect(buttons().find((b) => b.children.join("") === "Create my manifestation")!.props.disabled).toBe(true);
+    await act(async () => { buttons().find((b) => b.children.join("") === "Retry voice lookup")!.props.onClick(); });
+    await flush();
+    expect(buttons().find((b) => b.children.join("") === "Create my manifestation")!.props.disabled).toBe(false);
     await act(async () => root.unmount());
   });
 });

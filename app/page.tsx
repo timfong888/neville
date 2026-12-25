@@ -148,12 +148,22 @@ export default function DemoPage() {
   const [serverVoices, setServerVoices] = useState<ServerVoice[]>([]);
   const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
   const activeFixedVoice = fixedVoice ?? (made?.voiceRoute === "adult" ? { id: made.voiceId, name: made.voiceName } : null);
-  useEffect(() => {
-    fetch("/api/voices")
-      .then((r) => r.json() as Promise<VoicesResponse>)
-      .then((d) => { setServerVoices(d.voices.filter((v) => v.generate)); setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null); })
-      .catch(() => {});
+  const [voiceStatus, setVoiceStatus] = useState<"loading" | "ready" | "error">("loading");
+  const loadVoices = useCallback(async () => {
+    setVoiceStatus("loading");
+    try {
+      const response = await fetch("/api/voices", { cache: "no-store" });
+      if (!response.ok) throw new Error("Voice lookup failed");
+      const d = await response.json() as VoicesResponse;
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && !d.fixedVoice?.name)) throw new Error("Missing voice metadata");
+      setServerVoices(d.voices.filter((v) => v.generate));
+      setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice! : null);
+      setVoiceStatus("ready");
+    } catch {
+      setVoiceStatus("error");
+    }
   }, []);
+  useEffect(() => { void loadVoices(); }, [loadVoices]);
   const [music, setMusic] = useState(true);
   const [volume, setVolume] = useState(0.6);
   const [playing, setPlaying] = useState(false);
@@ -328,8 +338,8 @@ export default function DemoPage() {
     let restoreAttempt = false;
     let scriptReason: string | undefined;
     // Mix voices on: each new recording takes the next voice in the set.
-    const mixing = readMixOn();
-    const voice = mixing ? resolveVoice(peekMixVoice()) : studioVoice;
+    const mixing = !fixedVoice && readMixOn();
+    const voice = fixedVoice ? { ...studioVoice, ...fixedVoice } : mixing ? resolveVoice(peekMixVoice()) : studioVoice;
     setMakingVoice(voice);
     try {
       const res = await fetch("/api/manifest", {
@@ -541,7 +551,7 @@ export default function DemoPage() {
   };
 
   const create = () => {
-    if (refusal?.signIn || !want.trim()) return;
+    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim()) return;
     const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
     setUsed(reservation.count);
     if (!reservation.reserved) {
@@ -643,7 +653,7 @@ export default function DemoPage() {
               {refusal.message}{" "}
               {refusal.signIn
                 ? <Link className="chip" href="/account">Sign in</Link>
-                : <button className="chip" disabled={!want.trim()} onClick={create}>Try again</button>}
+                : <button className="chip" disabled={voiceStatus !== "ready" || !want.trim()} onClick={create}>Try again</button>}
             </p>
             {attemptId.current && (
               <p className="small muted">
@@ -691,7 +701,13 @@ export default function DemoPage() {
               />
             </div>
           </div>
-          <div className="row" role="radiogroup" aria-label="Voice">
+          {voiceStatus !== "ready" ? (
+            <p className="small muted" role="status">
+              {voiceStatus === "error" ? <>Could not check your recording voice. <button className="chip" onClick={() => void loadVoices()}>Retry voice lookup</button></> : "Checking your recording voice…"}
+            </p>
+          ) : fixedVoice ? (
+            <p className="small muted">Voice fixed for your account: {fixedVoice.name}</p>
+          ) : <div className="row" role="radiogroup" aria-label="Voice">
             <span className="small muted">Voice</span>
             {serverVoices.map((v) => (
               <span key={v.id} style={{ display: "inline-flex", gap: "2px", alignItems: "center" }}>
@@ -717,7 +733,7 @@ export default function DemoPage() {
             <Link className="chip" href="/settings#voice" title="Mix voices or choose from the full list">
               More
             </Link>
-          </div>
+          </div>}
           <div className="row">
             <div>
               <label htmlFor="repeat">Repetition after the script</label>
@@ -791,8 +807,8 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          {paceSupport(nextVoice) === "ignores" && (
-            <p className="small muted">{nextVoice.name} keeps its own pace; pauses are adjustable.</p>
+          {paceSupport(fixedVoice ? describeVoice(fixedVoice.id) : nextVoice) === "ignores" && (
+            <p className="small muted">{fixedVoice?.name ?? nextVoice.name} keeps its own pace; pauses are adjustable.</p>
           )}
           <div className="row">
             <span className="small muted">Pauses</span>
@@ -808,7 +824,7 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          <button className="btn primary block" disabled={refusal?.signIn || !want.trim()} onClick={create}>
+          <button className="btn primary block" disabled={voiceStatus !== "ready" || refusal?.signIn || !want.trim()} onClick={create}>
             Create my manifestation
           </button>
           <p className="banner">

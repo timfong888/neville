@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
@@ -18,6 +18,7 @@ import { useTheme } from "../../../src/appearanceContext";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
+import { api } from "../../../src/api";
 
 // Create, step 1: the wish. One tap makes the script and the recording (step 2 shows progress).
 export default function Wish() {
@@ -40,9 +41,32 @@ export default function Wish() {
   const [creditsError, setCreditsError] = useState(false);
   const [preflightPaywall, setPreflightPaywall] = useState(false);
 
+  const accountId = account?.user?.id ?? null;
+  const [voiceRefresh, setVoiceRefresh] = useState(0);
+  const [accountVoice, setAccountVoice] = useState<{
+    accountId: string | null; status: "loading" | "ready" | "error";
+    fixedVoice?: { id: string; name: string };
+  }>({ accountId, status: "loading" });
+  const voiceReady = accountVoice.accountId === accountId && accountVoice.status === "ready";
+  const retryVoice = () => {
+    setAccountVoice({ accountId, status: "loading" });
+    setVoiceRefresh((v) => v + 1);
+  };
+  useEffect(() => {
+    let live = true;
+    setAccountVoice({ accountId, status: "loading" });
+    void api.voices().then((d) => {
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && !d.fixedVoice?.name)) throw new Error("Missing voice metadata");
+      if (live) setAccountVoice({ accountId, status: "ready", fixedVoice: d.voiceRoute === "adult" ? d.fixedVoice : undefined });
+    }).catch(() => { if (live) setAccountVoice({ accountId, status: "error" }); });
+    return () => { live = false; };
+  }, [accountId, voiceRefresh]);
+
   // Each visit: reload the draft, count, voice, and account state.
   useFocusEffect(
     useCallback(() => {
+      setAccountVoice((v) => ({ ...v, status: "loading" }));
+      setVoiceRefresh((v) => v + 1);
       void load();
       void loadProfileName();
       refreshAccount().catch(() => undefined);
@@ -56,6 +80,7 @@ export default function Wish() {
     setTimeout(() => setGateCopyLabel("Copy"), 2000);
   };
   const go = () => {
+    if (!voiceReady) return;
     // Never proceed while credits are still loading for a signed-in user.
     if (createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError)) return;
     // Pre-flight: open the upgrade sheet before any API call when the user has no recordings left.
@@ -78,7 +103,7 @@ export default function Wish() {
           <>
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making, PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits))} onPress={go} />
+            <Button {...createButtonProps(c.want, !voiceReady || checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making, PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits))} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }
@@ -133,9 +158,15 @@ export default function Wish() {
             <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
             <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
-          <DeliverySection
+          {!voiceReady ? (
+            <View>
+              <Text style={s.muted}>{accountVoice.status === "error" ? "Could not check your recording voice." : "Checking your recording voice…"}</Text>
+              {accountVoice.status === "error" ? <Button small label="Retry voice lookup" onPress={retryVoice} /> : null}
+            </View>
+          ) : <DeliverySection
             voiceId={c.voiceId}
             voiceName={c.voiceName}
+            fixedVoiceName={accountVoice.fixedVoice?.name}
             toneId={c.tone}
             speedStep={c.speedStep}
             cadenceStep={c.cadenceStep}
@@ -143,7 +174,7 @@ export default function Wish() {
             onPickTone={(id) => void pickTone(id)}
             onPickSpeed={(id) => void pickSpeed(id)}
             onPickCadence={(id) => void pickCadence(id)}
-          />
+          />}
           <View style={s.row}>
             {note ? <Text style={s.muted}>{note}</Text> : null}
             {showResetDemo(__DEV__, c.used) ? <Button small label="Reset demo" onPress={reset} /> : null}

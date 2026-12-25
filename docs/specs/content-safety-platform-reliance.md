@@ -30,6 +30,10 @@ Provider policy is an external control, not a promise that every policy is enfor
 
 ### Re-record compatibility
 
+Initial Create on web and iPhone waits for account voice metadata and names the
+fixed voice before allowing a charge. A failed lookup offers a retry; it does not
+fall back to an ordinary voice picker.
+
 `originalLines` and `hadRecording` are optional comparison fields. An omitted
 comparison from an installed client is not evidence that its script is unchanged:
 those requests retain dedicated synthesis. Current clients send the comparison,
