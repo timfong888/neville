@@ -346,7 +346,7 @@ describe("POST /api/rerecord", () => {
     config.adultExplicitTtsProvider = "orpheus-tara";
     const fulfil = vi.fn();
     const refund = vi.fn();
-    chargeOverride = { left: "3", refund, fulfil };
+    chargeOverride = { left: "3", refund, fulfil, saveRefundedReply: vi.fn() };
     // A script edit still records, while the dedicated provider overrides the picker.
     const res = await POST(req({ ...script, originalLines: ["The previous script."], voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
