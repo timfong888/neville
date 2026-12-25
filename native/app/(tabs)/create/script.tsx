@@ -164,10 +164,11 @@ export default function ReviewScript() {
 
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const recording = c.made.recording;
+  const fixedVoice = recording?.voiceRoute === "adult";
   const deliveryDiffers = c.tone !== (c.made.tone ?? DEFAULT_TONE_ID) ||
     c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP) ||
     c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP) ||
-    c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
+    (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
   const needsRerecord = scriptDiffers || deliveryDiffers;
   const over = charOverage(editScript);
 
@@ -271,6 +272,7 @@ export default function ReviewScript() {
       <DeliverySection
         voiceId={c.voiceId}
         voiceName={c.voiceName}
+        fixedVoiceName={fixedVoice ? recording?.voiceName : undefined}
         toneId={c.tone}
         speedStep={c.speedStep}
         cadenceStep={c.cadenceStep}

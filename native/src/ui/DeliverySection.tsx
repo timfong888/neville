@@ -151,7 +151,7 @@ function Controls({
     }
     // onPickVoice is recreated each render; omit to avoid loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveId, voiceId, candidateVoices.length]);
+  }, [effectiveId, voiceId, candidateVoices.length, fixedVoiceName]);
 
   const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
 
@@ -237,7 +237,7 @@ function Controls({
 
 export function DeliverySection(props: Props) {
   const {
-    voiceId, voiceName, toneId, speedStep, cadenceStep,
+    voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep,
     disabled = false, onOpenChange, contained = false,
     initiallyOpen = false, alwaysOpen = false,
     showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
@@ -250,7 +250,7 @@ export function DeliverySection(props: Props) {
   const [open, setOpen] = useState(initiallyOpen);
   const { playing, stop } = useSample();
 
-  const summary = deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
+  const summary = deliveryLabel(fixedVoiceName ?? voiceName, toneId, speedStep, cadenceStep);
 
   const close = () => {
     stop();
@@ -259,7 +259,7 @@ export function DeliverySection(props: Props) {
   };
 
   const controlProps = {
-    voiceId, voiceName, toneId, speedStep, cadenceStep, disabled,
+    voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled,
     contained: contained && !alwaysOpen,
     showSampleVoices, voiceOnly, voiceNote, voiceFallbackNotice,
     onPickVoice, onPickTone, onPickSpeed, onPickCadence,

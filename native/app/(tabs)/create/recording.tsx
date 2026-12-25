@@ -135,10 +135,10 @@ export default function Recording() {
 
   const scriptDiffers = made ? editEnablesRerecord(made.lines, editScript) : false;
   const over = charOverage(editScript);
-  const voiceChanged = c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
   // When the server used a different voice (e.g. dedicated adult provider), voice-only
   // re-records cannot honor the user's selection — block them in the UI.
   const voiceOverridden = recording?.voiceRoute === "adult";
+  const voiceChanged = !voiceOverridden && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
   const rrReference = rrRef.supportCode ?? rrRef.attemptId;
   const rrErrorRow = rrError ? (
     <>

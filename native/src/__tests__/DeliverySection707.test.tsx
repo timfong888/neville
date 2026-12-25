@@ -234,3 +234,18 @@ describe("AT-707-1: alwaysOpen renders controls without collapse header", () => 
     expect(screen.queryByLabelText(/Delivery settings/i)).toBeNull();
   });
 });
+
+
+describe("fixed voice controls", () => {
+  it.each([false, true])("hides the picker while preserving delivery controls (alwaysOpen=%s)", async (alwaysOpen) => {
+    const onPickVoice = jest.fn();
+    const onPickSpeed = jest.fn();
+    await render(<DeliverySection {...baseProps} voiceName="Old picker voice" fixedVoiceName="Dedicated voice" initiallyOpen alwaysOpen={alwaysOpen} onPickVoice={onPickVoice} onPickSpeed={onPickSpeed} />);
+    expect(screen.getByText("Voice fixed for your account: Dedicated voice")).toBeTruthy();
+    expect(screen.queryByLabelText("Voice")).toBeNull();
+    expect(screen.queryByLabelText("Gender filter")).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByLabelText("Faster")); });
+    expect(onPickSpeed).toHaveBeenCalledWith("faster");
+    expect(onPickVoice).not.toHaveBeenCalled();
+  });
+});

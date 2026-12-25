@@ -118,10 +118,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     candidates: LIMITS.adultTtsCandidates,
   });
   // A fixed voice cannot fulfil a voice-only edit. Refuse before reserving credit.
-  // Missing original lines do not establish a script edit for older clients.
+  // Older installed clients omit comparison fields. Preserve their edit flow;
+  // only an explicit unchanged comparison establishes a voice-only request.
   if (explicitRoute.voice && parsed.value.hadRecording &&
-      (!parsed.value.originalLines || (parsed.value.originalLines.length === lines.length &&
-        parsed.value.originalLines.every((line, i) => line === lines[i]))) &&
+      parsed.value.originalLines && parsed.value.originalLines.length === lines.length &&
+      parsed.value.originalLines.every((line, i) => line === lines[i]) &&
       parsed.value.voiceId !== explicitRoute.voice.id) {
     return reply(attemptId, 422, { code: "voice_fixed", error: "This voice is fixed for your account. Edit the script to re-record it." });
   }

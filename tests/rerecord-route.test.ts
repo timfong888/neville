@@ -360,6 +360,21 @@ describe("POST /api/rerecord", () => {
     expect(refund).not.toHaveBeenCalled();
   });
 
+  it("accepts an installed client's script edit without comparison fields", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
+    const fulfil = vi.fn();
+    chargeOverride = { left: "3", refund: vi.fn(), fulfil };
+    // Installed clients resolve a hidden voice to a picker voice and omit both new fields.
+    const res = await POST(req({ lines: ["My genuinely edited script."], voiceId: "gemini-charon" }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
+    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(fulfil).toHaveBeenCalledOnce();
+  });
+
   it("refuses a dedicated voice-only change before reserving a credit", async () => {
     process.env.ADULT_TIER_ENABLED = "true";
     process.env.ADULT_TIER_EMAILS = "adult@test.com";

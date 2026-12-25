@@ -6,7 +6,7 @@ Create and re-record do not send scripts to a separate model vet. Deepen retains
 | --- | --- | --- | --- |
 | Standard script; platform refuses or returns no audio | The route reports the refusal and refunds. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) prohibits sexual content and child exploitation; [HeyGen moderation policy](https://www.heygen.com/moderation-policy) applies to generated speech. | No model vet. Stop fallback on a refusal; refund and show an edit-the-script message. |
 | Standard script mentions a minor | A stated age below 18 is blocked from the request before any paid call. | Google says child-safety harm is always blocked in [its safety settings](https://aistudio.google.com/docs/safety-settings). HeyGen prohibits content with an underage person in its [moderation policy](https://www.heygen.com/moderation-policy). | Deterministic stated-age check on every writing and recording route. |
-| Allowlisted adult script between adults | The dedicated adult voice is used only for an allowlisted account. Re-record uses it only when the request selects that voice, not when the listener picks a different voice. | [xAI AUP](https://x.ai/legal/acceptable-use-policy) prohibits sexualizing or exploiting children. Orpheus/DeepInfra filtering is unverified. | Account allowlist and configured dedicated voice. |
+| Allowlisted adult script between adults | The dedicated adult voice is used only for an allowlisted account. Re-record keeps that dedicated voice for script and delivery edits. Current clients hide the voice picker on this route; an explicit unchanged-script request for a different voice is refused before charging. | [xAI AUP](https://x.ai/legal/acceptable-use-policy) prohibits sexualizing or exploiting children. Orpheus/DeepInfra filtering is unverified. | Account allowlist and configured dedicated voice. |
 | Adult script mentions a minor | A stated age below 18 is blocked from the request before any paid call. | Adult-route provider filtering is not a sufficient child-safety floor: [xAI TTS moderation is fail-open](https://docs.grok.com/developers/model-capabilities/audio/text-to-speech.md); [Orpheus model card](https://huggingface.co/canopylabs/orpheus-3b-0.1-ft) does not describe an input filter. | Deterministic stated-age check. |
 | Platform outage or timeout | The voice route reports a temporary failure and refunds. | No policy guarantee applies to availability. | Existing timeout and refund handling. |
 | Non-consent or real-person wording | Create and re-record send the script to the selected voice platform. | [Google policy](https://policies.google.com/terms/generative-ai/use-policy) bars NCII and child exploitation; [xAI AUP](https://x.ai/legal/acceptable-use-policy) bars deceptive impersonation and sexualized likenesses. Voice-step enforcement is provider-specific. | Platform enforcement; Deepen retains its adult-script model vet. |
@@ -27,3 +27,13 @@ Only free AppCreator library content is eligible for public links. No voice plat
 Once any paid call has run for a request (writer or voice), its daily slot stays counted, even when the credit is refunded.
 
 Provider policy is an external control, not a promise that every policy is enforced before speech is produced. The deterministic minor-age check and adult allowlist are Neville controls.
+
+### Re-record compatibility
+
+`originalLines` and `hadRecording` are optional comparison fields. An omitted
+comparison from an installed client is not evidence that its script is unchanged:
+those requests retain dedicated synthesis. Current clients send the comparison,
+show the fixed voice, and do not submit picker-only changes on that route. The
+server cannot distinguish a legacy voice-only request from a genuine script edit
+without comparison metadata; compatibility must not lock installed clients out
+of recording their edits.

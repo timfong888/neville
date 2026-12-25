@@ -121,7 +121,10 @@ jest.mock("../paywall/PaywallSheet", () => ({
   },
 }));
 jest.mock("@/lib/paywall", () => ({ shouldShowPaywall: () => false }));
-jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
+jest.mock("../ui/DeliverySection", () => ({ DeliverySection: ({ fixedVoiceName }: { fixedVoiceName?: string }) => {
+  const { Text } = require("react-native");
+  return fixedVoiceName ? <Text>Fixed voice: {fixedVoiceName}</Text> : null;
+} }));
 
 afterEach(() => cleanup());
 
@@ -280,4 +283,38 @@ it("re-record failure with no server answer: CopyCode names this attempt, not th
   const copy = mockCopyCode.mock.calls.at(-1)?.[0];
   expect(copy?.text).toContain(sent.attemptId);
   expect(copy?.text).not.toContain("first");
+});
+
+
+function fixedVoiceRecording() {
+  return {
+    ...DEFAULT_CREATE_STATE, making: false,
+    made: {
+      title: "Neville", lines: ["My script."], note: "",
+      tone: "calm", speedStep: "normal", cadenceStep: "normal",
+      recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "dedicated", voiceName: "Dedicated voice", requestedVoiceId: "previous-picker", voiceRoute: "adult", starts: [] },
+    },
+  };
+}
+
+it("does not re-record a fixed voice because the picker selection differs", async () => {
+  mockUseCreate.mockReturnValue(fixedVoiceRecording());
+  await render(<ReviewScript />);
+  expect(screen.getByText("Fixed voice: Dedicated voice")).toBeTruthy();
+  expect(screen.queryByText("Re-record with my edits")).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  expect(mockRerecord).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith("/create/recording");
+});
+
+it.each(["script", "speed", "tone"])("still records a real %s edit with the fixed voice", async (edit) => {
+  const state = fixedVoiceRecording();
+  if (edit === "script") mockScriptDiffers.mockReturnValue(true);
+  if (edit === "speed") state.made.speedStep = "slower";
+  if (edit === "tone") state.made.tone = "soft";
+  mockUseCreate.mockReturnValue(state);
+  mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "dedicated", voiceRoute: "adult" });
+  await render(<ReviewScript />);
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
+  expect(mockRerecord).toHaveBeenCalledWith(["My script."], "dedicated", expect.objectContaining({ originalLines: ["My script."] }));
 });
