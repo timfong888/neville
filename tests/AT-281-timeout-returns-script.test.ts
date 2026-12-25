@@ -66,7 +66,7 @@ vi.mock("@/lib/server/limits", () => ({
     maxScriptChars: 800,
     adultTtsFallback: [],
     standardTtsFallback: [],
-    nameEveryWords: 50, nameMin: 5, nameMax: 8, minGapWords: 10,
+    nameEveryWords: 50, nameMin: 0.35, nameMax: 0.5, minGapWords: 10,
   },
   generationEnabled: () => true,
   takeSlot: async () => null,

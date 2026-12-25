@@ -95,7 +95,7 @@ vi.mock("@/lib/server/paywall", () => ({
 let budgetNull = false;
 
 vi.mock("@/lib/server/limits", () => ({
-  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 2, nameMax: 3, minGapWords: 10 },
+  LIMITS: { maxWantChars: 280, maxScriptChars: 800, adultTtsFallback: [], standardTtsFallback: [], nameEveryWords: 50, nameMin: 0.35, nameMax: 0.5, minGapWords: 10 },
   generationEnabled: () => true,
   takeSlot: async () => null,
   underCeiling: async () => ({ ok: true, usage: 0 }),

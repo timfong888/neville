@@ -93,7 +93,7 @@ export const MOMENTS = [
   "The moment: the first time it is real, such as arriving, receiving or hearing the news.",
   "The moment: an ordinary day long after it came true, when it already feels normal.",
   "The moment: someone close to the listener noticing it and saying so.",
-  "The moment: a quiet evening alone with it, feeling thankful.",
+  "The moment: a quiet evening alone with it, feeling content.",
 ] as const;
 
 export function momentFor(want: string, variant: number): (typeof MOMENTS)[number] {

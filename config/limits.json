@@ -45,7 +45,7 @@
     { "id": "gemini-sulafat", "model": "google/gemini-3.8-flash-lite-tts", "voice": "Sulafat", "atomic": true }
   ],
   "nameEveryWords": 50,
-  "nameMin": 2,
-  "nameMax": 3,
+  "nameMin": 0.35,
+  "nameMax": 0.5,
   "minGapWords": 10
 }

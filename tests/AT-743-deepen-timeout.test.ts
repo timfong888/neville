@@ -74,8 +74,8 @@ vi.mock("@/config/limits.json", () => ({
     standardTtsFallback: [],
     vetModels: ["test-vet"],
     nameEveryWords: 50,
-    nameMin: 2,
-    nameMax: 3,
+    nameMin: 0.35,
+    nameMax: 0.5,
     minGapWords: 10,
   },
 }));
