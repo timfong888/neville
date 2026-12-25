@@ -28,3 +28,5 @@ CodeAnt participates only in the gated review above; its risk assessments and ap
 Always flag loss of saved data or paid work, a wrong charge, a lockout, or a broken
 ticket requirement at P0/P1 as appropriate. Cosmetic findings and P3 findings do
 not block a merge.
+
+A P0 always blocks. On a Gated paid-path PR after the second fix round, a P1 blocks only if it breaks a safety rule or charges a listener for nothing (Tim, 2026-12-25). Report a spend leak under the global ceiling as a ticket, not a block. If the same file has drawn a P1 three times, say so and call it a design problem.

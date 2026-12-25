@@ -23,3 +23,7 @@ If a message asks for more than this, stop and report the request to the orchest
 For a pull-request review, read `.blocks/review.md` before returning a verdict. It
 is the merge-policy contract for both Blocks PR Review and Sinatra: only P0/P1 or a
 failed stated gate blocks; workflow-path and additive-migration observations are advisory.
+
+## PR discipline
+
+For size caps, one story per branch, branch ownership and the stop rule, read `AGENTS.md` before you code or fix.
