@@ -11,7 +11,7 @@ import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITL
 import { useLibrary } from "@/lib/library/useLibrary";
 import { type Manifestation } from "@/lib/library/model";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice, resolveVoice } from "@/lib/voices";
 import { newAttemptId } from "@/lib/attemptId";
 import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
@@ -31,6 +31,10 @@ export default function ManifestationPage() {
   const [target, setTarget] = useState("");
   const [rrState, dispatch] = useReducer(transition, m?.hasAudio === false ? savedNotRecorded() : INITIAL_STATE);
   const [rrVoiceId, setRrVoiceId] = useState("");
+  const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    fetch("/api/voices").then((r) => r.json()).then((d) => setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null)).catch(() => undefined);
+  }, []);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(resolveSpeed(undefined).id);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(undefined).id);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
@@ -81,13 +85,13 @@ export default function ManifestationPage() {
     const after = transition(rrState, { type: "record_tap" });
     if (after.status !== "recording") return;
 
-    const selectedVoiceId = rrVoiceId || voice.id;
+    const selectedVoiceId = fixedVoice?.id || rrVoiceId || voice.id;
     rrLock.current = true;
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({ lines: base.lines, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
+        body: JSON.stringify({ lines: base.lines, originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as {
@@ -120,7 +124,7 @@ export default function ManifestationPage() {
       const creditsBalanceHeader = res.headers.get("X-Credits-Balance");
       dispatch({ type: "server_charged", balance: creditsBalanceHeader });
 
-      const used = resolveVoice(res.headers.get("X-Voice-Id"));
+      const used = describeVoice(res.headers.get("X-Voice-Id"));
       const lineStarts = readStarts(res.headers.get("X-Line-Starts"), base.lines.length);
       const lineEnds = readEnds(res.headers.get("X-Line-Ends"), base.lines.length);
       const blob = await res.blob();
@@ -281,7 +285,7 @@ export default function ManifestationPage() {
 
       {!editing && (
         <div className="card">
-          <div className="field">
+          {fixedVoice ? <p className="small muted">Voice fixed for your account: {fixedVoice.name}</p> : <div className="field">
             <label htmlFor="rr-voice">Voice</label>
             <select id="rr-voice" value={rrVoiceId} onChange={(e) => setRrVoiceId(e.target.value)}>
               {CURATED_VOICE_IDS.map((vid) => {
@@ -289,7 +293,7 @@ export default function ManifestationPage() {
                 return <option key={vid} value={vid}>{v.name}</option>;
               })}
             </select>
-          </div>
+          </div>}
           <div className="row">
             <span className="small muted">Speed</span>
             {SPEED_OPTIONS.map((o) => (

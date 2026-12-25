@@ -9,7 +9,7 @@ import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
 import { readCount, writeCount, reserveCount, rollbackCount } from "@/lib/freeCountStore";
 import Link from "next/link";
 import { useRouter as useNextRouter } from "next/navigation";
-import { DEFAULT_VOICE_ID, resolveVoice, voiceBlurb } from "@/lib/voices";
+import { DEFAULT_VOICE_ID, describeVoice, resolveVoice, voiceBlurb } from "@/lib/voices";
 import { paceSupport } from "@/lib/voiceMix";
 import { ensureModeVoice, readMode } from "@/lib/modeStore";
 import { readVoiceChoice, writeVoiceChoice } from "@/lib/voiceStore";
@@ -146,10 +146,12 @@ export default function DemoPage() {
     refreshNextVoice();
   }, [refreshNextVoice]);
   const [serverVoices, setServerVoices] = useState<ServerVoice[]>([]);
+  const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
+  const activeFixedVoice = fixedVoice ?? (made?.voiceRoute === "adult" ? { id: made.voiceId, name: made.voiceName } : null);
   useEffect(() => {
     fetch("/api/voices")
       .then((r) => r.json() as Promise<VoicesResponse>)
-      .then((d) => setServerVoices(d.voices.filter((v) => v.generate)))
+      .then((d) => { setServerVoices(d.voices.filter((v) => v.generate)); setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null); })
       .catch(() => {});
   }, []);
   const [music, setMusic] = useState(true);
@@ -357,8 +359,8 @@ export default function DemoPage() {
         const titleB64 = res.headers.get("X-Title");
         const serverTitle = titleB64 ? new TextDecoder().decode(Uint8Array.from(atob(titleB64), (c) => c.charCodeAt(0))) || undefined : undefined;
         const base = {
-          voiceId: resolveVoice(res.headers.get("X-Voice-Id")).id,
-          voiceName: resolveVoice(res.headers.get("X-Voice-Id")).name,
+          voiceId: describeVoice(res.headers.get("X-Voice-Id")).id,
+          voiceName: describeVoice(res.headers.get("X-Voice-Id")).name,
           source: scriptSource,
           ...(res.headers.get("X-Voice-Route") === "adult" ? { voiceRoute: "adult" as const } : {}),
           ...(serverTitle ? { title: serverTitle } : {}),
@@ -463,7 +465,7 @@ export default function DemoPage() {
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({ lines, voiceId: rrVoiceId || made.voiceId, speedStep, cadenceStep }),
+        body: JSON.stringify({ lines, originalLines: made.lines, voiceId: activeFixedVoice?.id || rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
@@ -472,7 +474,7 @@ export default function DemoPage() {
       }
       const blob = await res.blob();
       const newUrl = URL.createObjectURL(blob);
-      const usedVoice = resolveVoice(res.headers.get("X-Voice-Id"));
+      const usedVoice = describeVoice(res.headers.get("X-Voice-Id"));
       const newMade: Made = {
         ...made,
         lines,
@@ -942,7 +944,7 @@ export default function DemoPage() {
       ) : (
         <>
           {/* Voice and pace for re-record */}
-          <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
+          {activeFixedVoice ? <p className="small muted">Voice fixed for your account: {activeFixedVoice.name}</p> : <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
             <span className="small muted">Re-record voice:</span>
             {serverVoices.map((v) => (
               <button
@@ -953,7 +955,7 @@ export default function DemoPage() {
                 onClick={() => { setRrVoiceId(v.id); setRrVoiceName(v.name); }}
               >{v.name}</button>
             ))}
-          </div>
+          </div>}
           <div className="controls" style={{ flexWrap: "wrap", gap: "6px" }}>
             <span className="small muted">Speed:</span>
             {SPEED_OPTIONS.map((o) => (
@@ -976,7 +978,7 @@ export default function DemoPage() {
           {charOverage(editScript) > 0 && (
             <p className="small muted" role="alert">{charOverage(editScript)} character{charOverage(editScript) !== 1 ? "s" : ""} to cut.</p>
           )}
-          {(editEnablesRerecord(lines, editScript) || rrVoiceId !== initRrVoiceId) && (
+          {(editEnablesRerecord(lines, editScript) || (!activeFixedVoice && rrVoiceId !== initRrVoiceId)) && (
             <div className="controls">
               <button className="btn sm primary" onClick={() => void rerecordEdit()} disabled={playing || editingTitle || savingTitle || charOverage(editScript) > 0}>
                 {rrButtonLabel(editEnablesRerecord(lines, editScript), rrVoiceId !== initRrVoiceId, rrVoiceName, false, "", false, "")}

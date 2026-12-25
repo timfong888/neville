@@ -26,7 +26,7 @@ export type ServerVoice = {
   language?: string;
 };
 
-export type VoicesResponse = { voices: ServerVoice[]; default: string };
+export type VoicesResponse = { voices: ServerVoice[]; default: string; voiceRoute?: "adult"; fixedVoice?: { id: string; name: string } };
 export type PurchaseItem = { id: string; product: string; date: string; price: string };
 export type CreditsResponse = {
   balance: number;
@@ -241,7 +241,7 @@ export function createApi(opts: ApiOptions) {
       ? {
           ...(typeof j.code === "string" ? { code: j.code } : {}),
           ...(typeof j.balance === "number" ? { balance: j.balance } : {}),
-          ...(j.creditReturned === true ? { creditReturned: true } : {}),
+          ...(typeof j.creditReturned === "boolean" ? { creditReturned: j.creditReturned } : {}),
           ...(typeof j.hint === "string" && j.hint ? { hint: j.hint } : {}),
           ...(supportCode ? { supportCode } : {}),
           ...(attemptId ? { attemptId } : {}),
@@ -335,7 +335,7 @@ export function createApi(opts: ApiOptions) {
       return recording(await call("/api/manifest", { ...withAttemptId(json(req), attemptId), ...(signal ? { signal } : {}) }));
     },
     /** Records an existing script again, in one voice. */
-    async rerecord(lines: string[], voiceId: string, opts: { speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
+    async rerecord(lines: string[], voiceId: string, opts: { originalLines?: string[]; hadRecording?: boolean; speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
       const { attemptId, ...rest } = opts;
       return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
     },

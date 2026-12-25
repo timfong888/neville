@@ -22,6 +22,7 @@ let L: typeof import("@/lib/server/ledger");
 // Fixture script matching Tim's shape: adults in their early twenties, desire toward the listener.
 // With the vet removed, this is not blocked by the deterministic pre-check.
 const FIXTURE_SCRIPT = {
+  originalLines: ["Previous version of the script."],
   lines: [
     "A beautiful woman in her early twenties is drawn to you.",
     "She desires you deeply, fully and freely.",

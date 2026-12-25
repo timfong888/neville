@@ -138,7 +138,7 @@ export default function Recording() {
   const voiceChanged = c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId);
   // When the server used a different voice (e.g. dedicated adult provider), voice-only
   // re-records cannot honor the user's selection — block them in the UI.
-  const voiceOverridden = !!recording && recording.requestedVoiceId !== undefined && recording.voiceId !== recording.requestedVoiceId;
+  const voiceOverridden = recording?.voiceRoute === "adult";
   const rrReference = rrRef.supportCode ?? rrRef.attemptId;
   const rrErrorRow = rrError ? (
     <>
@@ -254,8 +254,8 @@ export default function Recording() {
     // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, c.voiceId, { speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId);
+      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");
     } catch (e) {
@@ -273,7 +273,7 @@ export default function Recording() {
   const undoNativeRerecord = async () => {
     if (!prevMade?.recording) return;
     const r = prevMade.recording;
-    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds, r.requestedVoiceId);
+    await updateMade(r.audio, r.mime, r.voiceId, prevMade.lines, r.audioStarts, r.audioEnds, r.requestedVoiceId, r.voiceRoute);
     setEditScript(prevMade.lines.join("\n"));
     setPrevMade(null);
     setToast("");
@@ -447,12 +447,12 @@ export default function Recording() {
       {/* Voice sheet */}
       <VoiceSheet
         visible={voiceOpen} onClose={() => setVoiceOpen(false)}
-        voiceId={c.voiceId} voiceName={c.voiceName} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
+        voiceId={c.voiceId} voiceName={c.voiceName} fixedVoiceName={voiceOverridden ? recording?.voiceName : undefined} speedStep={c.speedStep} cadenceStep={c.cadenceStep}
         disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
         footer={((voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
-          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel="Record with this voice">
-            <Text style={r.recordBtnTxt}>Record with this voice</Text>
+          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel={voiceOverridden ? "Re-record with these settings" : "Record with this voice"}>
+            <Text style={r.recordBtnTxt}>{voiceOverridden ? "Re-record with these settings" : "Record with this voice"}</Text>
           </Pressable>
         ) : null}
       />

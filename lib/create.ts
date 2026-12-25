@@ -112,6 +112,7 @@ export type Made = {
     audio: ArrayBuffer; mime: string; voiceId: string; voiceName: string;
     /** Voice selection this take was requested with, distinct from the actual voice. */
     requestedVoiceId?: string;
+    voiceRoute?: "adult";
     /** Start shares (0–1) for playback timing. May be audio-based or character-count estimated. */
     starts: number[];
     /** Only set when starts came from actual audio timing (X-Line-Starts header). */
@@ -177,7 +178,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
         title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
         lines: r.lines,
         note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+        recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), ...(r.voiceRoute ? { voiceRoute: r.voiceRoute } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
         ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
         ...(r.attemptId ? { attemptId: r.attemptId } : { attemptId }),
         ...(r.build ? { build: r.build } : {}),

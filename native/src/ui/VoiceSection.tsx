@@ -16,6 +16,7 @@ import { filterVoicesByLanguage, voiceRowNote } from "@/lib/voiceDisplay";
 type Props = {
   voiceId: string;
   voiceName: string;
+  fixedVoiceName?: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
   disabled?: boolean;
@@ -85,7 +86,7 @@ function FilterChipRow<T extends string>({
   );
 }
 
-export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, initiallyOpen = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
+export function VoiceSection({ voiceId, voiceName, fixedVoiceName, speedStep, cadenceStep, disabled = false, onOpenChange, contained = false, initiallyOpen = false, onPickVoice, onPickSpeed, onPickCadence }: Props) {
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState(initiallyOpen);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
@@ -101,14 +102,14 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
 
   // When server list loads and the stored id is gone, update the parent once.
   useEffect(() => {
-    if (pickableVoices.length > 0 && effectiveId !== voiceId) {
+    if (!fixedVoiceName && pickableVoices.length > 0 && effectiveId !== voiceId) {
       onPickVoice(effectiveId);
     }
     // onPickVoice is recreated each render; omit it to avoid infinite loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveId, voiceId, pickableVoices.length]);
 
-  const summary = voiceOptionLabel(resolvedName, speedStep, cadenceStep);
+  const summary = voiceOptionLabel(fixedVoiceName ?? resolvedName, speedStep, cadenceStep);
 
   const visibleVoices = applyVoiceFilters(pickableVoices, genderFilter, pitchFilter);
 
@@ -136,6 +137,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
 
       {open && (
         <ScrollView testID={contained ? "contained-voice-controls" : undefined} scrollEnabled={contained} nestedScrollEnabled style={[s.panel, contained && s.containedPanel, { backgroundColor: colors.bg }]} contentContainerStyle={s.panelBody}>
+          {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : <>
           <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
 
           <FilterChipRow items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} label="Gender filter" />
@@ -169,6 +171,7 @@ export function VoiceSection({ voiceId, voiceName, speedStep, cadenceStep, disab
               ))
             )}
           </View>
+          </>}
 
           <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
           <View style={s.chips} accessibilityRole="radiogroup" accessibilityLabel="Speed">

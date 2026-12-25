@@ -21,6 +21,7 @@ export type { GenderFilter, PitchFilter } from "./VoiceSection";
 type BaseProps = {
   voiceId: string;
   voiceName: string;
+  fixedVoiceName?: string;
   toneId: ToneId;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
@@ -124,7 +125,7 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 }
 
 function Controls({
-  voiceId, voiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
+  voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
   voiceNote, voiceFallbackNotice, voiceOnly,
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
 }: BaseProps & { voiceOnly?: boolean; contained?: boolean; onPickTone: (id: ToneId) => void; onPickSpeed: (id: SpeedStep) => void; onPickCadence: (id: CadenceStep) => void }) {
@@ -145,7 +146,7 @@ function Controls({
 
   useEffect(() => {
     const generatable = candidateVoices.filter((v) => v.generate);
-    if (generatable.length > 0 && effectiveId !== voiceId) {
+    if (!fixedVoiceName && generatable.length > 0 && effectiveId !== voiceId) {
       onPickVoice(effectiveId);
     }
     // onPickVoice is recreated each render; omit to avoid loop.
@@ -156,11 +157,12 @@ function Controls({
 
   const children = (
     <>
-      {voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : (
+      {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : (
         <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
       )}
       {voiceFallbackNotice ? <Text style={ty.muted}>{voiceFallbackNotice}</Text> : null}
 
+      {!fixedVoiceName && <>
       <ChipRow label="Gender filter" items={GENDER_FILTERS} selected={genderFilter} onSelect={setGenderFilter} chipStyle="filter" />
       <ChipRow label="Pitch filter" items={PITCH_FILTERS} selected={pitchFilter} onSelect={setPitchFilter} chipStyle="filter" />
 
@@ -200,6 +202,7 @@ function Controls({
           })
         )}
       </View>
+      </>}
 
       {voiceOnly ? null : (
         <>

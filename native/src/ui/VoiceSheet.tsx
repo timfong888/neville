@@ -11,6 +11,7 @@ type Props = {
   onClose: () => void;
   voiceId: string;
   voiceName: string;
+  fixedVoiceName?: string;
   speedStep: SpeedStep;
   cadenceStep: CadenceStep;
   disabled?: boolean;

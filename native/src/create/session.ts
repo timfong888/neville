@@ -220,7 +220,7 @@ async function generate(variant: number, restore: () => void): Promise<void> {
             title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
             lines: r.lines,
             note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), ...(r.voiceRoute ? { voiceRoute: r.voiceRoute } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
             ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
             attemptId: r.attemptId ?? attemptId,
             ...(r.build ? { build: r.build } : {}),
@@ -252,9 +252,7 @@ async function generate(variant: number, restore: () => void): Promise<void> {
           const ref = apiError ? failureRef(apiError) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;
           if (restoreAttempt) restore();
-          const creditReturned = apiError?.data?.creditReturned != null
-            ? apiError.data.creditReturned === true
-            : !isAbort && !gateBlock;
+          const creditReturned = apiError?.data?.creditReturned === true;
           const made: Made = {
             title: FALLBACK_TITLE,
             lines: [],
@@ -415,7 +413,7 @@ export function reset(): void {
  * Also updates the saved library item when `savedId` is set. Timing belongs to the
  * audio, so it is replaced with the new one's, or cleared when there is none.
  */
-export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[], requestedVoiceId?: string): Promise<void> {
+export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[], requestedVoiceId?: string, voiceRoute?: "adult"): Promise<void> {
   const made = state.made;
   if (!made) return;
   const used = describeVoice(voiceId);
@@ -428,6 +426,7 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
       voiceId: used.id,
       voiceName: used.name,
       ...(requestedVoiceId ? { requestedVoiceId } : {}),
+      ...(voiceRoute ? { voiceRoute } : {}),
       starts: starts ?? lineStarts(lines),
       ...(starts ? { audioStarts: starts } : {}),
       ...(lineEnds ? { audioEnds: lineEnds } : {}),

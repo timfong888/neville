@@ -112,6 +112,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const tester = isUnlimited(session);
   if (tester && session) console.info("[tester]", session.id);
   const isAdult = isAdultTierUser(session?.email ?? null);
+  const explicitRoute = explicitVoiceRoute({
+    allowlistedAdult: isAdult,
+    providerId: isAdult ? LIMITS.adultExplicitTtsProvider : null,
+    candidates: LIMITS.adultTtsCandidates,
+  });
+  // A fixed voice cannot fulfil a voice-only edit. Refuse before reserving credit.
+  // Missing original lines do not establish a script edit for older clients.
+  if (explicitRoute.voice && parsed.value.hadRecording &&
+      (!parsed.value.originalLines || (parsed.value.originalLines.length === lines.length &&
+        parsed.value.originalLines.every((line, i) => line === lines[i]))) &&
+      parsed.value.voiceId !== explicitRoute.voice.id) {
+    return reply(attemptId, 422, { code: "voice_fixed", error: "This voice is fixed for your account. Edit the script to re-record it." });
+  }
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
     const { status, ...body } = slot.refusal;
@@ -159,13 +172,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
 
   // Adult-tier re-records always use the dedicated provider, matching Create's routing.
-  // Voice picker changes cannot be honored for adult content; the UI shows the fixed voice
-  // and blocks voice-only re-records (native/app/(tabs)/create/recording.tsx).
-  const explicitRoute = explicitVoiceRoute({
-    allowlistedAdult: isAdult,
-    providerId: isAdult ? LIMITS.adultExplicitTtsProvider : null,
-    candidates: LIMITS.adultTtsCandidates,
-  });
+  // All clients show the fixed voice and prevent voice-only re-records on this route.
   if (isAdult && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();

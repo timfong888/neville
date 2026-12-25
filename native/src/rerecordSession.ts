@@ -60,12 +60,12 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string): 
   const after = dispatch(id, { type: "record_tap" });
   if (after.status !== "recording") return; // guard rejected (double-tap or wrong state)
 
-  const voiceId = resolveVoice(chosenVoiceId ?? m.voiceId).id;
+  const voiceId = chosenVoiceId ?? resolveVoice(m.voiceId).id;
 
   const attemptId = newAttemptId();
   let received = false;
   try {
-    const r = await api.rerecord(m.lines, voiceId, { speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
+    const r = await api.rerecord(m.lines, voiceId, { originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}), listenerName: m.firstName || undefined, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

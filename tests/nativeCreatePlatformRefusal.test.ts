@@ -1,7 +1,7 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, createApi } from "@/lib/api/client";
 import { FREE_STORAGE_KEY } from "@/lib/create";
 import { ALL_VOICES } from "@/lib/voices";
 import ReviewScript from "@/native/app/(tabs)/create/script";
@@ -150,6 +150,14 @@ it("does not report a confirmed refund when the server denies it for an operatio
   await act(async () => { expect(session.create()).toBe(true); });
   const { creditReturned } = review.root.findByType("GeneratingScreen").props;
   expect(creditReturned).toBeFalsy();
+});
+
+it("preserves a denied refund from the raw HTTP response", async () => {
+  const client = createApi({ baseUrl: "https://example.test", fetch: async () =>
+    Response.json({ code: "writer_error", error: "Could not generate a recording.", creditReturned: false }, { status: 503 }) });
+  await expect(client.rerecord(["You are calm."], "heygen-bram")).rejects.toMatchObject({
+    data: { creditReturned: false },
+  });
 });
 
 it.each([

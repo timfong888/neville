@@ -48,7 +48,7 @@ import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { RerecordFailureFeedback } from "../../../src/ui/RerecordFailureFeedback";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP, resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
-import { resolveVoice } from "@/lib/voices";
+import { describeVoice } from "@/lib/voices";
 
 /** Off unless the build sets EXPO_PUBLIC_IMAGES=1. */
 const IMAGES_ENABLED = process.env.EXPO_PUBLIC_IMAGES === "1";
@@ -90,6 +90,12 @@ export default function LibraryDetail() {
   const deleting = useRef(false);
   const pageScrollRef = useRef<ScrollViewInstance | null>(null);
   const [rrVoiceId, setRrVoiceId] = useState<string | null>(null);
+  const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.voices().then((d) => { if (live) setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [account?.user?.id]);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(DEFAULT_SPEED_STEP);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
@@ -492,14 +498,15 @@ export default function LibraryDetail() {
           ) : null}
         </>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone })} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} onPress={() => void startRecording({ ...m, voiceId: fixedVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, fixedVoice?.id)} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
       <DeliverySection
-        voiceId={rrVoiceId ?? m.voiceId}
-        voiceName={resolveVoice(rrVoiceId ?? m.voiceId).name}
+        voiceId={fixedVoice?.id ?? rrVoiceId ?? m.voiceId}
+        voiceName={fixedVoice?.name ?? describeVoice(rrVoiceId ?? m.voiceId).name}
+        fixedVoiceName={fixedVoice?.name}
         toneId={rrTone}
         speedStep={rrSpeed}
         cadenceStep={rrCadence}

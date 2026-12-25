@@ -13,11 +13,12 @@ vi.mock("@/lib/server/telemetry", { spy: true });
 /** When set, the voice budget is gone: the route takes its timeout exit before the voice call. */
 let budgetNull = false;
 let chargeOverride: Charged | undefined;
+let chargeCalls = 0;
 vi.mock("@/lib/server/paywall", async (importOriginal) => {
   const actual = (await importOriginal()) as typeof import("@/lib/server/paywall");
   return {
     ...actual,
-    charge: async (...args: Parameters<typeof actual.charge>) => chargeOverride ?? actual.charge(...args),
+    charge: async (...args: Parameters<typeof actual.charge>) => { chargeCalls++; return chargeOverride ?? actual.charge(...args); },
     voiceBudget: (state: Parameters<typeof actual.voiceBudget>[0], ms: number) => (budgetNull ? null : actual.voiceBudget(state, ms)),
   };
 });
@@ -104,6 +105,7 @@ beforeEach(() => {
   speechFailsForVoice = "";
   budgetNull = false;
   chargeOverride = undefined;
+  chargeCalls = 0;
   session.value = null;
   (limits as unknown as { adultExplicitTtsProvider: string | null; adultTtsCandidates: unknown[] }).adultExplicitTtsProvider = null;
   (limits as unknown as { adultTtsCandidates: unknown[] }).adultTtsCandidates = [
@@ -345,9 +347,8 @@ describe("POST /api/rerecord", () => {
     const fulfil = vi.fn();
     const refund = vi.fn();
     chargeOverride = { left: "3", refund, fulfil };
-    // The UI prevents voice-only re-records; the route enforces the dedicated provider
-    // even when the caller sends a different voice (content safety invariant).
-    const res = await POST(req({ ...script, voiceId: "gemini-charon" }));
+    // A script edit still records, while the dedicated provider overrides the picker.
+    const res = await POST(req({ ...script, originalLines: ["The previous script."], voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
     expect(res.headers.get("X-Requested-Voice-Id")).toBe("gemini-charon");
@@ -357,6 +358,18 @@ describe("POST /api/rerecord", () => {
     for (const call of speechCalls) expect(call.body).toMatchObject({ voice: "tara" });
     expect(fulfil).toHaveBeenCalledOnce();
     expect(refund).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dedicated voice-only change before reserving a credit", async () => {
+    process.env.ADULT_TIER_ENABLED = "true";
+    process.env.ADULT_TIER_EMAILS = "adult@test.com";
+    session.value = { id: "adult-user", email: "adult@test.com" };
+    (limits as unknown as { adultExplicitTtsProvider: string | null }).adultExplicitTtsProvider = "orpheus-tara";
+    const res = await POST(req({ ...script, originalLines: script.lines, voiceId: "gemini-charon" }));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "voice_fixed", error: expect.stringMatching(/voice is fixed for your account/i) });
+    expect(chargeCalls).toBe(0);
+    expect(calls.filter((c) => c.path.startsWith("/audio/speech"))).toHaveLength(0);
   });
 
   it("does not fall back to an ordinary voice when the configured dedicated voice fails", async () => {
@@ -456,7 +469,7 @@ describe("#809: exact blocked line on an allowlisted account reaches TTS", () =>
     session.value = { id: "tim", email: "tim@test.example" };
     (limits as unknown as { adultExplicitTtsProvider: string }).adultExplicitTtsProvider = "orpheus-tara";
     const res = await POST(
-      req({ lines: ["Tim, she gave you confidence to make friends with anyone."], voiceId: null }),
+      req({ lines: ["Tim, she gave you confidence to make friends with anyone."], voiceId: null, hadRecording: false }),
     );
     expect(res.status).toBe(200);
     const speechCalls = calls.filter((c) => c.path.startsWith("/audio/speech"));
