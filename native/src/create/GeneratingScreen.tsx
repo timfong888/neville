@@ -14,6 +14,8 @@ const logoDark = require('../../assets/logo-dark.png');
 
 export type GeneratingScreenProps = {
   wish: string;
+  /** Label above the wish card. Defaults to "Your wish". */
+  wishLabel?: string;
   /** True while the API call is in flight. */
   making: boolean;
   /** Note from the failed Made result — present when making is false and recording is null. */
@@ -66,6 +68,7 @@ function LogoMark({ scheme }: { scheme: 'dark' | 'light' }) {
 
 export function GeneratingScreen({
   wish,
+  wishLabel = "Your wish",
   making,
   failedNote,
   supportCode,
@@ -207,7 +210,7 @@ export function GeneratingScreen({
 
         {/* Wish echo */}
         <View style={s.wishCard}>
-          <Text style={s.label}>Your wish</Text>
+          <Text style={s.label}>{wishLabel}</Text>
           <Text style={s.wishText} numberOfLines={4}>{wish || '…'}</Text>
         </View>
 

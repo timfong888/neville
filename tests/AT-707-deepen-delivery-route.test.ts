@@ -65,7 +65,7 @@ vi.mock("@/lib/server/accounts", () => ({
   storeAudio: async () => {},
   sweepStaleAudio: async () => 0,
 }));
-vi.mock("@/lib/server/libraryDb", () => ({ uploadRefusal: async () => null }));
+vi.mock("@/lib/server/libraryDb", () => ({ uploadRefusal: async () => null, parentRecordingExists: async () => false }));
 vi.mock("@/lib/server/db", () => ({ getPool: () => ({}) }));
 vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));

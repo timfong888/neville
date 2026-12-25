@@ -17,8 +17,12 @@ import { reportUnanswered } from "../reportFailure";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's wish — shown in GeneratingScreen. */
+  /** The text to deepen: the parent recording's current script. */
   want: string;
+  /** The parent recording's original wish, kept on the variation. */
+  originalWant: string;
+  /** The parent recording's title, shown on the wait screen. */
+  sourceTitle: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -30,7 +34,7 @@ export type DeepenParams = {
 
 export type DeepenState = {
   making: boolean;
-  /** Wish text passed to GeneratingScreen. */
+  /** Parent title passed to GeneratingScreen. */
   wish: string;
   failedNote: string | null;
   /** Short display code from the server (≤ 8 chars). */
@@ -110,7 +114,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
   const variation: Manifestation = {
     id: r.id ?? crypto.randomUUID(),
     title: r.title || params.focus,
-    want: params.want,
+    want: params.originalWant,
     firstName: params.name,
     lines: r.lines,
     voiceId: usedVoice.id,
@@ -148,7 +152,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.want, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.sourceTitle || params.originalWant, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -165,7 +169,7 @@ export function retryDeepen(): void {
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -182,7 +186,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, wish: storedParams.sourceTitle || storedParams.originalWant, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 

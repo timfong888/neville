@@ -36,6 +36,7 @@ export default function DeepenGenerating() {
       <Stack.Screen options={{ title: d.making ? "Creating…" : "Creation failed", headerShown: false }} />
       <GeneratingScreen
         wish={d.wish}
+        wishLabel="Deepening"
         making={d.making}
         failedNote={failed ? (d.failedNote ?? undefined) : undefined}
         supportCode={d.supportCode ?? undefined}

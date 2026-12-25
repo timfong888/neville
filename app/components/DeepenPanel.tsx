@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { type Manifestation, type StoredAudio, type VariationDuration, VARIATION_DURATIONS, MAX_FOCUS, defaultFocus, normaliseFocus } from "@/lib/library/model";
+import { deepenSourceText } from "@/lib/library/deepen";
 import { type LibraryStore } from "@/lib/library/store";
 import { describeVoice, resolveVoice } from "@/lib/voices";
 import { readStarts, readEnds } from "@/lib/api/client";
@@ -98,7 +99,7 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           parentId: m.id,
-          want: m.want,
+          want: deepenSourceText(m),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,

@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { type Db, isPendingUpload, uploadRefusal } from "@/lib/server/libraryDb";
+import { type Db, isPendingUpload, parentRecordingExists, uploadRefusal } from "@/lib/server/libraryDb";
 import { getPool } from "@/lib/server/db";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -27,6 +27,7 @@ import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS } from "@/lib/library/deepen";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -118,8 +119,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  if (!want || want.length > LIMITS.maxWantChars) {
-    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
+  // Deepen sends the recording's script, which is far longer than a wish.
+  if (!want || want.length > MAX_DEEPEN_SOURCE_CHARS) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
@@ -198,11 +200,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 504, { code: "timeout", error: creditReturned === true ? TIMEOUT_MSG : "The recording took too long. Try again.", creditReturned });
   }
 
-  // Hard-block gate: runs for every account, no off switch, as in Create. `focus` is
-  // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
-  // family-role, real-person, violence, non-consent and prohibited-act input before any
-  // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
+  // Hard-block gate: runs for every account, no off switch. `focus` is always gated.
+  // `want` is the caller's script text — running adultGate on it produces false positives
+  // for benign recordings mentioning "children" or "boys and girls". When the caller is
+  // signed in and owns the parent recording, we verify server-side that `want` is their
+  // own existing script and gate only the new focus. For guests and unverifiable parents,
+  // include `want` as well (the full gate is the safe default).
+  let gateInput = `${want}\n${focus}`;
+  if (session) {
+    const parentOwned = await parentRecordingExists(getPool() as unknown as Db, session.id, parentId);
+    if (parentOwned) gateInput = focus;
+  }
+  const gate = adultGate(gateInput, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();

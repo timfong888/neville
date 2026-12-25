@@ -9,6 +9,7 @@ import {
   defaultFocus,
   normaliseFocus,
 } from "@/lib/library/model";
+import { deepenSourceText } from "@/lib/library/deepen";
 import { resolveVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type CadenceStep, type SpeedStep } from "@/lib/voice/options";
 import { DEFAULT_TONE_ID, type ToneId } from "@/lib/delivery";
@@ -100,7 +101,9 @@ export function DeepenPanel({
     const normFocus = normaliseFocus(focus);
     startDeepen({
       parentId: m.id,
-      want: m.want,
+      want: deepenSourceText(m),
+      originalWant: m.want,
+      sourceTitle: m.title,
       focus: normFocus,
       name: m.firstName,
       voiceId: voiceId || m.voiceId,
