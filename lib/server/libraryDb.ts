@@ -92,6 +92,15 @@ export async function loadLibrary(db: Db, profileId: string): Promise<Library> {
   };
 }
 
+/** Rename only a manifestation owned by this profile. */
+export async function renameManifestation(db: Db, profileId: string, id: string, title: string): Promise<boolean> {
+  const result = await db.query(
+    `update manifestation set title = $3 where id = $1 and profile_id = $2 returning id`,
+    [id, profileId, title],
+  );
+  return result.rows.length > 0;
+}
+
 /** Validates a manifestation sent by a browser. Returns null when it is not acceptable. */
 export function cleanManifestation(raw: unknown, id: string): Manifestation | null {
   if (!raw || typeof raw !== "object") return null;

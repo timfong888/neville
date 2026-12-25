@@ -21,6 +21,7 @@ import {
   loadLibrary,
   putManifestation,
   putPlaylist,
+  renameManifestation,
 } from "@/lib/server/libraryDb";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -68,7 +69,9 @@ describe("library in Postgres", () => {
   it("saves, keeps audio on a title edit, drops it when asked", async () => {
     expect(await putManifestation(db, alice, m(A, "First"), { key: "k1", mime: "audio/wav" })).toEqual([]);
     expect((await getAudio(db, alice, A))?.key).toBe("k1");
-    expect(await putManifestation(db, alice, { ...m(A, "Renamed") }, undefined)).toEqual([]);
+    const rendition = (await db.query(`select * from rendition where manifestation_id = $1`, [A])).rows;
+    expect(await renameManifestation(db, alice, A, "Renamed")).toBe(true);
+    expect((await db.query(`select * from rendition where manifestation_id = $1`, [A])).rows).toEqual(rendition);
     let lib = await loadLibrary(db, alice);
     expect(lib.manifestations[0]).toMatchObject({ id: A, title: "Renamed", hasAudio: true, lines: ["one", "two"] });
     expect(await putManifestation(db, alice, { ...m(A, "Renamed"), lines: ["new"] }, null)).toEqual(["k1"]);
@@ -78,6 +81,8 @@ describe("library in Postgres", () => {
 
   it("never lets one person read or change another's rows", async () => {
     expect(await putManifestation(db, bob, m(A, "Hijack"), null)).toBeNull();
+    expect(await renameManifestation(db, bob, A, "Hijack")).toBe(false);
+    expect(await renameManifestation(db, bob, B, "Missing")).toBe(false);
     expect(await getAudio(db, bob, A)).toBeNull();
     expect(await deleteManifestation(db, bob, A)).toBeNull();
     expect((await loadLibrary(db, bob)).manifestations).toEqual([]);

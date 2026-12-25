@@ -436,10 +436,7 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
 // Serialize title writes so a slower earlier rename cannot overwrite a later one.
 let titleWrites: Promise<void> = Promise.resolve();
 function persistTitle(id: string, title: string): Promise<void> {
-  const write = titleWrites.then(async () => {
-    const existing = await library.get(id);
-    if (existing) await library.save({ ...existing, title, updatedAt: Date.now() });
-  });
+  const write = titleWrites.then(() => library.rename(id, title));
   titleWrites = write.catch(() => undefined);
   return write;
 }

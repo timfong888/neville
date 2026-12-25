@@ -33,6 +33,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("renames the current device record without replacing a newer script", async () => {
+  const device = new DeviceStore();
+  await device.saveManifestation(original);
+  await device.updateManifestation({ ...original, lines: ["Newer script"] });
+  await device.renameManifestation(original.id, "Renamed");
+  expect((await device.load()).manifestations[0]).toMatchObject({ title: "Renamed", lines: ["Newer script"] });
+});
+
 it.each(["device", "account"] as const)("keeps a script saved while a %s title update is in flight", async (kind) => {
   account.enabled = kind === "account";
   const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
@@ -40,18 +48,24 @@ it.each(["device", "account"] as const)("keeps a script saved while a %s title u
   const device = new DeviceStore();
   if (kind === "device") {
     await device.saveManifestation(original);
-    const update = DeviceStore.prototype.updateManifestation;
-    vi.spyOn(DeviceStore.prototype, "updateManifestation").mockImplementation(async function (this: DeviceStore, m, audio) {
-      if (m.title === "Renamed" && m.lines[0] === "Old script") await blocked;
-      return update.call(this, m, audio);
+    const rename = DeviceStore.prototype.renameManifestation;
+    vi.spyOn(DeviceStore.prototype, "renameManifestation").mockImplementation(async function (this: DeviceStore, id, title) {
+      await blocked;
+      return rename.call(this, id, title);
     });
   } else {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/library") return Response.json({ manifestations: [stored], playlists: [] });
       if (url.endsWith("/edit")) return Response.json({ editCount: 1 });
+      if (init?.method === "PATCH") {
+        const body = JSON.parse(init.body as string);
+        expect(body).toEqual({ title: "Renamed" });
+        await blocked;
+        stored = { ...stored, title: body.title };
+        return Response.json({});
+      }
       if (init?.method === "PUT") {
         const m = JSON.parse((init.body as FormData).get("meta") as string) as Manifestation;
-        if (m.title === "Renamed" && m.lines[0] === "Old script") await blocked;
         stored = m;
         return Response.json({});
       }

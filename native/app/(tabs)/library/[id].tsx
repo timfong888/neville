@@ -323,12 +323,9 @@ export default function LibraryDetail() {
     setRenaming(false);
     const renamed = applyRename(m, renameText);
     if (!renamed || renamed.title === m.title) return;
-    // Preserve a stable recording timestamp for legacy items before updatedAt is bumped.
-    const next = m.hasAudio && m.recordedAt === undefined ? { ...renamed, recordedAt: m.updatedAt } : renamed;
     setRenameSaving(true);
     try {
-      await library.save(next, undefined);
-      setM(next);
+      await library.rename(m.id, renamed.title);
       setRenameMsg("");
     } catch (e) { setRenameMsg(e instanceof Error ? e.message : "Could not save. The device may be full."); }
     finally { setRenameSaving(false); }

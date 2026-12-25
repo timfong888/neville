@@ -81,6 +81,17 @@ describe("library writes refuse a bad Origin before doing any work", () => {
       expect(formData).not.toHaveBeenCalled();
       expect(calls).toEqual([]);
     });
+    it(`PATCH manifestation with ${label}: 403, nothing touched`, async () => {
+      const { PATCH } = await import("@/app/api/library/manifestations/[id]/route");
+      const headers: Record<string, string> = {};
+      if (origin !== null) headers.origin = origin;
+      const req = new Request(URL_BASE + `/api/library/manifestations/${ID}`, { method: "PATCH", headers, body: JSON.stringify({ title: "New" }) });
+      const json = vi.spyOn(req, "json");
+      const res = await PATCH(req, ctx);
+      expect(res.status).toBe(403);
+      expect(json).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    });
     it(`PUT playlist with ${label}: 403, nothing touched`, async () => {
       const { PUT } = await import("@/app/api/library/playlists/[id]/route");
       const req = put(origin, JSON.stringify({ name: "n", itemIds: [] }), `/api/library/playlists/${ID}`);

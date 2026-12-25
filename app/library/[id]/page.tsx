@@ -35,7 +35,7 @@ export default function ManifestationPage() {
   const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(undefined).id);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
-  // A title save replaces the whole record, so a script save must follow it.
+  // A script save replaces the record, so preserve a pending inline title save.
   const titleSave = useRef<{ original: string; result: Promise<string | undefined> } | null>(null);
 
   useEffect(() => {
@@ -229,7 +229,7 @@ export default function ManifestationPage() {
         <Link href="/library">← My manifestations</Link>
       </p>
       <EditableTitle title={m.title} disabled={editing || isRecording} onSave={async (title) => {
-        const save = store.updateManifestation({ ...m, title, updatedAt: Date.now() });
+        const save = store.renameManifestation(m.id, title);
         const settled = save.then(() => title, () => undefined);
         titleSave.current = { original: m.title, result: settled };
         await save;

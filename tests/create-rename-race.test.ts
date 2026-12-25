@@ -16,7 +16,7 @@ vi.mock("@/lib/musicBed", () => ({ MusicBed: class {}, prefetchMusic: () => {}, 
 vi.mock("@/lib/library/useLibrary", () => ({ resolveStore: async () => ({
   saveManifestation: async (item: unknown) => { library.item = item; },
   load: async () => ({ manifestations: [library.item] }),
-  updateManifestation: library.update,
+  renameManifestation: library.update,
 }) }));
 
 import DemoPage from "@/app/page";

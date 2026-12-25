@@ -20,6 +20,8 @@ export interface DeviceLibrary {
   get(id: string): Promise<Manifestation | null>;
   /** Adds or replaces. `audio` left out keeps the stored recording; `null` removes it. Sets `hasAudio` itself. */
   save(m: Manifestation, audio?: AudioBytes | null): Promise<void>;
+  /** Updates the title of an existing item without replacing its script or recording. */
+  rename(id: string, title: string): Promise<void>;
   remove(id: string): Promise<void>;
   /** An address a player can open: a file URI on a phone, an object URL on the web. Null with no recording. */
   audioUri(id: string): Promise<string | null>;

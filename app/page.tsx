@@ -943,9 +943,7 @@ export default function DemoPage() {
     try {
       if (savedId) {
         const store = await resolveStore();
-        const item = (await store.load()).manifestations.find((item) => item.id === savedId);
-        if (!item) throw new Error("Recording not found");
-        await store.updateManifestation({ ...item, title, updatedAt: Date.now() });
+        await store.renameManifestation(savedId, title);
       }
       if (run.current === mine) setRenamedTitle(title);
     } finally {

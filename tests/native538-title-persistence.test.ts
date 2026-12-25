@@ -52,12 +52,36 @@ describe("native recording title persistence", () => {
     expect((await reopened.load()).manifestations.find((item) => item.id === id)?.title).toBe("I sleep deeply");
   });
 
+  it("preserves a concurrent script edit when renaming a saved recording", async () => {
+    const store = makeFileLibrary(disk());
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    mocks.library = { ...store, rename: async (id, title) => {
+      entered.resolve();
+      await resume.promise;
+      await store.rename(id, title);
+    } };
+    // Reload the stateful session after installing this test's device library.
+    const session = await import("@/native/src/create/session");
+    session.edit({ want: "I am calm" });
+    session.create();
+    await vi.waitFor(() => expect(session.getCreateState().made).not.toBeNull());
+    const id = await session.save();
+    const rename = session.renameRecording("A new title");
+    await entered.promise;
+    const item = (await store.get(id))!;
+    await store.save({ ...item, lines: ["A concurrent edit."] });
+    resume.resolve();
+    await rename;
+    expect(await store.get(id)).toMatchObject({ title: "A new title", lines: ["A concurrent edit."] });
+  });
+
   it("keeps the old title and reports a failed device write", async () => {
     const store = makeFileLibrary(disk());
     let fail = false;
-    mocks.library = { ...store, save: async (...args: Parameters<typeof store.save>) => {
+    mocks.library = { ...store, rename: async (...args: Parameters<typeof store.rename>) => {
       if (fail) throw new Error("disk full");
-      return store.save(...args);
+      return store.rename(...args);
     } };
     // Reload the stateful session after installing this test's device library.
     const session = await import("@/native/src/create/session");

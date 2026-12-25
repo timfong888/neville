@@ -102,9 +102,11 @@ describe("#728 C2: save updates title + updatedAt only; script/voice/editCount u
     const lib = makeFileLibrary(disk(), () => "0000000a");
     lib.subscribe((c) => changes.push(c));
     await lib.save(baseM, mp3);
-    await lib.save({ ...baseM, title: "New Title" }, undefined);
+    const uri = await lib.audioUri(ID_A);
+    await lib.rename(ID_A, "New Title");
     expect(changes).toEqual([{ id: ID_A, title: "My Recording", sameAudio: false }, { id: ID_A, title: "New Title", sameAudio: true }]);
-    expect(await lib.get(ID_A)).toMatchObject({ title: "New Title", lines: baseM.lines, voiceId: "v1", editCount: 3, hasAudio: true });
+    expect(await lib.get(ID_A)).toMatchObject({ title: "New Title", lines: baseM.lines, voiceId: "v1", editCount: 3, hasAudio: true, recordedAt: baseM.updatedAt });
+    expect(await lib.audioUri(ID_A)).toBe(uri);
   });
 });
 
