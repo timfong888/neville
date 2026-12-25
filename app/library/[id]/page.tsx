@@ -271,7 +271,7 @@ export default function ManifestationPage() {
         />
       )}
 
-      {!editing && voiceStatus === "ready" && (
+      {!editing && (
         <div className="card">
           <PlaylistPlayer items={[m]} />
         </div>

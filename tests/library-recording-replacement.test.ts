@@ -9,7 +9,7 @@ const { update, recording } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "r" }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/lib/library/useLibrary", () => ({ useLibrary: () => ({ lib: { manifestations: [recording], playlists: [] }, ready: true, store: { updateManifestation: update } }) }));
-vi.mock("@/app/components/PlaylistPlayer", () => ({ default: () => null }));
+vi.mock("@/app/components/PlaylistPlayer", () => ({ default: () => createElement("button", null, "Play original recording") }));
 vi.mock("@/app/components/SharePanel", () => ({ default: () => null }));
 vi.mock("@/app/components/DeepenPanel", () => ({ DeepenPanel: () => null }));
 import Page from "@/app/library/[id]/page";
@@ -59,4 +59,15 @@ it("keeps paid actions disabled when voice lookup fails and permits retry", asyn
   expect(button("Save and re-record").disabled).toBe(true);
   await act(async () => { button("Retry voice lookup").click(); });
   expect(button("Save and re-record").disabled).toBe(false);
+});
+
+it("keeps existing playback available during pending and failed voice lookup", async () => {
+  const pending = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn(() => pending.promise));
+  await act(async () => { root.render(createElement(Page)); });
+  expect(button("Play original recording")).toBeTruthy();
+  expect(button("Re-record").disabled).toBe(true);
+  await act(async () => { pending.resolve(Response.json({}, { status: 503 })); });
+  expect(button("Play original recording")).toBeTruthy();
+  expect(button("Re-record").disabled).toBe(true);
 });
