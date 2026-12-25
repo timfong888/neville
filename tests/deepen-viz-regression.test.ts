@@ -12,6 +12,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import limits from "@/config/limits.json";
+import { CLOSING } from "@/lib/prompt";
 
 vi.mock("server-only", () => ({}));
 
@@ -195,6 +196,76 @@ beforeAll(async () => {
 afterAll(() => {
   server.close();
   delete process.env.OPENROUTER_BASE_URL;
+});
+
+describe("Deepen writer recovery (issue #540)", () => {
+  const overBudget = "You look out over the hill and feel the morning air settle around your shoulders.";
+  const sourceScript = "You hear the kettle click before dawn.";
+  const opts = {
+    key: "sk-test", want: "wake up refreshed every morning", focus: "I am a natural early riser",
+    sourceScript, name: "", durationMinutes: 3 as const, variant: 0,
+  };
+
+  async function run(replies: string[], isAdult = false) {
+    const requests: Array<Array<{ role: string; content: string }>> = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/models")) return Response.json({ data: [{ id: M1 }, ...limits.adultScriptModels.map((id) => ({ id }))] });
+      requests.push(JSON.parse(String(init?.body)).messages);
+      return Response.json({ choices: [{ message: { content: replies[requests.length - 1] ?? replies.at(-1) } }] });
+    });
+    try {
+      // Reload the writer so each provider stub starts with an empty model catalog.
+      vi.resetModules();
+      const { writeVisualizationScript } = await import("@/lib/server/writer");
+      return { result: await writeVisualizationScript({ ...opts, isAdult }), requests };
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("sends both the original wish and saved script as distinct fields to the provider", async () => {
+    const { requests } = await run([VIZ_3MIN_REPLY]);
+    const input = Object.assign({}, ...requests[0].filter((m) => m.role === "user").map((m) => JSON.parse(m.content)));
+    expect(input).toMatchObject({ wish: opts.want, focus: opts.focus, source_script: sourceScript });
+  });
+
+  it("recovers an over-budget reply at a complete sentence without another model call", async () => {
+    const body = [...VIZ_3MIN_BODY, ...Array<string>(8).fill(overBudget)].join("\n");
+    const { result, requests } = await run([body]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const spoken = result.script.lines.join(" ");
+    const kept = spoken.slice(0, -CLOSING.length - 1);
+    expect(requests).toHaveLength(1);
+    expect(body.replaceAll("\n", " ").startsWith(kept)).toBe(true);
+    expect(kept).toMatch(/\.$/);
+    expect(spoken.endsWith(` ${CLOSING}`)).toBe(true);
+    expect(spoken.split(" ").length).toBeGreaterThanOrEqual(306);
+    expect(spoken.split(" ").length).toBeLessThanOrEqual(414);
+  });
+
+  it("ends on the last complete sentence when only the character cap is exceeded", async () => {
+    const tail = `You notice ${"stillness".repeat(130)} nearby.`;
+    const { result, requests } = await run([[...VIZ_3MIN_BODY, tail].join("\n")]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(requests).toHaveLength(1);
+    expect(result.script.lines.join(" ")).toBe([...VIZ_3MIN_BODY, CLOSING].join(" "));
+  });
+
+  it("retries with an upper limit when an overlong reply has no usable sentence boundary", async () => {
+    const body = [...VIZ_3MIN_BODY, ...Array<string>(8).fill(overBudget)].join("\n").replace(/[.!?]/g, "");
+    const { result, requests } = await run([body, VIZ_3MIN_REPLY]);
+    expect(result.ok).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(JSON.parse(requests[1][1].content).length_instruction).toMatch(/no more than 414 words/i);
+  });
+
+  it("does not trim away an unsafe tail to make adult output pass the gate", async () => {
+    const reply = [...VIZ_3MIN_BODY, ...Array<string>(18).fill(overBudget), "A 15-year-old waits."].join("\n");
+    const { result } = await run([reply], true);
+    expect(result).toMatchObject({ ok: false, reason: "output_gate" });
+  });
 });
 
 describe("writeVisualizationScript scaledMaxChars regression (issue #540)", () => {

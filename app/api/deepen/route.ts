@@ -28,7 +28,7 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_DEEPEN_SOURCE_CHARS, MAX_FOCUS, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
@@ -56,11 +56,12 @@ async function replayStored(reply: StoredReply): Promise<Response | null> {
 
 /** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match.
  * Default tone, speed, and cadence are omitted from the hash to preserve backward compatibility with pre-delivery digests. */
-export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string, speedStep?: string, cadenceStep?: string): string {
+export function inputDigest(focus: string, durationMinutes: number, voiceId: string, want: string, parentId: string, name: string, variant: number, toneId: string, speedStep?: string, cadenceStep?: string, sourceScript?: string): string {
   const extra: Record<string, string> = {};
   if (toneId !== DEFAULT_TONE_ID) extra.toneId = toneId;
   if (speedStep && speedStep !== DEFAULT_SPEED_STEP) extra.speedStep = speedStep;
   if (cadenceStep && cadenceStep !== DEFAULT_CADENCE_STEP) extra.cadenceStep = cadenceStep;
+  if (sourceScript) extra.sourceScript = sourceScript;
   return createHash("sha256").update(JSON.stringify({ focus, durationMinutes, voiceId, want, parentId, name, variant, ...extra })).digest("hex").slice(0, 16);
 }
 
@@ -98,6 +99,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     tone?: unknown;
     speedStep?: unknown;
     cadenceStep?: unknown;
+    sourceScript?: unknown;
   };
   try {
     body = await req.json();
@@ -106,7 +108,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return reply(attemptId, 400, { code: "bad_request", error: "Send JSON." });
   }
 
-  const want = typeof body.want === "string" ? body.want.replace(/\s+/g, " ").trim() : "";
+  const rawWant = typeof body.want === "string" ? body.want.replace(/\s+/g, " ").trim() : "";
   const name = typeof body.name === "string" ? body.name.replace(/[^\p{L}\p{M}' -]/gu, "").trim().slice(0, 40) : "";
   const rawFocus = typeof body.focus === "string" ? body.focus.trim().slice(0, MAX_FOCUS) : "";
   const focus = normaliseFocus(rawFocus);
@@ -120,8 +122,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  if (!want || want.length > LIMITS.maxWantChars) {
+  // Legacy clients put the saved script in want and have no separate original wish.
+  const legacySource = body.sourceScript === true;
+  const sourceScript = legacySource ? rawWant
+    : typeof body.sourceScript === "string" ? body.sourceScript.replace(/\s+/g, " ").trim() : undefined;
+  const want = legacySource ? focus : rawWant;
+  if (!legacySource && (!want || want.length > LIMITS.maxWantChars)) {
     return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
+  }
+  if (sourceScript !== undefined && (!sourceScript || sourceScript.length > MAX_DEEPEN_SOURCE_CHARS)) {
+    return reply(attemptId, 400, { code: "bad_request", error: `The saved script must be 1 to ${MAX_DEEPEN_SOURCE_CHARS} characters.` });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
@@ -136,7 +146,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // speedStep / cadenceStep override the pace/tone computed values, matching the Create route pattern.
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id, sourceScript);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -204,7 +214,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // client-editable and goes into the prompt, so it is gated with `want`. Blocks minor,
   // family-role, real-person, violence, non-consent and prohibited-act input before any
   // model is called; the writer's own minor pre-check runs again after this.
-  const gate = adultGate(`${want}\n${focus}`, name);
+  let gate = adultGate(legacySource ? focus : `${want}\n${focus}`, name);
+  if (gate.allowed && sourceScript) gate = adultGate(sourceScript, name);
   if (!gate.allowed) {
     const creditReturned = await charged.refund();
     await slot?.release();
@@ -216,7 +227,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+    key, want, sourceScript, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
   });
 
   if (!scriptResult.ok) {

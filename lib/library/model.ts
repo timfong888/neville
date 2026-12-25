@@ -90,6 +90,8 @@ export function doneMessage(editCount: number | undefined): string {
   return `Recording done.${editCount ? `  Edits: ${editCount}` : ""}`;
 }
 export const MAX_LINES = 40;
+/** A complete saved script joined with one space between each library line. */
+export const MAX_DEEPEN_SOURCE_CHARS = MAX_LINES * MAX_LINE + MAX_LINES - 1;
 export const MAX_PLAYLIST_NAME = 60;
 export const MAX_PLAYLIST_ITEMS = 100;
 
