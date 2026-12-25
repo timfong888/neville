@@ -14,7 +14,7 @@
 // that test also FAILS on main (orpheus-tara is in ENABLED_VOICES on main).
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ENABLED_VOICES } from "@/lib/voices";
+import { ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 
 vi.mock("server-only", () => ({}));
 
@@ -148,7 +148,7 @@ beforeEach(() => {
 const makeReq = () =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4" },
     body: JSON.stringify({ want: "Tim, you are enough", name: "Tim" }),
   });
 
@@ -257,4 +257,17 @@ describe("client voice list: orpheus-tara must not be in the picker", () => {
       expect(ENABLED_VOICES.some((v) => v.id === "orpheus-tara")).toBe(false);
     },
   );
+});
+
+it("keeps the selected non-default voice for an installed client without the fixed-voice contract", async () => {
+  const request = new Request("http://localhost/api/manifest", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ want: "I am calm", voiceId: "orpheus-leo" }),
+  });
+  const response = await POST(request);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-Voice-Id")).toBe("orpheus-leo");
+  expect(response.headers.get("X-Voice-Route")).toBe("standard");
+  // Installed Script Review compares this resolved ID to its selection.
+  expect(resolveVoice(response.headers.get("X-Voice-Id")).id).toBe("orpheus-leo");
 });

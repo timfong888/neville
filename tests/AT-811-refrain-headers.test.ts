@@ -56,7 +56,7 @@ beforeAll(async () => {
 const record = () =>
   POST(new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json" },
     body: JSON.stringify({ want: "I am calm.", name: "", repeat: true, voiceId: "gemini-sulafat" }),
   }));
 

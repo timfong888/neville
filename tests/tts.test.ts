@@ -678,3 +678,19 @@ describe("isContentRefusal", () => {
     expect(isContentRefusal(status, message)).toBe(refused);
   });
 });
+
+it("splits oversized stitched lines within provider limits while preserving logical line timing", async () => {
+  const synthesize = await load();
+  const lines = ["A calm sentence. ".repeat(28).trim(), "A short second line."];
+  const out = await synthesize({ key: "k", model: "canopylabs/orpheus-3b-0.1-ft", voice: "tara", text: lines.join("\n\n"), lines, format: "pcm", pauseMs: 500 });
+  expect(out.ok).toBe(true);
+  expect(seen.length).toBeGreaterThan(2);
+  expect(seen.every(r => String(r.input).length <= 300)).toBe(true);
+  if (out.ok) {
+    expect(out.starts).toHaveLength(2);
+    expect(out.lineEnds).toHaveLength(2);
+    expect(out.starts![0]).toBe(0);
+    expect(out.starts![1]).toBeGreaterThan(out.lineEnds![0]);
+    expect(out.requests).toBe(seen.length);
+  }
+});

@@ -104,7 +104,7 @@ describe("Deepen writer failures with the credit ledger", () => {
     const before = await balance();
     const response = await deepen(new Request("http://localhost/api/deepen", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.1" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "content-type": "application/json", "x-real-ip": "10.0.0.1" },
       body: JSON.stringify({ parentId: "parent", want: "I am calm", focus: "I am calm", durationMinutes: 3 }),
     }));
     const body = await response.json();
@@ -125,7 +125,7 @@ function allowlistAdult() {
 
 const create = (input: Record<string, unknown> = {}) => POST(new Request("http://localhost/api/manifest", {
   method: "POST",
-  headers: { "content-type": "application/json", "x-real-ip": "10.0.0.1" },
+  headers: { "X-Neville-Voice-Contract": "fixed-v1", "content-type": "application/json", "x-real-ip": "10.0.0.1" },
   body: JSON.stringify({ want: "I am calm and confident", ...input }),
 }));
 

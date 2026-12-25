@@ -1,3 +1,4 @@
+import { supportsFixedVoice } from "@/lib/adult/voiceContract";
 import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
@@ -113,7 +114,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (tester && session) console.info("[tester]", session.id);
   const isAdult = isAdultTierUser(session?.email ?? null);
   const explicitRoute = explicitVoiceRoute({
-    allowlistedAdult: isAdult,
+    allowlistedAdult: isAdult && supportsFixedVoice(req),
     providerId: isAdult ? LIMITS.adultExplicitTtsProvider : null,
     candidates: LIMITS.adultTtsCandidates,
   });
@@ -172,9 +173,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   captureEvent("attempt_started", { route: "rerecord", attempt_id: attemptId, build });
 
-  // Adult-tier re-records always use the dedicated provider, matching Create's routing.
-  // All clients show the fixed voice and prevent voice-only re-records on this route.
-  if (isAdult && !explicitRoute.voice) {
+  // Clients that understand the fixed voice use the dedicated provider, matching Create.
+  // Installed clients retain their selected voice until they adopt that contract.
+  if (isAdult && supportsFixedVoice(req) && !explicitRoute.voice) {
     log.info("[voice_route]", { attempt_id: attemptId, route: "blocked_no_provider" });
     await charged.refund();
     await slot?.release();

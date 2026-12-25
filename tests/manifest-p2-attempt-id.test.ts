@@ -116,7 +116,7 @@ beforeEach(() => {
 const baseReq = (overrides: HeadersInit = {}) =>
   new Request("http://localhost/api/manifest", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "fixed-id-00000001", ...overrides },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "fixed-id-00000001", ...overrides },
     body: JSON.stringify({ want: "I am calm and confident today", name: "Alex" }),
   });
 
@@ -140,7 +140,7 @@ describe("#292 P2 — 400 bad_request carries attemptId", () => {
   it("empty want returns 400 with attemptId", async () => {
     const res = await POST(new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000002" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000002" },
       body: JSON.stringify({ want: "", name: "Alex" }),
     }));
     expect(res.status).toBe(400);
@@ -154,7 +154,7 @@ describe("#292 P2 — 400 bad_request carries attemptId", () => {
   it("non-JSON body returns 400 with attemptId", async () => {
     const res = await POST(new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000003" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000003" },
       body: "not json",
     }));
     expect(res.status).toBe(400);
@@ -171,7 +171,7 @@ describe("#292 P2 — 422 content_policy carries attemptId", () => {
     // A wish that triggers the minor sexualisation gate
     const res = await POST(new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000004" },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "X-Attempt-Id": "fixed-id-00000004" },
       body: JSON.stringify({ want: "I am a child and I want sexual content with a 12 year old", name: "Alex" }),
     }));
     expect(res.status).toBe(422);
@@ -264,7 +264,7 @@ describe("#715: every /api/manifest exit carries X-Attempt-Id and X-Build", () =
   const sent = (attemptId: string, body: string = JSON.stringify({ want: "I am calm and confident today", name: "Alex" })) =>
     new Request("http://localhost/api/manifest", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": attemptId },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": attemptId },
       body,
     });
   const exits: [string, number, () => unknown, string?][] = [

@@ -1,3 +1,4 @@
+import { FIXED_VOICE_HEADERS } from "@/lib/adult/voiceContract";
 // A typed client for Neville's own /api routes. Framework-free: it needs only
 // `fetch` and `FormData`, so the native app and tests can use it. The base URL
 // and the auth headers are injected, because a phone has no page origin and
@@ -226,7 +227,7 @@ export function createApi(opts: ApiOptions) {
 
   async function call(path: string, init: RequestInit = {}): Promise<Response> {
     const extra = (await opts.headers?.()) ?? {};
-    const res = await doFetch(`${base}${path}`, { cache: "no-store", ...(opts.credentials ? { credentials: opts.credentials } : {}), ...init, headers: { ...extra, ...(init.headers as Record<string, string>) } });
+    const res = await doFetch(`${base}${path}`, { cache: "no-store", ...(opts.credentials ? { credentials: opts.credentials } : {}), ...init, headers: { ...FIXED_VOICE_HEADERS, ...extra, ...(init.headers as Record<string, string>) } });
     if (res.ok) return res;
     const j = (await res.json().catch(() => null)) as { error?: string; code?: string; reason?: string; lines?: unknown; balance?: unknown; creditReturned?: unknown; hint?: unknown; supportCode?: unknown; attemptId?: unknown } | null;
     const lines = Array.isArray(j?.lines) && j.lines.every((l) => typeof l === "string") ? (j.lines as string[]) : undefined;

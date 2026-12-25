@@ -1,5 +1,7 @@
 "use client";
 
+import { FIXED_VOICE_HEADERS } from "@/lib/adult/voiceContract";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { displayTitle, hashOf, toYouStatement, VARIANT_COUNT } from "@/lib/script";
 import { FALLBACK_TITLE, isPlatformRefusal, noteForReason } from "@/lib/create";
@@ -152,7 +154,7 @@ export default function DemoPage() {
   const loadVoices = useCallback(async () => {
     setVoiceStatus("loading");
     try {
-      const response = await fetch("/api/voices", { cache: "no-store" });
+      const response = await fetch("/api/voices", { cache: "no-store", headers: FIXED_VOICE_HEADERS });
       if (!response.ok) throw new Error("Voice lookup failed");
       const d = await response.json() as VoicesResponse;
       if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && !d.fixedVoice?.name)) throw new Error("Missing voice metadata");
@@ -344,7 +346,7 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/manifest", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": aid, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           want: want.trim(),
           name: name.trim(),
@@ -474,7 +476,7 @@ export default function DemoPage() {
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({ lines, originalLines: made.lines, voiceId: activeFixedVoice?.id || rrVoiceId || made.voiceId, speedStep, cadenceStep }),
       });
       if (!res.ok) {

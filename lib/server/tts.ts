@@ -264,7 +264,10 @@ export async function synthesize(opts: {
   // Some models cap the text per request. Longer scripts go sentence by
   // sentence as raw PCM, which can be joined end to end; MP3 files cannot.
   const limit = Object.entries(PER_REQUEST_LIMIT).find(([prefix]) => model.startsWith(prefix))?.[1];
-  const parts = stitch ? opts.lines! : limit && text.length > limit ? splitText(text, limit) : [text];
+  // Split provider requests within each logical line, then reassemble that line
+  // before adding cadence gaps or calculating line timing.
+  const lineParts = (stitch ? opts.lines! : [text]).map((line) => limit && line.length > limit ? splitText(line, limit) : [line]);
+  const parts = lineParts.flat();
   // Every request sent, retries included (see Speech.sentChars).
   let sentChars = 0;
   const pcm = isPcmVoice || parts.length > 1;
@@ -380,6 +383,12 @@ export async function synthesize(opts: {
     const pcmAll = normalizePcm16(chunks.length === 1 ? chunks[0] : join(chunks), rate);
     return { ok: true, audio: wav(pcmAll, rate), mime: "audio/wav", requests: parts.length, sentChars, ids, speedApplied };
   }
+  let chunkAt = 0;
+  chunks = lineParts.map((line) => {
+    const group = chunks.slice(chunkAt, chunkAt + line.length);
+    chunkAt += line.length;
+    return group.length === 1 ? group[0] : join(group);
+  });
   const sizes = chunks.map((c) => c.byteLength);
   const tail = Math.min(Math.max(0, opts.tail ?? 0), chunks.length - 1);
   const body = chunks.slice(0, chunks.length - tail);

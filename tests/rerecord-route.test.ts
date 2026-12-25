@@ -122,7 +122,7 @@ let ipN = 0;
 const req = (body: unknown) =>
   new Request("http://localhost/api/rerecord", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": `10.0.0.${++ipN}` },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": `10.0.0.${++ipN}` },
     body: JSON.stringify(body),
   });
 const script = { lines: ["Take a slow breath.", "You are calm and steady."], voiceId: null };
@@ -200,7 +200,7 @@ describe("POST /api/rerecord", () => {
     const from = (ip: string, attemptId?: string) =>
       new Request("http://localhost/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-real-ip": ip, ...(attemptId ? { "X-Attempt-Id": attemptId } : {}) },
+        headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": ip, ...(attemptId ? { "X-Attempt-Id": attemptId } : {}) },
         body: JSON.stringify(script),
       });
     for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.7.7.7"))).status).toBe(200);
@@ -257,7 +257,7 @@ describe("POST /api/rerecord", () => {
     const from = (ip: string) =>
       new Request("http://localhost/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-real-ip": ip },
+        headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": ip },
         body: JSON.stringify(script),
       });
     for (let i = 0; i < limits.perIpPerDay; i++) expect((await POST(from("10.9.9.9"))).status).toBe(200);
@@ -368,10 +368,12 @@ describe("POST /api/rerecord", () => {
     const fulfil = vi.fn();
     chargeOverride = { left: "3", refund: vi.fn(), fulfil };
     // Installed clients resolve a hidden voice to a picker voice and omit both new fields.
-    const res = await POST(req({ lines: ["My genuinely edited script."], voiceId: "gemini-charon" }));
+    const legacy = req({ lines: ["My genuinely edited script."], voiceId: "gemini-charon" });
+    legacy.headers.delete("X-Neville-Voice-Contract");
+    const res = await POST(legacy);
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-tara");
-    expect(res.headers.get("X-Voice-Route")).toBe("adult");
+    expect(res.headers.get("X-Voice-Id")).toBe("gemini-charon");
+    expect(res.headers.get("X-Voice-Route")).toBe("standard");
     expect(fulfil).toHaveBeenCalledOnce();
   });
 
@@ -498,7 +500,7 @@ describe("#715: every /api/rerecord exit carries X-Attempt-Id and X-Build", () =
   const sent = (attemptId: string, body: unknown = script) =>
     new Request("http://localhost/api/rerecord", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-real-ip": `10.4.4.${++ipN}`, "X-Attempt-Id": attemptId },
+      headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": `10.4.4.${++ipN}`, "X-Attempt-Id": attemptId },
       body: JSON.stringify(body),
     });
   const exits: [string, number, () => unknown][] = [
@@ -535,7 +537,7 @@ testSlotAccounting({
   post: (request) => POST(request),
   request: (ip) => new Request("http://localhost/api/rerecord", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": ip },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": ip },
     body: JSON.stringify(script),
   }),
   setSpeechFails: (fails) => { speechFails = fails; },

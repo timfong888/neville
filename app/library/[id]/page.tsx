@@ -1,5 +1,7 @@
 "use client";
 
+import { FIXED_VOICE_HEADERS } from "@/lib/adult/voiceContract";
+
 import LibraryError from "@/app/components/LibraryError";
 import EditableTitle from "@/app/components/EditableTitle";
 import Link from "next/link";
@@ -32,9 +34,21 @@ export default function ManifestationPage() {
   const [rrState, dispatch] = useReducer(transition, m?.hasAudio === false ? savedNotRecorded() : INITIAL_STATE);
   const [rrVoiceId, setRrVoiceId] = useState("");
   const [fixedVoice, setFixedVoice] = useState<{ id: string; name: string } | null>(null);
-  useEffect(() => {
-    fetch("/api/voices").then((r) => r.json()).then((d) => setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice ?? null : null)).catch(() => undefined);
-  }, []);
+  const [voiceStatus, setVoiceStatus] = useState<"loading" | "ready" | "error">("loading");
+  const loadVoices = async () => {
+    setVoiceStatus("loading");
+    try {
+      const response = await fetch("/api/voices", { cache: "no-store", headers: FIXED_VOICE_HEADERS });
+      if (!response.ok) throw new Error("Voice unavailable");
+      const d = await response.json();
+      if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && (!d.fixedVoice?.id || !d.fixedVoice?.name))) throw new Error("Voice unavailable");
+      setFixedVoice(d.voiceRoute === "adult" ? d.fixedVoice : null);
+      setVoiceStatus("ready");
+    } catch {
+      setVoiceStatus("error");
+    }
+  };
+  useEffect(() => { void loadVoices(); }, []);
   const [rrSpeed, setRrSpeed] = useState<SpeedStep>(resolveSpeed(undefined).id);
   const [rrCadence, setRrCadence] = useState<CadenceStep>(resolveCadence(undefined).id);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
@@ -77,12 +91,14 @@ export default function ManifestationPage() {
 
   /** Records `base`'s script with the selected voice/speed/cadence and stores it. */
   const rerecord = async (base: Manifestation) => {
-    if (rrLock.current) return;
+    if (rrLock.current || voiceStatus !== "ready") return;
+    const state = sameLines(base.lines, m.lines) ? rrState : savedNotRecorded();
+    if (state !== rrState) dispatch({ type: "edit_saved" });
     dispatch({ type: "record_tap" });
     // If guard rejected, do nothing (double-tap).
     // We read the latest state from rrState after dispatch, but React batches,
     // so we check the transition directly.
-    const after = transition(rrState, { type: "record_tap" });
+    const after = transition(state, { type: "record_tap" });
     if (after.status !== "recording") return;
 
     const selectedVoiceId = fixedVoice?.id || rrVoiceId || voice.id;
@@ -90,7 +106,7 @@ export default function ManifestationPage() {
     try {
       const res = await fetch("/api/rerecord", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
+        headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({ lines: base.lines, originalLines: m.hasAudio ? m.lines : undefined, hadRecording: m.hasAudio, voiceId: selectedVoiceId, speedStep: rrSpeed, cadenceStep: rrCadence }),
       });
       if (!res.ok) {
@@ -138,6 +154,8 @@ export default function ManifestationPage() {
         return;
       }
       dispatch({ type: "server_done" });
+      setEditing(false);
+      setMsg("");
     } catch (e) {
       const reason = e instanceof ApiError ? e.message : "The recording could not be made just now.";
       const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;
@@ -161,6 +179,11 @@ export default function ManifestationPage() {
       // Keep the inline rename unless the title was also changed in this editor.
       if (savedTitle && t === cleanTitle(pendingTitle!.original) && m.title === pendingTitle!.original) next.title = savedTitle;
       next.updatedAt = Date.now();
+      if (andRecord) {
+        // Keep the old words and audio together until the replacement is ready.
+        await rerecord(next);
+        return;
+      }
       const confirmedEditCount = await store.updateManifestation(next, scriptChanged ? null : undefined);
       if (scriptChanged && confirmedEditCount !== undefined) next.editCount = confirmedEditCount;
       setEditing(false);
@@ -174,7 +197,6 @@ export default function ManifestationPage() {
       setMsg("Could not save on this device.");
       return;
     }
-    if (andRecord) await rerecord({ ...next, hasAudio: false });
   };
 
   const addTo = async () => {
@@ -237,6 +259,8 @@ export default function ManifestationPage() {
       }} />
       <p className="lede">"{m.want || "A general affirmation"}"</p>
 
+      {voiceStatus === "loading" && <p role="status">Checking the recording voice…</p>}
+      {voiceStatus === "error" && <p role="alert">The recording voice could not be checked. <button onClick={() => void loadVoices()}>Retry voice lookup</button></p>}
       {!editing && (
         <DeepenPanel
           key={m.id}
@@ -247,7 +271,7 @@ export default function ManifestationPage() {
         />
       )}
 
-      {!editing && (
+      {!editing && voiceStatus === "ready" && (
         <div className="card">
           <PlaylistPlayer items={[m]} />
         </div>
@@ -283,7 +307,7 @@ export default function ManifestationPage() {
         </p>
       )}
 
-      {!editing && (
+      {!editing && voiceStatus === "ready" && (
         <div className="card">
           {fixedVoice ? <p className="small muted">Voice fixed for your account: {fixedVoice.name}</p> : <div className="field">
             <label htmlFor="rr-voice">Voice</label>
@@ -311,6 +335,7 @@ export default function ManifestationPage() {
 
       {editing ? (
         <div className="card">
+          {voiceStatus === "ready" && <p className="small muted">New recording voice: {fixedVoice?.name || describeVoice(rrVoiceId || voice.id).name}</p>}
           <label htmlFor="title">Title</label>
           <input id="title" type="text" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} />
           <div className="field">
@@ -319,14 +344,14 @@ export default function ManifestationPage() {
           </div>
           {scriptChanged && m.hasAudio && (
             <p className="notice">
-              The recording has the old words. Save and re-record makes a new one in the voice of {voice.name};
+              The recording has the old words. Save and re-record makes a new one in the voice of {voiceStatus === "ready" ? (fixedVoice?.name || describeVoice(rrVoiceId || voice.id).name) : "the voice shown after checking"};
               saving without recording removes it, and your device&apos;s own voice reads the new words.
             </p>
           )}
           <div className="controls">
             {scriptChanged ? (
               <>
-                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording}>
+                <button className="btn primary" onClick={() => saveEdits(true)} disabled={isRecording || voiceStatus !== "ready"}>
                   Save and re-record
                 </button>
                 <button className="btn sm" onClick={() => saveEdits()} disabled={isRecording}>
@@ -349,7 +374,7 @@ export default function ManifestationPage() {
             Edit title and script
           </button>
           {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && (
-            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording}>
+            <button className="btn sm primary" onClick={() => void rerecord(m)} disabled={isRecording || voiceStatus !== "ready"}>
               Re-record
             </button>
           )}

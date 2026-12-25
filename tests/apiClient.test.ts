@@ -20,7 +20,7 @@ describe("api client", () => {
     const api = createApi({ baseUrl: "https://x.test/", fetch: f, headers: async () => ({ Cookie: "a=b", Origin: "neville://" }) });
     expect((await api.account()).enabled).toBe(true);
     expect(calls[0].url).toBe("https://x.test/api/account");
-    expect(calls[0].init.headers).toMatchObject({ Cookie: "a=b", Origin: "neville://" });
+    expect(calls[0].init.headers).toMatchObject({ Cookie: "a=b", Origin: "neville://", "X-Neville-Voice-Contract": "fixed-v1" });
   });
 
   it("deletes the account, sending the Apple authorization code only when there is one", async () => {
