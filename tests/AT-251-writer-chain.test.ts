@@ -93,8 +93,8 @@ const VIZ_VALID_REPLY = `${VIZ_LINES.join("\n")}\n\nRefrain: You are at peace.`;
 // A too-short viz reply (~50 words, well below 306-word minimum for 3 min).
 const VIZ_SHORT_REPLY = "You breathe. You feel calm. Peace settles. Rest comes.";
 
-vi.mock("@/config/limits.json", () => ({
-  default: {
+function writerLimits(scriptModels: string[]) {
+  return {
     generationEnabled: true,
     spendCeilingUsd: 10,
     perIpPerDay: 6,
@@ -103,7 +103,7 @@ vi.mock("@/config/limits.json", () => ({
     maxScriptChars: 800,
     scriptMinLines: 8,
     scriptMinWords: 70,
-    scriptModels: [MODEL_A, MODEL_B],
+    scriptModels,
     scriptReasoningEffort: "low",
     scriptMaxTokens: 3000,
     scriptTimeoutMs: 30000,
@@ -113,8 +113,10 @@ vi.mock("@/config/limits.json", () => ({
     adultTtsFallback: [],
     standardTtsFallback: [],
     ...nameFrequencyLimits,
-  },
-}));
+  };
+}
+
+vi.mock("@/config/limits.json", () => ({ default: writerLimits([MODEL_A, MODEL_B]) }));
 
 vi.mock("@/lib/adult/outputGate", () => ({
   classifyScript: () => ({ verdict: "pass" }),
@@ -237,28 +239,7 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
   it("all models unusable returns source:'template' (generic as last resort)", async () => {
     modelRequested = [];
     vi.resetModules();
-    vi.doMock("@/config/limits.json", () => ({
-      default: {
-        generationEnabled: true,
-        spendCeilingUsd: 10,
-        perIpPerDay: 6,
-        globalPerDay: 150,
-        maxWantChars: 280,
-        maxScriptChars: 800,
-        scriptMinLines: 8,
-        scriptMinWords: 70,
-        scriptModels: [MODEL_A],
-        scriptReasoningEffort: "low",
-        scriptMaxTokens: 3000,
-        scriptTimeoutMs: 30000,
-        scriptTryTimeoutMs: 15000,
-        vetModels: ["test-vet"],
-        adultScriptModels: [],
-        adultTtsFallback: [],
-        standardTtsFallback: [],
-        ...nameFrequencyLimits,
-      },
-    }));
+    vi.doMock("@/config/limits.json", () => ({ default: writerLimits([MODEL_A]) }));
     const { writeScript } = await import("@/lib/server/writer");
     const result = await writeScript({
       key: "test",
@@ -275,28 +256,7 @@ describe("#540: writeVisualizationScript tries next model when first is too shor
   it("viz model-a too short, viz model-b tried, returns ok:true", async () => {
     modelRequested = [];
     vi.resetModules();
-    vi.doMock("@/config/limits.json", () => ({
-      default: {
-        generationEnabled: true,
-        spendCeilingUsd: 10,
-        perIpPerDay: 6,
-        globalPerDay: 150,
-        maxWantChars: 280,
-        maxScriptChars: 800,
-        scriptMinLines: 8,
-        scriptMinWords: 70,
-        scriptModels: [VIZ_MODEL_A, VIZ_MODEL_B],
-        scriptReasoningEffort: "low",
-        scriptMaxTokens: 3000,
-        scriptTimeoutMs: 30000,
-        scriptTryTimeoutMs: 15000,
-        vetModels: ["test-vet"],
-        adultScriptModels: [],
-        adultTtsFallback: [],
-        standardTtsFallback: [],
-        ...nameFrequencyLimits,
-      },
-    }));
+    vi.doMock("@/config/limits.json", () => ({ default: writerLimits([VIZ_MODEL_A, VIZ_MODEL_B]) }));
     const { writeVisualizationScript } = await import("@/lib/server/writer");
     const result = await writeVisualizationScript({
       key: "test",

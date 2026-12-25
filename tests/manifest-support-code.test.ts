@@ -2,7 +2,7 @@
 // Tests the manifest route's response shape on failure paths.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { nameFrequencyLimits } from "./name-frequency-fixture";
+import { createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -43,18 +43,7 @@ vi.mock("@/lib/server/paywall", () => ({
   paywallEnabled: () => false,
 }));
 
-vi.mock("@/lib/server/limits", () => ({
-  LIMITS: {
-    maxWantChars: 280,
-    maxScriptChars: 800,
-    // No fallback voices for standard path in this test.
-    adultTtsFallback: [],
-    ...nameFrequencyLimits,
-  },
-  generationEnabled: () => true,
-  takeSlot: async () => null,
-  underCeiling: async () => ({ ok: true, usage: 0 }),
-}));
+vi.mock("@/lib/server/limits", () => createLimitsMock());
 
 vi.mock("@/lib/credits", () => ({
   isFilterRelaxed: () => false,

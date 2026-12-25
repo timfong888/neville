@@ -4,7 +4,7 @@
 // falls through to a different provider.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { nameFrequencyLimits } from "./name-frequency-fixture";
+import { createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -49,20 +49,12 @@ vi.mock("@/lib/server/paywall", () => ({
   paywallEnabled: () => false,
 }));
 
-vi.mock("@/lib/server/limits", () => ({
-  LIMITS: {
-    maxWantChars: 280,
-    maxScriptChars: 800,
-    adultTtsFallback: [
-      { id: "fb-voice-1", model: FALLBACK_MODEL, voice: "fb-voice-name", atomic: false },
-    ],
-    adultTtsCandidates: [{ id: "dedicated-adult", model: DEDICATED_MODEL, voice: "dedicated", atomic: false }],
-    get adultExplicitTtsProvider() { return providerEnabled.value ? "dedicated-adult" : null; },
-    ...nameFrequencyLimits,
-  },
-  generationEnabled: () => true,
-  takeSlot: async () => null,
-  underCeiling: async () => ({ ok: true, usage: 0 }),
+vi.mock("@/lib/server/limits", () => createLimitsMock({
+  adultTtsFallback: [
+    { id: "fb-voice-1", model: FALLBACK_MODEL, voice: "fb-voice-name", atomic: false },
+  ],
+  adultTtsCandidates: [{ id: "dedicated-adult", model: DEDICATED_MODEL, voice: "dedicated", atomic: false }],
+  get adultExplicitTtsProvider() { return providerEnabled.value ? "dedicated-adult" : null; },
 }));
 
 vi.mock("@/lib/credits", () => ({

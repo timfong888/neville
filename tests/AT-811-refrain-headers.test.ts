@@ -1,6 +1,6 @@
 // SAT-811: the adult path keeps the recorded refrain's timing entry.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { nameFrequencyLimits } from "./name-frequency-fixture";
+import { createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -34,18 +34,7 @@ vi.mock("@/lib/server/paywall", () => ({
   paywallEnabled: () => false,
 }));
 
-vi.mock("@/lib/server/limits", () => ({
-  LIMITS: {
-    standardTtsFallback: [],
-    maxWantChars: 280,
-    maxScriptChars: 800,
-    adultTtsFallback: [],
-    ...nameFrequencyLimits,
-  },
-  generationEnabled: () => true,
-  takeSlot: async () => null,
-  underCeiling: async () => ({ ok: true, usage: 0 }),
-}));
+vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
 
 vi.mock("@/lib/credits", () => ({
   isFilterRelaxed: () => false,

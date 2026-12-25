@@ -4,7 +4,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { nameFrequencyLimits } from "./name-frequency-fixture";
+import { createLimitsMock } from "./name-frequency-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -40,18 +40,7 @@ vi.mock("@/lib/server/paywall", () => ({
   voiceBudget: (_: unknown, ms: number) => ms,
   paywallEnabled: () => false,
 }));
-vi.mock("@/lib/server/limits", () => ({
-  LIMITS: {
-    maxWantChars: 280,
-    maxScriptChars: 800,
-    adultTtsFallback: [],
-    standardTtsFallback: [],
-    ...nameFrequencyLimits,
-  },
-  generationEnabled: () => true,
-  takeSlot: async () => null,
-  underCeiling: async () => ({ ok: true, usage: 0 }),
-}));
+vi.mock("@/lib/server/limits", () => createLimitsMock({ standardTtsFallback: [] }));
 vi.mock("@/lib/credits", () => ({
   isFilterRelaxed: () => false,
   isUnlimited: () => false,
