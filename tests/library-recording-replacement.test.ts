@@ -71,3 +71,36 @@ it("keeps existing playback available during pending and failed voice lookup", a
   expect(button("Play original recording")).toBeTruthy();
   expect(button("Re-record").disabled).toBe(true);
 });
+
+it.each(["success", "failure"])("locks edits and competing saves through replacement persistence: %s", async outcome => {
+  const speech = Promise.withResolvers<Response>();
+  const persisted = Promise.withResolvers<void>();
+  update.mockImplementation(() => persisted.promise);
+  vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/voices" ? Promise.resolve(voices()) : speech.promise));
+  await edit();
+  await act(async () => { button("Save and re-record").click(); });
+  const expectLocked = () => {
+    expect(el.querySelector<HTMLInputElement>("#title")!.disabled).toBe(true);
+    expect(el.querySelector<HTMLTextAreaElement>("#script")!.disabled).toBe(true);
+    for (const name of ["Save and re-record", "Save without recording", "Cancel"]) expect(button(name).disabled).toBe(true);
+  };
+  expectLocked();
+  expect(update).not.toHaveBeenCalled();
+  await act(async () => { speech.resolve(new Response("audio", { headers: { "X-Voice-Id": "orpheus-tara" } })); });
+  // A 200 has charged the credit, but the storage upload is still pending.
+  expectLocked();
+  await act(async () => { button("Save without recording").click(); button("Cancel").click(); });
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update.mock.calls[0][1]).toBeInstanceOf(Blob);
+  await act(async () => {
+    if (outcome === "success") persisted.resolve();
+    else persisted.reject(new Error("Storage unavailable"));
+  });
+  if (outcome === "success") expect(el.querySelector("#script")).toBeNull();
+  else {
+    const draft = el.querySelector<HTMLTextAreaElement>("#script")!;
+    expect(draft.value).toBe("New words");
+    expect(draft.disabled).toBe(false);
+    expect(button("Save and re-record").disabled).toBe(false);
+  }
+});

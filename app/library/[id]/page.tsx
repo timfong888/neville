@@ -27,6 +27,8 @@ export default function ManifestationPage() {
   const m = lib.manifestations.find((x) => x.id === id);
 
   const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const editSaveLock = useRef(false);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [msg, setMsg] = useState("");
@@ -166,11 +168,14 @@ export default function ManifestationPage() {
   };
 
   const saveEdits = async (andRecord = false) => {
+    if (editSaveLock.current || rrLock.current) return;
     const t = cleanTitle(title);
     if (!t || !newLines.length) {
       setMsg("A title and at least one line are needed.");
       return;
     }
+    editSaveLock.current = true;
+    setSavingEdit(true);
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
     const next = { ...(scriptChanged ? withRecordingTiming(m) : m), title: t, lines: newLines, updatedAt: Date.now(), editCount };
     try {
@@ -196,6 +201,9 @@ export default function ManifestationPage() {
     } catch {
       setMsg("Could not save on this device.");
       return;
+    } finally {
+      editSaveLock.current = false;
+      setSavingEdit(false);
     }
   };
 
@@ -228,7 +236,7 @@ export default function ManifestationPage() {
   };
 
   const inPlaylists = lib.playlists.filter((p) => p.itemIds.includes(m.id));
-  const isRecording = rrState.status === "recording";
+  const isRecording = savingEdit || rrState.status === "recording" || rrState.status === "charged";
   const rrMsg = (() => {
     switch (rrState.status) {
       case "saved_not_recorded": return "Script saved. Record it to hear your edit.";
@@ -337,10 +345,10 @@ export default function ManifestationPage() {
         <div className="card">
           {voiceStatus === "ready" && <p className="small muted">New recording voice: {fixedVoice?.name || describeVoice(rrVoiceId || voice.id).name}</p>}
           <label htmlFor="title">Title</label>
-          <input id="title" type="text" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} />
+          <input id="title" disabled={isRecording} type="text" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} />
           <div className="field">
             <label htmlFor="script">Script, one line per row</label>
-            <textarea id="script" value={text} onChange={(e) => setText(e.target.value)} />
+            <textarea id="script" disabled={isRecording} value={text} onChange={(e) => setText(e.target.value)} />
           </div>
           {scriptChanged && m.hasAudio && (
             <p className="notice">
@@ -359,11 +367,11 @@ export default function ManifestationPage() {
                 </button>
               </>
             ) : (
-              <button className="btn primary" onClick={() => saveEdits()}>
+              <button className="btn primary" disabled={isRecording} onClick={() => saveEdits()}>
                 Save changes
               </button>
             )}
-            <button className="btn sm ghost" onClick={() => setEditing(false)}>
+            <button className="btn sm ghost" disabled={isRecording} onClick={() => setEditing(false)}>
               Cancel
             </button>
           </div>
