@@ -123,9 +123,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     providerId: isAdult ? markedVoiceId ?? LIMITS.adultExplicitTtsProvider : null,
     candidates: LIMITS.adultTtsCandidates,
   });
-  // A fixed voice cannot fulfil a voice-only edit. Refuse before reserving credit.
-  // Older installed clients omit comparison fields. Preserve their edit flow;
-  // only an explicit unchanged comparison establishes a voice-only request.
+  // An installed client without comparison metadata cannot distinguish a real
+  // edit from an unsupported picker-only retry. Decline before any debit.
+  if (explicitRoute.voice && !parsed.value.originalLines &&
+      req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
+    return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to edit this fixed-voice recording. No credit was used." });
+  }
+  // A fixed voice cannot fulfil a voice-only edit.
   if (explicitRoute.voice && parsed.value.hadRecording &&
       parsed.value.originalLines && parsed.value.originalLines.length === lines.length &&
       parsed.value.originalLines.every((line, i) => line === lines[i]) &&

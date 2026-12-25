@@ -43,32 +43,23 @@ fixed-voice accounts: older installed clients would otherwise interpret the retu
 voice as a change and automatically buy another take. They receive an update-required
 response before any credit reservation.
 
-Installed clients that omit comparison fields still record script edits in the
-fixed adult voice; their picker voice is ignored. Without the original script,
-the server cannot distinguish a legacy voice-only request from a genuine script
-edit. Such requests remain accepted for compatibility; complete pre-charge
-voice-only detection requires comparison metadata from those clients.
+Installed clients without comparison metadata receive an update-required response
+before charging on the fixed-voice route. With `originalLines`, genuine script edits
+still use the fixed voice even when an older client supplies a different picker ID.
 
-Web Library waits for the same voice metadata before confirming a paid replacement.
-Save and re-record retains the old words and audio until the replacement succeeds;
-a provider failure or exhausted balance leaves the old take available and the edit
-in the editor. If uploading a completed take fails, the page retains the audio and
-metadata for save-only retry without another synthesis or charge. Download is also
-available; users must keep the page open until saved or downloaded. Save without
-recording remains an explicit removal of old audio.
+### Deferred web Library recording
+
+Paid recording from web Library is excluded from this rollout for both account and
+device storage, including scripts without audio. A synthesized result must survive
+ordinary navigation and failed uploads before this path can safely charge. The
+previous in-memory save retry was removed; its lifetime was only the current page.
+Playback, renaming, script editing, and Create-new remain available. Save without
+recording explicitly removes the old audio. Re-enabling Library recording requires
+a durable pending-take store, save-only retry across navigation, and atomic audio
+and metadata replacement. No paid speech request is issued by this page meanwhile.
+
 Provider text limits apply within every stitched line; subrequests are joined back
 into the logical line before cadence gaps and line timing are calculated.
-
-### Deferred device-only replacement
-
-Replacing existing audio in browser-only Library storage is excluded from this
-rollout. Its IndexedDB audio and localStorage metadata do not share a commit, so
-an interrupted replacement could destroy the old take. Library blocks that paid
-action before requesting speech; playback and creating a new recording remain
-available. Account-backed replacements and recording a script without existing
-audio remain supported. Save without recording is still an explicit removal.
-A later device-storage change must stage audio separately and atomically switch
-the metadata reference before device-only replacement is enabled.
 
 Fixed-voice delivery controls and paid-edit comparisons use the delivered voice's
 capabilities. Tara supports cadence changes but not tone or speed controls; changing

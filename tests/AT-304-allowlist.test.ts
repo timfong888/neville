@@ -70,7 +70,7 @@ let ipN = 200;
 const req = (body: unknown) =>
   new Request("http://localhost/api/rerecord", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-real-ip": `10.2.0.${++ipN}` },
+    headers: { "X-Neville-Voice-Contract": "fixed-v1", "Content-Type": "application/json", "x-real-ip": `10.2.0.${++ipN}` },
     body: JSON.stringify(body),
   });
 
