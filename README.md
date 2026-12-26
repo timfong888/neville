@@ -12,6 +12,59 @@ Voice manifestation app. This repo holds the architecture spec and a clickable p
   - `/settings` — choose a voice. The choice is kept on the device; no account.
   - `/voices` — voice bake-off: one script, several OpenRouter voices, price per clip.
 
+## Sinatra session tracing
+
+With `BRAINTRUST_API_KEY` set, new Sinatra sandboxes for this repository install
+checksum-verified `bt` 0.37.0 and `@braintrust/pi-extension` 2.5.0 before the agent
+starts. Sessions go to `Fong888` / `coding-agents`, tagged `sinatra` and `neville`.
+Traces contain prompts, tool inputs/outputs and file contents, including anything
+printed by tools: do not print secrets. Credentials stay in the task environment,
+not in the tracing settings. Without the key, setup does nothing; setup failures
+only warn and never block the task.
+
+The trusted `BT_TRACE_INVOCATION_SETTINGS` supplied by `.sinatrarc.json` defaults
+to disabled, preventing fallback to persistent or checkout tracing settings.
+Setup replaces the installed package's discovered entry with a trusted guard.
+On every agent launch, before loading capture code, it checks for a nonempty
+`BRAINTRUST_API_KEY`. Without it (including an empty or whitespace-only value),
+no capture callbacks are registered and no events reach the daemon or its journal,
+even in a retained sandbox. With it, the guard supplies the fixed invocation route
+and an empty `span_plugins` list before initializing the pinned extension.
+A checkout cannot enable JavaScript span plugins or redirect traces through its
+tracing settings. Do not replace this with globally enabled persistent tracing.
+
+Before upstream initialization, the guard checks the working directory and Git
+root's `.braintrust.json`, plus their legacy `.pi/braintrust.json` and
+`.omp/braintrust.json`. Symlinks, files larger than 65,536 bytes (64 KiB), and
+non-regular files are replaced with an empty regular configuration without
+reading their contents. If replacement fails, or a legacy parent is not a real
+directory, tracing stays off for that run and warns; directories are never
+recursively deleted. Files at or below the limit are left untouched.
+Setup also applies an idempotent patch to the pinned extension so invocation
+settings take effect before any persistent/project configuration read. This
+avoids reopening a path after the check and bypasses legacy/global config reads.
+
+After running setup, run the offline regression harness with
+`node scripts/test-sinatra-braintrust.mjs`. It exercises the actual discovered
+entry against hostile checkout settings with present, absent, empty and whitespace
+keys, using synthetic values and a local daemon-protocol fixture, not external
+services. It includes `/dev/zero` symlinks, oversized and exactly-at-limit files,
+FIFOs, directories and unsafe legacy parents; each subprocess has a deadline.
+
+The `pre_clone` hook applies only when Sinatra knows the repository before
+creating the sandbox. Retained sandboxes are not retroactively updated; tasks
+that select this repository later need setup before their next agent launch.
+`post_clone` is only a setup hint, not an automatic startup hook. See
+[Sinatra sandbox setup](https://docs.sinatra.dev/docs/configuration/sandboxes#setup).
+After setup has installed the guard, removing the key and restarting the agent
+stops capture as well as uploads. Restart the tracing daemon too to clear
+credentials already held in memory; existing traces and journals are not deleted.
+
+The hook fetches `scripts/sinatra-braintrust.sh` from `main` and verifies its
+pinned checksum before execution. When changing that script, update the checksum
+in `.sinatrarc.json` too. Until both land on `main`, fresh sandboxes warn and skip
+setup rather than execute a mismatched script.
+
 ## Voices on offer
 
 `config/voices.json` holds the list people can choose from and the default.
