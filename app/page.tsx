@@ -481,7 +481,7 @@ export default function DemoPage() {
       const res = await fetch("/api/rerecord", {
         method: "POST",
         headers: { ...FIXED_VOICE_HEADERS, "Content-Type": "application/json", "X-Attempt-Id": newAttemptId(), "X-Neville-Anonymous-Id": anonymousTelemetryId() },
-        body: JSON.stringify({ lines, originalLines: made.saveLines ?? made.lines, hasUnrecordedEdit: false, originalVoiceId: made.voiceId, voiceId: activeFixedVoice?.id || rrVoiceId || made.voiceId, speedStep, cadenceStep }),
+        body: JSON.stringify({ lines, originalLines: made.saveLines ?? made.lines, hasUnrecordedEdit: false, originalVoiceId: made.voiceId, voiceId: activeFixedVoice?.id || rrVoiceId || made.voiceId, speedStep, cadenceStep, tone: readToneChoice() }),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;

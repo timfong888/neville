@@ -148,6 +148,8 @@ export default function Recording() {
   const speedSupported = !voiceOverridden || deliveryCapabilities(recording!.voiceId).speed;
   const speedChanged = speedSupported && c.speedStep !== (made?.speedStep ?? initSpeedStep);
   const cadenceChanged = (!voiceOverridden || (made?.lines.length ?? 0) > 1) && c.cadenceStep !== (made?.cadenceStep ?? initCadenceStep);
+  const canRetryVoice = voiceChanged && c.voiceId === recording?.requestedVoiceId && !scriptDiffers && !speedChanged && !cadenceChanged;
+  const needsRerecord = scriptDiffers || speedChanged || cadenceChanged || (voiceChanged && !canRetryVoice);
   const rrBtnLabel = rrButtonLabel(
     scriptDiffers, voiceChanged, c.voiceName,
     speedChanged, resolveSpeed(c.speedStep).label,
@@ -305,10 +307,11 @@ export default function Recording() {
           editable={!playing}
         />
         {scriptDiffers && over > 0 ? <Text style={[s.muted, { color: colors.warn, fontSize: 12 }]}>{over} char{over !== 1 ? "s" : ""} to cut.</Text> : null}
-        {(scriptDiffers || (voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
-          <Button label={rrBtnLabel} onPress={() => { setEditingScript(false); void rerecord(); }} disabled={playing || over > 0} />
+        {needsRerecord || recording ? (
+          <Button label={needsRerecord ? rrBtnLabel : "Record this"} onPress={() => { setEditingScript(false); if (needsRerecord) void rerecord(); }} disabled={playing || over > 0} />
         ) : null}
-        {prevMade && !scriptDiffers && !voiceChanged && !speedChanged && !cadenceChanged ? (
+        {canRetryVoice ? <Button small label="Re-record with selected voice" onPress={() => { setEditingScript(false); void rerecord(); }} disabled={playing || over > 0} /> : null}
+        {prevMade && !needsRerecord ? (
           <Button small label="Undo re-record" onPress={() => void undoNativeRerecord()} />
         ) : null}
         {rrErrorRow}
@@ -451,9 +454,12 @@ export default function Recording() {
         disabled={playing || rerecording}
         onPickVoice={(id) => void pickVoice(id)} onPickSpeed={(id) => void pickSpeed(id)} onPickCadence={(id) => void pickCadence(id)}
         footer={((voiceChanged && !voiceOverridden) || speedChanged || cadenceChanged) ? (
-          <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel={voiceOverridden ? "Re-record with these settings" : "Record with this voice"}>
-            <Text style={r.recordBtnTxt}>{voiceOverridden ? "Re-record with these settings" : "Record with this voice"}</Text>
-          </Pressable>
+          <>
+            {canRetryVoice ? <Button label="Record this" onPress={() => setVoiceOpen(false)} /> : null}
+            <Pressable style={[r.recordBtn, (playing || rerecording) && { opacity: 0.45 }]} onPress={() => { setVoiceOpen(false); void rerecord(); }} disabled={playing || rerecording} accessibilityRole="button" accessibilityLabel={voiceOverridden ? "Re-record with these settings" : "Record with this voice"}>
+              <Text style={r.recordBtnTxt}>{voiceOverridden ? "Re-record with these settings" : "Record with this voice"}</Text>
+            </Pressable>
+          </>
         ) : null}
       />
 

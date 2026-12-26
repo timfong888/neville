@@ -357,7 +357,7 @@ describe("POST /api/rerecord", () => {
 
   it.each([
     { originalLines: ["The old script."], hasUnrecordedEdit: false },
-    { hasUnrecordedEdit: true },
+    { originalLines: script.lines, hasUnrecordedEdit: true },
   ])("falls back to the default voice when the requested voice fails on a script edit (%j)", async (edit) => {
     speechFailsForVoice = "Charon";
     const refund = vi.fn(async () => true);
@@ -370,7 +370,7 @@ describe("POST /api/rerecord", () => {
     expect(refund).not.toHaveBeenCalled();
   }, 15_000);
 
-  it("#887 round 1: keeps fallback for a legacy Library request with no pending-edit flag", async () => {
+  it("#887 round 2: refunds an ambiguous legacy Library request without fallback", async () => {
     speechFailsForVoice = "Charon";
     const refund = vi.fn(async () => true);
     const fulfil = vi.fn();
@@ -385,11 +385,12 @@ describe("POST /api/rerecord", () => {
       listenerName: "Sam",
     }));
 
-    expect(res.status).toBe(200);
-    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "voice_failed", creditReturned: true, error: expect.stringMatching(/try again/i) });
     expect(chargeCalls).toBe(1);
-    expect(fulfil).toHaveBeenCalledOnce();
-    expect(refund).not.toHaveBeenCalled();
+    expect(fulfil).not.toHaveBeenCalled();
+    expect(refund).toHaveBeenCalledOnce();
+    for (const call of calls.filter((c) => c.path === "/audio/speech")) expect(call.body).toMatchObject({ voice: "Charon" });
   }, 15_000);
 
   it("returns voice_failed when both the requested voice and the default fail", async () => {

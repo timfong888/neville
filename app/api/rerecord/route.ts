@@ -78,7 +78,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
   const parsed = parseRerecord(body, LIMITS.maxScriptChars);
   if (!parsed.ok) return reply(attemptId, 400, { code: "bad_request", error: parsed.error });
-  const { lines, listenerName, originalLines, originalVoiceId, hadRecording, voiceId } = parsed.value;
+  const { lines, listenerName, originalLines, hadRecording, voiceId } = parsed.value;
   // Normalise plural forms ("16-year-olds", "sixteen years old") that findMinorAgeLine
   // does not match directly (scriptStatesMinorAge handles these in generated scripts).
   const normalizeAge = (l: string) =>
@@ -145,10 +145,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (explicitRoute.voice && hadRecording && unchangedScript && voiceId !== explicitRoute.voice.id) {
     return reply(attemptId, 422, { code: "voice_fixed", error: "This recording has a fixed voice. Edit the script to re-record it." });
   }
-  // Legacy Library sent edited lines as both scripts. An absent flag cannot prove the script is unchanged.
+  // Legacy Library sent edited lines as both scripts. Fail closed when edit metadata is ambiguous.
   const requireSelectedVoice = !markedVoiceId && hadRecording && voiceId !== null &&
-    parsed.value.hasUnrecordedEdit === false &&
-    (originalLines === null || (unchangedScript && voiceId !== originalVoiceId));
+    parsed.value.hasUnrecordedEdit !== true && (originalLines === null || unchangedScript);
   if (requireSelectedVoice && voice.id !== voiceId) {
     return reply(attemptId, 422, {
       code: "voice_failed",

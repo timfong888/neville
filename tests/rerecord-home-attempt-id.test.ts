@@ -33,10 +33,12 @@ vi.mock("@/lib/library/useLibrary", () => ({
 
 import DemoPage from "@/app/page";
 import * as repetition from "@/lib/repetitionClient";
+import * as delivery from "@/lib/deliveryStore";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it("#887: a voice-only retry after Repetition compares against the editable script", async () => {
+it("#887: a voice-only retry after Repetition keeps the script baseline and chosen tone", async () => {
+  vi.spyOn(delivery, "readToneChoice").mockReturnValue("soft");
   URL.createObjectURL = vi.fn(() => "blob:test");
   URL.revokeObjectURL = vi.fn();
   const lines = ["I am calm."];
@@ -69,7 +71,7 @@ it("#887: a voice-only retry after Repetition compares against the editable scri
     await act(async () => { button("Re-record").props.onClick(); });
     expect(requests).toEqual([expect.objectContaining({
       lines, originalLines: lines, originalVoiceId: "orpheus-leah",
-      voiceId: "gemini-charon", hasUnrecordedEdit: false,
+      voiceId: "gemini-charon", hasUnrecordedEdit: false, tone: "soft",
     })]);
   } finally {
     await act(async () => { root.unmount(); });

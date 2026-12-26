@@ -39,10 +39,50 @@ jest.mock("../ui/PlayOptions", () => ({ PlayOptions: () => null }));
 jest.mock("../ui/VoiceSection", () => ({ VoiceSection: () => null }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../ui/Screen", () => ({ Screen: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-jest.mock("../create/ui", () => ({ Button: () => null, Gate: () => null, useCreateStyles: () => ({}) }));
+jest.mock("../create/ui", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => {
+    const { Button } = require("react-native");
+    return <Button title={label} onPress={onPress} />;
+  }, Gate: () => null, useCreateStyles: () => ({}),
+}));
 
 import Recording from "../../app/(tabs)/create/recording";
 import { api } from "../api";
+import { updateMade } from "../create/session";
+
+it("#887 round 2: fallback keeps free continuation and Undo separate from paid retry", async () => {
+  const original = { ...mockState };
+  mockState.voiceId = "v2";
+  mockState.made = { ...original.made, recording: { ...original.made.recording, requestedVoiceId: "v2" } } as typeof mockState.made;
+  jest.mocked(api.rerecord).mockClear().mockResolvedValueOnce({ audio: new ArrayBuffer(1), mime: "audio/m4a", voiceId: "v3", lines: ["New words."], source: "model" });
+  jest.mocked(updateMade).mockImplementation(async (audio, mime, voiceId, lines, _starts, _ends, requestedVoiceId) => {
+    mockState.made = { ...mockState.made, lines, recording: { audio, mime, voiceId, requestedVoiceId } } as typeof mockState.made;
+  });
+  try {
+    const screen = await render(<Recording />);
+    const press = async (name: string) => { await fireEvent.press(screen.getByRole("button", { name })); };
+    await press("Voice: Voice 1");
+    await press("Record this");
+    expect(api.rerecord).not.toHaveBeenCalled();
+    await press("More options");
+    await press("Edit script");
+    await fireEvent.changeText(screen.getByLabelText("Script"), "New words.");
+    await fireEvent.press(screen.getByRole("button", { name: /Re-record/i }));
+    expect(api.rerecord).toHaveBeenCalledTimes(1);
+    await press("More options");
+    await press("Edit script");
+    expect(screen.getByRole("button", { name: "Record this" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Re-record with selected voice" })).toBeTruthy();
+    await press("Undo re-record");
+    expect(mockState.made.lines).toEqual(original.made.lines);
+    expect(mockState.made.recording.voiceId).toBe(original.made.recording.voiceId);
+    expect(api.rerecord).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.assign(mockState, original);
+    jest.mocked(api.rerecord).mockClear().mockImplementation(() => new Promise(() => {}));
+    jest.mocked(updateMade).mockReset();
+  }
+});
 
 it("#615: a double-tap on Record with this voice sends one request with one attempt id", async () => {
   const screen = await render(<Recording />);
