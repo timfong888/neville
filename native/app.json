@@ -13,7 +13,8 @@
       "expo-audio",
       "expo-secure-store",
       "expo-apple-authentication",
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      "expo-observe"
     ],
     "ios": {
       "supportsTablet": true,
