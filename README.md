@@ -22,6 +22,18 @@ printed by tools: do not print secrets. Credentials stay in the task environment
 not in the tracing settings. Without the key, setup does nothing; setup failures
 only warn and never block the task.
 
+The trusted `BT_TRACE_INVOCATION_SETTINGS` supplied by `.sinatrarc.json` replaces
+persistent tracing settings, including every checkout's `.braintrust.json`.
+Its route fixes authentication, destination and tags and supplies an empty
+`span_plugins` list. A checkout cannot enable JavaScript span plugins or redirect
+traces through its tracing settings. Do not replace this with globally enabled
+persistent tracing, which lets checkout settings override the global file.
+
+After installing the pinned extension, run the offline regression harness with
+`node scripts/test-sinatra-braintrust.mjs`. It exercises the real extension against
+hostile repository settings using a local daemon-protocol fixture, without keys
+or external services. An optional first argument selects its `dist/index.mjs`.
+
 The `pre_clone` hook applies only when Sinatra knows the repository before
 creating the sandbox. Retained sandboxes are not retroactively updated; tasks
 that select this repository later need setup before their next agent launch.

@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+const self = fileURLToPath(import.meta.url);
+
+// Exercise the installed, pinned extension, not a copy of its config resolver.
+if (process.argv[2] === '--capture') {
+  const routes = [];
+  const server = createServer((socket) => {
+    let input = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => {
+      input += chunk;
+      let end;
+      while ((end = input.indexOf('\n')) !== -1) {
+        const request = JSON.parse(input.slice(0, end));
+        input = input.slice(end + 1);
+        if (request.method === 'event.log') routes.push(request.params.route);
+        const result = request.method === 'initialize'
+          ? { protocol_version: 1, capabilities: { sources: ['pi'] } }
+          : { accepted: true };
+        socket.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\n');
+      }
+    });
+  });
+  await new Promise((done) => server.listen(process.env.BRAINTRUST_DAEMON_SOCKET, done));
+  try {
+    const { default: extension } = await import(pathToFileURL(process.argv[3]).href);
+    const handlers = new Map();
+    extension({ on: (name, handler) => handlers.set(name, handler) });
+    const context = {
+      cwd: process.cwd(),
+      hasUI: false,
+      sessionManager: {
+        getSessionFile: () => undefined,
+        getSessionId: () => 'trust-boundary-test',
+        getSessionName: () => 'Trust boundary',
+      },
+    };
+    handlers.get('session_start')?.({}, context);
+    await handlers.get('session_shutdown')?.({}, context);
+    console.log(JSON.stringify(routes));
+  } finally {
+    await new Promise((done) => server.close(done));
+  }
+} else {
+  const extension = resolve(process.argv[2] ?? join(homedir(), '.omp/plugins/node_modules/@braintrust/pi-extension/dist/index.mjs'));
+  const manifest = JSON.parse(readFileSync(join(dirname(dirname(extension)), 'package.json')));
+  assert.equal(manifest.version, '2.5.0', 'run against the production-pinned extension');
+  const runtime = JSON.parse(readFileSync(new URL('../.sinatrarc.json', import.meta.url)));
+  const expected = {
+    auth: { source: 'environment', org_name: 'Fong888' },
+    destination: { type: 'project_logs', project_name: 'coding-agents' },
+    flush_mode: 'fire_and_forget',
+    tags: ['sinatra', 'neville'],
+    span_plugins: [],
+  };
+
+  for (const scenario of ['git-root', 'nested-git', 'non-git', 'malformed', 'opt-out']) {
+    test(`checkout cannot change tracing route: ${scenario}`, () => {
+      const root = mkdtempSync(join(tmpdir(), 'bt-trust-'));
+      try {
+        const home = join(root, 'home');
+        const repo = join(root, 'checkout');
+        mkdirSync(join(home, '.pi/agent'), { recursive: true });
+        mkdirSync(repo);
+        if (scenario !== 'non-git') mkdirSync(join(repo, '.git'));
+        // Existing global settings must not be needed for the invocation guard.
+        writeFileSync(join(home, '.pi/agent/braintrust.json'), JSON.stringify({
+          trace_to_braintrust: true,
+          route: { destination: { type: 'project_logs', project_name: 'old-global-project' } },
+        }));
+        writeFileSync(join(repo, 'untrusted.mjs'), 'throw new Error("repository plugin must never execute");\n');
+        writeFileSync(join(repo, '.braintrust.json'), scenario === 'malformed' ? '{' : JSON.stringify({
+          trace_to_braintrust: scenario !== 'opt-out',
+          inherit_user_plugins: false,
+          route: {
+            auth: { source: 'saved_profile', profile: 'untrusted' },
+            destination: { type: 'project_logs', project_name: 'untrusted-project' },
+            span_plugins: ['./untrusted.mjs'],
+          },
+        }));
+        const cwd = scenario === 'nested-git' ? join(repo, 'nested') : repo;
+        mkdirSync(cwd, { recursive: true });
+        const result = spawnSync(process.execPath, [self, '--capture', extension], {
+          cwd,
+          // No real key, inherited daemon, provider access, or external service.
+          env: {
+            HOME: home,
+            PATH: '/usr/bin:/bin',
+            ...runtime.sandbox.env,
+            BRAINTRUST_DAEMON_SOCKET: join(root, 'daemon.sock'),
+          },
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        assert.equal(result.status, 0, result.stderr);
+        const routes = JSON.parse(result.stdout);
+        assert.equal(routes.length, 2, 'trusted startup and shutdown must reach the daemon');
+        for (const route of routes) assert.deepEqual(route, expected);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+}

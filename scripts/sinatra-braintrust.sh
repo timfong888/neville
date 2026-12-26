@@ -20,24 +20,6 @@ tar -xzf "$tmp/bt.tar.gz" -C "$tmp" >/dev/null 2>&1
 install -m 755 "$tmp/bt-x86_64-unknown-linux-gnu/bt" /usr/local/bin/bt >/dev/null 2>&1
 step=extension
 timeout 60 omp install npm:@braintrust/pi-extension@2.5.0 >/dev/null 2>&1
-step=settings
-# An environment route uses this task's key, not a saved profile from another task.
-node --input-type=module >/dev/null 2>&1 <<'NODE'
-import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-const dir = join(homedir(), '.pi', 'agent');
-mkdirSync(dir, { recursive: true });
-const path = join(dir, 'braintrust.json');
-writeFileSync(`${path}.tmp`, JSON.stringify({
-  trace_to_braintrust: true,
-  route: {
-    auth: { source: 'environment', org_name: 'Fong888' },
-    destination: { type: 'project_logs', project_name: 'coding-agents' },
-    flush_mode: 'fire_and_forget',
-    tags: ['sinatra', 'neville'],
-  },
-}, null, 2) + '\n', { mode: 0o600 });
-renameSync(`${path}.tmp`, path);
-NODE
-printf 'braintrust: Sinatra tracing configured\n'
+# The trusted invocation route is supplied before agent startup by .sinatrarc.
+# Do not enable persistent tracing: it would honor executable checkout settings.
+printf 'braintrust: Sinatra tracing installed\n'
