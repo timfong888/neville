@@ -22,25 +22,31 @@ printed by tools: do not print secrets. Credentials stay in the task environment
 not in the tracing settings. Without the key, setup does nothing; setup failures
 only warn and never block the task.
 
-The trusted `BT_TRACE_INVOCATION_SETTINGS` supplied by `.sinatrarc.json` replaces
-persistent tracing settings, including every checkout's `.braintrust.json`.
-Its route fixes authentication, destination and tags and supplies an empty
-`span_plugins` list. A checkout cannot enable JavaScript span plugins or redirect
-traces through its tracing settings. Do not replace this with globally enabled
-persistent tracing, which lets checkout settings override the global file.
+The trusted `BT_TRACE_INVOCATION_SETTINGS` supplied by `.sinatrarc.json` defaults
+to disabled, preventing fallback to persistent or checkout tracing settings.
+Setup replaces the installed package's discovered entry with a trusted guard.
+On every agent launch, before loading capture code, it checks for a nonempty
+`BRAINTRUST_API_KEY`. Without it (including an empty or whitespace-only value),
+no capture callbacks are registered and no events reach the daemon or its journal,
+even in a retained sandbox. With it, the guard supplies the fixed invocation route
+and an empty `span_plugins` list before initializing the pinned extension.
+A checkout cannot enable JavaScript span plugins or redirect traces through its
+tracing settings. Do not replace this with globally enabled persistent tracing.
 
-After installing the pinned extension, run the offline regression harness with
-`node scripts/test-sinatra-braintrust.mjs`. It exercises the real extension against
-hostile repository settings using a local daemon-protocol fixture, without keys
-or external services. An optional first argument selects its `dist/index.mjs`.
+After running setup, run the offline regression harness with
+`node scripts/test-sinatra-braintrust.mjs`. It exercises the actual discovered
+entry against hostile checkout settings with present, absent, empty and whitespace
+keys, using synthetic values and a local daemon-protocol fixture, not external
+services.
 
 The `pre_clone` hook applies only when Sinatra knows the repository before
 creating the sandbox. Retained sandboxes are not retroactively updated; tasks
 that select this repository later need setup before their next agent launch.
 `post_clone` is only a setup hint, not an automatic startup hook. See
 [Sinatra sandbox setup](https://docs.sinatra.dev/docs/configuration/sandboxes#setup).
-Removing the key stops new environment-authenticated uploads; restart running
-agents and their tracing daemon to clear credentials already held in memory.
+After setup has installed the guard, removing the key and restarting the agent
+stops capture as well as uploads. Restart the tracing daemon too to clear
+credentials already held in memory; existing traces and journals are not deleted.
 
 The hook fetches `scripts/sinatra-braintrust.sh` from `main` and verifies its
 pinned checksum before execution. When changing that script, update the checksum
