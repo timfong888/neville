@@ -343,8 +343,8 @@ export function createApi(opts: ApiOptions) {
     },
     /** Records an existing script again, in one voice. */
     async rerecord(lines: string[], voiceId: string, opts: { originalVoiceId?: string; originalLines?: string[]; hadRecording?: boolean; hasUnrecordedEdit?: true; speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
-      const { attemptId, ...rest } = opts;
-      return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, ...rest }), attemptId)), lines);
+      const { attemptId, hasUnrecordedEdit = false, ...rest } = opts;
+      return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, hasUnrecordedEdit, ...rest }), attemptId)), lines);
     },
 
     /** Creates a guided-visualization variation of a recording. */

@@ -254,7 +254,7 @@ export default function Recording() {
     // This re-record's own attempt id, sent with the request, so a failure with no answer still has a reference.
     const attemptId = newAttemptId();
     try {
-      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalVoiceId: recording?.voiceId, originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, attemptId });
+      const r = await api.rerecord(lines, recording?.voiceRoute === "adult" ? recording.voiceId : c.voiceId, { originalVoiceId: recording?.voiceId, originalLines: made.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       setPrevMade(snapshot);
       setToast("New recording ready. Tap Play to hear it.");

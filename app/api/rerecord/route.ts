@@ -145,9 +145,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (explicitRoute.voice && hadRecording && unchangedScript && voiceId !== explicitRoute.voice.id) {
     return reply(attemptId, 422, { code: "voice_fixed", error: "This recording has a fixed voice. Edit the script to re-record it." });
   }
-  // Library can save new text while retaining the prior audio, without storing the prior text.
+  // Legacy Library sent edited lines as both scripts. An absent flag cannot prove the script is unchanged.
   const requireSelectedVoice = !markedVoiceId && hadRecording && voiceId !== null &&
-    (originalLines === null ? !parsed.value.hasUnrecordedEdit : unchangedScript && voiceId !== originalVoiceId);
+    parsed.value.hasUnrecordedEdit === false &&
+    (originalLines === null || (unchangedScript && voiceId !== originalVoiceId));
   if (requireSelectedVoice && voice.id !== voiceId) {
     return reply(attemptId, 422, {
       code: "voice_failed",

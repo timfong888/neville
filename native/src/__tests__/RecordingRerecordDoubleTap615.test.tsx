@@ -8,7 +8,7 @@ import { act, fireEvent, render } from "@testing-library/react-native";
 const mockState = {
   making: false, gate: false, used: 0, savedId: "",
   made: { title: "Neville", lines: ["I am calm."], attemptId: "a1", recording: { audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1" } },
-  voiceId: "v1", voiceName: "Voice 1", speedStep: "slower", cadenceStep: "natural",
+  voiceId: "v1", voiceName: "Voice 1", speedStep: "slower", cadenceStep: "natural", tone: "soft",
 };
 
 jest.mock("expo-router", () => ({
@@ -60,7 +60,8 @@ it("#615: a double-tap on Record with this voice sends one request with one atte
   expect(calls[0][2].attemptId).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-it("#887: Recording offers the originally requested voice if another voice spoke", async () => {
+it("#887 round 1: Recording retries the originally requested voice without changing tone", async () => {
+  jest.mocked(api.rerecord).mockClear();
   const original = mockState.made.recording;
   const voiceId = mockState.voiceId;
   const fallback = { ...original, requestedVoiceId: "v2" };
@@ -69,7 +70,8 @@ it("#887: Recording offers the originally requested voice if another voice spoke
   try {
     const screen = await render(<Recording />);
     await fireEvent.press(screen.getByRole("button", { name: "Voice: Voice 1" }));
-    expect(screen.getByRole("button", { name: "Record with this voice" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Record with this voice" }));
+    expect(api.rerecord).toHaveBeenCalledWith(mockState.made.lines, "v2", expect.objectContaining({ tone: "soft" }));
   } finally {
     mockState.made.recording = original;
     mockState.voiceId = voiceId;

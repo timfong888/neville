@@ -322,6 +322,7 @@ describe("POST /api/rerecord", () => {
     const res = await POST(req({
       ...script,
       ...(hasOriginal ? { originalLines: script.lines, originalVoiceId: "orpheus-leah" } : {}),
+      hasUnrecordedEdit: false,
       voiceId: "gemini-charon",
     }));
 
@@ -345,6 +346,7 @@ describe("POST /api/rerecord", () => {
       ...script,
       originalLines: script.lines,
       originalVoiceId: "orpheus-leah",
+      hasUnrecordedEdit: false,
       voiceId: "removed-voice",
     }));
     expect(res.status).toBe(422);
@@ -354,7 +356,7 @@ describe("POST /api/rerecord", () => {
   });
 
   it.each([
-    { originalLines: ["The old script."] },
+    { originalLines: ["The old script."], hasUnrecordedEdit: false },
     { hasUnrecordedEdit: true },
   ])("falls back to the default voice when the requested voice fails on a script edit (%j)", async (edit) => {
     speechFailsForVoice = "Charon";
@@ -364,6 +366,28 @@ describe("POST /api/rerecord", () => {
     const res = await POST(req({ ...script, ...edit, hadRecording: true, originalVoiceId: "orpheus-leah", voiceId: "gemini-charon" }));
     expect(res.status).toBe(200);
     expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
+    expect(fulfil).toHaveBeenCalledOnce();
+    expect(refund).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("#887 round 1: keeps fallback for a legacy Library request with no pending-edit flag", async () => {
+    speechFailsForVoice = "Charon";
+    const refund = vi.fn(async () => true);
+    const fulfil = vi.fn();
+    chargeOverride = { left: "3", refund, fulfil };
+
+    const res = await POST(req({
+      ...script,
+      originalLines: script.lines,
+      hadRecording: true,
+      originalVoiceId: "orpheus-leah",
+      voiceId: "gemini-charon",
+      listenerName: "Sam",
+    }));
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Voice-Id")).toBe("orpheus-leah");
+    expect(chargeCalls).toBe(1);
     expect(fulfil).toHaveBeenCalledOnce();
     expect(refund).not.toHaveBeenCalled();
   }, 15_000);
