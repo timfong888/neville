@@ -33,11 +33,23 @@ and an empty `span_plugins` list before initializing the pinned extension.
 A checkout cannot enable JavaScript span plugins or redirect traces through its
 tracing settings. Do not replace this with globally enabled persistent tracing.
 
+Before upstream initialization, the guard checks the working directory and Git
+root's `.braintrust.json`, plus their legacy `.pi/braintrust.json` and
+`.omp/braintrust.json`. Symlinks, files larger than 65,536 bytes (64 KiB), and
+non-regular files are replaced with an empty regular configuration without
+reading their contents. If replacement fails, or a legacy parent is not a real
+directory, tracing stays off for that run and warns; directories are never
+recursively deleted. Files at or below the limit are left untouched.
+Setup also applies an idempotent patch to the pinned extension so invocation
+settings take effect before any persistent/project configuration read. This
+avoids reopening a path after the check and bypasses legacy/global config reads.
+
 After running setup, run the offline regression harness with
 `node scripts/test-sinatra-braintrust.mjs`. It exercises the actual discovered
 entry against hostile checkout settings with present, absent, empty and whitespace
 keys, using synthetic values and a local daemon-protocol fixture, not external
-services.
+services. It includes `/dev/zero` symlinks, oversized and exactly-at-limit files,
+FIFOs, directories and unsafe legacy parents; each subprocess has a deadline.
 
 The `pre_clone` hook applies only when Sinatra knows the repository before
 creating the sandbox. Retained sandboxes are not retroactively updated; tasks

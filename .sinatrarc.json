@@ -6,7 +6,7 @@
     },
     "setup_commands": {
       "pre_clone": [
-        "if [ -n \"${BRAINTRUST_API_KEY:+set}\" ]; then bash -c '[[ -n \"${BRAINTRUST_API_KEY:+set}\" ]] || exit 0; set -e; tmp=; trap '\\''status=$?; [[ -z \"$tmp\" ]] || rm -f -- \"$tmp\" 2>/dev/null || true; if (( status != 0 )); then printf \"braintrust: bootstrap failed; continuing without setup\\n\" >&2; fi; exit 0'\\'' EXIT; tmp=$(mktemp); curl --proto =https --proto-redir =https --tlsv1.2 -fsSL --max-time 20 https://raw.githubusercontent.com/timfong888/neville/main/scripts/sinatra-braintrust.sh -o \"$tmp\" >/dev/null 2>&1; printf \"%s  %s\\n\" ee34f2c44b60cbb775df2675ffa219f0c33443485beb9bc76e0aeed0e680d2af \"$tmp\" | sha256sum -c - >/dev/null 2>&1; bash \"$tmp\"' || printf 'braintrust: bootstrap failed; continuing without setup\\n' >&2; fi"
+        "if [ -n \"${BRAINTRUST_API_KEY:+set}\" ]; then bash -c '[[ -n \"${BRAINTRUST_API_KEY:+set}\" ]] || exit 0; set -e; tmp=; trap '\\''status=$?; [[ -z \"$tmp\" ]] || rm -f -- \"$tmp\" 2>/dev/null || true; if (( status != 0 )); then printf \"braintrust: bootstrap failed; continuing without setup\\n\" >&2; fi; exit 0'\\'' EXIT; tmp=$(mktemp); curl --proto =https --proto-redir =https --tlsv1.2 -fsSL --max-time 20 https://raw.githubusercontent.com/timfong888/neville/main/scripts/sinatra-braintrust.sh -o \"$tmp\" >/dev/null 2>&1; printf \"%s  %s\\n\" 8d2d38376ba03a8b84adf6909d985d0c0a163dd6cd7752c3edbdde759f97c475 \"$tmp\" | sha256sum -c - >/dev/null 2>&1; bash \"$tmp\"' || printf 'braintrust: bootstrap failed; continuing without setup\\n' >&2; fi"
       ]
     }
   }

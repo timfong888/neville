@@ -32,12 +32,64 @@ const installed = plugins.npm.find((plugin) => plugin.name === '@braintrust/pi-e
 if (installed?.version !== '2.5.0') throw new Error('expected pinned Pi extension');
 const manifestPath = join(installed.path, 'package.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+// In 2.5.0 the invocation override otherwise runs after unbounded config reads.
+const entryPath = join(installed.path, 'dist', 'index.mjs');
+const entry = readFileSync(entryPath, 'utf8');
+const anchor = 'function loadConfig(cwd = process.cwd()) {';
+const invocationFirst = String.raw`function loadConfig(cwd = process.cwd()) {
+  if (process.env.BT_TRACE_INVOCATION_SETTINGS !== undefined) {
+    const settings = resolveDaemonTraceSettings({ trace_to_braintrust: false });
+    return {
+      enabled: settings.trace_to_braintrust === true,
+      route: settings.route,
+      showUi: boolean(process.env.BRAINTRUST_SHOW_UI) ?? true,
+      showTraceLink: boolean(process.env.BRAINTRUST_SHOW_TRACE_LINK) ?? true,
+    };
+  }`;
+if (!entry.includes(invocationFirst)) {
+  if (entry.split(anchor).length !== 2) throw new Error('pinned config entry changed');
+  writeFileSync(`${entryPath}.tmp`, entry.replace(anchor, invocationFirst));
+  renameSync(`${entryPath}.tmp`, entryPath);
+}
 // The only discovered entry checks opt-in on every launch, before loading capture.
 writeFileSync(join(installed.path, 'dist', 'sinatra.mjs'), String.raw`
+import { existsSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+function statIfPresent(path) {
+  try { return lstatSync(path); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
+function replaceUnsafeConfig(path) {
+  const info = statIfPresent(path);
+  if (!info || (info.isFile() && !info.isSymbolicLink() && info.size <= 65536)) return;
+  // unlink never follows a symlink or recursively removes a directory.
+  unlinkSync(path);
+  writeFileSync(path, '{}', { flag: 'wx', mode: 0o600 });
+  console.warn('braintrust: unsafe checkout tracing configuration replaced');
+}
+function protectCheckout() {
+  const cwd = process.cwd();
+  const directories = new Set([cwd]);
+  for (let directory = cwd; ; directory = dirname(directory)) {
+    if (existsSync(join(directory, '.git'))) { directories.add(directory); break; }
+    if (dirname(directory) === directory) break;
+  }
+  for (const directory of directories) {
+    replaceUnsafeConfig(join(directory, '.braintrust.json'));
+    for (const name of ['.pi', '.omp']) {
+      const parent = join(directory, name);
+      const info = statIfPresent(parent);
+      if (info && !info.isDirectory()) throw new Error('unsafe legacy config directory');
+      replaceUnsafeConfig(join(parent, 'braintrust.json'));
+    }
+  }
+}
 export default async function sinatraBraintrust(pi) {
   process.env.BT_TRACE_INVOCATION_SETTINGS = '{"trace_to_braintrust":false}';
   if (!process.env.BRAINTRUST_API_KEY?.trim()) return;
   try {
+    protectCheckout();
     const { default: extension } = await import('./index.mjs');
     process.env.BT_TRACE_INVOCATION_SETTINGS = JSON.stringify({
       trace_to_braintrust: true,

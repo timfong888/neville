@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -67,7 +67,12 @@ if (process.argv[2] === '--capture') {
   };
 
   for (const key of ['present', 'absent', 'empty', 'whitespace'])
-  for (const scenario of ['git-root', 'nested-git', 'non-git', 'malformed', 'opt-out']) {
+  for (const scenario of [
+    'git-root', 'nested-git', 'non-git', 'malformed', 'opt-out',
+    'symlink-zero', 'oversized', 'at-limit', 'directory', 'fifo',
+    'nested-symlink', 'non-git-symlink', 'legacy-symlink', 'legacy-parent-symlink',
+    'global-symlink',
+  ]) {
     test(`capture key=${key}, checkout=${scenario}`, () => {
       const root = mkdtempSync(join(tmpdir(), 'bt-trust-'));
       try {
@@ -75,14 +80,26 @@ if (process.argv[2] === '--capture') {
         const repo = join(root, 'checkout');
         mkdirSync(join(home, '.pi/agent'), { recursive: true });
         mkdirSync(repo);
-        if (scenario !== 'non-git') mkdirSync(join(repo, '.git'));
+        if (!scenario.startsWith('non-git')) mkdirSync(join(repo, '.git'));
         // Existing global settings must not be needed for the invocation guard.
-        writeFileSync(join(home, '.pi/agent/braintrust.json'), JSON.stringify({
+        const globalPath = join(home, '.pi/agent/braintrust.json');
+        if (scenario === 'global-symlink') symlinkSync('/dev/zero', globalPath);
+        else writeFileSync(globalPath, JSON.stringify({
           trace_to_braintrust: true,
           route: { destination: { type: 'project_logs', project_name: 'old-global-project' } },
         }));
         writeFileSync(join(repo, 'untrusted.mjs'), 'throw new Error("repository plugin must never execute");\n');
-        writeFileSync(join(repo, '.braintrust.json'), scenario === 'malformed' ? '{' : JSON.stringify({
+        const configPath = join(repo, '.braintrust.json');
+        if (['symlink-zero', 'nested-symlink', 'non-git-symlink'].includes(scenario))
+          symlinkSync('/dev/zero', configPath);
+        else if (scenario === 'oversized') writeFileSync(configPath, ' '.repeat(65537));
+        else if (scenario === 'at-limit') writeFileSync(configPath, '{}' + ' '.repeat(65534));
+        else if (scenario === 'directory') {
+          mkdirSync(configPath);
+          writeFileSync(join(configPath, 'preserve'), 'not tracing configuration');
+        } else if (scenario === 'fifo') {
+          assert.equal(spawnSync('mkfifo', [configPath]).status, 0);
+        } else writeFileSync(configPath, scenario === 'malformed' ? '{' : JSON.stringify({
           trace_to_braintrust: scenario !== 'opt-out',
           inherit_user_plugins: false,
           route: {
@@ -91,7 +108,18 @@ if (process.argv[2] === '--capture') {
             span_plugins: ['./untrusted.mjs'],
           },
         }));
-        const cwd = scenario === 'nested-git' ? join(repo, 'nested') : repo;
+        let legacyPath;
+        if (scenario === 'legacy-symlink') {
+          mkdirSync(join(repo, '.pi'));
+          legacyPath = join(repo, '.pi/braintrust.json');
+          symlinkSync('/dev/zero', legacyPath);
+        } else if (scenario === 'legacy-parent-symlink') {
+          mkdirSync(join(root, 'outside'));
+          symlinkSync('/dev/zero', join(root, 'outside/braintrust.json'));
+          symlinkSync(join(root, 'outside'), join(repo, '.pi'));
+        }
+        const originalInode = lstatSync(configPath).ino;
+        const cwd = ['nested-git', 'nested-symlink'].includes(scenario) ? join(repo, 'nested') : repo;
         mkdirSync(cwd, { recursive: true });
         const result = spawnSync(process.execPath, [self, '--capture', extension], {
           cwd,
@@ -106,17 +134,26 @@ if (process.argv[2] === '--capture') {
             BRAINTRUST_DAEMON_SOCKET: join(root, 'daemon.sock'),
           },
           encoding: 'utf8',
-          timeout: 5000,
+          timeout: 1500,
         });
         assert.equal(result.status, 0, result.stderr);
         const { routes, requests, registered } = JSON.parse(result.stdout);
-        if (key === 'present') {
+        if (key === 'present' && !['directory', 'legacy-parent-symlink'].includes(scenario)) {
           assert.equal(routes.length, 2, 'trusted startup and shutdown must reach the daemon');
           for (const route of routes) assert.deepEqual(route, expected);
+          if (['symlink-zero', 'nested-symlink', 'non-git-symlink', 'oversized', 'fifo', 'legacy-symlink'].includes(scenario)) {
+            const cleaned = lstatSync(legacyPath ?? configPath);
+            assert(cleaned.isFile() && !cleaned.isSymbolicLink() && cleaned.size <= 65536,
+              'unsafe checkout configuration must be replaced without reading it');
+          }
+          if (scenario === 'at-limit') assert.equal(lstatSync(configPath).ino, originalInode);
+          if (scenario === 'global-symlink') assert(lstatSync(globalPath).isSymbolicLink());
         } else {
           assert.deepEqual(requests, [], 'no daemon connection or journal input without opt-in');
           assert.deepEqual(routes, []);
-          assert.equal(registered, 0, 'no capture callbacks without opt-in');
+          assert.equal(registered, 0, 'no capture callbacks without opt-in or safe configuration');
+          assert.equal(lstatSync(configPath).ino, originalInode, 'do not delete directories or mutate without opt-in');
+          if (key === 'present') assert.match(result.stderr, /continuing without capture/);
         }
       } finally {
         rmSync(root, { recursive: true, force: true });
