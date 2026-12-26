@@ -123,6 +123,22 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     await vi.waitFor(() => expect(session.getCreateState()).toMatchObject({ used: 0, making: false, made: null }));
   });
 
+  it("opens the existing fallback take without another paid request when the response omits the requested voice", async () => {
+    h.account = { enabled: true, user: { id: "signed-in-user" } };
+    h.manifest.mockResolvedValue({
+      audio: new ArrayBuffer(8), mime: "audio/wav", source: "model", lines: ["You are calm."],
+      voiceId: "orpheus-leah",
+    });
+    const review = await renderReview();
+    await act(async () => { expect(session.create()).toBe(true); });
+    expect(h.manifest).toHaveBeenCalledWith(expect.objectContaining({ voiceId: requestedVoiceId }), expect.anything());
+    const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record this");
+    expect(next).toBeDefined();
+    await act(async () => { next!.props.onPress(); });
+    expect(h.push).toHaveBeenCalledWith("/create/recording");
+    expect(h.rerecord).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])("continues an unchanged review without re-recording (hidden actual voice: %s)", async (hidden) => {
     h.account = { enabled: true, user: { id: "signed-in-user" } };
     const actualVoice = ALL_VOICES.find((entry) => entry.id === (hidden ? hiddenVoiceId : requestedVoiceId))!;

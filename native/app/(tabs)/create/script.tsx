@@ -169,9 +169,10 @@ export default function ReviewScript() {
   const capabilities = fixedVoice ? deliveryCapabilities(recording.voiceId) : { tone: true, speed: true };
   const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
     (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
-    ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP)) ||
-    (!fixedVoice && c.voiceId !== (recording?.requestedVoiceId ?? recording?.voiceId ?? c.voiceId));
-  const needsRerecord = scriptDiffers || deliveryDiffers;
+    ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP));
+  const voiceChanged = !!recording && !fixedVoice && c.voiceId !== recording.voiceId;
+  const canRetryVoice = voiceChanged && c.voiceId === recording.requestedVoiceId && !scriptDiffers && !deliveryDiffers;
+  const needsRerecord = scriptDiffers || deliveryDiffers || (voiceChanged && !canRetryVoice);
   const over = charOverage(editScript);
 
   // Fix #301: derive a single status from the current state.
@@ -188,13 +189,13 @@ export default function ReviewScript() {
     ? c.made.note
     : null;
 
-  const recordThis = async () => {
+  const recordThis = async (recordEdits: boolean) => {
     if (rrLock.current) return;
-    const lines = linesFromText(editScript);
-    if (!needsRerecord) {
+    if (!recordEdits) {
       router.push("/create/recording");
       return;
     }
+    const lines = linesFromText(editScript);
     if (!lines.length || over > 0) return;
     rrLock.current = true;
     setRerecording(true);
@@ -287,9 +288,12 @@ export default function ReviewScript() {
       <View style={s.row}>
         <Button
           label={needsRerecord ? "Re-record with my edits" : "Record this"}
-          onPress={() => void recordThis()}
+          onPress={() => void recordThis(needsRerecord)}
           disabled={over > 0 || !editScript.trim()}
         />
+        {canRetryVoice ? (
+          <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} />
+        ) : null}
         <Button small label="Write a new script" onPress={newVariation} />
       </View>
       <View style={s.row}>

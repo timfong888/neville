@@ -228,7 +228,7 @@ async function generate(variant: number, restore: () => void, disclosedVoiceId: 
             title: r.source === "template" ? FALLBACK_TITLE : (r.title ?? FALLBACK_TITLE),
             lines: r.lines,
             note: r.source === "template" ? noteForReason(r.reason, r.term) : r.scriptMode === "exact" ? "Your words, spoken to you." : "",
-            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, ...(r.requestedVoiceId ? { requestedVoiceId: r.requestedVoiceId } : {}), ...(r.voiceRoute ? { voiceRoute: r.voiceRoute } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
+            recording: { audio: r.audio, mime: r.mime, voiceId: voice.id, voiceName: voice.name, requestedVoiceId: r.requestedVoiceId ?? voiceId, ...(r.voiceRoute ? { voiceRoute: r.voiceRoute } : {}), starts: r.starts ?? lineStarts(r.lines), ...(r.starts ? { audioStarts: r.starts } : {}), ...(r.lineEnds ? { audioEnds: r.lineEnds } : {}) },
             ...(r.scriptMode === "exact" ? { scriptMode: "exact" as const } : {}),
             attemptId: r.attemptId ?? attemptId,
             ...(r.build ? { build: r.build } : {}),
@@ -341,6 +341,7 @@ async function generate(variant: number, restore: () => void, disclosedVoiceId: 
   // A newer request, or leaving the flow, replaces this one.
   if (run !== mine) return;
   asked = { ...wish, speedStep, cadenceStep, tone };
+  if (made.recording) made.recording.requestedVoiceId ??= voiceId;
   set({ making: false, made: { ...made, tone, speedStep, cadenceStep } });
   } catch (e) {
     // Outer catch: covers any rejection that escapes both paywall branches.
@@ -399,6 +400,7 @@ export function create(disclosedVoiceId = "standard"): boolean {
   return true;
 }
 export function newVariation(): boolean {
+  if (state.making) return false;
   const restore = spend();
   if (!restore) return false;
   void generate(nextVariant(state.variant), restore, lastDisclosedVoice);

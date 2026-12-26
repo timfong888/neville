@@ -103,6 +103,24 @@ describe("AT-725 follow-up: rerecordSession saves the voice the server actually 
     expect(saved.voiceId).toBe("heygen-bram");
   });
 
+  it("identifies an edited Library script whose older audio is still saved", async () => {
+    mockRerecord.mockResolvedValueOnce(rerecordReply(DEFAULT_VOICE_ID));
+    const { startRecording, initSession } = await import("@/native/src/rerecordSession");
+    const m = { ...baseM, id: "pending-script-edit", hasUnrecordedEdit: true };
+    initSession(m.id, true, true);
+    await startRecording(m, "gemini-charon");
+
+    const [lines, voice, options] = mockRerecord.mock.calls[0];
+    expect(lines).toEqual(m.lines);
+    expect(voice).toBe("gemini-charon");
+    expect(options).toMatchObject({ hadRecording: true, hasUnrecordedEdit: true, originalVoiceId: m.voiceId });
+    expect(options).not.toHaveProperty("originalLines");
+    expect(mockLibrarySave).toHaveBeenCalledWith(
+      expect.objectContaining({ voiceId: DEFAULT_VOICE_ID, hasUnrecordedEdit: false }),
+      expect.anything(),
+    );
+  });
+
   it("AT-707-tone: saves selected tone in the updated recording so reopening the Voice tab initialises correctly", async () => {
     mockRerecord.mockResolvedValueOnce(rerecordReply("heygen-bram"));
 

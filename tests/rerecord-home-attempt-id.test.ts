@@ -32,8 +32,51 @@ vi.mock("@/lib/library/useLibrary", () => ({
 }));
 
 import DemoPage from "@/app/page";
+import * as repetition from "@/lib/repetitionClient";
+import * as delivery from "@/lib/deliveryStore";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("#887: a voice-only retry after Repetition keeps the script baseline and chosen tone", async () => {
+  vi.spyOn(delivery, "readToneChoice").mockReturnValue("soft");
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
+  const lines = ["I am calm."];
+  vi.spyOn(repetition, "composeSession").mockResolvedValue({
+    lines: [...lines, "Calm again."], url: "blob:loop", saveUrl: "blob:script",
+    starts: [0, 0.5], repeats: 1, speech: [],
+  });
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/voices") return Response.json({ voices: [{ id: "gemini-charon", name: "Charon", generate: true }] });
+    if (url === "/api/manifest") return new Response(new Uint8Array([1]), { headers: {
+      "X-Script": btoa(JSON.stringify(lines)), "X-Voice-Id": "orpheus-leah",
+      "X-Refrain": btoa("Calm again."), "X-Line-Starts": "[0,0.5]",
+    } });
+    if (url === "/api/rerecord") {
+      requests.push(JSON.parse(String(init?.body)));
+      return Response.json({ code: "voice_failed" }, { status: 502 });
+    }
+    return new Response(new Uint8Array([1]));
+  }));
+  let root!: ReturnType<typeof create>;
+  await act(async () => { root = create(React.createElement(DemoPage)); });
+  try {
+    await act(async () => { root.root.findByProps({ id: "want" }).props.onChange({ target: { value: "I am calm" } }); });
+    const button = (text: string) => root.root.findAll((n) => n.type === "button" && n.children.some((child) => typeof child === "string" && child.includes(text)))[0];
+    await act(async () => { button("Create my manifestation").props.onClick(); });
+    expect(repetition.composeSession).toHaveBeenCalledOnce();
+    expect(root.root.findByProps({ "aria-label": "Script" }).props.value).toBe(lines.join("\n"));
+    await act(async () => { button("Charon").props.onClick(); });
+    await act(async () => { button("Re-record").props.onClick(); });
+    expect(requests).toEqual([expect.objectContaining({
+      lines, originalLines: lines, originalVoiceId: "orpheus-leah",
+      voiceId: "gemini-charon", hasUnrecordedEdit: false, tone: "soft",
+    })]);
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});
 
 it("#615: home page rerecordEdit — a double-tap sends one request; the next tap uses a fresh attempt id", async () => {
   URL.createObjectURL = vi.fn(() => "blob:test");

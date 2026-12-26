@@ -54,8 +54,12 @@ describe("api client", () => {
   });
 
   it("re-records without an X-Script header, using the lines sent", async () => {
-    const { f } = fake(() => new Response(new Uint8Array([9]), { headers: { "Content-Type": "audio/mpeg", "X-Voice-Id": "v2" } }));
-    const r = await createApi({ baseUrl: "https://x.test", fetch: f }).rerecord(["A.", "B."], "v2");
+    const { calls, f } = fake(() => new Response(new Uint8Array([9]), { headers: { "Content-Type": "audio/mpeg", "X-Voice-Id": "v2" } }));
+    const api = createApi({ baseUrl: "https://x.test", fetch: f });
+    const r = await api.rerecord(["A.", "B."], "v2", { tone: "soft" });
+    expect(JSON.parse(String(calls[0].init.body)).tone).toBe("soft");
+    await api.rerecord(["New words."], "v2", { hasUnrecordedEdit: true });
+    expect(calls.map(({ init }) => JSON.parse(String(init.body)).hasUnrecordedEdit)).toEqual([false, true]);
     expect(r.lines).toEqual(["A.", "B."]);
     expect(r.voiceId).toBe("v2");
   });
