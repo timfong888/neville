@@ -1,0 +1,10 @@
+{
+  "$schema": "https://api.sinatra.dev/sinatrarc/schema",
+  "sandbox": {
+    "setup_commands": {
+      "pre_clone": [
+        "if [ -n \"${BRAINTRUST_API_KEY:+set}\" ]; then bash -c '[[ -n \"${BRAINTRUST_API_KEY:+set}\" ]] || exit 0; set -e; tmp=; trap '\\''status=$?; [[ -z \"$tmp\" ]] || rm -f -- \"$tmp\" 2>/dev/null || true; if (( status != 0 )); then printf \"braintrust: bootstrap failed; continuing without setup\\n\" >&2; fi; exit 0'\\'' EXIT; tmp=$(mktemp); curl --proto =https --proto-redir =https --tlsv1.2 -fsSL --max-time 20 https://raw.githubusercontent.com/timfong888/neville/main/scripts/sinatra-braintrust.sh -o \"$tmp\" >/dev/null 2>&1; printf \"%s  %s\\n\" eb2e6591abc4aee6afe690c0476521713eb2f7ff95e84788a0e2e3a1b259faaf \"$tmp\" | sha256sum -c - >/dev/null 2>&1; bash \"$tmp\"' || printf 'braintrust: bootstrap failed; continuing without setup\\n' >&2; fi"
+      ]
+    }
+  }
+}

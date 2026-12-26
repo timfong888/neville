@@ -12,6 +12,29 @@ Voice manifestation app. This repo holds the architecture spec and a clickable p
   - `/settings` — choose a voice. The choice is kept on the device; no account.
   - `/voices` — voice bake-off: one script, several OpenRouter voices, price per clip.
 
+## Sinatra session tracing
+
+With `BRAINTRUST_API_KEY` set, new Sinatra sandboxes for this repository install
+checksum-verified `bt` 0.37.0 and `@braintrust/pi-extension` 2.5.0 before the agent
+starts. Sessions go to `Fong888` / `coding-agents`, tagged `sinatra` and `neville`.
+Traces contain prompts, tool inputs/outputs and file contents, including anything
+printed by tools: do not print secrets. Credentials stay in the task environment,
+not in the tracing settings. Without the key, setup does nothing; setup failures
+only warn and never block the task.
+
+The `pre_clone` hook applies only when Sinatra knows the repository before
+creating the sandbox. Retained sandboxes are not retroactively updated; tasks
+that select this repository later need setup before their next agent launch.
+`post_clone` is only a setup hint, not an automatic startup hook. See
+[Sinatra sandbox setup](https://docs.sinatra.dev/docs/configuration/sandboxes#setup).
+Removing the key stops new environment-authenticated uploads; restart running
+agents and their tracing daemon to clear credentials already held in memory.
+
+The hook fetches `scripts/sinatra-braintrust.sh` from `main` and verifies its
+pinned checksum before execution. When changing that script, update the checksum
+in `.sinatrarc.json` too. Until both land on `main`, fresh sandboxes warn and skip
+setup rather than execute a mismatched script.
+
 ## Voices on offer
 
 `config/voices.json` holds the list people can choose from and the default.
