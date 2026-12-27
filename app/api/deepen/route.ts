@@ -436,9 +436,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   // The library keeps at most MAX_LINES lines, so a longer script is returned with neighbouring lines joined.
   const perLine = Math.ceil(script.lines.length / MAX_LINES);
-  const firstOfLine = (_: unknown, i: number) => i % perLine === 0;
-  const lastOfLine = (_: unknown, i: number, all: unknown[]) => i % perLine === perLine - 1 || i === all.length - 1;
-  const savedLines = script.lines.filter(firstOfLine).map((_, i) => script.lines.slice(i * perLine, (i + 1) * perLine).join(" "));
+  const savedLines = script.lines.filter((_, i) => i % perLine === 0).map((_, i) => script.lines.slice(i * perLine, (i + 1) * perLine).join(" "));
   const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
@@ -462,8 +460,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
     // sentence or refrain boundary (segmentLines invariant). Guard defensively so a
     // violated invariant omits headers rather than propagating a 500.
-    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments).filter(firstOfLine)) } : {}),
-    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments).filter(lastOfLine)) } : {}),
+    ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments).filter((_, i) => i % perLine === 0)) } : {}),
+    ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments).filter((_, i, all) => (i + 1) % perLine === 0 || i === all.length - 1)) } : {}),
   };
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its
