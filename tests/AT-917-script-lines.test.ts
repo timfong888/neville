@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readScript } from "@/lib/api/client";
 import { MAX_LINES, linesFromText } from "@/lib/library/model";
 import { parseRerecord } from "@/lib/rerecord";
+import { formatScriptLines } from "@/lib/script/formatLines";
 import { cleanManifestation } from "@/lib/server/libraryDb";
 import { createCreditsMock, createLimitsMock, createPaywallMock } from "./name-frequency-fixture";
 import { VALID_SCRIPT } from "./helpers/valid-script";
@@ -39,7 +40,7 @@ import { POST } from "@/app/api/manifest/route";
 let adult: boolean;
 let useRealWriter: boolean;
 let writerLines: string[];
-const script = () => ({ lines: writerLines, refrain: "You are calm.", source: "model" as const, model: "test-model" });
+const script = () => ({ lines: formatScriptLines(writerLines.join("\n")), refrain: "You are calm.", source: "model" as const, model: "test-model" });
 
 beforeEach(() => {
   adult = false;
@@ -91,6 +92,24 @@ it("detects sentences before the real standard and adult writers wrap phrases", 
     expect(lines.slice(0, 2)).toEqual(["You breathe out.", second]);
     expect(JSON.parse(headers.get("X-Line-Starts")!).slice(0, 2)).toEqual([0, 1]);
   }
+});
+
+it.each([false, true])("keeps generated dialogue and its attribution on one timed row (adult=%s)", async (useAdult) => {
+  adult = useAdult;
+  useRealWriter = true;
+  const modelText = [
+    "“Are you ready?” she asks. You nod.",
+    '"Is the room warm?" he calls.',
+    VALID_SCRIPT,
+  ].join("\n");
+  vi.stubGlobal("fetch", async (url: string) => url.endsWith("/models")
+    ? Response.json({ data: [] })
+    : Response.json({ choices: [{ message: { content: modelText } }] }));
+
+  const { lines, headers } = await create();
+  expect(headers.get("X-Adult")).toBe(adult ? "1" : null);
+  expect(lines.slice(0, 3)).toEqual(["Are you ready? she asks.", "You nod.", "Is the room warm? he calls."]);
+  expect(JSON.parse(headers.get("X-Line-Starts")!).slice(0, 3)).toEqual([0, 1, 2]);
 });
 
 it("ends a sentence after a dotted abbreviation only when the next sentence starts", async () => {

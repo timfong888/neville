@@ -540,6 +540,20 @@ export function splitTitle(raw: string, name?: string): { script: string; title:
 const MIN_BODY_LINES = 6;
 const MIN_BODY_WORDS = 40;
 
+const DOUBLE_QUOTES = /["“”]/g;
+
+function cleanModelRow(row: string, keepQuotes = false): string {
+  return row
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")
+    .replace(keepQuotes ? /[*_#`]/g : /[*_#`"“”]/g, "")
+    // Calm lines end on a full stop: no shouting, no trailing ellipsis.
+    .replace(/!+/g, ".")
+    .replace(/\.{2,}|…/g, ".")
+    .replace(/\[[^\]]*\]|\([^)]*\)|<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Tidy model output into spoken lines within the length cap. Null when
  * unusable, too thin (`floor`; the writer asks for a full scene), a slogan,
@@ -553,32 +567,32 @@ export function cleanLines(
   maxChars: number,
   wish = "",
   floor: { lines: number; words: number } = { lines: MIN_BODY_LINES, words: MIN_BODY_WORDS },
-  opts: { skipSexual?: boolean } = {},
+  opts: { skipSexual?: boolean; formatForManifest?: boolean } = {},
 ): string[] | null {
-  const lines = raw
-    .split(/\n+/)
-    .map((l) =>
-      l
-        .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")
-        .replace(/[*_#`"“”]/g, "")
-        // Calm lines end on a full stop: no shouting, no trailing ellipsis.
-        .replace(/!+/g, ".")
-        .replace(/\.{2,}|…/g, ".")
-        .replace(/\[[^\]]*\]|\([^)]*\)|<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+  const rows = raw.split(/\n+/);
+  const lines: string[] = [];
+  const rowIndexes: number[] | null = opts.formatForManifest ? [] : null;
+  for (const [i, row] of rows.entries()) {
+    const line = cleanModelRow(row);
     // A one-word line is a stray label (an echoed field name), never a spoken line.
-    .filter((l) => /[a-z]/i.test(l) && l.split(" ").length > 1);
+    if (!/[a-z]/i.test(line) || !line.includes(" ")) continue;
+    lines.push(line);
+    rowIndexes?.push(i);
+  }
   if (lines.length < 3) return null;
   const closing = CLOSING;
   const ends = [closing.toLowerCase(), ...LEGACY_CLOSINGS];
-  const body = lines.filter((l) => !ends.includes(l.toLowerCase().replace(/\.?$/, ".")));
   const out: string[] = [];
+  const withQuotes: string[] | null = rowIndexes ? [] : null;
   let used = closing.length;
-  for (const l of body) {
+  for (const [i, l] of lines.entries()) {
+    if (ends.includes(l.toLowerCase().replace(/\.?$/, "."))) continue;
     if (used + l.length + 1 > maxChars) break;
     out.push(l);
+    if (withQuotes && rowIndexes) {
+      const row = rows[rowIndexes[i]];
+      withQuotes.push(/["“”]/.test(row) ? cleanModelRow(row, true) : l);
+    }
     used += l.length + 1;
   }
   // Too thin to be the scene we asked for (9 to 12 sentences, 90 to 120
@@ -589,7 +603,13 @@ export function cleanLines(
   if (bannedIn(out, wish)) return null;
   if (grammarIssue(out)) return null;
   if (!opts.skipSexual && sexualIn(out, wish)) return null;
-  return [...out, closing];
+  if (!withQuotes) return [...out, closing];
+
+  // Validate and budget the spoken text, but detect sentence boundaries with its quotes intact.
+  withQuotes.push(closing);
+  return formatScriptLines(withQuotes.join("\n"))
+    .map((line) => line.replace(DOUBLE_QUOTES, "").replace(/\s{2,}/g, " ").trim())
+    .filter(Boolean);
 }
 
 /** Maximum words per script line (phrase contract, issue 306). */

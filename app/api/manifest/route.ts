@@ -312,7 +312,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
     const routedVoice = { ...voice, ...explicitRoute.voice };
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
-    const lines = adultScript.source === "exact" ? adultScript.lines : formatScriptLines(adultScript.lines.join("\n"));
+    const lines = adultScript.source === "template" ? formatScriptLines(adultScript.lines.join("\n")) : adultScript.lines;
     const recorded = repeat ? [...lines, adultScript.refrain] : lines;
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
@@ -463,7 +463,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // the end, and the app loops it. Only voices recorded as PCM with line starts
   // can be cut apart in the browser.
   const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(voice.model);
-  const lines = script.source === "exact" ? script.lines : formatScriptLines(script.lines.join("\n"));
+  // Reflowing model rows here would split dialogue after its quotes were removed.
+  const lines = script.source === "template" ? formatScriptLines(script.lines.join("\n")) : script.lines;
   const recorded = repeat ? [...lines, script.refrain] : lines;
   // Split long sentences into natural-pause phrases and assign per-gap pause lengths.
   const tail = repeat ? 1 : 0;

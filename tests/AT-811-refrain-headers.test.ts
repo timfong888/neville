@@ -81,7 +81,7 @@ describe("SAT-811: adult repeat timing headers", () => {
 
   it("keeps the refrain timing after a long sentence wraps onto two lines", async () => {
     tailDropped = false;
-    adultLines = ["You are calm and steady, and every breath takes you into rest.", "Two."];
+    adultLines = ["You are calm and steady,", "and every breath takes you into rest.", "Two."];
     const res = await record();
     expect(JSON.parse(res.headers.get("X-Line-Starts")!)).toEqual([0, 0.2, 0.4, 0.6]);
     expect(JSON.parse(res.headers.get("X-Line-Ends")!)).toEqual([0.2, 0.4, 0.6, 1]);
