@@ -1,8 +1,5 @@
-/**
- * Deepen minimal fix, issue #540 (also #726, #903): the panel, the route, the writer and the credit
- * ledger run for real. Only the provider, the voice and Blob storage are stubbed.
- * C2 (the wait screen) is in e2e/tests/acceptance-902-deepening-layout.spec.ts.
- */
+// Deepen minimal fix, issue #540 (also #726, #903). The panel, route, writer and credit ledger are real; the provider
+// and the voice are stubbed. C2 (the wait screen) is in e2e/tests/acceptance-902-deepening-layout.spec.ts.
 import path from "node:path";
 import React from "react";
 import { PGlite } from "@electric-sql/pglite";
@@ -15,8 +12,6 @@ import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { cleanManifestation } from "@/lib/server/libraryDb";
 import type { Manifestation } from "@/lib/library/model";
 import type { LibraryStore } from "@/lib/library/store";
-import type * as Credits from "@/lib/credits";
-import type * as Limits from "@/lib/server/limits";
 
 // @ts-expect-error global flag for react-test-renderer
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,12 +26,11 @@ vi.mock("@/lib/server/db", () => ({
   withTx: <T>(fn: (d: unknown) => Promise<T>) => pg.transaction((t) => fn({ query: (q: string, p?: unknown[]) => t.query(q, p) })),
 }));
 vi.mock("@/lib/server/accounts", () => ({
-  MAX_STORED_AUDIO_BYTES: 50_000_000,
-  accountsEnabled: () => true,
+  MAX_STORED_AUDIO_BYTES: 50_000_000, accountsEnabled: () => true,
   currentUser: async () => ({ id: "alice", name: "Alice", email: "alice@x.test", image: null, emailVerified: true }),
 }));
-vi.mock("@/lib/credits", async (orig) => ({ ...(await orig<typeof Credits>()), paywallEnabled: () => true, isUnlimited: () => false, isFilterRelaxed: () => false }));
-vi.mock("@/lib/server/limits", async (orig) => ({ ...(await orig<typeof Limits>()), takeSlot: async () => null, underCeiling: async () => ({ ok: true, usage: 0 }) }));
+vi.mock("@/lib/credits", async (orig) => ({ ...(await orig<object>()), paywallEnabled: () => true, isUnlimited: () => false, isFilterRelaxed: () => false }));
+vi.mock("@/lib/server/limits", async (orig) => ({ ...(await orig<object>()), takeSlot: async () => null, underCeiling: async () => ({ ok: true, usage: 0 }) }));
 vi.mock("@/lib/adult/tier", () => ({ isAdultTierUser: () => state.adult }));
 vi.mock("@/lib/server/vet", () => ({ vetScript: async () => ({ ok: true, model: "vet", costUsd: 0, explicit: false }) }));
 vi.mock("@/lib/server/openrouter", () => ({ OPENROUTER: "https://provider.test", apiKey: () => "k" }));
@@ -63,29 +57,24 @@ const M: Manifestation = {
 /** `count` nine-word lines; a 3-minute Deepen aims for 360 words. */
 const reply = (count: number) => Array<string>(count).fill("You see dawn light softly falling across the floor.").join("\n");
 
-let writerCalls: string[];
-let provider: () => Response;
+let writerCalls: string[], provider: () => Response;
 const said = (content: string) => () => Response.json({ choices: [{ message: { content } }], usage: { cost: 0.01 } });
 const post = (attemptId: string) => POST(new Request("https://x.test/api/deepen", {
-  method: "POST", headers: { "content-type": "application/json", "x-attempt-id": attemptId },
-  body: JSON.stringify({ parentId: "m1", want: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3 }),
+  method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: "m1", want: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3 }),
 }));
 const ledger = async () => (await pg.query<{ reason: string; delta: number }>(`select reason, delta from credit_ledger where reason <> 'free' order by id`)).rows;
 
 beforeAll(async () => {
   pg = new PGlite();
-  await runMigrations(
-    { query: async (t: string, p?: unknown[]) => (p ? pg.query(t, p) : ((await pg.exec(t)).at(-1) ?? { rows: [] })) },
-    path.join(process.cwd(), "db", "migrations"), () => undefined,
-  );
+  const db = { query: async (t: string, p?: unknown[]) => (p ? pg.query(t, p) : ((await pg.exec(t)).at(-1) ?? { rows: [] })) };
+  await runMigrations(db, path.join(process.cwd(), "db", "migrations"), () => undefined);
   await pg.query(`insert into "user" (id, name, email, "emailVerified") values ('alice', 'Alice', 'alice@x.test', true)`);
 });
 beforeEach(async () => {
   Object.assign(state, { adult: false, voiceOk: true });
   writerCalls = [];
   provider = said(reply(40));
-  await pg.query(`delete from credit_ledger`);
-  await pg.query(`insert into credit_ledger (user_id, delta, reason, once_key) values ('alice', 10, 'free', 'free')`);
+  await pg.exec(`delete from credit_ledger; insert into credit_ledger (user_id, delta, reason, once_key) values ('alice', 10, 'free', 'free')`);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/deepen") return POST(new Request(`https://x.test${url}`, init));
     if (url.endsWith("/models")) return Response.json({ data: [] });
@@ -117,23 +106,20 @@ describe("AT-540 minimal Deepen", () => {
 
   it.each([
     ["a good reply", false, said(reply(40)), 200],
-    ["a good reply on the adult list", true, said(reply(40)), 200],
-    ["a reply under the target but over half of it", true, said(reply(21)), 200],
+    ["a reply over half the target, on the adult list", true, said(reply(21)), 200],
     ["a reply over the target", false, said(reply(60)), 200],
     ["a reply under half the target", true, said(reply(12)), 422],
     ["an outage", true, () => new Response("{}", { status: 503 }), 503],
   ] as const)("C3: one writer call for %s", async (_name, adult, answer, status) => {
     state.adult = adult;
     provider = answer;
-    const res = await post("c3");
-    expect(res.status).toBe(status);
+    expect((await post("c3")).status).toBe(status);
     expect(writerCalls).toHaveLength(1);
   });
 
   it("C4: a writer failure offers a retry, returns no recording and costs nothing", async () => {
     provider = () => new Response("{}", { status: 503 });
     const { save, text } = await deepenFromPanel();
-    expect(writerCalls).toHaveLength(1);
     expect(text).toContain("Try again");
     expect(text).toContain("No credit was used.");
     expect(save).not.toHaveBeenCalled();
@@ -150,11 +136,9 @@ describe("AT-540 minimal Deepen", () => {
   it("C6: a long script comes back in lines the account library accepts, with every word and its timing", async () => {
     provider = said(reply(45));
     const res = await post("c6");
-    const lines = JSON.parse(res.headers.get("X-Script-Lines") ?? "[]") as string[];
+    const [lines, starts, ends] = ["X-Script-Lines", "X-Line-Starts", "X-Line-Ends"].map((h) => JSON.parse(res.headers.get(h) ?? "[]"));
     expect(cleanManifestation({ ...M, lines }, "v1")?.lines).toEqual(lines);
     expect(lines.join(" ")).toBe(`${reply(45).replaceAll("\n", " ")} It is done.`);
-    const starts = JSON.parse(res.headers.get("X-Line-Starts") ?? "[]") as number[];
-    const ends = JSON.parse(res.headers.get("X-Line-Ends") ?? "[]") as number[];
     expect([starts.length, ends.length]).toEqual([lines.length, lines.length]);
     expect([starts[0], starts[1], ends[0], ends.at(-1)]).toEqual([0, 2 / 46, 2 / 46, 1]);
   });

@@ -13,6 +13,7 @@ const logoLight = require('../../assets/logo-light.png');
 const logoDark = require('../../assets/logo-dark.png');
 
 export type GeneratingScreenProps = {
+  /** The text being worked on: the wish for Create, the current script for Deepen (the flow that passes onLeave). */
   wish: string;
   /** True while the API call is in flight. */
   making: boolean;
@@ -207,7 +208,7 @@ export function GeneratingScreen({
 
         {/* Wish echo */}
         <View style={s.wishCard}>
-          <Text style={s.label}>Your wish</Text>
+          <Text style={s.label}>{onLeave ? "Current script" : "Your wish"}</Text>
           <Text style={s.wishText} numberOfLines={4}>{wish || '…'}</Text>
         </View>
 

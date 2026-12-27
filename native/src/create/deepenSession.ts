@@ -17,8 +17,10 @@ import { reportUnanswered } from "../reportFailure";
 
 export type DeepenParams = {
   parentId: string;
-  /** The parent recording's wish — shown in GeneratingScreen. */
+  /** The parent recording's wish, kept on the new recording. */
   want: string;
+  /** The parent recording's current script: what the writer gets and what the wait screen shows. The wish stands in when it is absent. */
+  script?: string;
   focus: string;
   name: string;
   voiceId: string;
@@ -30,7 +32,7 @@ export type DeepenParams = {
 
 export type DeepenState = {
   making: boolean;
-  /** Wish text passed to GeneratingScreen. */
+  /** The current script, passed to GeneratingScreen. */
   wish: string;
   failedNote: string | null;
   /** Short display code from the server (≤ 8 chars). */
@@ -82,7 +84,7 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     r = await api.deepen(
       {
         parentId: params.parentId,
-        want: params.want,
+        want: params.script ?? params.want,
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,
@@ -148,7 +150,7 @@ export function startDeepen(params: DeepenParams): void {
   storedAttemptId = newAttemptId();
   unsavedResultId = null;
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: params.want, parentId: params.parentId });
+  set({ ...IDLE, making: true, wish: params.script ?? params.want, parentId: params.parentId });
   void run_deepen(params, mine, storedAttemptId);
 }
 
@@ -165,7 +167,7 @@ export function retryDeepen(): void {
   if (unsavedResultId) {
     const id = unsavedResultId;
     const mine = ++run;
-    set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+    set({ ...IDLE, making: true, parentId: storedParams.parentId });
     void retryPendingSave(id).then((saved) => {
       if (run !== mine) return;
       if (saved.ok) {
@@ -182,7 +184,7 @@ export function retryDeepen(): void {
     storedAttemptId = newAttemptId();
   }
   const mine = ++run;
-  set({ ...IDLE, making: true, wish: storedParams.want, parentId: storedParams.parentId });
+  set({ ...IDLE, making: true, parentId: storedParams.parentId });
   void run_deepen(storedParams, mine, storedAttemptId);
 }
 

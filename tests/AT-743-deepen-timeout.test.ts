@@ -5,11 +5,9 @@
 //   2. hermes-4-405b consumes the entire remaining 32 s budget and times out
 //   3. No third model is ever reached; request fails with script_failed
 //
-// Fix verifies:
-//   - Each try gets a clean time slice (remaining budget / remaining models), so a slow
-//     model cannot consume the whole window and starve later models.
-//   - On word_budget, the same model is retried once with a stronger length instruction
-//     before the loop moves on.
+// Issue #540 replaced the chain, so this file verifies:
+//   - Deepen asks one model once, so no slow or short model runs before it.
+//   - That one request carries the length instruction.
 //   - The 405B model is ordered last in adultScriptModels (grok before hermes).
 //   - script_failed includes per-try model and elapsed ms; no script text is ever logged.
 
@@ -155,23 +153,18 @@ async function writeViz(opts?: { allShort?: boolean }) {
   });
 }
 
-describe("AT-743: per-try time slice — third model is reached when second model is slow", () => {
-  it("succeeds using the third model after fast-short and slow-model fail", async () => {
+describe("AT-743: no short or slow model runs before the one that writes", () => {
+  it("succeeds with the last listed model", async () => {
     const result = await writeViz();
-    // The fix lets the third model run and produce a valid script.
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.script.model).toBe(MODEL_FAST_GOOD);
     }
   });
 
-  it("retries the word_budget model once with length_instruction before moving on", async () => {
+  it("sends one request, with the length instruction", async () => {
     await writeViz();
-    // fast-short is tried twice: first without, then with length_instruction.
-    const shortTries = requestLog.filter((r) => r.model === MODEL_FAST_SHORT);
-    expect(shortTries.length).toBe(2);
-    expect(shortTries[0].hasLengthInstruction).toBe(false);
-    expect(shortTries[1].hasLengthInstruction).toBe(true);
+    expect(requestLog).toEqual([{ model: MODEL_FAST_GOOD, hasLengthInstruction: true }]);
   });
 
   it("failure result carries per-try info and no script text in logs", async () => {

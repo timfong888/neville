@@ -98,7 +98,7 @@ export function DeepenPanel({
         headers: { "Content-Type": "application/json", "X-Attempt-Id": attemptId, "X-Neville-Anonymous-Id": anonymousTelemetryId() },
         body: JSON.stringify({
           parentId: m.id,
-          want: m.want,
+          want: m.lines.join(" "),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,
