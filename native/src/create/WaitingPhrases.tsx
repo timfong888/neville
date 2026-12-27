@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Animated, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Animated, Text, useWindowDimensions, View } from "react-native";
 import { emptyQuoteState, nextQuote, waitLine, type Quote, type QuoteState } from "@/lib/waitingQuotes";
 import { space } from "../theme";
 import { useTheme } from "../appearanceContext";
@@ -106,13 +106,17 @@ export function WaitingPhrases() {
   }, [advance]);
 
   const { colors: C, type } = useTheme();
+  const { fontScale } = useWindowDimensions();
 
   if (!currentQuote) return null;
+
+  // Reserve three quote lines and one attribution line, without clipping larger text.
+  const quoteSlotMinHeight = 4 * type.muted.lineHeight * fontScale + space.xs;
 
   return (
     <View style={{ gap: space.md, alignItems: "center", paddingVertical: space.lg }}>
       <ActivityIndicator color={C.accentText} />
-      <Animated.View style={{ gap: space.xs, alignItems: "center", opacity }}>
+      <Animated.View style={{ minHeight: quoteSlotMinHeight, gap: space.xs, alignItems: "center", opacity }}>
         <Text
           style={[type.muted, { textAlign: "center" }]}
           accessibilityLiveRegion="polite"
