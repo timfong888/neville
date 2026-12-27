@@ -488,20 +488,15 @@ export default function HomeScreen() {
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    // Resume only when the stopped job still matches the current repeat mode.
-    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job,
-    //            (b) repeat-one was active but the user cycled away while paused (session-limited), or
-    //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
-    //                until-stopped sessions where all modes produce a single-item job id.
-    if (
-      isStopped && loopMode !== null && np.itemId === hero?.id &&
-      (retargetPendingRef.current !== 0 || (
-        !shouldRebuildOnResumeRef.current &&
-        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
-      ))
-    ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
+    // The controller outlives Home. A paused queue can predate the mode shown here.
+    const matchesRepeat =
+      (np.id === SESSION_JOB_ID) === (loopMode !== "one") &&
+      (sessionMode !== "until-stopped" || np.loop === (loopMode !== "off"));
+    if (
+      isStopped && np.itemId === hero.id &&
+      (retargetPendingRef.current !== 0 || (!shouldRebuildOnResumeRef.current && matchesRepeat))
+    ) { nowPlaying.resume(); return; }
     shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
 
     if (loopMode === "one" && sessionMode !== "until-stopped") {
@@ -517,7 +512,7 @@ export default function HomeScreen() {
 
     // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, np.id, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
+  }, [isPlaying, isStopped, np.itemId, np.id, np.loop, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;

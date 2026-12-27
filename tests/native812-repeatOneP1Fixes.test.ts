@@ -55,45 +55,6 @@ describe("#812 cycleLoop preserves session limits when cycling away from one", (
   });
 });
 
-// ── Finding: mid-session stop + mode change resume guard (5009395263) ────────
-// When a playlist job stops on the hero item and the user cycles to "one",
-// the old code resumed the playlist job instead of building a repeat-one job.
-// Fix: resume guard rejects when loopMode and job type mismatch.
-describe("#812 resume guard rejects mode/job mismatch", () => {
-  function shouldResume(
-    isStopped: boolean,
-    itemMatch: boolean,
-    shouldRebuild: boolean,
-    loopMode: string | null,
-    npId: string,
-    sessionMode: string,
-  ): boolean {
-    return (
-      isStopped &&
-      itemMatch &&
-      !shouldRebuild &&
-      !(loopMode === "one" && npId === SESSION_JOB_ID) &&
-      !(loopMode !== "one" && npId !== SESSION_JOB_ID && sessionMode !== "until-stopped")
-    );
-  }
-
-  it("rejects: loopMode=one but job is full-playlist", () => {
-    expect(shouldResume(true, true, false, "one", "all", "loops")).toBe(false);
-  });
-  it("rejects: loopMode=off but job is single-item with session limits", () => {
-    expect(shouldResume(true, true, false, "off", "hero-id", "loops")).toBe(false);
-  });
-  it("rejects: shouldRebuildOnResume is set", () => {
-    expect(shouldResume(true, true, true, "all", "all", "loops")).toBe(false);
-  });
-  it("allows: mode and job match (all + playlist)", () => {
-    expect(shouldResume(true, true, false, "all", "all", "loops")).toBe(true);
-  });
-  it("allows: until-stopped single-item in off mode", () => {
-    expect(shouldResume(true, true, false, "off", "hero-id", "until-stopped")).toBe(true);
-  });
-});
-
 // ── Finding: session-config change mid-repeat-one (5009400073) ───────────────
 // The useEffect for session config checked `npId === SESSION_JOB_ID` to pick the
 // branch; when repeat-one was active (npId = item.id), the else branch played
@@ -178,41 +139,5 @@ describe("#812 _warnAlertShown deduplicates time-limit warnings", () => {
     shown.add("overflow");
     expect(shown.size).toBe(1);
     expect(shown.has("item-0")).toBe(false);
-  });
-});
-
-// ── Finding: leaving repeat-one while paused (until-stopped) (5009623744) ────
-// Pausing an until-stopped repeat-one, cycling to off/all, and pressing Play
-// resumed the old single-recording loop. Fix: cycling while not playing sets
-// shouldRebuildOnResumeRef, which blocks resume in handlePlayPause.
-describe("#812 cycling while paused blocks stale resume for all modes", () => {
-  it("shouldRebuildOnResume blocks resume even for until-stopped", () => {
-    const shouldRebuild = true; // set by cycleLoop when !isPlaying
-    const isStopped = true;
-    const itemMatch = true;
-    const loopMode = "all";
-    const npId = "hero-id";
-    const sessionMode = "until-stopped";
-
-    const canResume =
-      isStopped &&
-      itemMatch &&
-      !shouldRebuild &&
-      !(loopMode === "one" && npId === SESSION_JOB_ID) &&
-      !(loopMode !== "one" && npId !== SESSION_JOB_ID && sessionMode !== "until-stopped");
-
-    expect(canResume).toBe(false);
-  });
-
-  it("without rebuild flag, until-stopped single-item resume is allowed", () => {
-    const shouldRebuild = false;
-    const canResume =
-      true && // isStopped
-      true && // itemMatch
-      !shouldRebuild &&
-      !("off" === "one" && "hero-id" === SESSION_JOB_ID) &&
-      !("off" !== "one" && "hero-id" !== SESSION_JOB_ID && "until-stopped" !== "until-stopped");
-
-    expect(canResume).toBe(true);
   });
 });

@@ -216,6 +216,7 @@ describe("#767 Home Play plays the full list", () => {
     expect(distinct(recordingsIn(s.srcs))).toEqual(ALL_URIS);
     expect(s.o.loop).toBe(true);
     expect(nowPlaying.state()).toMatchObject({ status: "playing", id: "all", total: 3 });
+    expect(await finishPass(s)).toEqual(["a", "b", "c", "a"]);
   });
 
   it("no stored loop preference with several recordings: every recording (smart default)", async () => {
@@ -255,6 +256,75 @@ describe("#767 Home Play plays the full list", () => {
     expect(again).not.toBe(first);
     expect(distinct(recordingsIn(again.srcs))).toEqual(ALL_URIS);
     expect(nowPlaying.state().total).toBe(3);
+  });
+});
+
+// Drive the queue at the platform seam: finish each clip, then let the requested loop
+// setting determine whether the engine plays the next clip, wraps to zero, or ends.
+async function finishPass(s: FakeSession) {
+  const heard = [nowPlaying.state().itemId];
+  for (let index = 1; index <= s.srcs.length; index++) {
+    await act(async () => {
+      const atEnd = index === s.srcs.length;
+      s.o.onState(atEnd && !s.o.loop
+        ? { playing: false, index: index - 1, ended: true }
+        : { playing: true, index: atEnd ? 0 : index, ended: false });
+    });
+    if (index % 2 === 0 && nowPlaying.state().status === "playing") {
+      heard.push(nowPlaying.state().itemId);
+    }
+  }
+  return heard;
+}
+
+async function remountWithRepeat(mode: "all" | "off") {
+  await act(async () => { mounted?.unmount(); });
+  h.kv.set(LOOP_KEY, mode);
+  mounted = await mountHome();
+  expect(mounted.root.findAllByProps({ testID: "loop-one-badge" })).toHaveLength(0);
+  return mounted;
+}
+
+describe("#897 Home Play honors the displayed repeat mode after returning to Home", () => {
+  it("Repeat All replaces the paused single-recording loop, skips unavailable audio and wraps in order", async () => {
+    seedLibrary({ heroId: "b" });
+    h.state.manifestations.splice(2, 0, item("missing", "Missing audio", BASE - 1.5));
+    h.kv.set(LOOP_KEY, "one");
+    mounted = await mountHome();
+    await press(mounted, "Play");
+    await press(mounted, "Pause");
+
+    const home = await remountWithRepeat("all");
+    await press(home, "Resume");
+    expect(await finishPass(lastOpen())).toEqual(["b", "c", "a", "b"]);
+  });
+
+  it("Repeat One repeats the active recording with a 1 badge; Repeat Off then plays once and finishes", async () => {
+    seedLibrary();
+    h.kv.set(LOOP_KEY, "one");
+    mounted = await mountHome();
+    await press(mounted, "Play");
+    expect(mounted.root.findAllByProps({ testID: "loop-one-badge" })[0]?.props.children).toBe("1");
+    expect(await finishPass(lastOpen())).toEqual(["a", "a"]);
+    await press(mounted, "Pause");
+
+    const home = await remountWithRepeat("off");
+    await press(home, "Resume");
+    expect(await finishPass(lastOpen())).toEqual(["a", "b", "c"]);
+    expect(nowPlaying.state()).toMatchObject({ status: "idle", note: "Finished." });
+  });
+
+  it("Home transport starts a looping pass when Repeat All replaces a paused one-pass playlist", async () => {
+    seedLibrary();
+    h.kv.set(LOOP_KEY, "off");
+    mounted = await mountHome();
+    await press(mounted, "Play");
+    await press(mounted, "Pause");
+
+    const home = await remountWithRepeat("all");
+    await press(home, "Resume");
+    expect(await finishPass(lastOpen())).toEqual(["a", "b", "c", "a"]);
+    expect(nowPlaying.state().status).toBe("playing");
   });
 });
 
