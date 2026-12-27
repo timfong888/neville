@@ -19,7 +19,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const state = vi.hoisted(() => ({ adult: false, voiceOk: true }));
 let pg: PGlite;
 vi.mock("server-only", () => ({}));
-vi.mock("@vercel/functions", () => ({ waitUntil: () => undefined }));
 vi.mock("@/lib/server/db", () => ({
   dbConfigured: () => true,
   getPool: () => ({ query: (q: string, p?: unknown[]) => pg.query(q, p) }),
@@ -44,10 +43,10 @@ vi.mock("@/lib/server/tts", () => ({
 }));
 
 const WISH = "a small house by the sea";
+// Everyday narration that adultGate, tuned for a short wish, refuses line by line.
 const LINES = [
-  "You turn the brass key in the blue door.", "The hallway smells of cedar and fresh bread.", "Your boots rest beside the wicker basket.",
-  "You carry warm tea to the garden bench.", "Bees drift over the rosemary by the wall.", "Your shoulders soften in the late sun.",
-  "A neighbour waves from the orchard gate.", "You breathe in, and this home is yours.",
+  "You hear your children laughing in the garden.", "A boy rides past your window and waves.",
+  "Nothing is forced, you move easily.", "Your shoulders unwind, and the old wound is healed.",
 ];
 const SCRIPT = LINES.join(" ");
 const M: Manifestation = {
@@ -84,11 +83,11 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function deepenFromPanel(lines = LINES) {
+async function deepenFromPanel() {
   const save = vi.fn(async (_m: Manifestation) => undefined);
   let root!: ReactTestRenderer;
   const press = (label: string) => act(async () => { root.root.findAll((n) => n.type === "button" && n.children.join("") === label)[0].props.onClick(); });
-  act(() => { root = create(React.createElement(DeepenPanel, { m: { ...M, lines }, store: { kind: "account", saveManifestation: save } as unknown as LibraryStore })); });
+  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store: { kind: "account", saveManifestation: save } as unknown as LibraryStore })); });
   await press("Deepen this recording");
   await press("Create");
   await vi.waitFor(async () => { await act(async () => undefined); expect(JSON.stringify(root.toJSON())).not.toContain("Creating…"); }, 5000);
@@ -96,7 +95,8 @@ async function deepenFromPanel(lines = LINES) {
 }
 
 describe("AT-540 minimal Deepen", () => {
-  it("C1: the writer receives the recording's current script, not the original wish", async () => {
+  it.each([false, true])("C1: the writer receives the ordinary current script, not the wish, and no wish gate refuses it (adult list: %s)", async (adult) => {
+    state.adult = adult;
     provider = said(reply(60));
     const { save } = await deepenFromPanel();
     expect(writerCalls[0]).toContain(SCRIPT);
@@ -105,7 +105,6 @@ describe("AT-540 minimal Deepen", () => {
   });
 
   it.each([
-    ["a good reply", false, said(reply(40)), 200],
     ["a reply over half the target, on the adult list", true, said(reply(21)), 200],
     ["a reply over the target", false, said(reply(60)), 200],
     ["a reply under half the target", true, said(reply(12)), 422],
@@ -133,17 +132,8 @@ describe("AT-540 minimal Deepen", () => {
     expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
   });
 
-  it.each([false, true])("C7: ordinary script lines are not refused by the wish gates (adult list: %s)", async (adult) => {
-    state.adult = adult;
-    const lines = ["You hear your children laughing in the garden.", "A boy rides past your window and waves.",
-      "Nothing is forced, you move easily.", "Your shoulders unwind, and the old wound is healed."];
-    const { save } = await deepenFromPanel(lines);
-    expect(writerCalls[0]).toContain(lines.join(" "));
-    expect(save).toHaveBeenCalledOnce();
-  });
-
-  it.each([{ script: "Your friend is sixteen years old." }, { want: "a boy rides past" }])("C8: %o is still refused, unwritten and free", async (input) => {
-    expect((await post("c8", input)).status).toBe(422);
+  it.each([{ script: "Your friend is sixteen years old." }, { want: "a boy rides past" }])("C7: %o is still refused, unwritten and free", async (input) => {
+    expect((await post("c7", input)).status).toBe(422);
     expect(writerCalls).toHaveLength(0);
     expect((await ledger()).reduce((sum, r) => sum + r.delta, 0)).toBe(0);
   });

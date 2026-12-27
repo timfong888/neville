@@ -84,7 +84,8 @@ async function run_deepen(params: DeepenParams, mine: number, attemptId: string)
     r = await api.deepen(
       {
         parentId: params.parentId,
-        want: params.script ?? params.want,
+        want: params.want,
+        ...(params.script ? { script: params.script } : {}),
         focus: params.focus,
         name: params.name,
         voiceId: params.voiceId,

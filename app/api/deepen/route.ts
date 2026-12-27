@@ -29,14 +29,12 @@ import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { scriptStatesMinorAge } from "@/lib/rerecord";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-/** `want` carries the recording's whole current script; installed apps that still send the wish fit too. */
-const MAX_SOURCE_CHARS = MAX_LINES * (MAX_LINE + 1);
 
 /** Response headers that describe the moment of generation and must not be replayed from a stored answer. */
 const STALE_ON_REPLAY = new Set(["X-Attempt-Id", "X-Build", "X-Credits-Left"]);
@@ -93,6 +91,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let body: {
     parentId?: unknown;
     want?: unknown;
+    script?: unknown;
     focus?: unknown;
     name?: unknown;
     voiceId?: unknown;
@@ -110,6 +109,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const want = typeof body.want === "string" ? body.want.replace(/\s+/g, " ").trim() : "";
+  const sourceScript = typeof body.script === "string" ? body.script.replace(/\s+/g, " ").trim().slice(0, MAX_LINES * (MAX_LINE + 1)) : "";
   const name = typeof body.name === "string" ? body.name.replace(/[^\p{L}\p{M}' -]/gu, "").trim().slice(0, 40) : "";
   const rawFocus = typeof body.focus === "string" ? body.focus.trim().slice(0, MAX_FOCUS) : "";
   const focus = normaliseFocus(rawFocus);
@@ -123,8 +123,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const parentId = typeof body.parentId === "string" ? body.parentId : "";
   const variant = Number.isSafeInteger(body.variant) ? Math.abs(body.variant as number) % 50 : 0;
 
-  if (!want || want.length > MAX_SOURCE_CHARS) {
-    return reply(attemptId, 400, { code: "bad_request", error: `The current script must be 1 to ${MAX_SOURCE_CHARS} characters.` });
+  if ((!want && !sourceScript) || want.length > LIMITS.maxWantChars) {
+    return reply(attemptId, 400, { code: "bad_request", error: `Say what you want in 1 to ${LIMITS.maxWantChars} characters.` });
+  }
+  // adultGate is tuned for a short wish and refuses ordinary narration, so a script gets the check re-record gives it.
+  if (scriptStatesMinorAge([sourceScript])) {
+    return reply(attemptId, 422, { code: "not_recordable", error: "This script states an age under 18. Edit the script and try again. No credit was used." });
   }
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
@@ -139,7 +143,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // speedStep / cadenceStep override the pace/tone computed values, matching the Create route pattern.
   const speedOpt = body.speedStep !== undefined ? resolveSpeed(body.speedStep) : null;
   const cadenceOpt = body.cadenceStep !== undefined ? resolveCadence(body.cadenceStep) : null;
-  const digest = inputDigest(focus, durationMinutes, voice.id, want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
+  const digest = inputDigest(focus, durationMinutes, voice.id, sourceScript ? `${want}\n${sourceScript}` : want, parentId, name, variant, tone.id, speedOpt?.id, cadenceOpt?.id);
 
   let session: Awaited<ReturnType<typeof currentUser>> | undefined;
   try {
@@ -219,7 +223,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const varReq = createVariationRequest({ parentId, want, focus, name, durationMinutes, voiceId: voice.id, attemptId, variant });
   const scriptResult = await writeVisualizationScript({
-    key, want, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
+    key, want, script: sourceScript, focus: varReq.focus, name, durationMinutes, variant, relaxed, attemptId, voiceId: voice.id, toneNote: tone.scriptNote, isAdult,
   });
 
   if (!scriptResult.ok) {
