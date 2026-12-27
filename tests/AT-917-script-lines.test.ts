@@ -4,9 +4,10 @@ import { MAX_LINES, linesFromText } from "@/lib/library/model";
 import { parseRerecord } from "@/lib/rerecord";
 import { cleanManifestation } from "@/lib/server/libraryDb";
 import { createCreditsMock, createLimitsMock, createPaywallMock } from "./name-frequency-fixture";
+import { VALID_SCRIPT } from "./helpers/valid-script";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "test-key" }));
+vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "test-key", OPENROUTER: "https://model.test" }));
 vi.mock("@/lib/server/accounts", () => ({ currentUser: async () => null }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
 vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
@@ -18,10 +19,14 @@ vi.mock("@/lib/server/limits", () => createLimitsMock({
   adultExplicitTtsProvider: "gemini-sulafat",
   adultTtsCandidates: [{ id: "gemini-sulafat", model: "google/gemini-3.8-flash-lite-tts", voice: "Sulafat", atomic: true }],
 }));
-vi.mock("@/lib/server/writer", () => ({
-  writeScript: async () => script(),
-  writeAdultScript: async () => ({ ok: true, script: script() }),
-}));
+vi.mock(import("@/lib/server/writer"), async (original) => {
+  const writer = await original();
+  return {
+    ...writer,
+    writeScript: async (opts) => useRealWriter ? writer.writeScript(opts) : script(),
+    writeAdultScript: async (opts) => useRealWriter ? writer.writeAdultScript(opts) : { ok: true, script: script() },
+  };
+});
 vi.mock("@/lib/server/tts", () => ({
   synthesize: async ({ lines }: { lines: string[] }) => ({
     ok: true, audio: new ArrayBuffer(8), mime: "audio/wav", sentChars: lines.join(" ").length,
@@ -32,15 +37,20 @@ vi.mock("@/lib/server/tts", () => ({
 import { POST } from "@/app/api/manifest/route";
 
 let adult: boolean;
+let useRealWriter: boolean;
 let writerLines: string[];
-const script = () => ({ lines: writerLines, refrain: "You are calm.", source: "model", model: "test-model" });
+const script = () => ({ lines: writerLines, refrain: "You are calm.", source: "model" as const, model: "test-model" });
 
 beforeEach(() => {
   adult = false;
+  useRealWriter = false;
   writerLines = ["You are calm. You breathe out."];
   vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 async function create(body: { want?: string; scriptMode?: "exact" } = {}) {
   const res = await POST(new Request("http://localhost/api/manifest", {
@@ -61,6 +71,39 @@ it("puts generated sentences on separate timed lines in both voice paths", async
     expect(JSON.parse(headers.get("X-Line-Starts")!)).toEqual([0, 1]);
     expect(JSON.parse(headers.get("X-Line-Ends")!)).toEqual([0.75, 1.75]);
   }
+});
+
+it("detects sentences before the real standard and adult writers wrap phrases", async () => {
+  useRealWriter = true;
+  const second = "The warm golden sunlight fills the room.";
+  const modelText = [`You breathe out. ${second}`, VALID_SCRIPT].join("\n");
+  vi.stubGlobal("fetch", async (url: string) => url.endsWith("/models")
+    ? Response.json({ data: [] })
+    : Response.json({ choices: [{ message: { content: modelText } }] }));
+  const results = [];
+  for (const useAdult of [false, true]) {
+    adult = useAdult;
+    const result = await create();
+    expect(result.headers.get("X-Adult")).toBe(adult ? "1" : null);
+    results.push(result);
+  }
+  for (const { lines, headers } of results) {
+    expect(lines.slice(0, 2)).toEqual(["You breathe out.", second]);
+    expect(JSON.parse(headers.get("X-Line-Starts")!).slice(0, 2)).toEqual([0, 1]);
+  }
+});
+
+it("ends a sentence after a dotted abbreviation only when the next sentence starts", async () => {
+  const { lines } = await create({
+    scriptMode: "exact",
+    want: "I wake at 6 a.m. My room is quiet. I rise at 6 a.m. every day.",
+  });
+  expect(lines).toEqual(["You wake at 6 a.m.", "Your room is quiet.", "You rise at 6 a.m. every day."]);
+});
+
+it("keeps a quoted question with a lowercase attribution regardless of its verb", async () => {
+  const { lines } = await create({ scriptMode: "exact", want: "“Ready?” she calls. “Now?” he wonders. You smile." });
+  expect(lines).toEqual(["“Ready?” she calls.", "“Now?” he wonders.", "You smile."]);
 });
 
 it("keeps abbreviations, initials, decimals and grouped numbers intact in Exactly my words", async () => {

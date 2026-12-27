@@ -6,7 +6,7 @@ const TITLE = /(?:^|[^\p{L}.])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Rev|St|vs)\.$/iu;
 const INITIAL = /(?:^|[^\p{L}.])[A-Z]\.$/u;
 const DOTTED_ABBREVIATION = /(?:^|[^\p{L}.])(?:(?:\p{L}\.){2,}|(?:etc|approx)\.)$/iu;
 const SENTENCE_STARTER = /^(?:I|You|He|She|We|They|It|The|This|That|Then|Now)\b/u;
-const ATTRIBUTION = /^(?:[\p{L}'’.-]+\s+){1,2}(?:said|says?|asked|asks?|replied|replies|whispered|whispers)\b/iu;
+const CAPITAL_START = /^["'“‘([]*[\p{Lu}\p{Lt}]/u;
 const CONJUNCTION = /^(?:and|as|but|or|so|yet|while|then|because|although|when)$/iu;
 
 /** Reflow fresh script text only. Existing rows are hard breaks. */
@@ -21,9 +21,11 @@ export function formatScriptLines(text: string, { sentencesOnly = false } = {}):
       if (!next || !sentence) continue;
       if (mark[0] === "." && (
         TITLE.test(sentence) ||
-        ((INITIAL.test(sentence) || DOTTED_ABBREVIATION.test(sentence)) && !SENTENCE_STARTER.test(next))
+        (INITIAL.test(sentence) && !SENTENCE_STARTER.test(next)) ||
+        (DOTTED_ABBREVIATION.test(sentence) && !CAPITAL_START.test(next))
       )) continue;
-      if (/["'”’]/u.test(mark[0]) && ATTRIBUTION.test(next)) continue;
+      // After a closing quote, a lowercase continuation can be a dialogue tag.
+      if (/["'”’]/u.test(mark[0]) && /^\p{Ll}/u.test(next)) continue;
       sentences.push(sentence);
       start = end;
     }
