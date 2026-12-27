@@ -37,7 +37,7 @@ jest.mock("../seams/useLibrary", () => ({
 }));
 
 jest.mock("../player/nowPlayingStore", () => ({
-  nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn() },
+  nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn(), subscribe: () => () => {} },
   playAll: {
     job: { id: "all", title: "Neville", route: "/library", empty: "", prepare: jest.fn() },
     jobFrom: jest.fn(),

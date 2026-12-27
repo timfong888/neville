@@ -46,8 +46,6 @@ const h = vi.hoisted(() => {
   const state = {
     manifestations: [] as Manifestation[],
     uris: {} as Record<string, string | null>,
-    sessionMode: "until-stopped" as "until-stopped" | "loops" | "time",
-    sessionTarget: 10,
   };
   return { opens, audio, durations, kv, state };
 });
@@ -87,26 +85,16 @@ vi.mock("@/native/src/player/nowPlayingStore", async () => {
   return { nowPlaying, playAll, useNowPlaying: () => useSyncExternalStore(nowPlaying.subscribe, nowPlaying.state) };
 });
 
-// Session-length preference as the Home focus effect restores it from storage.
-vi.mock("@/native/src/player/sessionStore", () => ({
-  DEFAULT_SESSION_MODE: "until-stopped",
-  DEFAULT_TIME: 10,
-  MAX_LOOPS: 10,
-  TIME_OPTIONS: [5, 10, 20],
-  makeSessionStore: () => ({
-    readMode: async () => h.state.sessionMode,
-    readTarget: async () => h.state.sessionTarget,
-    writeMode: vi.fn(),
-    writeTarget: vi.fn(),
-  }),
-}));
-
-// Focus effects run on mount here, as they do when the Home tab is shown.
+// Model the tab being covered by recording details without unmounting Home.
+const focus = vi.hoisted(() => ({ home: true }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
     useRouter: () => ({ navigate: vi.fn(), push: vi.fn() }),
-    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(() => fn(), [fn]); },
+    useFocusEffect: (fn: () => void | (() => void)) => {
+      const focused = focus.home;
+      useEffect(() => focused ? fn() : undefined, [fn, focused]);
+    },
     Redirect: "Redirect",
   };
 });
@@ -134,6 +122,8 @@ import HomeScreen from "@/native/app/(tabs)/index";
 import LibraryRedirect from "@/native/app/(tabs)/library/index";
 import { nowPlaying } from "@/native/src/player/nowPlayingStore";
 import { LOOP_KEY } from "@/native/src/player/loop";
+import { kv } from "@/native/src/seams/kv";
+import { makeSessionStore, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "@/native/src/player/sessionStore";
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
 const BASE = 1_700_000_000_000;
@@ -182,8 +172,7 @@ const lastOpen = (): FakeSession => {
 beforeEach(() => {
   h.opens.length = 0;
   h.kv.clear();
-  h.state.sessionMode = "until-stopped";
-  h.state.sessionTarget = 10;
+  focus.home = true;
   for (const k of Object.keys(h.durations)) delete h.durations[k];
   nowPlaying.stop();
 });
@@ -328,6 +317,50 @@ describe("#897 Home Play honors the displayed repeat mode after returning to Hom
   });
 });
 
+it.each([
+  { repeat: "all", final: false },
+  { repeat: "all", final: true },
+  { repeat: "one", final: false },
+])("resumes $repeat after recording details saves Until stopped (final recording: $final)", async ({ repeat, final }) => {
+  seedLibrary();
+  h.kv.set(LOOP_KEY, repeat);
+  h.kv.set(SESSION_MODE_KEY, "loops");
+  h.kv.set(SESSION_TARGET_KEY, "2");
+  const home = mounted = await mountHome();
+  await press(home, "Play");
+  const bounded = lastOpen();
+  expect(bounded.o.loop).toBe(false);
+  const index = final ? bounded.srcs.length - 1 : 0;
+  await act(async () => bounded.o.onState({ playing: true, index, ended: false, progress: 0.5 }));
+  await press(home, "Pause");
+
+  const setHomeFocus = async (focused: boolean) => {
+    focus.home = focused;
+    await act(async () => home.update(React.createElement(HomeScreen)));
+  };
+  await setHomeFocus(false);
+  // Recording details' Session tab saves through this same store, without starting playback.
+  await makeSessionStore(kv).writeMode("until-stopped");
+  await setHomeFocus(true);
+  await settle();
+  await press(home, "Resume");
+
+  expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: final ? "c" : "a", progress: 0.5, loop: false });
+  expect(lastOpen()).toBe(bounded);
+  if (final) {
+    await act(async () => bounded.o.onState({ playing: false, index, ended: true }));
+  } else {
+    await act(async () => bounded.o.onState({ playing: true, index: 1, ended: false }));
+    expect(lastOpen()).toBe(bounded);
+    await act(async () => bounded.o.onState({ playing: true, index: 2, ended: false }));
+  }
+  await settle();
+  const infinite = lastOpen();
+  expect(infinite.o.loop).toBe(true);
+  expect(await finishPass(infinite)).toEqual(repeat === "one" ? ["a", "a"] :
+    final ? ["a", "b", "c", "a"] : ["b", "c", "a", "b"]);
+});
+
 // ── Home Next / Previous ─────────────────────────────────────────────────────
 describe("#767 Home Next and Previous play the full list", () => {
   it("Next: full queue starting at the recording after the hero", async () => {
@@ -382,7 +415,6 @@ describe("#767 Library Play all plays the full list", () => {
 
   it("stored session mode until-stopped: Home Play carries every recording, looping", async () => {
     seedLibrary();
-    h.state.sessionMode = "until-stopped";
     mounted = await mountHome();
     await press(mounted, "Play");
 
@@ -396,8 +428,8 @@ describe("#767 Library Play all plays the full list", () => {
 describe("#767 session modes play the full list", () => {
   it("loops ×2: every recording in each pass, total 6, loop: false", async () => {
     seedLibrary();
-    h.state.sessionMode = "loops";
-    h.state.sessionTarget = 2;
+    h.kv.set(SESSION_MODE_KEY, "loops");
+    h.kv.set(SESSION_TARGET_KEY, "2");
     mounted = await mountHome();
     await press(mounted, "Play");
 
@@ -411,8 +443,8 @@ describe("#767 session modes play the full list", () => {
   it("time 10 min with 60 s recordings: every recording, repeated while under the limit, loop: false", async () => {
     seedLibrary();
     h.durations["uri-a"] = 60; h.durations["uri-b"] = 60; h.durations["uri-c"] = 60;
-    h.state.sessionMode = "time";
-    h.state.sessionTarget = 10;
+    h.kv.set(SESSION_MODE_KEY, "time");
+    h.kv.set(SESSION_TARGET_KEY, "10");
     mounted = await mountHome();
     await press(mounted, "Play");
 
