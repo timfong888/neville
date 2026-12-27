@@ -2,7 +2,7 @@
 // for navigating inside the Tabs layout. These tests verify each changed caller
 // routes with navigate so the tab navigator can handle the action.
 //
-// RT-5b: PlaybackBar "Now playing" link calls router.navigate(np.route)
+// RT-5b: PlaybackBar "Now playing" navigates to the Home player, not the Recording editor.
 // RT-5c: recording.tsx keep() calls router.navigate('/library/<id>') when savedId exists
 //
 // Note on navigator-mount tests: mounting the full expo-router context in vitest
@@ -218,7 +218,7 @@ describe("N516: PlaybackBar navigation (RT-5b)", () => {
     mockPush.mockReset();
   });
 
-  it("tapping the now-playing title calls router.navigate(np.route), not router.push", () => {
+  it("navigates to Home from Now playing even when the playback job points to Recording", () => {
     const np = {
       id: "m1", status: "playing" as const, title: "My wish",
       route: "/library/m1", position: 1, total: 1,
@@ -239,7 +239,7 @@ describe("N516: PlaybackBar navigation (RT-5b)", () => {
       link.props.onPress();
     });
 
-    expect(mockNavigate).toHaveBeenCalledWith("/library/m1", { withAnchor: true });
+    expect(mockNavigate).toHaveBeenCalledWith("/", { withAnchor: true });
     expect(mockPush).not.toHaveBeenCalled();
   });
 });
