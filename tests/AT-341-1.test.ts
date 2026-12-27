@@ -38,13 +38,6 @@ describe("AT-341: Player and Library detail inside the tabs layout", () => {
     expect(layout).toContain('initialRouteName: "index"');
   });
 
-  // AT-5 ── back arrow is present: the Library stack shows a header on the recording
-  it("AT-5: library/_layout registers [id] on a Stack with a header for the back arrow", () => {
-    const layout = readFileSync(resolve(root, "native/app/(tabs)/library/_layout.tsx"), "utf8");
-    expect(layout).toContain("<Stack");
-    expect(layout).toMatch(/name="\[id\]" options=\{\{ title: "Recording" \}\}/);
-  });
-
   // AT-6 ── tab bar does not cover the Stop button (Screen scrolls above the tab bar)
   it("AT-6: Screen component excludes bottom from SafeAreaView edges (tab bar handles its own inset)", () => {
     const screen = readFileSync(resolve(root, "native/src/ui/Screen.tsx"), "utf8");

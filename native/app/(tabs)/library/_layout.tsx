@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { useTheme } from "../../../src/appearanceContext";
 
-// A cold open of /library/:id still gets the Library list underneath, so Back works.
+// Keep the Library index underneath a cold-opened recording for system Back.
 export const unstable_settings = { initialRouteName: "index" };
 
 // The Library tab is a stack: the list, then one recording pushes on top of it.
@@ -16,12 +16,19 @@ export default function LibraryLayout() {
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
         headerShadowVisible: false,
-        headerBackButtonDisplayMode: "minimal",
         contentStyle: { backgroundColor: colors.bg },
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Screen name="[id]" options={{ title: "Recording" }} />
+      <Stack.Screen
+        name="[id]"
+        options={{
+          title: "Recording",
+          headerBackVisible: false,
+          // The web stack ignores headerBackVisible and falls back to its own back link.
+          headerLeft: () => null,
+        }}
+      />
     </Stack>
   );
 }
