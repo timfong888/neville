@@ -1,7 +1,5 @@
 import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
-// Shared delivery-controls section: voice, tone, speed and pauses in one
-// expandable panel. Used on Create, the Review your script screen, the
-// player Voice tab, Deepen and Settings (issue #707).
+// Shared delivery controls; Recording shows separate Voice, Speed and Pauses sections.
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -12,6 +10,7 @@ import { useSettings } from "../seams/settings";
 import { useSample } from "../create/useSample";
 import { OptionRow, SmallButton } from "./OptionRow";
 import { ToneSection } from "./ToneSection";
+import { CollapsibleSection } from "./CollapsibleSection";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { SHOW_VOICE_MODEL } from "../config";
@@ -49,6 +48,7 @@ type VoiceOnlyProps = BaseProps & { voiceOnly: true };
 /** Full mode: tone/speed/cadence rendered inline; callbacks are required. */
 type FullProps = BaseProps & {
   voiceOnly?: false;
+  split?: boolean;
   onPickTone: (id: ToneId) => void;
   onPickSpeed: (id: SpeedStep) => void;
   onPickCadence: (id: CadenceStep) => void;
@@ -127,9 +127,9 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 
 function Controls({
   voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
-  voiceNote, voiceFallbackNotice, voiceOnly,
+  voiceNote, voiceFallbackNotice, voiceOnly, split,
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
-}: BaseProps & { voiceOnly?: boolean; contained?: boolean; onPickTone: (id: ToneId) => void; onPickSpeed: (id: SpeedStep) => void; onPickCadence: (id: CadenceStep) => void }) {
+}: Omit<FullProps, "voiceOnly"> & { voiceOnly?: boolean }) {
   const { colors, type: ty } = useTheme();
   const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
@@ -155,11 +155,10 @@ function Controls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveId, voiceId, candidateVoices.length, fixedVoiceName]);
 
-  const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
-
-  const children = (
-    <>
-      {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : (
+  const renderVoice = () => {
+    const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
+    return <>
+      {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : !split && (
         <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
       )}
       {voiceFallbackNotice ? <Text style={ty.muted}>{voiceFallbackNotice}</Text> : null}
@@ -205,20 +204,40 @@ function Controls({
         )}
       </View>
       </>}
+      {!voiceOnly && capabilities.tone && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
+    </>;
+  };
 
-      {voiceOnly ? null : (
-        <>
-          {capabilities.tone && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
+  const speed = !voiceOnly && capabilities.speed && (
+    <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
+  );
+  const pauses = !voiceOnly && (
+    <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
+  );
 
-          {capabilities.speed && <>
-          <Text style={[ty.muted, s.sectionLabel]}>Speed</Text>
-          <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
-          </>}
+  if (split) {
+    return (
+      <>
+        <CollapsibleSection title="Voice" summary={fixedVoiceName ?? voiceName} onClose={stop}>
+          {renderVoice}
+        </CollapsibleSection>
+        {speed && (
+          <CollapsibleSection title="Speed" summary={resolveSpeed(speedStep).label}>
+            {speed}
+          </CollapsibleSection>
+        )}
+        <CollapsibleSection title="Pauses" summary={resolveCadence(cadenceStep).label}>
+          {pauses}
+        </CollapsibleSection>
+      </>
+    );
+  }
 
-          <Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>
-          <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
-        </>
-      )}
+  const children = (
+    <>
+      {renderVoice()}
+      {speed && <><Text style={[ty.muted, s.sectionLabel]}>Speed</Text>{speed}</>}
+      {pauses && <><Text style={[ty.muted, s.sectionLabel]}>Pauses</Text>{pauses}</>}
     </>
   );
 
@@ -247,28 +266,22 @@ export function DeliverySection(props: Props) {
     showSampleVoices = false, voiceOnly = false, voiceNote, voiceFallbackNotice,
     onPickVoice,
   } = props;
+  const split = !props.voiceOnly && props.split;
   const onPickTone = !props.voiceOnly ? props.onPickTone : () => {};
   const onPickSpeed = !props.voiceOnly ? props.onPickSpeed : () => {};
   const onPickCadence = !props.voiceOnly ? props.onPickCadence : () => {};
   const { colors, type: ty } = useTheme();
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
   const [open, setOpen] = useState(initiallyOpen);
-  const { playing, stop } = useSample();
-
-  const summary = fixedVoiceName ? [fixedVoiceName, capabilities.tone ? (TONES.find(t => t.id === toneId)?.label ?? toneId) : null, capabilities.speed ? resolveSpeed(speedStep).label : null, resolveCadence(cadenceStep).label].filter(Boolean).join(" · ") : deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
-
-  const close = () => {
-    stop();
-    setOpen(false);
-    onOpenChange?.(false);
-  };
+  const { stop } = useSample();
 
   const controlProps = {
     voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled,
     contained: contained && !alwaysOpen,
-    showSampleVoices, voiceOnly, voiceNote, voiceFallbackNotice,
+    showSampleVoices, voiceOnly, voiceNote, voiceFallbackNotice, split,
     onPickVoice, onPickTone, onPickSpeed, onPickCadence,
   };
+
+  if (split) return <Controls {...controlProps} />;
 
   if (alwaysOpen) {
     return (
@@ -277,6 +290,14 @@ export function DeliverySection(props: Props) {
       </View>
     );
   }
+
+  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
+  const summary = fixedVoiceName ? [fixedVoiceName, capabilities.tone ? (TONES.find(t => t.id === toneId)?.label ?? toneId) : null, capabilities.speed ? resolveSpeed(speedStep).label : null, resolveCadence(cadenceStep).label].filter(Boolean).join(" · ") : deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
+  const close = () => {
+    stop();
+    setOpen(false);
+    onOpenChange?.(false);
+  };
 
   return (
     <View style={[s.wrap, contained && s.contained, { borderColor: colors.line }]}>

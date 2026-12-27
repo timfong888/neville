@@ -121,9 +121,8 @@ export default function LibraryDetail() {
     );
   }
   const recording: Manifestation = m;
-  const markedVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
-  const recordingVoice = markedVoice;
-  const canRecordVoice = voiceReady && (!markedVoice || !!fixedVoice);
+  const recordingVoice = isFixedRecordingVoice(m.voiceId) ? describeVoice(m.voiceId) : null;
+  const canRecordVoice = voiceReady && (!recordingVoice || !!fixedVoice);
 
   const newLines = editing ? linesFromText(script) : m.lines;
   const scriptChanged = editing && !sameLines(newLines, m.lines);
@@ -263,7 +262,7 @@ export default function LibraryDetail() {
         onPickTone={setRrTone}
         onPickSpeed={setRrSpeed}
         onPickCadence={setRrCadence}
-        initiallyOpen
+        split
       />}
     </View>
   ) : (

@@ -1,5 +1,5 @@
 /**
- * AT-707-4: Recording editor Voice tab renders DeliverySection (not VoiceSheet).
+ * AT-909: Recording delivery settings.
  * N761: edited-not-recorded banner, voice-tab scroll fix, Recorded date.
  */
 import React from "react";
@@ -40,16 +40,26 @@ jest.mock("@/lib/library/editCountSync", () => ({
 }));
 jest.mock("@/lib/rerecordState", () => ({ computeFailMessage: () => "" }));
 jest.mock("@/lib/voices", () => ({
-  describeVoice: () => ({ id: "v1", name: "Sample Voice" }),
+  ...jest.requireActual("@/lib/voices"),
+  describeVoice: (id: string) => id === "v1"
+    ? { id, name: "Sample Voice" }
+    : jest.requireActual("@/lib/voices").describeVoice(id),
 }));
-jest.mock("@/lib/voice/options", () => ({
-  DEFAULT_CADENCE_STEP: "natural",
-  DEFAULT_SPEED_STEP: "slower",
-  resolveCadence: (id: string) => ({ id, label: id }),
-  resolveSpeed: (id: string) => ({ id, label: id }),
+jest.mock("../seams/voiceList", () => ({
+  useVoices: () => ({
+    voices: [
+      { id: "v1", name: "Sample Voice", generate: true, language: "en", gender: "female", pitch: "Low" },
+      { id: "v2", name: "Bright Voice", generate: true, language: "en", gender: "male", pitch: "High" },
+    ],
+    defaultId: "v1",
+    ready: true,
+    error: false,
+  }),
+  resolveVoiceId: (id: string) => id,
 }));
-jest.mock("@/lib/delivery", () => ({
-  DEFAULT_TONE_ID: "calm",
+jest.mock("../seams/settings", () => ({ useSettings: () => ({ settings: { language: "en" } }) }));
+jest.mock("../create/useSample", () => ({
+  useSample: () => ({ playing: null, toggle: jest.fn(), stop: jest.fn() }),
 }));
 
 jest.mock("../seams/library", () => ({
@@ -120,21 +130,6 @@ jest.mock("../rerecordSession", () => ({
   }),
 }));
 
-// ── DeliverySection tracker ───────────────────────────────────────────────────
-
-type DSProps = { contained?: boolean; toneId?: string; [key: string]: unknown };
-const dsTracker: { calls: DSProps[] } = { calls: [] };
-const deliveryTracker = {
-  get callCount() { return dsTracker.calls.length; },
-  get lastProps() { return dsTracker.calls[dsTracker.calls.length - 1] ?? null; },
-};
-jest.mock("../ui/DeliverySection", () => ({
-  DeliverySection: (props: DSProps) => {
-    dsTracker.calls.push({ ...props });
-    return null;
-  },
-}));
-
 // ── Fixture ───────────────────────────────────────────────────────────────────
 
 const m = {
@@ -155,7 +150,6 @@ import LibraryDetail from "../../app/(tabs)/library/[id]";
 
 beforeEach(() => {
   jest.requireMock("../api").api.voices.mockReset().mockResolvedValue({ voices: [], default: "v1" });
-  dsTracker.calls = [];
   mockRrStatus = "idle";
   mockPlaybackStatus = "idle";
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
@@ -224,13 +218,62 @@ it("AT-908-4: script edits stay in Recording, support Cancel, and preserve audio
   expect(screen.getByText(m.title, { exact: true })).toBeTruthy();
 });
 
-// ── AT-707-4 ──────────────────────────────────────────────────────────────────
+it("AT-909-1: shows Voice, Speed and Pauses collapsed and opens them independently", async () => {
+  const screen = await render(<LibraryDetail />);
+  const headers = screen.getAllByRole("button", { name: /^(Voice|Speed|Pauses): /, expanded: false });
+  expect(headers.map((header) => header.props.accessibilityLabel.split(":")[0])).toEqual(["Voice", "Speed", "Pauses"]);
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
 
-it("AT-707-4: library voice tab renders DeliverySection with toneId", async () => {
-  await render(<LibraryDetail />);
+  await fireEvent.press(headers[0]);
+  await fireEvent.press(headers[1]);
+  expect(screen.getByRole("button", { name: /^Voice: /, expanded: true })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Faster" })).toBeTruthy();
+  await fireEvent.press(headers[0]);
+  expect(screen.queryByLabelText("Gender filter")).toBeNull();
+  expect(screen.getByRole("radio", { name: "Faster" })).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "Long pauses" })).toBeNull();
+});
 
-  expect(deliveryTracker.callCount).toBeGreaterThan(0);
-  expect(deliveryTracker.lastProps).toMatchObject({ toneId: "calm" });
+it("keeps unsupported Speed and Tone off a fixed-voice recording", async () => {
+  jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...m, voiceId: "orpheus-tara", voiceName: "Tara" });
+  jest.requireMock("../api").api.voices.mockResolvedValueOnce({
+    voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
+  });
+  const screen = await render(<LibraryDetail />);
+  expect(screen.queryByRole("button", { name: /^Speed: / })).toBeNull();
+  expect(screen.getByRole("button", { name: /^Pauses: /, expanded: false })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Voice: Tara", expanded: false }));
+  expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
+  expect(screen.queryByLabelText("Tone")).toBeNull();
+});
+
+it("AT-909-2: Voice has no prompt and combines gender and pitch filters", async () => {
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("button", { name: /^Voice: /, expanded: false }));
+  expect(screen.queryByText(/Choose a voice/i)).toBeNull();
+  expect(screen.getByLabelText("Tone")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("radio", { name: "Female" }));
+  expect(screen.queryByRole("radio", { name: "Bright Voice" })).toBeNull();
+  await fireEvent.press(screen.getByRole("radio", { name: "High" }));
+  expect(screen.getByText(/No voices match/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole("radio", { name: "All" }));
+  expect(screen.getByRole("radio", { name: "Bright Voice" })).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "Sample Voice" })).toBeNull();
+});
+
+it("AT-909-3: changed Speed and Pauses survive collapse and apply to Record", async () => {
+  const { startRecording } = jest.requireMock("../rerecordSession");
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("button", { name: "Speed: Slower" }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Faster" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Speed: Faster", expanded: true }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Natural" }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Long pauses" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: true }));
+  expect(screen.getByRole("button", { name: "Speed: Faster", expanded: false })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: false })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Record" }));
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ speedStep: "faster", cadenceStep: "long" }), undefined, m.voiceId);
 });
 
 it("AT-707-P1-2: pressing Record sends tone with the re-record request", async () => {
@@ -318,15 +361,6 @@ it("N761-4: hero subtitle shows Recorded not Saved when item has audio", async (
   expect(screen.queryByText(/Recorded/)).not.toBeNull();
 });
 
-it("N761-5: DeliverySection in voice tab does not receive contained prop (page scrolls instead)", async () => {
-  await render(<LibraryDetail />);
-  await act(async () => {});
-
-  expect(dsTracker.calls.length).toBeGreaterThan(0);
-  const lastCall = dsTracker.calls[dsTracker.calls.length - 1];
-  expect(lastCall.contained).toBeFalsy();
-});
-
 it("N761-6: initSession is called with hasUnrecordedEdit from the library item on mount", async () => {
   const { initSession } = jest.requireMock("../rerecordSession") as { initSession: jest.Mock };
   initSession.mockClear();
@@ -377,6 +411,7 @@ it("keeps the picker available for a non-adult recording on an adult-enabled acc
   jest.requireMock("../api").api.voices.mockResolvedValueOnce({
     voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
   });
-  await render(<LibraryDetail />);
-  expect(dsTracker.calls.at(-1)!.fixedVoiceName).toBeUndefined();
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("button", { name: /^Voice: /, expanded: false }));
+  expect(screen.getByLabelText("Gender filter")).toBeTruthy();
 });
