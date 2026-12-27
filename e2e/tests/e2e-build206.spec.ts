@@ -180,6 +180,14 @@ test("Home playback uses the replacement audio after a Sleep re-record", async (
   // The original fixture is one sample long. Warm Home's cached playback before replacing it.
   await expect.poll(() => played.some(duration => duration > 0 && duration < 0.001)).toBe(true);
   await page.getByRole("button", { name: "Open details" }).click();
+  const voice = page.getByRole("button", { name: /^Voice: / });
+  for (const header of [voice, page.getByRole("button", { name: /^Speed: / }), page.getByRole("button", { name: /^Pauses: / })]) {
+    await expect(header).toHaveAttribute("aria-expanded", "false");
+  }
+  await voice.click();
+  await expect(page.getByRole("radiogroup", { name: "Gender filter" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Pitch filter" })).toBeVisible();
+  await expect(page.getByText(/Choose a voice/i)).toHaveCount(0);
   await page.getByRole("radio", { name: /Sleep/ }).click();
   await page.getByRole("button", { name: /^Record(?: · 1 recording)?$/ }).click();
   await expect.poll(() => played.includes(replacementSeconds)).toBe(true);
