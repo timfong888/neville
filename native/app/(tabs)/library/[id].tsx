@@ -70,7 +70,6 @@ export default function LibraryDetail() {
   const router = useRouter();
   const { account } = useAccountView();
   const signedIn = isSignedIn(account);
-  const toLibrary = () => router.dismissTo("/library");
   const [m, setM] = useState<Manifestation | null | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
@@ -212,7 +211,6 @@ export default function LibraryDetail() {
     return (
       <Screen title="Not found">
         <Text style={type.muted}>This item is not saved on this device.</Text>
-        <Button label="Back to the library" onPress={() => toLibrary()} />
       </Screen>
     );
   }
@@ -351,7 +349,7 @@ export default function LibraryDetail() {
 
   const remove = async () => {
     deleting.current = true;
-    try { await library.remove(m.id); toLibrary(); }
+    try { await library.remove(m.id); router.dismissTo("/library"); }
     catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 
