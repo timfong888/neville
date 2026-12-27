@@ -360,8 +360,7 @@ describe("#831 review: a paused row", () => {
     await act(async () => { nowPlaying.pause(); });
     // Cycle "one" → "off"; fake session has no requeue so retarget returns false,
     // setting shouldRebuildOnResumeRef. Tapping the row must rebuild, not resume stale.
-    await act(async () => { control(r, "Loops").props.onPress(); });
-    await settle();
+    await press(r, "Repeat: one");
     await press(r, "B, Paused");
     expect(h.opens).toHaveLength(2);
     expect(nowPlaying.state().status).toBe("playing");

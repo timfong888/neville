@@ -113,11 +113,11 @@ export async function seedLibrary(page: Page): Promise<void> {
  * Use in tests that navigate directly to a detail route (/library/<id>) and need the
  * library data to be present when the app mounts on that URL.
  */
-export async function seedLibraryBeforeLoad(page: Page): Promise<void> {
-  await page.addInitScript((m) => {
-    const lib = { manifestations: [m], playlists: [] };
+export async function seedLibraryBeforeLoad(page: Page, items = [SEED_MANIFESTATION]): Promise<void> {
+  await page.addInitScript((manifestations) => {
+    const lib = { manifestations, playlists: [] };
     localStorage.setItem("nv_library_v1", JSON.stringify(lib));
-  }, SEED_MANIFESTATION);
+  }, items);
 }
 
 /**

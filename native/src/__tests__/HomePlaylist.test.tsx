@@ -99,9 +99,6 @@ jest.mock("../player/playlistOrder", () => ({
 jest.mock("../player/homePlayback", () => ({
   selectHomeJob: jest.fn(() => null),
 }));
-jest.mock("../player/replanWatcher", () => ({
-  makeReplanWatcher: () => ({ setPending: jest.fn(), dispose: jest.fn() }),
-}));
 jest.mock("../ui/Button", () => ({
   Button: "Button",
 }));

@@ -68,7 +68,7 @@ jest.mock("../player/musicStore", () => ({ MUSIC_ENABLED: false }));
 jest.mock("../ui/Button", () => ({
   Button: ({ label, onPress }: { label: string; onPress?: () => void }) => {
     const { Pressable, Text: T } = require("react-native");
-    return <Pressable onPress={onPress}><T>{label}</T></Pressable>;
+    return <Pressable accessibilityRole="button" onPress={onPress}><T>{label}</T></Pressable>;
   },
 }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
@@ -256,16 +256,27 @@ it("N761-1: edited-not-recorded banner is visible when status is saved_not_recor
   expect(screen.queryByText(/Script edited/i)).not.toBeNull();
 });
 
-it("N761-2: tapping Re-record with this script opens voice tab with DeliverySection", async () => {
+it("AT-899-1: Re-record opens Voice with one Record button that records the saved edits", async () => {
   mockRrStatus = "saved_not_recorded";
+  const { library } = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
+  const { startRecording } = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
+  const editedLines = ["I can start again."];
+  library.get.mockResolvedValue({ ...m, lines: editedLines, hasUnrecordedEdit: true });
   const screen = await render(<LibraryDetail />);
-  await act(async () => {});
 
-  await act(async () => {
-    fireEvent.press(screen.getByText(/Re-record with this script/i));
-  });
+  await fireEvent.press(screen.getByRole("button", { name: "Re-record with this script" }));
 
-  expect(dsTracker.calls.length).toBeGreaterThan(0);
+  const voiceTab = screen.getByTestId("recording-tab-voice");
+  const recordButton = screen.getByRole("button", { name: "Record" });
+  expect(voiceTab).toContainElement(recordButton);
+  expect(screen.getAllByRole("button", { name: /^(?:re-)?record\b/i })).toHaveLength(1);
+  expect(screen.getByText(/Script edited/i)).toBeVisible();
+  expect(startRecording).not.toHaveBeenCalled();
+
+  await fireEvent.press(recordButton);
+
+  expect(startRecording).toHaveBeenCalledTimes(1);
+  expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ id: m.id, lines: editedLines }), undefined, m.voiceId);
 });
 
 it("N761-3: voice tab always shows replace copy for items with audio; credit info absent when paywall off", async () => {
