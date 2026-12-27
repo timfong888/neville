@@ -112,6 +112,36 @@ it.each([false, true])("keeps generated dialogue and its attribution on one time
   expect(JSON.parse(headers.get("X-Line-Starts")!).slice(0, 3)).toEqual([0, 1, 2]);
 });
 
+const TEN_SENTENCES = [
+  "You walk into the bright kitchen this morning.",
+  "Warm light rests on the smooth oak table.",
+  "You lift the blue cup with both hands.",
+  "Fresh coffee steams softly against your bare face.",
+  "A small bird sings outside the open window.",
+  "Your shoulders drop and your chest feels light.",
+  "The signed letter lies flat beside your plate.",
+  "You read your own name in black ink.",
+  "Your sister laughs and squeezes your left hand.",
+  "You smile and taste the sweet warm bread.",
+];
+
+function stubModel(...replies: string[]) {
+  let call = 0;
+  vi.stubGlobal("fetch", async (url: string) => url.endsWith("/models")
+    ? Response.json({ data: [] })
+    : Response.json({ choices: [{ message: { content: replies[Math.min(call++, replies.length - 1)] } }] }));
+}
+
+it.each([false, true])("accepts ten sentences on seven model rows (adult=%s)", async (useAdult) => {
+  adult = useAdult;
+  useRealWriter = true;
+  const s = TEN_SENTENCES;
+  stubModel([`${s[0]} ${s[1]}`, `${s[2]} ${s[3]}`, `${s[4]} ${s[5]}`, ...s.slice(6)].join("\n"));
+  const { lines, headers } = await create();
+  expect(headers.get("X-Adult")).toBe(adult ? "1" : null);
+  expect(lines).toEqual([...s, "It is done."]);
+});
+
 it("ends a sentence after a dotted abbreviation only when the next sentence starts", async () => {
   const { lines } = await create({
     scriptMode: "exact",
