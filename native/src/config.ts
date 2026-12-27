@@ -8,7 +8,8 @@ import _gitShaFile from "./gitsha.json";
  */
 export const API_URL = Platform.OS === "web" ? "" : (process.env.EXPO_PUBLIC_API_URL ?? "https://getneville.vercel.app");
 export const appVersion = Constants.expoConfig?.version ?? "dev";
-export const nativeBuildVersion = Constants.nativeBuildVersion ?? "dev";
+// CFBundleVersion of the installed binary. EAS sets it at build time.
+export const nativeBuildVersion = Constants.platform?.ios?.buildNumber ?? "dev";
 // Priority: manual env override → eas-build-pre-install hook (EAS_BUILD_GIT_COMMIT_HASH) → dev
 export const gitSha = process.env.EXPO_PUBLIC_GIT_SHA?.trim() || _gitShaFile.sha?.trim() || "dev";
 export const PAYWALL_ENABLED = process.env.EXPO_PUBLIC_PAYWALL === "1";
