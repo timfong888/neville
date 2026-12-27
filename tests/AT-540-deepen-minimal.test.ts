@@ -59,8 +59,8 @@ const reply = (count: number) => Array<string>(count).fill("You see dawn light s
 
 let writerCalls: string[], provider: () => Response;
 const said = (content: string) => () => Response.json({ choices: [{ message: { content } }], usage: { cost: 0.01 } });
-const post = (attemptId: string) => POST(new Request("https://x.test/api/deepen", {
-  method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: "m1", want: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3 }),
+const post = (attemptId: string, input: { want?: string; script?: string } = {}) => POST(new Request("https://x.test/api/deepen", {
+  method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: "m1", want: WISH, script: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3, ...input }),
 }));
 const ledger = async () => (await pg.query<{ reason: string; delta: number }>(`select reason, delta from credit_ledger where reason <> 'free' order by id`)).rows;
 
@@ -84,11 +84,11 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function deepenFromPanel() {
+async function deepenFromPanel(lines = LINES) {
   const save = vi.fn(async (_m: Manifestation) => undefined);
   let root!: ReactTestRenderer;
   const press = (label: string) => act(async () => { root.root.findAll((n) => n.type === "button" && n.children.join("") === label)[0].props.onClick(); });
-  act(() => { root = create(React.createElement(DeepenPanel, { m: M, store: { kind: "account", saveManifestation: save } as unknown as LibraryStore })); });
+  act(() => { root = create(React.createElement(DeepenPanel, { m: { ...M, lines }, store: { kind: "account", saveManifestation: save } as unknown as LibraryStore })); });
   await press("Deepen this recording");
   await press("Create");
   await vi.waitFor(async () => { await act(async () => undefined); expect(JSON.stringify(root.toJSON())).not.toContain("Creating…"); }, 5000);
@@ -131,6 +131,21 @@ describe("AT-540 minimal Deepen", () => {
     expect((await post("c5")).status).toBe(502);
     expect((await post("c5")).status).toBe(409);
     expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
+  });
+
+  it.each([false, true])("C7: ordinary script lines are not refused by the wish gates (adult list: %s)", async (adult) => {
+    state.adult = adult;
+    const lines = ["You hear your children laughing in the garden.", "A boy rides past your window and waves.",
+      "Nothing is forced, you move easily.", "Your shoulders unwind, and the old wound is healed."];
+    const { save } = await deepenFromPanel(lines);
+    expect(writerCalls[0]).toContain(lines.join(" "));
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ script: "Your friend is sixteen years old." }, { want: "a boy rides past" }])("C8: %o is still refused, unwritten and free", async (input) => {
+    expect((await post("c8", input)).status).toBe(422);
+    expect(writerCalls).toHaveLength(0);
+    expect((await ledger()).reduce((sum, r) => sum + r.delta, 0)).toBe(0);
   });
 
   it("C6: a long script comes back in lines the account library accepts, with every word and its timing", async () => {

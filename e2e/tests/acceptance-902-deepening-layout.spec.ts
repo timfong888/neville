@@ -14,7 +14,7 @@ test("AT-902-1: one- and two-line quotes leave the Deepening layout in place", a
   await seedLibraryBeforeLoadWithAudio(page);
   await seedOnboardingSeenBeforeLoad(page);
   const script = SEED_MANIFESTATION.lines.join(" ");
-  let sent: { want?: string } = {};
+  let sent: { script?: string } = {};
   await page.route("**/api/deepen", (route) => {
     // Hold the request at the network boundary so the wait screen stays open.
     sent = route.request().postDataJSON();
@@ -33,7 +33,7 @@ test("AT-902-1: one- and two-line quotes leave the Deepening layout in place", a
   const wish = page.getByText("Current script", { exact: true });
   await expect(page.getByText(script, { exact: true })).toBeVisible();
   await expect(page.getByText("Your wish", { exact: true })).toHaveCount(0);
-  expect(sent.want).toBe(script);
+  expect(sent.script).toBe(script);
   const progress = page.getByLabel("Generation progress");
   const measure = async (index: number) => {
     const quote = quoteSlot.getByText(QUOTES[index].text, { exact: true });
