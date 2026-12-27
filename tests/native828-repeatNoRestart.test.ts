@@ -255,21 +255,28 @@ describe("#828 (b) repeat never collapses the current-line panel", () => {
 });
 
 describe("#828 (c) off, all, one look different", () => {
-  it("all is bright, one is bright with a 1 badge, off is dimmed", async () => {
+  it("AT-907-2: all is bright with a dot underneath, one has a 1, and off is dimmed", async () => {
     seedLibrary(["a", "b"]);
     const r = await mountHome();
-    const badge = () => r.root.findAll((n) => n.props.testID === "loop-one-badge" && (n.type as unknown) === "Text");
+    const badge = () => loopButton(r).findAll((n) => n.props.testID === "loop-one-badge" && (n.type as unknown) === "Text");
+    const dot = () => loopButton(r).findAll((n) => n.props.testID === "loop-all-dot" && (n.type as unknown) === "View");
     const all = glyphStyle(r);
     expect(all.opacity ?? 1).toBe(1);
     expect(badge()).toHaveLength(0);
+    expect(dot()).toHaveLength(1);
+    expect(dot()[0].props.style).toEqual(expect.arrayContaining([expect.objectContaining({ bottom: expect.toSatisfy((bottom: number) => bottom < 0) })]));
     await press(r, "Repeat: all");
     expect(glyphStyle(r)).toMatchObject({ color: all.color });
     expect(glyphStyle(r).opacity ?? 1).toBe(1);
-    expect(badge()).toHaveLength(1);
+    expect(badge().map((n) => n.props.children)).toEqual(["1"]);
+    expect(dot()).toHaveLength(0);
     await press(r, "Repeat: one");
     expect(glyphStyle(r).color).not.toBe(all.color);
     expect(glyphStyle(r).opacity).toBeLessThan(1);
     expect(badge()).toHaveLength(0);
+    expect(dot()).toHaveLength(0);
+    await press(r, "Repeat: off");
+    expect(dot()).toHaveLength(1);
   });
 });
 

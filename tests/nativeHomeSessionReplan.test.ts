@@ -1,23 +1,7 @@
-// Issue #763 / PR #765: stale-mode P1
-//
-// When a single-item recording is playing, the session-params effect must NOT
-// restart playback unless the user explicitly changed the mode (chip press,
-// loops stepper, or time option). The guard is a userChangedSessionRef that is
-// only set by the three UI handlers.
-//
-// Test A — bug scenario (failing on 75d4061, passing after fix):
-//   Component mounts with sessionMode = "loops" as if restored from storage.
-//   np.id = "item-1" (not "all", so the replan-watcher branch does not apply).
-//   Before fix: the initial effect fires and calls nowPlaying.play.
-//   After fix:  userChangedSessionRef is false → early return → no play call.
-//
-// Test B — happy path (always passing):
-//   Component mounts with the default "until-stopped" mode.
-//   User presses the Loops chip → userChangedSessionRef is set → play IS called.
-
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import React from "react";
-import { act, create } from "react-test-renderer";
+import { beforeEach, expect, it, vi } from "vitest";
+import React, { useEffect } from "react";
+import { Modal } from "react-native";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const { mockPlay, modeOverride } = vi.hoisted(() => ({
   mockPlay: vi.fn(),
@@ -26,7 +10,7 @@ const { mockPlay, modeOverride } = vi.hoisted(() => ({
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({ navigate: vi.fn(), push: vi.fn() }),
-  useFocusEffect: (_fn: unknown) => {},
+  useFocusEffect: (effect: () => void | (() => void)) => { useEffect(effect, [effect]); },
 }));
 
 vi.mock("react-native", async () => (await import("./helpers/native-screen-mocks")).reactNativeMock);
@@ -59,18 +43,12 @@ vi.mock("@/native/src/player/nowPlayingStore", () => ({
   },
 }));
 
-// DEFAULT_SESSION_MODE is read via a getter so each test can set modeOverride.v
-// before rendering; useState(DEFAULT_SESSION_MODE) captures it on first render only.
 vi.mock("@/native/src/player/sessionStore", () => ({
-  get DEFAULT_SESSION_MODE() { return modeOverride.v; },
+  DEFAULT_SESSION_MODE: "until-stopped",
   DEFAULT_TIME: 10,
-  MAX_LOOPS: 10,
-  TIME_OPTIONS: [5, 10, 20],
   makeSessionStore: () => ({
-    readMode: async () => null,
-    readTarget: async () => null,
-    writeMode: vi.fn(),
-    writeTarget: vi.fn(),
+    readMode: async () => modeOverride.v,
+    readTarget: async () => 3,
   }),
 }));
 
@@ -119,95 +97,46 @@ vi.mock("@/lib/script", async () => (await import("./helpers/native-screen-mocks
 
 import HomeScreen from "@/native/app/(tabs)/index";
 
-describe("AT-4 stale-mode restart guard", () => {
-  beforeEach(() => {
-    mockPlay.mockClear();
-    modeOverride.v = "until-stopped";
-  });
+beforeEach(() => {
+  mockPlay.mockClear();
+  modeOverride.v = "until-stopped";
+});
 
-  it("does NOT restart when session mode is non-default on mount (storage restore scenario)", () => {
-    // sessionMode starts as "loops" — same as if useFocusEffect restored it from storage.
-    // np.id = "item-1" (not "all"): replan-watcher branch is skipped; without the
-    // guard the else-if branch calls nowPlaying.play unconditionally.
-    modeOverride.v = "loops";
+it("AT-907-1: the playing Home card opens playback options without session length controls", async () => {
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(React.createElement(HomeScreen)); });
+  const press = async (label: string) => {
+    const button = renderer.root.find((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === "function");
+    await act(async () => { button.props.onPress(); });
+  };
 
-    let renderer!: ReturnType<typeof create>;
-    act(() => { renderer = create(React.createElement(HomeScreen)); });
-
+  try {
+    for (let i = 0; i < 2; i++) {
+      await press("Playback options");
+      const sheet = renderer.root.findByType(Modal);
+      expect(sheet.props.visible).toBe(true);
+      const sessionControls = sheet.findAll((node) =>
+        /^(Session length|Loops|Time|Infinite playback|\d+ minutes|Fewer loops|More loops)$/.test(
+          node.props.accessibilityLabel ?? (typeof node.props.children === "string" ? node.props.children : ""),
+        ),
+      ).map((node) => node.props.accessibilityLabel ?? node.props.children);
+      expect(sessionControls).toEqual([]);
+      await press("Done");
+      expect(sheet.props.visible).toBe(false);
+    }
     expect(mockPlay).not.toHaveBeenCalled();
-    renderer.unmount();
-  });
+  } finally {
+    await act(async () => { renderer.unmount(); });
+  }
+});
 
-  it("DOES restart when the user explicitly presses the Loops chip while single-item is playing", () => {
-    // Start on "until-stopped" (no restore). User explicitly selects Loops.
-    modeOverride.v = "until-stopped";
-
-    let renderer!: ReturnType<typeof create>;
-    act(() => { renderer = create(React.createElement(HomeScreen)); });
-
-    expect(mockPlay).not.toHaveBeenCalled(); // no restart on plain mount
-
-    const loopsChip = renderer.root.find((n) => n.props.accessibilityLabel === "Loops");
-    act(() => { loopsChip.props.onPress(); });
-
-    expect(mockPlay).toHaveBeenCalledTimes(1);
-    renderer.unmount();
-  });
-
-  it("restarts indefinitely when switching from Loops to infinity while playing", () => {
-    modeOverride.v = "loops";
-
-    let renderer!: ReturnType<typeof create>;
-    act(() => { renderer = create(React.createElement(HomeScreen)); });
-
-    expect(mockPlay).not.toHaveBeenCalled(); // restore path — guard blocks initial fire
-
-    const timeChip = renderer.root.find((n) => n.props.accessibilityLabel === "Time");
-    act(() => { timeChip.props.onPress(); });
-    mockPlay.mockClear();
-    const infinityChip = renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback");
-    act(() => { infinityChip.props.onPress(); });
- 
-    expect(mockPlay).toHaveBeenCalledTimes(1);
-    renderer.unmount();
-  });
-
-  it("shows a legacy until-stopped preference as the selected infinity time option", () => {
-    modeOverride.v = "until-stopped";
-    let renderer!: ReturnType<typeof create>;
-    act(() => { renderer = create(React.createElement(HomeScreen)); });
-
-    const time = renderer.root.find((n) => n.props.accessibilityLabel === "Time");
-    const infinity = renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback");
-    expect(time.props.accessibilityState.selected).toBe(true);
-    expect(infinity.props.accessibilityState.selected).toBe(true);
-    expect(renderer.root.findAll((n) => n.props.accessibilityLabel === "Until stopped")).toHaveLength(0);
-    const finite = renderer.root.find((n) => n.props.accessibilityLabel === "10 minutes");
-    act(() => { finite.props.onPress(); });
-    expect(renderer.root.find((n) => n.props.accessibilityLabel === "10 minutes").props.accessibilityState.selected).toBe(true);
-    expect(renderer.root.find((n) => n.props.accessibilityLabel === "Infinite playback").props.accessibilityState.selected).toBe(false);
-    renderer.unmount();
-  });
-
-  it("does NOT restart when the user presses the already-selected mode chip", () => {
-    // Start on "loops". User taps the Loops chip again (no-op tap).
-    // Before fix: flag was always set, leaving it armed for a later focus restore.
-    modeOverride.v = "loops";
-
-    let renderer!: ReturnType<typeof create>;
-    act(() => { renderer = create(React.createElement(HomeScreen)); });
-
+it("restoring a saved session length on focus does not restart the active recording", async () => {
+  modeOverride.v = "loops";
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(React.createElement(HomeScreen)); });
+  try {
     expect(mockPlay).not.toHaveBeenCalled();
-
-    // Open the sheet first so the chip is rendered, then press the already-selected chip.
-    const slidersBtn = renderer.root.find((n) => n.props.accessibilityLabel === "Playback options");
-    act(() => { slidersBtn.props.onPress(); });
-
-    const loopsChip = renderer.root.find((n) => n.props.accessibilityLabel === "Loops");
-    act(() => { loopsChip.props.onPress(); });
-
-    // State did not change → effect does not re-run → play must not be called.
-    expect(mockPlay).not.toHaveBeenCalled();
-    renderer.unmount();
-  });
+  } finally {
+    await act(async () => { renderer.unmount(); });
+  }
 });

@@ -38,7 +38,7 @@ import { selectHeroItem } from "../../src/homeHero";
 import { useTheme } from "../../src/appearanceContext";
 import type { ThemeColors } from "../../src/appearanceContext";
 import { streakStore } from "../../src/player/streakStore";
-import { makeSessionStore, DEFAULT_SESSION_MODE, DEFAULT_TIME, MAX_LOOPS, TIME_OPTIONS, type SessionMode } from "../../src/player/sessionStore";
+import { makeSessionStore, DEFAULT_SESSION_MODE, DEFAULT_TIME, type SessionMode } from "../../src/player/sessionStore";
 import { setBell, useBell } from "../../src/player/bellStore";
 import { replayPendingSaves, usePendingSaves } from "../../src/create/saveRecovery";
 import { playingItemId } from "@/lib/playingItemId";
@@ -46,7 +46,6 @@ import { LibraryRow } from "../../src/ui/LibraryRow";
 import { SortableList } from "../../src/ui/SortableList";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Button } from "../../src/ui/Button";
-import { makeReplanWatcher } from "../../src/player/replanWatcher";
 import { lineForProgress, resolveLineStarts } from "@/lib/create";
 import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
 import type { Manifestation } from "@/lib/library/model";
@@ -96,7 +95,7 @@ const ps = StyleSheet.create({
 const loopStore = makeLoopStore(kv);
 const sessionStore = makeSessionStore(kv);
 // All full-playlist jobs (buildSessionJob) carry this id; used to distinguish them from
-// single-item repeat-one jobs in handlePlayPause and the session-change effect.
+// single-item repeat-one jobs in handlePlayPause.
 const SESSION_JOB_ID = playAll.job.id; // "all"
 // Prevents "Duration unavailable" alert from firing on every Next/Prev press for the same item.
 // Capped at 200 entries: stops adding new entries at the cap; older suppressions remain intact.
@@ -337,7 +336,7 @@ export default function HomeScreen() {
     return () => { cancelled = true; };
   }, [ready]);
 
-  // ── session mode (from playback options sheet) ─────────────────────────────
+  // Session preferences are shared with the recording detail's Session tab.
   const [sessionMode, setSessionMode] = useState<SessionMode>(DEFAULT_SESSION_MODE);
   const [sessionLoops, setSessionLoops] = useState(3);
   const [sessionTarget, setSessionTarget] = useState(DEFAULT_TIME);
@@ -371,10 +370,7 @@ export default function HomeScreen() {
     );
   }, [playingId]);
 
-  // Ref so the session-config effect can call the latest playItemWithMode without a forward reference.
-  const playItemWithModeRef = useRef<((item: Manifestation, mode: LoopMode) => Promise<void>) | null>(null);
-  // Set by the session-config effect when the config changes while audio is not playing. Forces
-  // handlePlayPause to build a fresh job instead of resuming the stale one.
+  // If a repeat-mode retarget fails, rebuild the job on resume.
   const shouldRebuildOnResumeRef = useRef(false);
   // The retarget still being prepared, 0 when none. Resume carries on the paused session meanwhile.
   const retargetPendingRef = useRef(0);
@@ -413,8 +409,7 @@ export default function HomeScreen() {
     void nowPlaying.retarget(jobFor).then((applied) => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
-      // Preserve a pending rebuild set by a concurrent session-config change.
-      shouldRebuildOnResumeRef.current = !applied || shouldRebuildOnResumeRef.current;
+      shouldRebuildOnResumeRef.current = !applied;
     }).catch(() => {
       if (retargetSeqRef.current !== ticket) return;
       retargetPendingRef.current = 0;
@@ -490,7 +485,6 @@ export default function HomeScreen() {
     }
     void nowPlaying.play(buildLoopOneJob(item, bell));
   }, [loopMode, itemsWithAudio, bell]);
-  playItemWithModeRef.current = playItemWithMode;
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
@@ -524,65 +518,6 @@ export default function HomeScreen() {
     // Session-length modes (loops / time) in off/all: use the full playlist job.
     void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
   }, [isPlaying, isStopped, np.itemId, np.id, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
-
-  // AT-4: changing session mode during play takes effect at the next recording boundary.
-  const playJob = buildSessionJob(sessionMode, sessionLoops, sessionTarget);
-  const playJobRef = useRef(playJob);
-  playJobRef.current = playJob;
-  const replanWatcherRef = useRef<ReturnType<typeof makeReplanWatcher> | null>(null);
-  useEffect(() => {
-    const watcher = makeReplanWatcher(nowPlaying);
-    replanWatcherRef.current = watcher;
-    return watcher.dispose;
-  }, []);
-  const stRef = useRef(np.status);
-  stRef.current = np.status;
-  const npIdRef = useRef(np.id);
-  npIdRef.current = np.id;
-  const loopModeRef = useRef(loopMode);
-  loopModeRef.current = loopMode;
-  const heroManifRef = useRef<Manifestation | null>(hero);
-  heroManifRef.current = hero;
-  const bellRef = useRef(bell);
-  bellRef.current = bell;
-  // Set to true only by the three UI handlers (chip press, loops stepper, time option).
-  // Prevents useFocusEffect storage restores from triggering a restart.
-  const userChangedSessionRef = useRef(false);
-  useEffect(() => {
-    if (!userChangedSessionRef.current) return;
-    userChangedSessionRef.current = false;
-    if (stRef.current === "playing") {
-      if (npIdRef.current === SESSION_JOB_ID) {
-        // Playlist job — replan at the next recording boundary.
-        replanWatcherRef.current?.setPending(playJobRef.current);
-      } else {
-        // Single-item job.
-        const lm = loopModeRef.current;
-        const h = heroManifRef.current;
-        if (lm === "one" && sessionMode !== "until-stopped" && h) {
-          // Bounded repeat-one playing — rebuild with the new session config.
-          void nowPlaying.play(buildRepeatOneJob(h, sessionMode, sessionLoops, sessionTarget, bellRef.current));
-        } else if (lm === "one" && h) {
-          // Switched to until-stopped while repeat-one is active — keep repeating this item indefinitely.
-          void playItemWithModeRef.current?.(h, "one");
-        } else {
-          void nowPlaying.play(playJobRef.current);
-        }
-      }
-    } else if (stRef.current === "stopped-mid") {
-      if (npIdRef.current === SESSION_JOB_ID) {
-        // Paused playlist job — replan so the new config takes effect at the next boundary.
-        replanWatcherRef.current?.setPending(playJobRef.current);
-      } else {
-        // Paused single-item repeat-one — defer rebuild to the next Play press.
-        shouldRebuildOnResumeRef.current = true;
-      }
-    } else {
-      // Not playing — flag a rebuild so the next Play press uses the new config.
-      shouldRebuildOnResumeRef.current = true;
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionMode, sessionLoops, sessionTarget]);
 
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
@@ -618,10 +553,9 @@ export default function HomeScreen() {
     if (playingId === m.id && isPlaying) return;
     const isPaused = playingId === m.id && isStopped;
     if (isPaused) {
-      // Mode still loading: resume directly since no session settings are available yet.
+      // Resume directly while repeat mode is loading.
       if (loopMode === null) { if (!shouldRebuildOnResumeRef.current) nowPlaying.resume(); return; }
-      // Route through the same handler as the play button: it checks job-type mismatches and
-      // shouldRebuildOnResumeRef so a changed session setting is applied even on a row tap.
+      // Use the same stale-job checks as the play button.
       handlePlayPause(); return;
     }
     if (sessionMode === "until-stopped") { shouldRebuildOnResumeRef.current = false; void playItemWithMode(m); return; }
@@ -887,6 +821,9 @@ export default function HomeScreen() {
                       {loopMode === "one" && (
                         <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
                       )}
+                      {loopMode === "all" && (
+                        <View testID="loop-all-dot" style={[s.loopAllDot, { backgroundColor: tc.accent }]} />
+                      )}
                     </View>
                   </Pressable>
 
@@ -1010,80 +947,7 @@ export default function HomeScreen() {
           <Pressable style={[ms.sheet, { backgroundColor: tc.nightRaised, borderColor: tc.border }]} onPress={(e) => e.stopPropagation()}>
             <View style={[ms.sheetGrabber, { backgroundColor: tc.border }]} />
             <Text style={[ms.sheetTitle, { color: tc.text }]}>Playback options</Text>
-            <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20, marginBottom: space.xs }}>Session length</Text>
-            <View style={ms.optRow}>
-              {(["loops", "time"] as const).map((m) => (
-                <Pressable
-                  key={m}
-                  accessibilityRole="radio"
-                  accessibilityLabel={m === "loops" ? "Loops" : "Time"}
-                  accessibilityState={{ selected: m === "time" ? sessionMode !== "loops" : sessionMode === m }}
-                  style={[ms.chip, { borderColor: tc.line }, (m === "time" ? sessionMode !== "loops" : sessionMode === m) && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
-                  onPress={() => {
-                    if (m === "time" && sessionMode === "until-stopped") return;
-                    if (m !== sessionMode) userChangedSessionRef.current = true;
-                    setSessionMode(m);
-                    void sessionStore.writeMode(m);
-                    if (m === "loops") void sessionStore.writeTarget(sessionLoops);
-                    else void sessionStore.writeTarget(sessionTarget);
-                  }}
-                >
-                  <Text style={[ms.chipText, { color: tc.text }]}>{m === "loops" ? "Loops" : "Time"}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {sessionMode === "loops" && (
-              <View style={[ms.between, { marginTop: space.sm }]}>
-                <Text style={{ color: tc.muted, fontSize: 14, lineHeight: 20 }}>Loops</Text>
-                <View style={ms.optRow}>
-                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="Fewer loops" onPress={() => { const v = Math.max(1, sessionLoops - 1); if (v !== sessionLoops) userChangedSessionRef.current = true; setSessionLoops(v); void sessionStore.writeTarget(v); }}>
-                    <Text style={[ms.chipText, { color: tc.text }]}>−</Text>
-                  </Pressable>
-                  <Text style={{ color: tc.text, fontSize: 15, lineHeight: 20 }}>{sessionLoops}</Text>
-                  <Pressable style={[ms.chip, { borderColor: tc.line }]} accessibilityLabel="More loops" onPress={() => { const v = Math.min(MAX_LOOPS, sessionLoops + 1); if (v !== sessionLoops) userChangedSessionRef.current = true; setSessionLoops(v); void sessionStore.writeTarget(v); }}>
-                    <Text style={[ms.chipText, { color: tc.text }]}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-            {sessionMode !== "loops" && (
-              <View style={[ms.optRow, { marginTop: space.sm }]}>
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityLabel="Infinite playback"
-                  accessibilityState={{ selected: sessionMode === "until-stopped" }}
-                  style={[ms.chip, { borderColor: tc.line }, sessionMode === "until-stopped" && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
-                  onPress={() => {
-                    if (sessionMode !== "until-stopped") userChangedSessionRef.current = true;
-                    setSessionMode("until-stopped");
-                    void sessionStore.writeMode("until-stopped");
-                  }}
-                >
-                  <Text style={[ms.chipText, { color: tc.text }]}>∞</Text>
-                </Pressable>
-                {TIME_OPTIONS.map((t) => (
-                  <Pressable
-                    key={t}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${t} minutes`}
-                    accessibilityState={{ selected: sessionMode === "time" && sessionTarget === t }}
-                    style={[ms.chip, { borderColor: tc.line }, sessionMode === "time" && sessionTarget === t && { borderColor: tc.violet, backgroundColor: tc.accentFaint }]}
-                    onPress={() => {
-                      if (sessionMode !== "time" || t !== sessionTarget) userChangedSessionRef.current = true;
-                      setSessionMode("time");
-                      setSessionTarget(t);
-                      void sessionStore.writeMode("time");
-                      void sessionStore.writeTarget(t);
-                    }}
-                  >
-                    <Text style={[ms.chipText, { color: tc.text }]}>{t}m</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-            <View style={{ marginTop: space.md }}>
-              <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
-            </View>
+            <PlayOptions bell={{ value: bell, onChange: (v) => void setBell(v) }} disabled={false} />
             <Pressable style={[ms.doneBtn, { borderColor: tc.border }]} onPress={() => setShowSheet(false)} accessibilityRole="button" accessibilityLabel="Done">
               <Text style={[ms.doneBtnText, { color: tc.text }]}>Done</Text>
             </Pressable>
@@ -1130,6 +994,7 @@ const s = StyleSheet.create({
   loopLoading: { opacity: 0.2 },
   loopOff: { opacity: 0.4 },
   loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
+  loopAllDot: { position: "absolute", bottom: -4, width: 4, height: 4, borderRadius: 2 },
   playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
@@ -1163,8 +1028,4 @@ const ms = StyleSheet.create({
     alignItems: "center",
   },
   doneBtnText: { fontSize: 15 },
-  optRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
-  chip: { borderWidth: 1, borderRadius: radius.sm, paddingVertical: 8, paddingHorizontal: space.md },
-  chipText: { fontSize: 14 },
 });
