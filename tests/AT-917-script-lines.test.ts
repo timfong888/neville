@@ -142,6 +142,26 @@ it.each([false, true])("accepts ten sentences on seven model rows (adult=%s)", a
   expect(lines).toEqual([...s, "It is done."]);
 });
 
+it.each([false, true])("accepts a one-row script and speaks its inline closing once (adult=%s)", async (useAdult) => {
+  adult = useAdult;
+  useRealWriter = true;
+  stubModel([...TEN_SENTENCES, "It is done."].join(" "));
+  expect((await create()).lines).toEqual([...TEN_SENTENCES, "It is done."]);
+});
+
+it.each([false, true])("retries a script whose sentences reach the row floor only by wrapping (adult=%s)", async (useAdult) => {
+  adult = useAdult;
+  useRealWriter = true;
+  const thin = Array(7).fill("You carry the thin blue cup slowly across the cold stone kitchen floor.").join("\n");
+  stubModel(`${thin} It is done.`, TEN_SENTENCES.join("\n"));
+  expect((await create()).lines).toEqual([...TEN_SENTENCES, "It is done."]);
+});
+
+it("wraps before a title so it stays with the name", async () => {
+  writerLines = ["You walk through the quiet garden to meet Dr. Rivera this morning."];
+  expect((await create()).lines).toEqual(["You walk through the quiet garden to meet", "Dr. Rivera this morning."]);
+});
+
 it("ends a sentence after a dotted abbreviation only when the next sentence starts", async () => {
   const { lines } = await create({
     scriptMode: "exact",

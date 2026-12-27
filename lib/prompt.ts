@@ -579,14 +579,15 @@ export function cleanLines(
     lines.push(line);
     rowIndexes?.push(i);
   }
-  if (lines.length < 3) return null;
+  if (!rowIndexes && lines.length < 3) return null;
   const closing = CLOSING;
   const ends = [closing.toLowerCase(), ...LEGACY_CLOSINGS];
+  const isClosing = (line: string) => ends.includes(line.toLowerCase().replace(/\.?$/, "."));
   const out: string[] = [];
   const withQuotes: string[] | null = rowIndexes ? [] : null;
   let used = closing.length;
   for (const [i, l] of lines.entries()) {
-    if (ends.includes(l.toLowerCase().replace(/\.?$/, "."))) continue;
+    if (isClosing(l)) continue;
     if (used + l.length + 1 > maxChars) break;
     out.push(l);
     if (withQuotes && rowIndexes) {
@@ -599,15 +600,18 @@ export function cleanLines(
   // words): let the caller use the template instead. The floor is well under
   // the brief so a good script that runs a little short still passes.
   const words = out.join(" ").split(/\s+/).length;
-  if (out.length < floor.lines || words < floor.words) return null;
+  // Count sentences before phrase wrapping, so wrapping cannot make a thin script pass.
+  const sentences = withQuotes &&
+    formatScriptLines(withQuotes.join("\n"), { sentencesOnly: true })
+      .filter((line) => !isClosing(line.replace(DOUBLE_QUOTES, "").trim()));
+  if ((sentences ?? out).length < floor.lines || words < floor.words) return null;
   if (bannedIn(out, wish)) return null;
   if (grammarIssue(out)) return null;
   if (!opts.skipSexual && sexualIn(out, wish)) return null;
-  if (!withQuotes) return [...out, closing];
+  if (!sentences) return [...out, closing];
 
   // Validate and budget the spoken text, but detect sentence boundaries with its quotes intact.
-  withQuotes.push(closing);
-  return formatScriptLines(withQuotes.join("\n"))
+  return formatScriptLines([...sentences, closing].join("\n"))
     .map((line) => line.replace(DOUBLE_QUOTES, "").replace(/\s{2,}/g, " ").trim())
     .filter(Boolean);
 }

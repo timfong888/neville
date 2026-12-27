@@ -60,6 +60,8 @@ export function formatScriptLines(text: string, { sentencesOnly = false } = {}):
           break;
         }
       }
+      // Keep a title or initial with the name that follows it.
+      while (cut > start + 3 && (TITLE.test(words[cut - 1][0]) || INITIAL.test(words[cut - 1][0]))) cut--;
       const end = words[cut].index;
       lines.push(sentence.slice(words[start].index, end).trimEnd());
       start = cut;
