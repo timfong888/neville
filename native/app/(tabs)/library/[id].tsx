@@ -550,7 +550,7 @@ export default function LibraryDetail() {
         {m.hasAudio && rrState.status === "saved_not_recorded" ? (
           <View testID="edited-not-recorded-banner" style={s.editedBanner}>
             <Text style={s.editedBannerText}>Script edited. Your recording still uses the old script.</Text>
-            <Button kind="primary" label="Re-record with this script" onPress={() => setSelectedTab("voice")} />
+            {selectedTab !== "voice" ? <Button kind="primary" label="Re-record with this script" onPress={() => setSelectedTab("voice")} /> : null}
           </View>
         ) : null}
         {tabPanel}
