@@ -13,8 +13,11 @@ test("AT-902-1: one- and two-line quotes leave the Deepening layout in place", a
   await mockSignedIn(page, { balance: 10 });
   await seedLibraryBeforeLoadWithAudio(page);
   await seedOnboardingSeenBeforeLoad(page);
-  await page.route("**/api/deepen", () => {
+  const script = SEED_MANIFESTATION.lines.join(" ");
+  let sent: { want?: string } = {};
+  await page.route("**/api/deepen", (route) => {
     // Hold the request at the network boundary so the wait screen stays open.
+    sent = route.request().postDataJSON();
   });
   // Always choose the first remaining quote, in the order listed in QUOTES.
   await page.addInitScript(() => { Math.random = () => 0; });
@@ -26,7 +29,11 @@ test("AT-902-1: one- and two-line quotes leave the Deepening layout in place", a
   await page.getByRole("button", { name: "Create", exact: true }).click();
 
   const quoteSlot = page.getByText("Neville Goddard", { exact: true }).locator("..");
-  const wish = page.getByText("Your wish", { exact: true });
+  // Issue #540: Deepen sends and shows the current script, not the original wish.
+  const wish = page.getByText("Current script", { exact: true });
+  await expect(page.getByText(script, { exact: true })).toBeVisible();
+  await expect(page.getByText("Your wish", { exact: true })).toHaveCount(0);
+  expect(sent.want).toBe(script);
   const progress = page.getByLabel("Generation progress");
   const measure = async (index: number) => {
     const quote = quoteSlot.getByText(QUOTES[index].text, { exact: true });
