@@ -647,11 +647,8 @@ export default function DemoPage() {
     return (
       <>
         <Onboarding />
-        <h1>Type what you want. Hear it as already yours.</h1>
-        <p className="lede">
-          {shared ? "Someone shared this wish with you. Tap Create to hear it. " : ""}
-          No sign-up. One tap. A short affirmation written and recorded for you.
-        </p>
+        <h1>Write Your I AM</h1>
+        {shared && <p className="lede">Someone shared this wish with you. Tap Create to hear it.</p>}
         <NevilleQuotesFade />
         {refusal && (
           <>
@@ -675,12 +672,12 @@ export default function DemoPage() {
           </>
         )}
         <div className="card">
-          <label htmlFor="want">What is already yours?</label>
           <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>
             To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret.
           </p>
           <textarea
             id="want"
+            aria-label="Write Your I AM"
             value={want}
             maxLength={280}
             placeholder="I am calm and confident when I speak"
