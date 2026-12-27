@@ -15,6 +15,7 @@ import { api } from "./api";
 import { library } from "./seams/library";
 import { audio } from "./seams/audio";
 import { nowPlaying } from "./player/nowPlayingStore";
+import { MUSIC_ENABLED } from "./player/musicStore";
 import { refreshCredits } from "./creditsStore";
 import { reportUnanswered } from "./reportFailure";
 
@@ -129,6 +130,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
         return {
           clips: [src],
           loop: false,
+          music: MUSIC_ENABLED,
           at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1, itemId: id }),
         };
       },
