@@ -264,6 +264,10 @@ it("AT-899-1: Re-record opens Voice with one Record button that records the save
   library.get.mockResolvedValue({ ...m, lines: editedLines, hasUnrecordedEdit: true });
   const screen = await render(<LibraryDetail />);
 
+  expect(screen.getAllByRole("button", { name: /^(?:re-)?record\b/i })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Record" })).toBeVisible();
+
+  await fireEvent.press(screen.getByRole("tab", { name: "Edit" }));
   await fireEvent.press(screen.getByRole("button", { name: "Re-record with this script" }));
 
   const voiceTab = screen.getByTestId("recording-tab-voice");

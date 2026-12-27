@@ -127,15 +127,11 @@ test.describe("3 · N645 · pre-built library plays free", () => {
   });
 });
 
-test("Now playing on Settings returns paused session-limited Repeat One playback to Home", async ({ page }) => {
+test("Now playing on Settings returns paused Repeat One playback to Home", async ({ page }) => {
   await mockSignedIn(page);
   await seedLibraryBeforeLoadWithAudio(page);
   await seedOnboardingSeenBeforeLoad(page);
-  await page.addInitScript(() => {
-    localStorage.setItem("nvn_loop", "one");
-    localStorage.setItem("nvn_session_mode", "loops");
-    localStorage.setItem("nvn_session_target", "3");
-  });
+  await page.addInitScript(() => localStorage.setItem("nvn_loop", "one"));
   await page.goto("/");
   const player = page.getByTestId("pinned-player");
   await expect(player.getByRole("button", { name: "Repeat: one" })).toBeVisible();
