@@ -3,6 +3,10 @@
 // screen changes nothing. Framework-free; the audio seam is passed in.
 import type { MusicController } from "./musicPlayer";
 import type { AudioActivation, AudioSeam, PlaySession } from "../seams/types";
+import type { LoopMode } from "./loop";
+import type { SessionMode } from "./sessionStore";
+
+export type HomePlaybackSettings = { repeat: LoopMode; mode: SessionMode; target: number };
 
 export type NowPlayingState = {
   status: "idle" | "preparing" | "playing" | "stopped-mid";
@@ -16,6 +20,8 @@ export type NowPlayingState = {
   position: number;
   total: number;
   loop: boolean;
+  /** The Home settings that built this queue, independent of the engine's loop flag. */
+  homeSettings?: HomePlaybackSettings;
   /** Why it ended or did not start, or "". */
   note: string;
   /** How far through the current clip, 0–1. 0 when idle. */
@@ -31,7 +37,7 @@ const IDLE: NowPlayingState = { status: "idle", id: "", title: "", route: "", in
 
 export type Prepared = { clips: string[]; loop: boolean; /** Put the music player under this session. */ music?: boolean; /** Total seconds for one full pass of the playlist. Used by time mode to compute loop count. */ durationSec?: number; /** Duration in seconds for each individual recording in pass order. Used by fixedTimeStop for per-recording stop decisions. */ itemDurations?: number[]; /** True when the first recording alone exceeds the fixed-time limit; caller should warn the listener. */ warn?: boolean; at(index: number): { title: string; position: number; total: number; itemId: string } };
 /** What to play. `title` is the lock screen's; `at` gives the title and place shown for a position. */
-export type PlayJob = { id: string; title: string; route: string; empty: string; prepare(): Promise<Prepared | null> };
+export type PlayJob = { id: string; title: string; route: string; empty: string; homeSettings?: HomePlaybackSettings; prepare(): Promise<Prepared | null> };
 
 /** True whenever a session is active (playing or stopped mid-way). */
 export const isActive = (s: NowPlayingState) => s.status === "playing" || s.status === "stopped-mid";
@@ -146,7 +152,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
         activation = null;
         session = s;
         currentPrepared = p;
-        set({ status: "playing", index: 0, loop: p.loop, ...p.at(0) });
+        set({ status: "playing", index: 0, loop: p.loop, homeSettings: job.homeSettings, ...p.at(0) });
         s.play();
         if (p.music) mc?.start(2);
         else mc?.stop(1);
@@ -226,7 +232,7 @@ export function makeNowPlaying(audio: Pick<AudioSeam, "configure" | "open" | "op
           applied = true;
         }
         if (applied) {
-          set({ id: job.id, route: job.route, loop: p.loop, ...currentPrepared!.at(at) });
+          set({ id: job.id, route: job.route, loop: p.loop, homeSettings: job.homeSettings, ...currentPrepared!.at(at) });
           return true;
         }
         // The recording changed while the job was being prepared: build one for the new recording.

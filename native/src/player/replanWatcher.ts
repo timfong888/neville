@@ -1,6 +1,11 @@
 // AT-4: replan logic extracted from library.tsx so it can be unit-tested directly.
-import type { PlayJob } from "./nowPlaying";
-import { makeNowPlaying } from "./nowPlaying";
+import type { makeNowPlaying, PlayJob } from "./nowPlaying";
+
+export type ReplanWatcher = {
+  setPending(job: PlayJob, onFinish?: PlayJob): void;
+  clearPending(): void;
+  dispose(): void;
+};
 
 /**
  * Watches a nowPlaying instance and, when a pending job has been set and position
@@ -8,33 +13,45 @@ import { makeNowPlaying } from "./nowPlaying";
  * the pending job's settings.
  *
  * Usage: call setPending() when session settings change while a session is active.
- * The replan fires at the next recording boundary — it never fires on status-only
- * transitions (play start, pause, resume), only on actual position advances.
+ * The replan fires on a new recording, or on natural completion if a successor
+ * job was supplied. Pause and resume alone never trigger it.
  */
-export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
+export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>): ReplanWatcher {
   let pendingJob: PlayJob | null = null;
+  let finishJob: PlayJob | undefined;
   let prevPosition = -1;
+  let prevIndex = -1;
   // Per-itemId count of how many occurrences were in the prefix that was sliced off by the
   // most recent replan.  A second replan adds this to its local occurrence count so that it
   // finds the correct absolute occurrence in the new queue, not just the first occurrence.
   let occurrenceBase = new Map<string, number>();
-  const reset = () => { prevPosition = -1; pendingJob = null; occurrenceBase = new Map(); };
+  const clearPending = () => { pendingJob = null; finishJob = undefined; };
+  const reset = () => { prevPosition = prevIndex = -1; clearPending(); occurrenceBase.clear(); };
 
   const unsub = np.subscribe(() => {
-    const { id, status, position, index, itemId } = np.state();
-    if (id !== "all") { reset(); return; }
-    // stopped-mid: preserve state so a resume followed by a boundary can still replan.
+    const snapshot = np.state();
+    const { id, status, position, index, itemId, note } = snapshot;
+    if (status === "idle") {
+      const job = finishJob;
+      reset();
+      // A finite queue can finish without ever emitting another recording index.
+      if (job && note === "Finished.") queueMicrotask(() => {
+        if (np.state() === snapshot) void np.play(job);
+      });
+      return;
+    }
+    if (id !== "all" && id !== pendingJob?.id) { reset(); return; }
     if (status !== "playing" && status !== "stopped-mid") { reset(); return; }
     if (status !== "playing") return;
-    if (prevPosition === -1) { prevPosition = position; return; } // first position — ignore
-    if (position === prevPosition) return;
+    const boundary = prevPosition !== -1 && (position !== prevPosition || index < prevIndex);
     prevPosition = position;
-    if (!pendingJob) return;
+    prevIndex = index;
+    if (!boundary || !pendingJob) return;
 
     const job = pendingJob;
     const capturedIndex = index;
     const capturedItemId = itemId; // stable id across queue rebuilds — used for cross-mode lookup
-    pendingJob = null;
+    clearPending();
 
     // Track which occurrence (pass) of capturedItemId we are on. Multi-pass fixed-time
     // queues repeat the same itemId every pass; without this, the new-queue search would
@@ -130,7 +147,14 @@ export function makeReplanWatcher(np: ReturnType<typeof makeNowPlaying>) {
 
   return {
     /** Mark a replan pending with the given job. Called when session settings change. */
-    setPending(job: PlayJob) { pendingJob = job; },
+    setPending(job: PlayJob, onFinish?: PlayJob) {
+      const { position, index } = np.state();
+      prevPosition = position;
+      prevIndex = index;
+      pendingJob = job;
+      finishJob = onFinish;
+    },
+    clearPending,
     dispose: unsub,
   };
 }

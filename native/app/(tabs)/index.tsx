@@ -24,6 +24,7 @@ import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { makeReplanWatcher, type ReplanWatcher } from "../../src/player/replanWatcher";
 import { selectHomeJob } from "../../src/player/homePlayback";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
 import { useLibrary } from "../../src/seams/useLibrary";
@@ -108,11 +109,12 @@ const _warnAlertShown = new Set<string>();
 /** Build a session-limited playlist job.
  *  Pass `fromPrevId` to start the playlist from the item after that id (keeps the current
  *  recording when cycling from repeat-one while playing with loops mode). */
-function buildSessionJob(mode: SessionMode, loops: number, target: number, fromPrevId?: string | null, atId?: string) {
+function buildSessionJob(mode: SessionMode, loops: number, target: number, repeat: Exclude<LoopMode, "one">, fromPrevId?: string | null, atId?: string) {
   // jobAt and jobFrom keep id:"all" so SESSION_JOB_ID checks remain valid.
   const base = atId != null ? playAll.jobAt(atId) : fromPrevId != null ? playAll.jobFrom(fromPrevId) : playAll.job;
   return {
     ...base,
+    homeSettings: { repeat, mode, target: mode === "loops" ? loops : mode === "time" ? target : 0 },
     prepare: async () => {
       if (mode === "loops") {
         const p = await base.prepare();
@@ -142,7 +144,7 @@ function buildSessionJob(mode: SessionMode, loops: number, target: number, fromP
         return { ...p, music: MUSIC_ENABLED };
       }
       const p = await base.prepare();
-      return p ? { ...p, music: MUSIC_ENABLED } : null;
+      return p ? { ...p, loop: repeat === "all", music: MUSIC_ENABLED } : null;
     },
   };
 }
@@ -159,6 +161,7 @@ function buildRepeatOneJob(
     title: item.title || "Neville",
     route: `/library/${item.id}`,
     empty: "No audio for this recording.",
+    homeSettings: { repeat: "one", mode, target: mode === "loops" ? loops : target } as const,
     prepare: async () => {
       await audio.configure().catch(() => {});
       const uri = await library.audioUri(item.id).catch(() => null);
@@ -218,6 +221,7 @@ function buildLoopOneJob(item: Manifestation, bell: boolean) {
     title: item.title || "Neville",
     route: `/library/${item.id}`,
     empty: "No audio for this recording.",
+    homeSettings: { repeat: "one", mode: "until-stopped", target: 0 } as const,
     prepare: async () => {
       await audio.configure().catch(() => {});
       const uri = await library.audioUri(item.id).catch(() => null);
@@ -375,6 +379,12 @@ export default function HomeScreen() {
   // The retarget still being prepared, 0 when none. Resume carries on the paused session meanwhile.
   const retargetPendingRef = useRef(0);
   const retargetSeqRef = useRef(0);
+  const replanWatcherRef = useRef<ReplanWatcher | null>(null);
+  useEffect(() => {
+    const watcher = makeReplanWatcher(nowPlaying);
+    replanWatcherRef.current = watcher;
+    return watcher.dispose;
+  }, []);
 
   // #828: the button changes what follows. It never starts, stops or restarts what is playing.
   const cycleLoop = useCallback(() => {
@@ -382,6 +392,7 @@ export default function HomeScreen() {
     const order: LoopMode[] = ["off", "all", "one"];
     const next = order[(order.indexOf(loopMode) + 1) % order.length];
     setLoopMode(next);
+    replanWatcherRef.current?.clearPending();
     void loopStore.write(next).catch(() => setLoopMode(loopMode));
     if (np.status === "idle" || !hero) return;
     // Built for whichever recording is audible when the job is ready, which may not be the hero.
@@ -394,15 +405,12 @@ export default function HomeScreen() {
       }
       // The list carries on from that recording.
       const start = itemsWithAudio.findIndex((m) => m.id === item.id);
-      // Item removed from library during retarget: fall back to full playlist in the target mode.
-      if (start < 0) {
-        return sessionMode === "until-stopped"
-          ? playAll.job
-          : buildSessionJob(sessionMode, sessionLoops, sessionTarget);
+      if (sessionMode === "until-stopped" && start >= 0) {
+        const job = selectHomeJob(next, start, itemsWithAudio, playAll.job, () => playAll.jobAt(item.id))!;
+        return { ...job, homeSettings: { repeat: next, mode: sessionMode, target: 0 } };
       }
-      return sessionMode === "until-stopped"
-        ? selectHomeJob(next, start, itemsWithAudio, playAll.job, () => playAll.jobAt(item.id))!
-        : buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, item.id);
+      // If the item was removed, fall back to the full playlist in the target mode.
+      return buildSessionJob(sessionMode, sessionLoops, sessionTarget, next, null, start < 0 ? undefined : item.id);
     };
     const ticket = ++retargetSeqRef.current;
     retargetPendingRef.current = ticket;
@@ -423,14 +431,16 @@ export default function HomeScreen() {
     useCallback(() => {
       void streakStore.read().then(setStreak);
       void readOrder(kv).then(setSavedOrder);
-      void sessionStore.readMode().then((m) => {
+      let focused = true;
+      void sessionStore.readMode().then(async (m) => {
+        const t = m === "until-stopped" ? 0 : await sessionStore.readTarget(m);
+        if (!focused) return;
+        if (m === "loops") setSessionLoops(t);
+        else if (m === "time") setSessionTarget(t);
         setSessionMode(m);
-        void sessionStore.readTarget(m).then((t) => {
-          if (m === "loops") setSessionLoops(t);
-          else if (m === "time") setSessionTarget(t);
-        });
       });
       void playAll.prepare();
+      return () => { focused = false; };
     }, []),
   );
   useEffect(() => {
@@ -480,7 +490,7 @@ export default function HomeScreen() {
     const queueJob = selectHomeJob(mode, heroIdx, itemsWithAudio, playAll.job, () => playAll.jobAt(item.id));
     if (queueJob) {
       if (heroIdx < 0) return; // no longer in the list: never start from the top instead
-      void nowPlaying.play(queueJob);
+      void nowPlaying.play({ ...queueJob, homeSettings: { repeat: mode, mode: "until-stopped", target: 0 } });
       return;
     }
     void nowPlaying.play(buildLoopOneJob(item, bell));
@@ -488,36 +498,48 @@ export default function HomeScreen() {
 
   const handlePlayPause = useCallback(() => {
     if (isPlaying) { nowPlaying.pause(); return; }
-    // Resume only when the stopped job still matches the current repeat mode.
-    // Skip when: (a) repeat-one is active but the stopped job is a full-playlist job,
-    //            (b) repeat-one was active but the user cycled away while paused (session-limited), or
-    //            (c) the loop mode changed while paused (shouldRebuildOnResumeRef) — covers
-    //                until-stopped sessions where all modes produce a single-item job id.
-    if (
-      isStopped && loopMode !== null && np.itemId === hero?.id &&
-      (retargetPendingRef.current !== 0 || (
-        !shouldRebuildOnResumeRef.current &&
-        !(loopMode === "one" && np.id === SESSION_JOB_ID) &&
-        !(loopMode !== "one" && np.id !== SESSION_JOB_ID && sessionMode !== "until-stopped")
-      ))
-    ) { nowPlaying.resume(); return; }
     if (!hero || loopMode === null) return;
-    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
-
-    if (loopMode === "one" && sessionMode !== "until-stopped") {
-      // Repeat-one with session limits: repeat this item within the chosen loops/time bound.
-      void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+    // The controller outlives Home. A paused queue can predate the mode shown here.
+    const applied = np.homeSettings;
+    const matchesRepeat = applied ? applied.repeat === loopMode :
+      (np.id === SESSION_JOB_ID) === (loopMode !== "one") &&
+      (sessionMode !== "until-stopped" || np.loop === (loopMode !== "off"));
+    if (
+      isStopped && np.itemId === hero.id &&
+      (retargetPendingRef.current !== 0 || (!shouldRebuildOnResumeRef.current && matchesRepeat))
+    ) {
+      const target = sessionMode === "loops" ? sessionLoops : sessionMode === "time" ? sessionTarget : 0;
+      if (applied?.repeat === loopMode && (applied.mode !== sessionMode || applied.target !== target)) {
+        if (loopMode === "one") {
+          const job = sessionMode === "until-stopped" ? buildLoopOneJob(hero, bell) :
+            buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell);
+          replanWatcherRef.current?.setPending(job, job);
+        } else {
+          const job = buildSessionJob(sessionMode, sessionLoops, sessionTarget, loopMode);
+          replanWatcherRef.current?.setPending(job,
+            buildSessionJob(sessionMode, sessionLoops, sessionTarget, loopMode, hero.id));
+        }
+      } else if (retargetPendingRef.current === 0) {
+        replanWatcherRef.current?.clearPending();
+      }
+      nowPlaying.resume();
       return;
     }
+    shouldRebuildOnResumeRef.current = false;  // Clear — building a fresh job
 
     if (sessionMode === "until-stopped") {
       void playItemWithMode(hero);
       return;
     }
 
+    if (loopMode === "one") {
+      void nowPlaying.play(buildRepeatOneJob(hero, sessionMode, sessionLoops, sessionTarget, bell));
+      return;
+    }
+
     // Session-length modes (loops / time) in off/all: use the full playlist job.
-    void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget));
-  }, [isPlaying, isStopped, np.itemId, np.id, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
+    void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, loopMode));
+  }, [isPlaying, isStopped, np.itemId, np.id, np.loop, np.homeSettings, hero, loopMode, playItemWithMode, sessionMode, sessionLoops, sessionTarget, bell]);
 
   const handleNext = useCallback(() => {
     if (itemsWithAudio.length <= 1) return;
@@ -568,7 +590,7 @@ export default function HomeScreen() {
       const at = itemsWithAudio.findIndex((x) => x.id === m.id);
       if (at < 0) return; // item no longer in list (concurrent library sync)
       shouldRebuildOnResumeRef.current = false;
-      void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, null, m.id));
+      void nowPlaying.play(buildSessionJob(sessionMode, sessionLoops, sessionTarget, mode, null, m.id));
     }
   };
   // Rows are memoised, so they reach the latest handler through a ref.
