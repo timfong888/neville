@@ -78,8 +78,8 @@ test.describe("1 · app shell", () => {
 // ─── 2. Library navigation ─────────────────────────────────────────────────
 
 test.describe("2 · library", () => {
-  test("library content is shown on the Home screen", async ({ page }) => {
-    await mockSignedIn(page);
+  test("Home playlist arrow opens the Recording editor", async ({ page }) => {
+    await mockSignedIn(page, { balance: 1 });
     await seedOnboardingSeenBeforeLoad(page);
     await page.goto("/");
     // Seed the library after navigation so localStorage is accessible.
@@ -87,6 +87,20 @@ test.describe("2 · library", () => {
     // The Library tab was merged into Home (#763) — the playlist row is now on the Home screen.
     await expect(page.getByTestId("library-item-row").getByText(SEED_MANIFESTATION.title)).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: `${SCREENSHOTS}/03-library-on-home.png`, fullPage: false });
+    await page.getByRole("button", { name: "Open details" }).click();
+    await expect(page).toHaveURL(new RegExp(`/library/${SEED_MANIFESTATION.id}$`));
+    await expect(page.getByRole("tab", { name: "Voice" })).toBeVisible();
+    // The stack can keep Home mounted under Recording on web.
+    const detailPlay = page.getByRole("button", { name: "Play", exact: true })
+      .and(page.locator(':not([data-testid="pinned-player"] *)'));
+    await expect(detailPlay).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: /^(Session|Music)$/ })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Edit full script" }).click();
+    await expect(page.getByLabel("Script", { exact: true })).toHaveValue(SEED_MANIFESTATION.lines.join("\n"));
+    await expect(page).toHaveURL(new RegExp(`/library/${SEED_MANIFESTATION.id}$`));
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Edit" })).toBeVisible();
   });
 });
 
@@ -97,18 +111,15 @@ test.describe("2 · library", () => {
 test.describe("3 · N645 · pre-built library plays free", () => {
   test("play button is enabled for a pre-built item when credits are zero", async ({ page }) => {
     await mockSignedIn(page, { balance: 0 });
-    // Seed manifest + WAV blob before navigation so voice.current resolves.
+    // Seed manifest + WAV blob before navigation so Home can preload playback.
     await seedLibraryBeforeLoadWithAudio(page);
     await seedOnboardingSeenBeforeLoad(page);
-    await page.goto(`/library/${SEED_MANIFESTATION.id}`);
-    // Confirm we're on the detail screen: the transport container is unique to this route.
-    await expect(page.getByTestId("library-play-transport")).toBeVisible({ timeout: 15_000 });
-    // After N645: the Play button in the library transport is enabled at zero credits.
-    // Scoped to data-testid="library-play-transport"; exact match avoids "Play list from here".
-    const transport = page.getByTestId("library-play-transport");
-    const playBtn = transport.getByRole("button", { name: /^Play$/i });
+    await page.goto("/");
+    const player = page.getByTestId("pinned-player");
+    const playBtn = player.getByRole("button", { name: "Play", exact: true });
     await expect(playBtn).toBeEnabled({ timeout: 15_000 });
     await playBtn.click();
+    await expect(player.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOTS}/04-library-plays-free.png`, fullPage: false });
     // The app should start playback (not show a paywall).
     await expect(page.getByText(/paywall|upgrade|purchase/i)).not.toBeVisible();

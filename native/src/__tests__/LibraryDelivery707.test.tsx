@@ -1,5 +1,5 @@
 /**
- * AT-707-4: Library player Voice tab renders DeliverySection (not VoiceSheet).
+ * AT-707-4: Recording editor Voice tab renders DeliverySection (not VoiceSheet).
  * N761: edited-not-recorded banner, voice-tab scroll fix, Recorded date.
  */
 import React from "react";
@@ -20,14 +20,12 @@ jest.mock("@/lib/library/model", () => ({
   cleanTitle: (s: string) => s,
   doneMessage: () => "Done.",
   linesFromText: (s: string) => s.split("\n"),
-  sameLines: () => true,
+  sameLines: (a: string[], b: string[]) => a.length === b.length && a.every((line, i) => line === b[i]),
 }));
 
 jest.mock("@/lib/script", () => ({ displayTitle: (s: string) => s }));
 jest.mock("@/lib/paywall", () => ({
   isEditScriptGated: () => false,
-  isLibraryPlayAllowed: () => true,
-  needsRecordingFirst: () => false,
   shouldShowPaywall: () => false,
 }));
 jest.mock("@/lib/createGate", () => ({
@@ -35,17 +33,7 @@ jest.mock("@/lib/createGate", () => ({
   isSignedIn: () => false,
   shouldGateDeepenPanel: () => false,
 }));
-jest.mock("@/lib/create", () => ({
-  FALLBACK_TITLE: "Neville",
-  lineForProgress: () => null,
-  resolveLineStarts: () => [],
-}));
-jest.mock("@/lib/playerQueue", () => ({
-  buildQueue: jest.fn(),
-  gapClip: jest.fn(),
-  roundAt: () => ({ round: 0, inGap: false }),
-}));
-jest.mock("@/lib/session/planSession", () => ({ planSession: jest.fn() }));
+jest.mock("@/lib/create", () => ({ FALLBACK_TITLE: "Neville" }));
 jest.mock("@/lib/library/editCountSync", () => ({
   queueAndReplayEditCount: jest.fn(),
   replayPendingEditCount: jest.fn(),
@@ -65,60 +53,25 @@ jest.mock("@/lib/delivery", () => ({
 }));
 
 jest.mock("../seams/library", () => ({
-  library: { get: jest.fn(() => Promise.resolve(null)), subscribe: jest.fn(() => () => {}), save: jest.fn(), remove: jest.fn(), audioUri: jest.fn(() => Promise.resolve(null)) },
-}));
-jest.mock("../seams/audio", () => ({
-  audio: { configure: jest.fn(() => Promise.resolve()), duration: jest.fn(() => Promise.resolve(10)), save: jest.fn(), keep: jest.fn() },
+  library: { get: jest.fn(() => Promise.resolve(null)), subscribe: jest.fn(() => () => {}), save: jest.fn(), remove: jest.fn() },
 }));
 jest.mock("../seams/kv", () => ({
   kv: { get: jest.fn(() => Promise.resolve(null)), set: jest.fn(), remove: jest.fn() },
 }));
+let mockPlaybackStatus = "idle";
 jest.mock("../player/nowPlayingStore", () => ({
   nowPlaying: { play: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn(), atIndex: jest.fn() },
   playAll: { jobFrom: jest.fn(), jobStartingAt: jest.fn(() => ({ prepare: jest.fn(() => Promise.resolve(null)) })), subscribe: jest.fn(() => () => {}) },
-  useNowPlaying: () => ({ id: null, status: "idle", progress: 0, index: 0, loop: false, total: 0 }),
+  useNowPlaying: () => ({ id: "m1", status: mockPlaybackStatus, progress: 0, index: 0, loop: false, total: 0 }),
 }));
-jest.mock("../player/copies", () => ({ inOrder: jest.fn() }));
 jest.mock("../player/musicStore", () => ({ MUSIC_ENABLED: false }));
-jest.mock("../player/demo", () => ({ DEMO_ID: "demo", demoAudioUri: jest.fn() }));
-jest.mock("../player/loop", () => ({
-  LOOP_GAP_MS: 2000,
-  loopQueue: jest.fn(),
-  playerGapName: jest.fn(),
-}));
-jest.mock("../player/sessionStore", () => ({
-  DEFAULT_LOOPS: 3,
-  DEFAULT_SESSION_MODE: "until-stopped",
-  DEFAULT_TIME: 10,
-  MAX_LOOPS: 20,
-  SESSION_MODES: ["until-stopped", "loops", "time"],
-  TIME_OPTIONS: [5, 10, 15],
-  makeSessionStore: () => ({
-    readMode: jest.fn(() => Promise.resolve("until-stopped")),
-    readTarget: jest.fn(() => Promise.resolve(10)),
-    writeMode: jest.fn(),
-    writeTarget: jest.fn(),
-  }),
-}));
 jest.mock("../ui/Button", () => ({
   Button: ({ label, onPress }: { label: string; onPress?: () => void }) => {
     const { Pressable, Text: T } = require("react-native");
     return <Pressable onPress={onPress}><T>{label}</T></Pressable>;
   },
 }));
-jest.mock("../ui/CurrentLinePanel", () => ({ CurrentLinePanel: () => null }));
-jest.mock("../ui/RecordingTabs", () => ({
-  RecordingTabs: ({ onSelect }: { onSelect: (t: string) => void }) => {
-    const { View, Pressable, Text: T } = require("react-native");
-    return (
-      <View>
-        <Pressable testID="voice-tab-btn" onPress={() => onSelect("voice")}><T>Voice</T></Pressable>
-      </View>
-    );
-  },
-}));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
-jest.mock("../ui/PlayOptions", () => ({ PlayOptions: () => null }));
 jest.mock("../ui/Screen", () => {
   const mockReact = require("react");
   const { View: V } = require("react-native");
@@ -140,7 +93,6 @@ jest.mock("../accountStore", () => ({
 jest.mock("../config", () => ({ PAYWALL_ENABLED: false }));
 jest.mock("../creditsStore", () => ({
   fetchCredits: jest.fn(() => Promise.resolve()),
-  refreshCredits: jest.fn(),
   settleCreditsAfterPurchase: jest.fn(),
   useCredits: () => null,
 }));
@@ -153,7 +105,6 @@ jest.mock("../api", () => ({
   },
 }));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
-jest.mock("../image/Gallery", () => ({ ImageGallery: () => null }));
 
 // ── Rerecord state control (N761) ─────────────────────────────────────────────
 
@@ -206,58 +157,77 @@ beforeEach(() => {
   jest.requireMock("../api").api.voices.mockReset().mockResolvedValue({ voices: [], default: "v1" });
   dsTracker.calls = [];
   mockRrStatus = "idle";
+  mockPlaybackStatus = "idle";
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
   lib.library.get.mockResolvedValue({ ...m });
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
   rr.startRecording.mockReset();
 });
 
-it.each([
-  ["native file", "file://old.m4a", "file://new.m4a", true],
-  ["web object URL", "blob:old", "blob:new", false],
-])("AT-855: after Sleep re-recording, Play loads the replacement %s", async (_platform, oldUri, newUri, knownChange) => {
-  const { library } = jest.requireMock("../seams/library") as {
-    library: { get: jest.Mock; audioUri: jest.Mock; subscribe: jest.Mock };
-  };
-  const { audio } = jest.requireMock("../seams/audio") as { audio: { keep: jest.Mock } };
-  const { inOrder } = jest.requireMock("../player/copies") as { inOrder: jest.Mock };
-  const { loopQueue } = jest.requireMock("../player/loop") as { loopQueue: jest.Mock };
-  const { nowPlaying } = jest.requireMock("../player/nowPlayingStore") as { nowPlaying: { play: jest.Mock } };
-  const { startRecording } = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
-  library.audioUri.mockResolvedValue(oldUri);
-  audio.keep.mockImplementation(async (_name: string, uri: string) => uri);
-  inOrder.mockImplementation((fn: () => unknown) => fn());
-  loopQueue.mockImplementation((_mode, _items, _id, gap, item) => ({ clips: [item.src, gap] }));
-  nowPlaying.play.mockClear();
-
+it("AT-908-1: recording has no player, even during Home playback, and can record without audio", async () => {
   const screen = await render(<LibraryDetail />);
-  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
-  await act(async () => { (deliveryTracker.lastProps!.onPickTone as (tone: string) => void)("sleep"); });
+  for (const status of ["idle", "playing", "stopped-mid"]) {
+    mockPlaybackStatus = status;
+    await screen.rerender(<LibraryDetail />);
+    for (const label of ["Play", "Stop", "Resume", "Start over", "Previous", "Next"]) {
+      expect(screen.queryByText(label) ?? screen.queryByLabelText(label)).toBeNull();
+    }
+  }
+  await screen.unmount();
+  jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...m, hasAudio: false });
+  const withoutAudio = await render(<LibraryDetail />);
+  await fireEvent.press(withoutAudio.getByText("Record"));
+  expect(jest.requireMock("../rerecordSession").startRecording).toHaveBeenCalledWith(
+    expect.objectContaining({ id: m.id, hasAudio: false }), undefined, m.voiceId,
+  );
+});
 
-  startRecording.mockImplementation(async (recording) => {
-    library.get.mockResolvedValue({ ...recording, recordedAt: 2000000000000 });
-    library.audioUri.mockResolvedValue(newUri);
-    const listener = library.subscribe.mock.calls.at(-1)?.[0];
-    listener(knownChange ? { id: m.id, title: m.title, sameAudio: false } : undefined);
-  });
-  await act(async () => { fireEvent.press(screen.getByText("Record")); });
-  expect(startRecording.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ tone: "sleep" }));
-  await act(async () => { fireEvent.press(screen.getByText("Play")); });
-  const job = nowPlaying.play.mock.calls.at(-1)?.[0];
-  expect(job).toBeDefined();
-  const prepared = await job.prepare();
-  expect(prepared.clips).toContain(newUri);
-  expect(prepared.clips).not.toContain(oldUri);
+it("AT-908-2: recording has no Session or loop settings", async () => {
+  const screen = await render(<LibraryDetail />);
+  expect(screen.queryByRole("tab", { name: "Session" })).toBeNull();
+  expect(screen.queryByLabelText("Session length")).toBeNull();
+  expect(screen.queryByLabelText("A soft bell between plays")).toBeNull();
+});
+
+it("AT-908-3: recording has no Music option with music enabled or disabled", async () => {
+  const music = jest.requireMock("../player/musicStore");
+  try {
+    for (const enabled of [false, true]) {
+      music.MUSIC_ENABLED = enabled;
+      const screen = await render(<LibraryDetail />);
+      expect(screen.queryByRole("tab", { name: "Music" })).toBeNull();
+      await screen.unmount();
+    }
+  } finally {
+    music.MUSIC_ENABLED = false;
+  }
+});
+
+it("AT-908-4: script edits stay in Recording, support Cancel, and preserve audio on Save", async () => {
+  const { library } = jest.requireMock("../seams/library");
+  library.save.mockClear();
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("tab", { name: "Edit" }));
+  await fireEvent.press(screen.getByText("Edit full script"));
+  expect(screen.getByText(m.title, { exact: true })).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Script"), "Discard this.");
+  await fireEvent.press(screen.getByText("Cancel"));
+  expect(library.save).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Edit full script"));
+  expect(screen.getByDisplayValue(m.lines[0])).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Script"), "Keep this.");
+  await fireEvent.press(screen.getByText("Save"));
+  expect(library.save).toHaveBeenCalledWith(expect.objectContaining({
+    lines: ["Keep this."], hasAudio: true, hasUnrecordedEdit: true,
+  }), undefined);
+  expect(screen.queryByLabelText("Script")).toBeNull();
+  expect(screen.getByText(m.title, { exact: true })).toBeTruthy();
 });
 
 // ── AT-707-4 ──────────────────────────────────────────────────────────────────
 
 it("AT-707-4: library voice tab renders DeliverySection with toneId", async () => {
-  const screen = await render(<LibraryDetail />);
-
-  await act(async () => {
-    fireEvent.press(screen.getByTestId("voice-tab-btn"));
-  });
+  await render(<LibraryDetail />);
 
   expect(deliveryTracker.callCount).toBeGreaterThan(0);
   expect(deliveryTracker.lastProps).toMatchObject({ toneId: "calm" });
@@ -266,10 +236,6 @@ it("AT-707-4: library voice tab renders DeliverySection with toneId", async () =
 it("AT-707-P1-2: pressing Record sends tone with the re-record request", async () => {
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
   const screen = await render(<LibraryDetail />);
-
-  await act(async () => {
-    fireEvent.press(screen.getByTestId("voice-tab-btn"));
-  });
 
   await act(async () => {
     fireEvent.press(screen.getByText("Record"));
@@ -306,10 +272,6 @@ it("N761-3: voice tab always shows replace copy for items with audio; credit inf
   const screen = await render(<LibraryDetail />);
   await act(async () => {});
 
-  await act(async () => {
-    fireEvent.press(screen.getByTestId("voice-tab-btn"));
-  });
-
   // Replace line always present for items with audio — no credit info embedded.
   expect(screen.queryByTestId("replace-copy")).not.toBeNull();
   expect(screen.queryByText(/replaces your current recording/i)).not.toBeNull();
@@ -324,7 +286,6 @@ it("N761-3b: shows 'Uses 1 recording.' when PAYWALL_ENABLED and credits still lo
   try {
     const screen = await render(<LibraryDetail />);
     await act(async () => {});
-    await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
 
     // credits is null (mocked as null globally) — safe disclosure must appear.
     expect(screen.queryByTestId("uses-copy")).not.toBeNull();
@@ -343,12 +304,8 @@ it("N761-4: hero subtitle shows Recorded not Saved when item has audio", async (
 });
 
 it("N761-5: DeliverySection in voice tab does not receive contained prop (page scrolls instead)", async () => {
-  const screen = await render(<LibraryDetail />);
+  await render(<LibraryDetail />);
   await act(async () => {});
-
-  await act(async () => {
-    fireEvent.press(screen.getByTestId("voice-tab-btn"));
-  });
 
   expect(dsTracker.calls.length).toBeGreaterThan(0);
   const lastCall = dsTracker.calls[dsTracker.calls.length - 1];
@@ -383,24 +340,12 @@ it("N761-7: hero subtitle uses recordedAt when present, not updatedAt", async ()
   expect(screen.queryByText(new RegExp(updatedLabel))).toBeNull();
 });
 
-// ── #829 (c) ──────────────────────────────────────────────────────────────────
-
-it("#829: the detail screen has no 'Play list from here' button", async () => {
-  const screen = await render(<LibraryDetail />);
-  await act(async () => {});
-
-  expect(screen.queryByTestId("library-play-transport")).not.toBeNull();
-  expect(screen.queryByText("Play list from here")).toBeNull();
-  expect(screen.queryByText("Play the list from here")).toBeNull();
-});
-
 it("does not record before account voice lookup succeeds and offers retry after failure", async () => {
   const api = jest.requireMock("../api").api;
   let rejectLookup!: (error: Error) => void;
   api.voices.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLookup = reject; }));
   const { startRecording } = jest.requireMock("../rerecordSession");
   const screen = await render(<LibraryDetail />);
-  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
   expect(startRecording).not.toHaveBeenCalled();
   await act(async () => { rejectLookup(new Error("Offline")); });
@@ -417,7 +362,6 @@ it("keeps the picker available for a non-adult recording on an adult-enabled acc
   jest.requireMock("../api").api.voices.mockResolvedValueOnce({
     voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
   });
-  const screen = await render(<LibraryDetail />);
-  await act(async () => { fireEvent.press(screen.getByTestId("voice-tab-btn")); });
+  await render(<LibraryDetail />);
   expect(dsTracker.calls.at(-1)!.fixedVoiceName).toBeUndefined();
 });

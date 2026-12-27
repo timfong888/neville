@@ -2,8 +2,7 @@
  * Structural order check: Deepen must appear above Playback in the recording view.
  * Tim, 2026-12-06: "yes to 540 deepen above playback"
  *
- * Both tests read the source file and assert position (line number), so they
- * fail if the blocks are reordered back without updating this file.
+ * Native playback now lives on Home, not in the Recording editor.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -33,19 +32,8 @@ describe("web: Deepen appears above Playback in app/library/[id]/page.tsx", () =
   });
 });
 
-describe("native: Deepen appears above Playback in native/app/(tabs)/library/[id].tsx", () => {
+describe("native: Deepen in the Recording editor", () => {
   const src = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
-
-  it("Session tab (playback) renders before DeepenPanel in the scroll", () => {
-    // tabPanel holds the session/music/voice/edit tabs; the session tab contains playback controls.
-    // The old Playback accordion was dead code ({false ? ...}) removed with the Share.share cleanup;
-    // {tabPanel} is the live equivalent and must continue to render before DeepenPanel.
-    const tabPanelLine = lineOf(src, /\{tabPanel\}/);
-    const deepenLine = lineOf(src, /<DeepenPanel/);
-    expect(tabPanelLine, "tabPanel must be in the JSX").toBeGreaterThan(0);
-    expect(deepenLine, "DeepenPanel must be in the JSX").toBeGreaterThan(0);
-    expect(tabPanelLine, "Session tab (playback) must render before DeepenPanel").toBeLessThan(deepenLine);
-  });
 
   it("DeepenPanel renders exactly once (no accidental duplicate)", () => {
     const count = src.split("\n").filter((l) => /<DeepenPanel/.test(l)).length;

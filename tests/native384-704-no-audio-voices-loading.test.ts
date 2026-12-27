@@ -1,5 +1,4 @@
-// Regression tests for #384 and #704 lovability fixes:
-//   RT-1: "This recording is not on this device." is followed by a "Record it now" action.
+// Regression tests for #704 voice loading states:
 //   RT-2: DeliverySection shows "Loading voices…" when voices have not loaded, not "No voices match".
 //   RT-4: VoiceSection mirrors the same three-state loading/error/empty pattern.
 import { describe, expect, it } from "vitest";
@@ -8,36 +7,6 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-
-// ---- RT-1: no-audio state has "Record it now" (#384) ----------------------
-
-describe("#384: no-audio state offers Record it now", () => {
-  const src = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
-
-  it("the no-audio-message testID is inside a no-audio-cta container", () => {
-    expect(src).toContain('testID="no-audio-cta"');
-    expect(src).toContain('testID="no-audio-message"');
-  });
-
-  it('"Record it now" button exists in the no-audio block', () => {
-    // Anchor on the closing tag of no-audio-cta itself (assumed flat: no nested Views).
-    // The guard below enforces that assumption — if nested Views are added, update the anchor.
-    const ctaStart = src.indexOf('testID="no-audio-cta"');
-    expect(ctaStart).toBeGreaterThan(-1);
-    const blockEnd = src.indexOf("</View>", ctaStart);
-    const block = src.slice(ctaStart, blockEnd);
-    expect(block).not.toContain("<View"); // flat-structure guard: a hit means the boundary is wrong
-    expect(block).toContain('"Record it now"');
-  });
-
-  it('"Record it now" switches to the voice tab', () => {
-    const ctaStart = src.indexOf('testID="no-audio-cta"');
-    const blockEnd = src.indexOf("</View>", ctaStart);
-    const block = src.slice(ctaStart, blockEnd);
-    expect(block).not.toContain("<View"); // flat-structure guard: a hit means the boundary is wrong
-    expect(block).toContain('setSelectedTab("voice")');
-  });
-});
 
 // ---- RT-2: loading voices state (#704) ------------------------------------
 

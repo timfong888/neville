@@ -67,24 +67,3 @@ describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
   });
 });
 
-// ── #533 / #589: Next-item title lookup ──────────────────────────────────────
-
-describe("#533 / #589: library detail screen shows next-item title from the playing queue", () => {
-  it("Next: lookup uses nowPlaying.atIndex() — not idAtClipIndex or a raw UUID", () => {
-    // nextAt comes from nowPlaying.atIndex(), which reads the playing session's
-    // own Prepared rather than the shared lastQueueItems snapshot (#589).
-    expect(libraryDetail).toContain("nowPlaying.atIndex(");
-    // The old idAtClipIndex pattern must be gone.
-    expect(libraryDetail).not.toContain("idAtClipIndex");
-  });
-
-  it("Next: skip button is disabled when hasNextItem is false (last item, single-item loop, or not in playlist)", () => {
-    // The queue strip was removed; hasNextItem now gates the ⏭ skip button directly.
-    expect(/disabled=\{!hasNextItem\}/.test(libraryDetail)).toBe(true);
-  });
-
-  it("hasNextItem requires np.total > 1 for loop playlists — prevents one-item loop showing Next (P3 fix)", () => {
-    // Guard added in PR #591: (np.loop && np.total > 1) — must not show Next with a single recording.
-    expect(libraryDetail).toContain("np.total > 1");
-  });
-});

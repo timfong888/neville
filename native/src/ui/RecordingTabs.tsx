@@ -2,17 +2,15 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 
-export const RECORDING_TABS = ["session", "music", "voice", "edit"] as const;
-export type RecordingTab = (typeof RECORDING_TABS)[number];
+const TABS = ["voice", "edit"] as const;
+export type RecordingTab = (typeof TABS)[number];
+const LABELS: Record<RecordingTab, string> = { voice: "Voice", edit: "Edit" };
 
-const LABELS: Record<RecordingTab, string> = { session: "Session", music: "Music", voice: "Voice", edit: "Edit" };
-
-/** A single, non-wrapping control row for the recording player. */
 export function RecordingTabs({ selected, onSelect }: { selected: RecordingTab; onSelect: (tab: RecordingTab) => void }) {
   const { colors } = useTheme();
   return (
     <View accessibilityRole="tablist" accessibilityLabel="Recording controls" style={[s.row, { borderColor: colors.line, backgroundColor: colors.card }]}>
-      {RECORDING_TABS.map((tab) => {
+      {TABS.map((tab) => {
         const active = selected === tab;
         return (
           <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={LABELS[tab]}
