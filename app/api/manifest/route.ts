@@ -8,6 +8,7 @@ import { voiceFailure } from "@/lib/server/voiceFailure";
 import { findMinorAgeLine, scriptStatesMinorAge } from "@/lib/rerecord";
 import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCategory } from "@/lib/prompt";
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
+import { formatScriptLines } from "@/lib/script/formatLines";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
@@ -311,7 +312,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
     const routedVoice = { ...voice, ...explicitRoute.voice };
     const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(routedVoice.model);
-    const recorded = repeat ? [...adultScript.lines, adultScript.refrain] : adultScript.lines;
+    const lines = adultScript.source === "exact" ? adultScript.lines : formatScriptLines(adultScript.lines.join("\n"));
+    const recorded = repeat ? [...lines, adultScript.refrain] : lines;
     const text = recorded.join("\n\n");
     const spoken = recorded.join(" ").length;
     log.info("[script_stage]", { stage: "script", source: adultScript.source, model: adultScript.model ?? null, chars: spoken, elapsedMs: Date.now() - started });
@@ -414,7 +416,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         "Content-Type": speech.mime, "Cache-Control": "no-store",
         "X-Attempt-Id": attemptId,
         ...(build ? { "X-Build": build } : {}),
-        "X-Script": Buffer.from(JSON.stringify(adultScript.lines), "utf8").toString("base64"),
+        "X-Script": Buffer.from(JSON.stringify(lines), "utf8").toString("base64"),
         "X-Script-Source": adultScript.source,
         ...(adultScript.source === "exact" ? { "X-Script-Mode": "exact" } : {}),
         "X-Adult": "1",
@@ -461,7 +463,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // the end, and the app loops it. Only voices recorded as PCM with line starts
   // can be cut apart in the browser.
   const repeat = body.repeat === true && /^(?:heygen\/|google\/gemini)/.test(voice.model);
-  const recorded = repeat ? [...script.lines, script.refrain] : script.lines;
+  const lines = script.source === "exact" ? script.lines : formatScriptLines(script.lines.join("\n"));
+  const recorded = repeat ? [...lines, script.refrain] : lines;
   // Split long sentences into natural-pause phrases and assign per-gap pause lengths.
   const tail = repeat ? 1 : 0;
   const segments = segmentLines(recorded, tail);
@@ -600,7 +603,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       "Cache-Control": "no-store",
       "X-Attempt-Id": attemptId,
       ...(build ? { "X-Build": build } : {}),
-      "X-Script": Buffer.from(JSON.stringify(script.lines), "utf8").toString("base64"),
+      "X-Script": Buffer.from(JSON.stringify(lines), "utf8").toString("base64"),
       "X-Script-Source": script.source,
       ...(script.source === "template" && script.reason ? { "X-Script-Reason": script.reason } : {}),
       ...(script.source === "exact" ? { "X-Script-Mode": "exact" } : {}),

@@ -1,5 +1,6 @@
 // How the affirmation is asked for and tidied. Framework-free: no Next, React
 // or browser APIs.
+import { formatScriptLines } from "@/lib/script/formatLines";
 
 /**
  * The last spoken line of every script. Tim's pick (#79, 2026-11-24): "it is done".
@@ -403,40 +404,26 @@ export function pronounTransform(lines: string[]): string[] {
  */
 export function exactLines(want: string, name?: string): { lines: string[]; refrain: string } {
   const raw = want.trim();
-  const parts = raw
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 1 && /\w/.test(s));
+  const parts = formatScriptLines(raw, { sentencesOnly: true })
+    .filter((s) => /[\p{L}\p{N}]/u.test(s));
   const sentences = parts.length ? parts : [raw];
 
   // Strip thank-you phrases before transforming; keep remaining content.
   const stripped = sentences
     .map((s) => s.replace(/\b(?:thank\s+you|thank-you|thanks)[,!.?\s]*/gi, "").trim())
-    .filter((s) => s.length > 1 && /\w/.test(s));
+    .filter((s) => /[\p{L}\p{N}]/u.test(s));
   const toUse = stripped.length ? stripped : sentences;
 
   // Apply present-tense rewrite then second-person transform per #282/#255.
   const transformed = toUse.map((s) => firstToSecond(rewriteWant(s)));
 
-  // Verbatim phrase contract: split long sentences at clause boundaries.
-  // Words are only rearranged, never dropped; joined phrases equal the input.
-  const phraseTransformed = splitPhraseLines(transformed);
+  const lines = addNameToExactLines(formatScriptLines(transformed.join("\n")), name ?? "");
 
-  if (!name) {
-    let refrain = transformed[0] ?? raw;
-    for (const s of transformed) if (s.length >= refrain.length) refrain = s;
-    if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
-    return { lines: phraseTransformed, refrain };
-  }
-
-  const withName = addNameToExactLines(phraseTransformed, name);
-
-  // Refrain uses the original transformed sentence (without phrase splits) so it loops cleanly.
-  let refrain = transformed[0] ?? "";
+  // The refrain uses the unwrapped sentence so it loops cleanly.
+  let refrain = transformed[0] ?? raw;
   for (const s of transformed) if (s.length >= refrain.length) refrain = s;
-  if (!/[.!?]$/.test(refrain)) refrain = `${refrain}.`;
-
-  return { lines: withName, refrain };
+  if (!/[.!?…]["'”’\])]*$/u.test(refrain)) refrain = `${refrain}.`;
+  return { lines, refrain };
 }
 
 /** The refrain line the model writes after the script, for programming mode (#77). */
