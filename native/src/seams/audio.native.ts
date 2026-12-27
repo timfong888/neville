@@ -1,6 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import { createAudioPlayer, createAudioPlaylist, setAudioModeAsync } from "expo-audio";
 import type { AudioSeam, PlaySession } from "./types";
+import { READ_ALONG_TICK_MS } from "@/lib/audio";
 
 const ARTIST = "Neville";
 /** How long a local clip may take to load before the session is reported as failed. */
@@ -51,7 +52,7 @@ export const audio: AudioSeam = {
   open(srcs, o) {
     opened++;
     current?.();
-    const list = createAudioPlaylist({ sources: srcs, loop: o.loop ? "all" : "none", updateInterval: 500 });
+    const list = createAudioPlaylist({ sources: srcs, loop: o.loop ? "all" : "none", updateInterval: READ_ALONG_TICK_MS });
     // Set again by `requeue`, which replaces what follows the current clip.
     let looping = Boolean(o.loop);
     const meta = { title: o.title, artist: ARTIST };

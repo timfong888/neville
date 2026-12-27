@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { followClock } from "@/lib/audio";
 import { resolveLineStarts } from "@/lib/create";
 import { CLOSING } from "@/lib/prompt";
 import { nextValidPlayPos, type Manifestation } from "@/lib/library/model";
@@ -355,14 +356,14 @@ export default function PlaylistPlayer({
     const starts = resolveLineStarts(m.lineStarts, m.lines);
     switching.current = true;
     a.src = url;
-    a.ontimeupdate = () => {
+    followClock(a, () => {
       if (token.current !== mine || !a.duration) return;
       checkSleep();
       const at = a.currentTime / a.duration;
       let k = 0;
       while (k + 1 < starts.length && starts[k + 1] <= at) k++;
       setIdx(k);
-    };
+    });
     a.onplaying = () => {
       // A Pause tapped just before this event fired must not wake the music again.
       if (token.current !== mine || paused.current) return;

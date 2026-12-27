@@ -23,7 +23,7 @@ import { REPEAT_MINUTES } from "@/lib/repetition";
 import { composeSession, savedRecording, scriptOnly, scriptTiming, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
 import { startingDraft, writeDraft } from "@/lib/draftStore";
-import { lineStarts } from "@/lib/audio";
+import { followClock, lineStarts } from "@/lib/audio";
 import { CLOSING } from "@/lib/prompt";
 import { DEFAULT_MUSIC, type Segment } from "@/lib/music";
 import { MusicBed, prefetchMusic, speechOf } from "@/lib/musicBed";
@@ -287,13 +287,13 @@ export default function DemoPage() {
       audio.current = a;
       // With pauses, the server knows where each line starts; otherwise estimate by length.
       const starts = made.starts ?? lineStarts(lines);
-      a.ontimeupdate = () => {
+      followClock(a, () => {
         if (token.current !== mine || !a.duration) return;
         const at = a.currentTime / a.duration;
         let i = 0;
         while (i + 1 < starts.length && starts[i + 1] <= at) i++;
         setIdx(i);
-      };
+      });
       // Dip the music under each spoken stretch, on the audio clock.
       a.onplaying = () => {
         if (token.current !== mine) return;
