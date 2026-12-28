@@ -11,6 +11,7 @@ import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { formatScriptLines } from "@/lib/script/formatLines";
 import { adultGate } from "@/lib/adult/gate";
 import { isAdultTierUser } from "@/lib/adult/tier";
+import { adultVoiceTurnedOff } from "@/lib/adult/voiceContract";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
@@ -135,14 +136,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (paywallEnabled()) throw e;
     session = null;
   }
+  // The account's eligibility, unless this request says Adult voice is turned off.
+  const isAdult = isAdultTierUser(session?.email ?? null) && !adultVoiceTurnedOff(req.headers);
   // Older installed clients cannot interpret a fixed delivered voice and would
   // automatically charge for a second take. Require an update before any debit.
-  if (isAdultTierUser(session?.email ?? null) && req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
+  if (isAdult && req.headers.get("X-Neville-Voice-Contract") !== "fixed-v1") {
     return reply(attemptId, 426, { code: "client_update_required", error: "Update the app to create recordings with your account's fixed voice. No credit was used." });
   }
   const disclosedVoice = req.headers.get("X-Neville-Disclosed-Voice");
   const currentRoute = explicitVoiceRoute({
-    allowlistedAdult: isAdultTierUser(session?.email ?? null),
+    allowlistedAdult: isAdult,
     providerId: LIMITS.adultExplicitTtsProvider,
     candidates: LIMITS.adultTtsCandidates,
   });
@@ -239,7 +242,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const isExact = body.scriptMode === "exact";
 
   // Adult-tier path: allowlisted users get the uncensored model.
-  const isAdult = isAdultTierUser(session?.email ?? null);
 
   const metricsLogged = new Set<string>();
   const onMetric = (name: "starts_estimated" | "starts_low_confidence") => {

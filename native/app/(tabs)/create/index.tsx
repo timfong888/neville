@@ -20,6 +20,7 @@ import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
 import { ScriptBox } from "../../../src/ui/ScriptBox";
 import { api } from "../../../src/api";
+import { adultVoiceOff, setAdultVoiceOff } from "../../../src/adultVoice";
 
 // Create, step 1: the wish. One tap makes the script and the recording (step 2 shows progress).
 export default function Wish() {
@@ -47,8 +48,16 @@ export default function Wish() {
   const [accountVoice, setAccountVoice] = useState<{
     accountId: string | null; status: "loading" | "ready" | "error";
     fixedVoice?: { id: string; name: string };
+    adultOff?: boolean;
   }>({ accountId, status: "loading" });
   const voiceReady = accountVoice.accountId === accountId && accountVoice.status === "ready";
+  // The account's fixed voice applies until Adult voice is turned off here.
+  const lockedVoice = accountVoice.adultOff ? undefined : accountVoice.fixedVoice;
+  const toggleAdultVoice = async () => {
+    const adultOff = !accountVoice.adultOff;
+    await setAdultVoiceOff(adultOff);
+    setAccountVoice((v) => ({ ...v, adultOff }));
+  };
   const retryVoice = () => {
     setAccountVoice({ accountId, status: "loading" });
     setVoiceRefresh((v) => v + 1);
@@ -56,9 +65,9 @@ export default function Wish() {
   useEffect(() => {
     let live = true;
     setAccountVoice({ accountId, status: "loading" });
-    void api.voices().then((d) => {
+    void Promise.all([api.voices(), adultVoiceOff()]).then(([d, adultOff]) => {
       if (!Array.isArray(d.voices) || (d.voiceRoute === "adult" && !d.fixedVoice?.name)) throw new Error("Missing voice metadata");
-      if (live) setAccountVoice({ accountId, status: "ready", fixedVoice: d.voiceRoute === "adult" ? d.fixedVoice : undefined });
+      if (live) setAccountVoice({ accountId, status: "ready", fixedVoice: d.voiceRoute === "adult" ? d.fixedVoice : undefined, adultOff });
     }).catch(() => { if (live) setAccountVoice({ accountId, status: "error" }); });
     return () => { live = false; };
   }, [accountId, voiceRefresh]);
@@ -90,7 +99,7 @@ export default function Wish() {
       return;
     }
     // Start the progress screen as soon as generation is accepted.
-    if (create(accountVoice.fixedVoice?.id ?? "standard")) {
+    if (create(lockedVoice?.id ?? "standard")) {
       router.push("/create/script");
     }
   };
@@ -161,10 +170,21 @@ export default function Wish() {
               <Text style={s.muted}>{accountVoice.status === "error" ? "Could not check your recording voice." : "Checking your recording voice…"}</Text>
               {accountVoice.status === "error" ? <Button small label="Retry voice lookup" onPress={retryVoice} /> : null}
             </View>
-          ) : <DeliverySection
-            voiceId={accountVoice.fixedVoice?.id ?? c.voiceId}
+          ) : <>
+          {accountVoice.fixedVoice ? (
+            <View>
+              <Text style={s.muted}>
+                {lockedVoice
+                  ? `Adult voice is on for your account, so new recordings use ${lockedVoice.name} and can include adult content.`
+                  : "Adult voice is off, so new recordings use the voice you choose."}
+              </Text>
+              <Button small label={lockedVoice ? "Turn off Adult voice" : "Turn on Adult voice"} onPress={() => void toggleAdultVoice()} />
+            </View>
+          ) : null}
+          <DeliverySection
+            voiceId={lockedVoice?.id ?? c.voiceId}
             voiceName={c.voiceName}
-            fixedVoiceName={accountVoice.fixedVoice?.name}
+            fixedVoiceName={lockedVoice?.name}
             toneId={c.tone}
             speedStep={c.speedStep}
             cadenceStep={c.cadenceStep}
@@ -172,7 +192,8 @@ export default function Wish() {
             onPickTone={(id) => void pickTone(id)}
             onPickSpeed={(id) => void pickSpeed(id)}
             onPickCadence={(id) => void pickCadence(id)}
-          />}
+          />
+          </>}
           <View style={s.row}>
             {note ? <Text style={s.muted}>{note}</Text> : null}
             {showResetDemo(__DEV__, c.used) ? <Button small label="Reset demo" onPress={reset} /> : null}
