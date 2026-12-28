@@ -10,6 +10,8 @@ name: CI
 # Generic by design: this file is the pilot for the project kit. A project changes the
 # env block, the NATIVE_PATHS list and the migrate step, nothing else.
 #
+# `verification` runs the story scripts in verification/ on every PR.
+#
 # No secrets. The trigger is `pull_request` (not `pull_request_target`), so a PR from a
 # fork runs with a read-only token and receives no secrets.
 
@@ -97,6 +99,26 @@ jobs:
       - run: npm ci
       - name: Acceptance tests
         run: npm run test:acceptance
+
+  verification:
+    # Story scripts in verification/, run by the shared runner. See docs/verification.md.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            native/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix native
+      - name: Story verification
+        run: bash scripts/run-verifications.sh
 
   osv-script:
     runs-on: ubuntu-latest
