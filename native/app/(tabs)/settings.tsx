@@ -72,6 +72,20 @@ export default function SettingsScreen() {
           ))}
         </View>
       </CollapsibleSection>
+      <CollapsibleSection testID="settings-appearance-section" title="Appearance" summary={APPEARANCE_OPTIONS.find((o) => o.id === chosen.appearance)?.label ?? chosen.appearance}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
+          {APPEARANCE_OPTIONS.map((o) => (
+            <OptionRow
+              key={o.id}
+              label={o.label}
+              note={o.note}
+              isDefault={o.isDefault}
+              selected={chosen.appearance === o.id}
+              onPress={() => save({ appearance: o.id }, `${o.label} appearance set`)}
+            />
+          ))}
+        </View>
+      </CollapsibleSection>
 
       <Text accessibilityRole="header" style={type.h2}>Language</Text>
       <View style={s.list}>
@@ -91,20 +105,6 @@ export default function SettingsScreen() {
       </Text>
 
       {Platform.OS === "ios" ? <WatchSection /> : null}
-
-      <Text accessibilityRole="header" style={type.h2}>Appearance</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={s.list}>
-        {APPEARANCE_OPTIONS.map((o) => (
-          <OptionRow
-            key={o.id}
-            label={o.label}
-            note={o.note}
-            isDefault={o.isDefault}
-            selected={chosen.appearance === o.id}
-            onPress={() => save({ appearance: o.id }, `${o.label} appearance set`)}
-          />
-        ))}
-      </View>
 
       <SettingsFooter
         version={appVersion}
