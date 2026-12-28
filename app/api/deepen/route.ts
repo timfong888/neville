@@ -17,7 +17,7 @@ import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
-import { carriedWords, classifyScript } from "@/lib/adult/outputGate";
+import { carriedWords } from "@/lib/adult/outputGate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -282,11 +282,11 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    // Words the writer repeats from the current script pass its gate only if this check also gives a clear, non-explicit OK.
+    // A script that repeats an everyday word such as "children" from the current script is held to the standard accounts'
+    // check, which refuses any sexual content, and needs a clear OK from it.
     const withTitle = script.title ? [...script.lines, script.title] : script.lines;
-    const carried = carriedWords(sourceScript, withTitle);
-    const needsClearOk = carried.length > 0 && classifyScript(withTitle).verdict === "refuse";
-    const scriptVet = await vetScript(key, needsClearOk ? withTitle : script.lines, true, name || undefined, carried, !needsClearOk);
+    const needsClearOk = carriedWords(sourceScript, withTitle).length > 0;
+    const scriptVet = await vetScript(key, needsClearOk ? withTitle : script.lines, !needsClearOk, name || undefined, needsClearOk);
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }

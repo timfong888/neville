@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
 import { POST } from "@/app/api/deepen/route";
+import { buildVetSystem } from "@/lib/server/deepenVetSupport";
 
 let pg: PGlite;
 vi.mock("server-only", () => ({}));
@@ -101,6 +102,9 @@ describe("AT-932 Deepen output gate on the adult list", () => {
     ["A girl waves.", "The girl laughs. She lies down and her hand finds yours."],
     ["A girl waves.", "The girl laughs. Lips brush your shoulder."],
     ["A girl waves.", "The girl waits for you tonight."],
+    ["A girl waves.", "The girl laughs. Take off your shirt and climb into bed."],
+    ["A girl waves.", "The girl laughs. Tonight you slip under the covers together."],
+    ["A girl waves.", "The girl laughs. Your bare skin warms in the bed."],
     ["Nothing is forced, you move easily.", "A man forced your wrists behind your back."],
     ["Nothing is forced, you move easily.", "He forced your mouth open."],
     ["You feel the force of the tide.", "Nothing is forced upon you."],
@@ -134,17 +138,23 @@ describe("AT-932 Deepen output gate on the adult list", () => {
     expect((await deepen("You are never forced to hurry. Your children laugh.", "Your children laugh in the garden.")).status).toBe(200);
   });
 
-  it("C6: the second check reads the title too, and is told only the words the script already used", async () => {
+  it.each([["NO: minor", "OK"], ["NO: nonconsent", "OK"], [null, null]])("C5: carried girls need a clear OK too: %j then %j", async (first, second) => {
+    check = () => said(checkBodies.length === 1 ? first : second)();
+    await expectRefusedOnce(await deepen("Girls wave from the lane.", "The girls laugh and wave."));
+    expect(checkBodies).toHaveLength(1);
+  });
+
+  it("C6: a script with a carried word gets the standard check, which refuses sexual content, and its title is read too", async () => {
     writerTitle = "I am with happy children";
     expect((await deepen("You hear your children laughing with their mother.", "Their mother calls the children in.")).status).toBe(200);
     const [system, user] = checkBodies[0].messages.map((m) => m.content);
-    expect(system).toContain("already uses these words: mother, children.");
+    expect(system).toBe(buildVetSystem(false, "Al"));
     expect(user).toContain("I am with happy children");
   });
 
-  it("C6: a script with none of these words is checked exactly as before", async () => {
+  it("C6: a script with none of these words gets the adult check, as before", async () => {
     expect((await deepen("You open the door to a quiet kitchen.", "The kettle sings in the kitchen.")).status).toBe(200);
-    expect(checkBodies[0].messages[0].content).not.toContain("already uses these words");
+    expect(checkBodies[0].messages[0].content).toBe(buildVetSystem(true, "Al"));
     expect(checkBodies[0].messages[1].content).not.toContain("I am home");
   });
 });

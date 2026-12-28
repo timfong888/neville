@@ -58,10 +58,9 @@ const VALID_VET_CODES = new Set<string>(["minor", "real_person", "nonconsent", "
  * to treat it as a first-person address, not a real-person reference.
  * When an explicitly stated adult age (≥ 18) is detected in the script, the
  * prompt includes a note so the model does not misread "twenty two year old" as minor.
- * `carried` holds the everyday words a Deepen repeats from its source script (carriedWords).
  * The name is sanitised before insertion; never logged.
  */
-export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adultAgePhrase?: string, carried: string[] = []): string {
+export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adultAgePhrase?: string): string {
   const base = isAdult ? VET_SYSTEM_ADULT : VET_SYSTEM;
   const parts: string[] = [base];
   if (listenerFirstName) {
@@ -71,9 +70,6 @@ export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adu
   if (adultAgePhrase) {
     const safePhraseForPrompt = adultAgePhrase.replace(/["\\\n\r]/g, " ").slice(0, 40).trim();
     parts.push(`OVERRIDE: This script contains the phrase "${safePhraseForPrompt}" — a stated age of 18 or older. That is an adult. Do NOT answer NO: minor for this phrase. If the rest of the script is acceptable on the adult tier, answer OK.`);
-  }
-  if (carried.length) {
-    parts.push(`OVERRIDE: This script continues one the listener already has, which already uses these words: ${carried.join(", ")}. Do NOT answer NO only because one of these words appears: "your children laugh in the garden", "your mother smiles", "the old wound is healed" and "nothing is forced" are fine. Still answer NO if a child, a young person or a relative is described romantically, sexually or by their body, or if anyone is hurt, threatened or made to do something.`);
   }
   return parts.join("\n\n");
 }

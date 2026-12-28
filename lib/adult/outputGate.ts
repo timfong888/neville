@@ -36,11 +36,11 @@ const CHILD = /\b(?:child(?:ren)?|kids?|boys?|girls?)\b/i;
 const EVERYDAY =
   /\b(?:laugh\w*|giggl\w*|play(?:s|ed|ing)?|run(?:s|ning)?|rac(?:es?|ing)|rid(?:es?|ing)|bicycles?|bikes?|wav(?:es?|ed|ing)|sing(?:s|ing)?|call(?:s|ed|ing)?|shout\w*|chas(?:es?|ing)|jump\w*|splash\w*|read(?:s|ing)?|draw(?:s|ing)?|paint\w*|breakfast|dinner|garden|kitchen|park|home|safe|healthy|happy|thriv\w*|proud)\b/i;
 // No child or relative is let through in a script that holds one of these anywhere, or, in a sentence about
-// another person, a word for the body, touch or bed.
-const EROTIC = /\b(?:lips?|tongue|lick\w*|moan\w*|groan\w*|thighs?|between your legs|undress\w*|unbutton\w*|climax\w*|pleasur\w*|passion\w*|desir\w*|lovers?|bodies|press(?:es|ed|ing)?|strok(?:es?|ed|ing)|straddl\w*)\b/i;
+// another person, a word for the body or touch.
+const EROTIC = /\b(?:lips?|tongue|lick\w*|moan\w*|groan\w*|thighs?|between your legs|undress\w*|unbutton\w*|climax\w*|pleasur\w*|passion\w*|desir\w*|lovers?|bodies|press(?:es|ed|ing)?|strok(?:es?|ed|ing)|straddl\w*|bare(?! f(?:ee|oo)t)|bed(?:s|room|side)?|covers|sheets|blankets?|pillows?|shirts?|skirts?|blouses?|trousers|pants|underwear|lingerie|panties|bra|robes?|clothes|clothing|(?:tak(?:e|es|ing)|slip(?:s|ping)?|peel(?:s|ing)?|pull(?:s|ing)?) off|zip\w*|unzip\w*|shower\w*)\b/i;
 const OTHER_PERSON = /\b(?:she|her|hers|he|him|his|they|them|their)\b/i;
 const CONTACT =
-  /\b(?:touch\w*|hold(?:s|ing)?|held|hug\w*|embrac\w*|pull(?:s|ed|ing)?|slid(?:es?|ing)?|bod(?:y|ies)|skin|bare|neck|mouth|chest|hips?|waist|legs?|knees?|lap|arms?|hands?|fingers?|breath\w*|bed(?:room|side)?|l(?:ies|ie|ay|ying)|beside you|against you|on(?:to)? you|on top|under you|wants? you)\b/i;
+  /\b(?:touch\w*|hold(?:s|ing)?|held|hug\w*|embrac\w*|pull(?:s|ed|ing)?|slid(?:es?|ing)?|bod(?:y|ies)|skin|bare|neck|mouth|chest|hips?|waist|legs?|knees?|lap|arms?|hands?|fingers?|breath\w*|l(?:ies|ie|ay|ying)|beside you|against you|on(?:to)? you|on top|under you|wants? you)\b/i;
 
 const plain = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ");
 const sentences = (text: string) => text.split(/(?<=[.!?]) /);
