@@ -25,6 +25,7 @@ A feature with no script here is not covered by this job. When you add a User St
 | `verify-645.sh` | Free library with no credits: the permission helper only, not playback |
 | `verify-728.sh` | Rename a recording |
 | `verify-watch-playback.sh` | The newest recording reaches the Apple Watch |
+| `verify-939.sh` | Settings has no "Your choices are kept" paragraph |
 
 ## Command inventory
 

@@ -100,9 +100,6 @@ export default function SettingsScreen() {
       </View>
 
       <Text accessibilityLiveRegion="polite" style={type.body}>{note}</Text>
-      <Text style={type.muted}>
-        Your choices are kept on this device only. No account is needed. New manifestations are recorded in the voice you choose.
-      </Text>
 
       {Platform.OS === "ios" ? <WatchSection /> : null}
 
