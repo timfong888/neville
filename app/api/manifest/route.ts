@@ -14,6 +14,7 @@ import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultVoiceTurnedOff } from "@/lib/adult/voiceContract";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
+import { audioSeconds } from "@/lib/ledger";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
@@ -377,9 +378,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
       log.info("[audio_stage]", { stage: "audio", attempt: i + 1, model: c.model, voice: c.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
       if (s.ok) {
-        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId });
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(c.model, s.sentChars), attempt_id: attemptId, try: i + 1, audioSec: audioSeconds(s.audio, s.mime) });
       } else {
-        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
+        await record({ route: "manifest", kind: "speech", model: c.model, voiceId: c.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId, try: i + 1 });
       }
       speech = s;
       usedId = c.id;
@@ -566,9 +567,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
     log.info("[audio_stage]", { stage: "audio", attempt: vi + 1, model: vc.model, voice: vc.id, requested_voice_id: voice.id, ok: s.ok, ms: Date.now() - audioStart, ...(!s.ok ? { status: s.status } : {}) });
     if (s.ok) {
-      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId });
+      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars, estUsd: await estimateSpeech(vc.model, s.sentChars), attempt_id: attemptId, try: vi + 1, audioSec: audioSeconds(s.audio, s.mime) });
     } else {
-      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId });
+      await record({ route: "manifest", kind: "speech", model: vc.model, voiceId: vc.id, requested_voice_id: voice.id, chars: s.sentChars ?? spoken, estUsd: null, ok: false, attempt_id: attemptId, try: vi + 1 });
     }
     speech = s;
     usedVoiceId = vc.id;

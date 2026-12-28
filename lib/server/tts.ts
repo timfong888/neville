@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { MAX_AUDIO_BYTES, endShares, fitPause, fitPauses, silenceBytes, splitAtPausesEx, startShares, stitchPcm } from "@/lib/delivery";
 import { normalizePcm16 } from "@/lib/loudness";
 import { OPENROUTER } from "@/lib/server/openrouter";
+import { noteGeneration } from "@/lib/server/paidCalls";
 import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 
 // Models that only return raw PCM; we wrap it in a WAV header so browsers can play it.
@@ -309,6 +310,7 @@ export async function synthesize(opts: {
           res = null;
         }
         if (res) {
+          noteGeneration(res.headers.get("X-Generation-Id"));
           const contentType = res.headers.get("content-type");
           if (res.ok && !contentType?.includes("application/json")) {
             // Resolve an interrupted body as a failed piece, so parallel requests

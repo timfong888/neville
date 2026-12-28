@@ -24,7 +24,18 @@ export type LedgerEntry = {
   ok?: boolean;
   /** The attempt id this entry belongs to, for log correlation. */
   attempt_id?: string;
+  /** Which voice in the fallback chain this was, from 1. */
+  try?: number;
+  /** Length of the recording made, in seconds. */
+  audioSec?: number;
 };
+
+/** Seconds of sound in a WAV made by lib/server/tts.ts (44-byte header); undefined for MP3, which would need decoding. */
+export function audioSeconds(audio: ArrayBuffer, mime: string): number | undefined {
+  if (mime !== "audio/wav" || audio.byteLength <= 44) return undefined;
+  const bytesPerSecond = new DataView(audio).getUint32(28, true);
+  return bytesPerSecond ? Math.round(((audio.byteLength - 44) / bytesPerSecond) * 10) / 10 : undefined;
+}
 
 /** Budget levels that raise an alert, in percent of the spend ceiling. */
 export const ALERT_LEVELS = [50, 80, 100] as const;

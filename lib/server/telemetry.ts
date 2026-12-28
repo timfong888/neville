@@ -30,6 +30,12 @@ export type SafeProps = {
   audioBytes?: number;
   /** Number of script lines. */
   lines?: number;
+  /** False when a paid call failed; it may still have been billed in part. */
+  ok?: boolean;
+  /** Length of the recording a paid call produced, in seconds. */
+  audioSec?: number;
+  /** OpenRouter's ids for the requests behind a paid call, comma separated. */
+  generation_ids?: string;
   /** Whether audio was stored out-of-band rather than inlined in the response. */
   stored?: boolean;
 };
@@ -59,10 +65,12 @@ function failureUuidKey(p: SafeProps): string | null {
 /** Clears dedup state between tests. */
 export function resetSentKeys(): void { sentKeys.clear(); }
 
-export function captureEvent(event: string, properties: SafeProps): void {
+/** `onceKey` names one real occurrence. It replaces the attempt+step+try key, here and in the stored uuid. */
+export function captureEvent(event: string, properties: SafeProps, onceKey?: string): void {
   const distinctId = telemetryIdentity();
   if (!distinctId) return;
-  const dk = dedupKey(event, properties);
+  const once = onceKey && `${event}\x00${onceKey}`;
+  const dk = once || dedupKey(event, properties);
   if (dk) {
     if (sentKeys.has(dk)) return;
     sentKeys.add(dk);
@@ -71,7 +79,7 @@ export function captureEvent(event: string, properties: SafeProps): void {
   if (!key) return;
   // Sanitized after the dedup key, so two bad ids in one process do not swallow each other.
   const sent = properties.attempt_id ? { ...properties, attempt_id: safeAttemptId(properties.attempt_id) } : properties;
-  const fuk = FAILURE_EVENTS.has(event) ? failureUuidKey(sent) : null;
+  const fuk = once || (FAILURE_EVENTS.has(event) ? failureUuidKey(sent) : null);
   const uuid = fuk ? uuidFrom(fuk) : undefined;
   const work = Promise.resolve()
     .then(() =>

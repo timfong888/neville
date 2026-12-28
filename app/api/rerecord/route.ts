@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
+import { audioSeconds } from "@/lib/ledger";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { sameLines } from "@/lib/library/model";
@@ -269,17 +270,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
           }),
     });
 
+  let tries = 1;
   let speech = await tryVoice(voice, voiceMs, synthFormat);
 
   // A different voice cannot fulfil a voice-only change or a fixed voice.
   // A platform refusal is final regardless of the voice.
   if (!speech.ok && !speech.refused && !requireSelectedVoice && explicitRoute.voiceRoute !== "adult" && voice.id !== DEFAULT_VOICE_ID && !state.timedOut) {
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false, attempt_id: attemptId, try: 1 });
     console.warn("[voice_failed_retry_fallback]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status }));
     const fallback = resolveVoice(DEFAULT_VOICE_ID);
     const leftMs = voiceBudget(state, 20_000);
     if (leftMs !== null) {
       voice = fallback;
+      tries = 2;
       speech = await tryVoice(fallback, leftMs, ALL_VOICES.find((v) => v.id === fallback.id)?.format);
     }
   }
@@ -287,7 +290,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
-    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false });
+    await record({ route: "rerecord", kind: "speech", model: voice.model, voiceId: voice.id, requested_voice_id: requestedVoice.id, chars: speech.sentChars ?? text.length, estUsd: null, ok: false, attempt_id: attemptId, try: tries });
     const refused = speech.refused === true;
     if (refused) {
       log.event("attempt_failed", { route: "rerecord", step: "voice", reason: "voice_refused" });
@@ -324,6 +327,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     chars: speech.sentChars,
     estUsd: await estimateSpeech(voice.model, speech.sentChars),
     attempt_id: attemptId,
+    try: tries,
+    audioSec: audioSeconds(speech.audio, speech.mime),
   });
   if (voice.id !== requestedVoice.id) {
     log.info("[voice_mismatch]", { route: "rerecord", requested: requestedVoice.id, used: voice.id });

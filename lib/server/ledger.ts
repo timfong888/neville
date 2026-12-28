@@ -2,8 +2,9 @@
 //
 // THE SEAM: everything goes through `LedgerStore`. Today's store keeps the
 // most recent entries in this server instance's memory and writes each entry
-// as one `[ledger]` JSON line to the runtime log, which is the durable record
-// (Vercel: project, Logs, search "[ledger]"). A Postgres table (once #18's
+// as one `[ledger]` JSON line to the runtime log, which Vercel keeps briefly.
+// The lasting record is the PostHog event `paid_call`, one per entry
+// (docs/runbooks/trace-attempt.md, section 4). A Postgres table (once #18's
 // database exists) or an Upstash list can implement the same interface and be
 // passed to `setLedger`. No store was added here: that needs Tim.
 //
@@ -15,7 +16,10 @@ import "server-only";
 import { after } from "next/server";
 import limits from "@/config/limits.json";
 import { type AlertLevel, type LedgerEntry, newAlert, speechCost } from "@/lib/ledger";
+import { BUILD } from "@/lib/server/build";
 import { listSpeechModels } from "@/lib/server/openrouter";
+import { paidRequestId, takeGenerations } from "@/lib/server/paidCalls";
+import { captureEvent } from "@/lib/server/telemetry";
 
 export interface LedgerStore {
   append(e: LedgerEntry): Promise<void>;
@@ -28,7 +32,7 @@ export interface LedgerStore {
 const KEEP = 500;
 
 export class MemoryLedger implements LedgerStore {
-  readonly scope = "This server instance since it last started. The full record is the [ledger] lines in the runtime log.";
+  readonly scope = "This server instance since it last started. The full record is the paid_call events in PostHog.";
   private entries: LedgerEntry[] = [];
   async append(e: LedgerEntry) {
     this.entries.unshift(e);
@@ -49,19 +53,26 @@ export function setLedger(s: LedgerStore) {
   seenEntries.clear();
 }
 
-// Dedup: the same attempt_id + kind + route + model must not be recorded twice in this process.
-// Model is included so multiple vet model calls for the same attempt each get their own entry.
+// Dedup: one real call is recorded once. The request id is part of the key because a client that retries an
+// attempt id is billed again; model, voice and try because one request may call several in turn.
 const seenEntries = new Set<string>();
 
 /** Records one paid call. Never throws: a ledger failure must not fail the request. */
 export async function record(e: Omit<LedgerEntry, "at">): Promise<void> {
-  if (e.attempt_id) {
-    const key = `${e.attempt_id}:${e.kind}:${e.route}:${e.model ?? ""}`;
+  const generations = e.kind === "speech" ? takeGenerations() : [];
+  const key = e.attempt_id && [paidRequestId(), e.attempt_id, e.kind, e.route, e.model, e.voiceId, e.try].join(":");
+  if (key) {
     if (seenEntries.has(key)) return;
     seenEntries.add(key);
   }
   const entry: LedgerEntry = { at: Date.now(), ...e };
   console.info("[ledger]", JSON.stringify(entry));
+  if (key) {
+    captureEvent("paid_call", {
+      attempt_id: e.attempt_id, route: e.route, step: e.kind, try: e.try, model: e.model, voice: e.voiceId, ok: e.ok !== false,
+      chars: e.chars, estUsd: e.estUsd, audioSec: e.audioSec, ...(generations.length ? { generation_ids: generations.join(",") } : {}), ...(BUILD ? { build: BUILD } : {}),
+    }, key);
+  }
   try {
     await store.append(entry);
   } catch {
