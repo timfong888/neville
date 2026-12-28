@@ -858,17 +858,19 @@ export default function HomeScreen() {
               &ldquo;{quote.text}&rdquo;
             </Text>
           </Animated.View>
+        </ScrollView>
 
-          {/* CTA — always below the list */}
+        {/* ── Create, fixed below the list ────────────────────────────── */}
+        <View style={s.ctaBar}>
           <Pressable
-            style={[s.cta, { borderColor: tc.border, backgroundColor: tc.nightRaised }]}
+            style={[s.cta, { backgroundColor: tc.accent }]}
             accessibilityRole="button"
             accessibilityLabel="Create a new manifestation"
             onPress={() => router.push("/create")}
           >
-            <Text style={[s.ctaText, { color: tc.muted }]}>＋ Create a new manifestation</Text>
+            <Text style={[s.ctaText, { color: tc.accentInk }]}>＋ Create a new manifestation</Text>
           </Pressable>
-        </ScrollView>
+        </View>
       </SafeAreaView>
 
       {/* Playback options sheet */}
@@ -899,7 +901,7 @@ const s = StyleSheet.create({
   safe: { flex: 1 },
   pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, flexShrink: 0 },
   playlistScroll: { flex: 1 },
-  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, gap: space.lg },
+  playlistContent: { paddingHorizontal: space.xl, paddingBottom: space.lg, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -914,7 +916,8 @@ const s = StyleSheet.create({
   pendingText: { fontSize: 14, flex: 1 },
   quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
   quoteText: { fontSize: 15, lineHeight: QUOTE_LINE_HEIGHT, textAlign: "center", fontStyle: "italic", paddingHorizontal: space.lg },
-  cta: { borderRadius: 12, borderWidth: 1, paddingVertical: space.lg, alignItems: "center" },
+  ctaBar: { paddingHorizontal: space.xl, paddingVertical: space.md },
+  cta: { borderRadius: radius.md, paddingVertical: space.lg, alignItems: "center" },
   ctaText: { fontSize: 15, fontWeight: "600" },
 });
 
