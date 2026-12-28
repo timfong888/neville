@@ -46,8 +46,6 @@ export const showResetDemo = (isDev: boolean, used: number): boolean => isDev &&
 
 /** What the Create screen should show under the wish box about the listener's name. */
 export type NameHint = {
-  /** Static instruction line, always shown. */
-  hint: string;
   /** "Your name: <firstName>" when a first name is set; null otherwise. */
   nameLabel: string | null;
   /** True when no first name is set and the screen should link to Profile. */
@@ -55,18 +53,16 @@ export type NameHint = {
 };
 
 /**
- * Returns the name-hint content to render below the wish box.
+ * Returns the name content to render below the wish box.
  * Pure; no network, no storage. The Create screen calls this with the
  * value from profileNameStore so it stays in sync.
  */
 export function nameHintInfo(firstName: string): NameHint {
-  const hint =
-    "Write it as ‘I am…’. We add your name and turn it into ‘you are…’. No need to type your name.";
   const trimmed = firstName.trim();
   if (trimmed) {
-    return { hint, nameLabel: `Your name: ${trimmed}`, profileLink: false };
+    return { nameLabel: `Your name: ${trimmed}`, profileLink: false };
   }
-  return { hint, nameLabel: null, profileLink: true };
+  return { nameLabel: null, profileLink: true };
 }
 
 /**
