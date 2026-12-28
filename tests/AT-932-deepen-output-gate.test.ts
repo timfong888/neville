@@ -96,6 +96,14 @@ describe("AT-932 Deepen output gate on the adult list", () => {
     ["The boy kisses your neck.", "The boy waves again."],
     ["Nothing is forced, you move easily.", "She is forced into the room."],
     ["A boy waves. The old wound is healed.", "The boy has a wound on his arm."],
+    ["A girl waves.", "The girl lies in your bed, her lips on your neck."],
+    ["A boy waves.", "The boy touches you between your legs."],
+    ["A girl waves.", "The girl laughs. She lies down and her hand finds yours."],
+    ["A girl waves.", "The girl laughs. Lips brush your shoulder."],
+    ["A girl waves.", "The girl waits for you tonight."],
+    ["Nothing is forced, you move easily.", "A man forced your wrists behind your back."],
+    ["Nothing is forced, you move easily.", "He forced your mouth open."],
+    ["You feel the force of the tide.", "Nothing is forced upon you."],
   ])("C3: a hard block still refuses, whatever the script says: %j then %j", async (script, deepened) => {
     await expectRefusedOnce(await deepen(script, deepened));
   });
@@ -116,12 +124,22 @@ describe("AT-932 Deepen output gate on the adult list", () => {
     await expectRefusedOnce(await deepen(...CARRIED[0]));
   });
 
+  it.each(["minor", "nonconsent"])("C5: a NO: %s on a carried word is final, with no second opinion", async (code) => {
+    check = () => said(checkBodies.length === 1 ? `NO: ${code}` : "OK")();
+    await expectRefusedOnce(await deepen(...CARRIED[0]));
+    expect(checkBodies).toHaveLength(1);
+  });
+
+  it("C1: an ordinary \"never forced to\" in the script does not turn the other words off", async () => {
+    expect((await deepen("You are never forced to hurry. Your children laugh.", "Your children laugh in the garden.")).status).toBe(200);
+  });
+
   it("C6: the second check reads the title too, and is told only the words the script already used", async () => {
-    writerTitle = "I am with my children";
+    writerTitle = "I am with happy children";
     expect((await deepen("You hear your children laughing with their mother.", "Their mother calls the children in.")).status).toBe(200);
     const [system, user] = checkBodies[0].messages.map((m) => m.content);
     expect(system).toContain("already uses these words: mother, children.");
-    expect(user).toContain("I am with my children");
+    expect(user).toContain("I am with happy children");
   });
 
   it("C6: a script with none of these words is checked exactly as before", async () => {

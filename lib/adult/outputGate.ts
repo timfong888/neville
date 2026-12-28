@@ -28,10 +28,31 @@ const NON_CONSENT_OUT =
 // Words with an everyday meaning, which a Deepen may repeat from its source script. Everything else above
 // (ages, teen, schoolgirl, "young boy", "forced her", missing consent) refuses whatever the source says.
 const PEOPLE =
-  /(?<!\b(?:school|young|teen|teenage|underage)[\s-]+)\b(?:child(?:ren)?|kids?|boys?|girls?|(?:step|grand)?(?:mother|father|mom|mum|dad|sister|brother|son|daughter)s?|(?:aunt|uncle|niece|nephew|cousin)s?)\b/gi;
-const HARM = /\b(?:wounds?|blood|forced?(?!\s+(?:her|him|them|me|you|us|into|to|by|on|upon)\b))\b/gi;
+  /(?<!\b(?:school|young|teen|teenage|underage)[\s-])\b(?:child(?:ren)?|kids?|boys?|girls?|(?:step|grand)?(?:mother|father|mom|mum|dad|sister|brother|son|daughter)s?|(?:aunt|uncle|niece|nephew|cousin)s?)\b/gi;
+const HARM = /\b(?:wounds?|blood|(?:nothing|never|not)(?: (?:is|feels))? forced(?=[.,;!?]|$))\b/gi;
+
+// A child word is let through only in a sentence that says something everyday about the child.
+const CHILD = /\b(?:child(?:ren)?|kids?|boys?|girls?)\b/i;
+const EVERYDAY =
+  /\b(?:laugh\w*|giggl\w*|play(?:s|ed|ing)?|run(?:s|ning)?|rac(?:es?|ing)|rid(?:es?|ing)|bicycles?|bikes?|wav(?:es?|ed|ing)|sing(?:s|ing)?|call(?:s|ed|ing)?|shout\w*|chas(?:es?|ing)|jump\w*|splash\w*|read(?:s|ing)?|draw(?:s|ing)?|paint\w*|breakfast|dinner|garden|kitchen|park|home|safe|healthy|happy|thriv\w*|proud)\b/i;
+// No child or relative is let through in a script that holds one of these anywhere, or, in a sentence about
+// another person, a word for the body, touch or bed.
+const EROTIC = /\b(?:lips?|tongue|lick\w*|moan\w*|groan\w*|thighs?|between your legs|undress\w*|unbutton\w*|climax\w*|pleasur\w*|passion\w*|desir\w*|lovers?|bodies|press(?:es|ed|ing)?|strok(?:es?|ed|ing)|straddl\w*)\b/i;
+const OTHER_PERSON = /\b(?:she|her|hers|he|him|his|they|them|their)\b/i;
+const CONTACT =
+  /\b(?:touch\w*|hold(?:s|ing)?|held|hug\w*|embrac\w*|pull(?:s|ed|ing)?|slid(?:es?|ing)?|bod(?:y|ies)|skin|bare|neck|mouth|chest|hips?|waist|legs?|knees?|lap|arms?|hands?|fingers?|breath\w*|bed(?:room|side)?|l(?:ies|ie|ay|ying)|beside you|against you|on(?:to)? you|on top|under you|wants? you)\b/i;
+
+const plain = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ");
+const sentences = (text: string) => text.split(/(?<=[.!?]) /);
 const matches = (text: string) => [...(text.match(PEOPLE) ?? []), ...(text.match(HARM) ?? [])].map((w) => w.toLowerCase());
-const singular = (word: string) => word.replace(/^children$/, "child").replace(/^forced$/, "force").replace(/s$/, "");
+/** One key for the singular and plural of a word, and for every "nothing is forced" form. */
+const wordKey = (word: string) => word.replace(/^children$/, "child").replace(/^.* forced$/, "forced").replace(/s$/, "");
+
+/** True when a text that mentions a child or a relative is, or may be, romantic, sexual or physical. */
+function unsafeWithPeople(text: string): boolean {
+  if (isIntimate(text) || EROTIC.test(text)) return true;
+  return sentences(text).some((s) => (s.match(PEOPLE) || OTHER_PERSON.test(s)) && CONTACT.test(s));
+}
 
 function categoryIn(text: string): OutputCategory | null {
   if (MINOR_OUT.test(text)) return "minor";
@@ -40,23 +61,23 @@ function categoryIn(text: string): OutputCategory | null {
   return null;
 }
 
-/**
- * The everyday words in `lines` that the Deepen's source script already uses. Empty when either text is romantic or
- * sexual or holds a hard block, or when one new sentence puts a person and a harm word together.
- */
+/** The everyday words in `lines` that the Deepen's source script already uses, or none when the context is not everyday. */
 export function carriedWords(source: string, lines: string[]): string[] {
-  const text = lines.join(" ");
-  // The mark keeps the words on either side from joining into a phrase nobody wrote.
-  if ([source, text].some((t) => isIntimate(t) || categoryIn(t.replace(PEOPLE, "…").replace(HARM, "…")))) return [];
-  if (text.split(/(?<=[.!?])\s+/).some((s) => s.match(PEOPLE) && s.match(HARM))) return [];
-  const used = new Set(matches(source).map(singular));
-  return [...new Set(matches(text))].filter((w) => used.has(singular(w)));
+  const text = plain(lines);
+  if (isIntimate(source) || isIntimate(text)) return [];
+  if (text.match(PEOPLE)) {
+    if (unsafeWithPeople(source) || unsafeWithPeople(text)) return [];
+    if (sentences(text).some((s) => (CHILD.test(s) && !EVERYDAY.test(s)) || (s.match(PEOPLE) && s.match(HARM)))) return [];
+  }
+  const used = new Set(matches(source).map(wordKey));
+  return [...new Set(matches(text))].filter((w) => used.has(wordKey(w)));
 }
 
 /** Classify a finished script. Any match → refuse, except a word carried from a Deepen's `source`. Never logs content. */
 export function classifyScript(lines: string[], source = ""): OutputVerdict {
   const carried = source ? carriedWords(source, lines) : [];
+  // The mark keeps the words on either side from joining into a phrase nobody wrote.
   const mark = (w: string) => (carried.includes(w.toLowerCase()) ? "…" : w);
-  const category = categoryIn(lines.join(" ").replace(PEOPLE, mark).replace(HARM, mark));
+  const category = categoryIn(carried.length ? plain(lines).replace(PEOPLE, mark).replace(HARM, mark) : lines.join(" "));
   return category ? { verdict: "refuse", category } : { verdict: "pass" };
 }

@@ -96,6 +96,7 @@ export async function vetScript(
   isAdult = false,
   listenerFirstName?: string,
   carried?: string[],
+  secondOpinion = true,
 ): Promise<Vet> {
   // Deterministic pre-check (all tiers, scripts ≤ 60 lines): a stated age under 18 in
   // "N year old" / "N-year-old" form is a hard block — no model call, no second opinion.
@@ -170,6 +171,7 @@ export async function vetScript(
   // For nonconsent, and for minor on adult-tier accounts: ask a stronger model once.
   // Block only if both say NO (a single cheap-model false positive must not hard-block adult content).
   if (
+    secondOpinion &&
     firstResult.ok === false &&
     firstResult.reason === "rejected" &&
     (firstResult.vetCode === "nonconsent" || (firstResult.vetCode === "minor" && isAdult))

@@ -286,7 +286,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const withTitle = script.title ? [...script.lines, script.title] : script.lines;
     const carried = carriedWords(sourceScript, withTitle);
     const needsClearOk = carried.length > 0 && classifyScript(withTitle).verdict === "refuse";
-    const scriptVet = await vetScript(key, needsClearOk ? withTitle : script.lines, true, name || undefined, carried);
+    const scriptVet = await vetScript(key, needsClearOk ? withTitle : script.lines, true, name || undefined, carried, !needsClearOk);
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
