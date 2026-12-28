@@ -182,6 +182,7 @@ export default function Wish() {
             </View>
           ) : null}
           <DeliverySection
+            chips
             voiceId={lockedVoice?.id ?? c.voiceId}
             voiceName={c.voiceName}
             fixedVoiceName={lockedVoice?.name}

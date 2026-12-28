@@ -120,7 +120,7 @@ const press = (screen: Awaited<ReturnType<typeof render>>, name: string | RegExp
 it("AT-927-1: with Adult voice off, every recordable voice can be chosen", async () => {
   const screen = await render(<Wish />);
   await press(screen, "Turn off Adult voice");
-  await press(screen, /Delivery settings/);
+  await press(screen, /^Voice: /);
 
   expect(screen.queryByRole("radio", { name: "Sampler" })).toBeNull();
   expect(screen.getByRole("radio", { name: "Kore" })).toBeTruthy();
