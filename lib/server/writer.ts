@@ -279,8 +279,9 @@ export async function writeScript(opts: { key: string; want: string; name: strin
       const text = json.choices?.[0]?.message?.content;
       const parts = typeof text === "string" ? splitRefrain(text, opts.want) : null;
       const titleParts = parts ? splitBeliefTitle(parts.script, opts.name) : null;
-      const rawLines = titleParts ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }) : null;
-      let lines = rawLines ? splitPhraseLines(rawLines) : null;
+      let lines = titleParts
+        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { formatForManifest: true })
+        : null;
       if (lines) {
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
@@ -459,11 +460,9 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
       // The output gate (classifyScript) handles content appropriateness instead.
-      const rawAdultLines = titleParts
-        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true })
+      const lines = titleParts
+        ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true, formatForManifest: true })
         : null;
-      // One-pass phrase repair: same contract as writeScript.
-      const lines = rawAdultLines ? splitPhraseLines(rawAdultLines) : null;
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.

@@ -36,12 +36,16 @@ vi.mock("@/lib/credits", () => createCreditsMock());
 let tailDropped = false;
 vi.mock("@/lib/server/tts", async (original) => ({
   ...(await original<typeof import("@/lib/server/tts")>()),
-  synthesize: async () => ({
-    ok: true, audio: new ArrayBuffer(8), mime: "audio/wav", requests: 1, ids: [], sentChars: 10, speedApplied: false,
-    starts: tailDropped ? [0, 0.4] : [0, 0.4, 0.8],
-    lineEnds: tailDropped ? [0.4, 1] : [0.4, 0.8, 1],
-    ...(tailDropped ? { tailDropped: true } : {}),
-  }),
+  synthesize: async ({ lines }: { lines: string[] }) => {
+    const count = lines.length - Number(tailDropped);
+    const starts = Array.from({ length: count }, (_, i) => (i * 4) / (count > 3 ? 20 : 10));
+    return {
+      ok: true, audio: new ArrayBuffer(8), mime: "audio/wav", requests: 1, ids: [], sentChars: 10, speedApplied: false,
+      starts,
+      lineEnds: [...starts.slice(1), 1],
+      ...(tailDropped ? { tailDropped: true } : {}),
+    };
+  },
 }));
 
 let POST: (req: Request) => Promise<Response>;
@@ -75,15 +79,11 @@ describe("SAT-811: adult repeat timing headers", () => {
     expect(JSON.parse(res.headers.get("X-Line-Starts")!)).toEqual([0, 0.4]);
   });
 
-  it("sends one entry per line when a line is longer than nine words", async () => {
+  it("keeps the refrain timing after a long sentence wraps onto two lines", async () => {
     tailDropped = false;
-    adultLines = ["You are calm and steady, and every breath you take carries you further into rest.", "Two."];
+    adultLines = ["You are calm and steady,", "and every breath takes you into rest.", "Two."];
     const res = await record();
-    for (const header of ["X-Line-Starts", "X-Line-Ends"]) {
-      const times: number[] = JSON.parse(res.headers.get(header)!);
-      expect(times).toHaveLength(3);
-      expect(times).toEqual([...times].sort((a, b) => a - b));
-      expect(times.every((t) => t >= 0 && t <= 1)).toBe(true);
-    }
+    expect(JSON.parse(res.headers.get("X-Line-Starts")!)).toEqual([0, 0.2, 0.4, 0.6]);
+    expect(JSON.parse(res.headers.get("X-Line-Ends")!)).toEqual([0.2, 0.4, 0.6, 1]);
   });
 });
