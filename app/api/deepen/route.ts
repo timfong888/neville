@@ -39,6 +39,12 @@ export const maxDuration = 300;
 /** Response headers that describe the moment of generation and must not be replayed from a stored answer. */
 const STALE_ON_REPLAY = new Set(["X-Attempt-Id", "X-Build", "X-Credits-Left"]);
 
+/** Response headers hold bytes, not text: a curly quote or long dash makes them throw. */
+const isPlainAscii = (s: string) => /^[ -~]*$/.test(s);
+/** JSON with everything outside plain ASCII escaped, so it fits in a header and parses back to the same text. */
+const asciiJson = (v: unknown) =>
+  JSON.stringify(v).replace(/[^ -~]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** The answer for a recording too long for one response: JSON naming the stored file, under the usual headers. */
 function storedAnswer(reply: StoredReply): Response {
   return new NextResponse(JSON.stringify(reply.body), { headers: reply.headers });
@@ -445,9 +451,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "Cache-Control": "no-store",
     "X-Attempt-Id": attemptId,
     ...(build ? { "X-Build": build } : {}),
-    "X-Script-Lines": JSON.stringify(savedLines),
+    "X-Script-Lines": asciiJson(savedLines),
     "X-Script-Source": script.source,
-    ...(script.title ? { "X-Script-Title": script.title } : {}),
+    // Left out when not ASCII: clients then use the focus they sent.
+    ...(script.title && isPlainAscii(script.title) ? { "X-Script-Title": script.title } : {}),
     "X-Script-Refrain": script.refrain,
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
@@ -458,7 +465,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     ...(isAdult ? { "X-Adult": "1", "X-Voice-Route": voiceRoute } : {}),
     ...(voiceProvider ? { "X-Voice-Provider": voiceProvider } : {}),
     "X-Variation-Parent": parentId,
-    "X-Variation-Focus": varReq.focus,
+    ...(isPlainAscii(varReq.focus) ? { "X-Variation-Focus": varReq.focus } : {}),
     "X-Variation-Duration": String(durationMinutes),
     ...(charged.left !== null ? { "X-Credits-Left": charged.left } : {}),
     // phraseStartsToLineStarts/phraseEndsToLineEnds require the last segment to be a
