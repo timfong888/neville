@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Share, Text, TextInput, View } from "react-native";
+import { Pressable, Share, Text, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
 import { EXAMPLES, MAX_WANT } from "@/lib/create";
 import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
@@ -18,6 +18,7 @@ import { useTheme } from "../../../src/appearanceContext";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { Screen } from "../../../src/ui/Screen";
+import { ScriptBox } from "../../../src/ui/ScriptBox";
 import { api } from "../../../src/api";
 
 // Create, step 1: the wish. One tap makes the script and the recording (step 2 shows progress).
@@ -119,7 +120,7 @@ export default function Wish() {
           <Text style={[s.muted, { fontStyle: "italic", fontSize: 12 }]}>
             {"To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret."}
           </Text>
-          <TextInput
+          <ScriptBox
             accessibilityLabel="Write Your I AM"
             style={[s.input, s.area]}
             multiline
