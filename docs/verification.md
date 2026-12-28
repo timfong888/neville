@@ -21,7 +21,7 @@ A feature with no script here is not covered by this job. When you add a User St
 | --- | --- |
 | `verify-168.sh` | Credits are granted once and charged once |
 | `verify-633.sh` | Settings and Profile show the app version and build |
-| `verify-645.sh` | The free library plays with no credits |
+| `verify-645.sh` | Free library with no credits: the permission helper only, not playback |
 | `verify-728.sh` | Rename a recording |
 | `verify-watch-playback.sh` | The newest recording reaches the Apple Watch |
 

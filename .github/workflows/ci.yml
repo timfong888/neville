@@ -115,8 +115,8 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             native/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix native
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix native --ignore-scripts
       - name: Story verification
         run: bash scripts/run-verifications.sh
 
