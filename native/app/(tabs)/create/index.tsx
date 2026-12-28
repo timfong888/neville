@@ -126,12 +126,9 @@ export default function Wish() {
               </Text>
             </View>
           ) : null}
-          <Text style={[s.muted, { fontStyle: "italic", fontSize: 12 }]}>
-            {"To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret."}
-          </Text>
           <ScriptBox
             accessibilityLabel="Write Your I AM"
-            style={[s.input, s.area]}
+            style={[s.input, s.area, { minHeight: 184 }]}
             multiline
             returnKeyType="done"
             submitBehavior="blurAndSubmit"
@@ -141,10 +138,7 @@ export default function Wish() {
             placeholderTextColor={colors.muted}
             onChangeText={(want) => edit({ want })}
           />
-          {/* Name hint: tells the user the app adds their name, so they don't type it themselves (#315). */}
-          <View style={s.row}>
-            <Text style={[s.muted, { fontSize: 12, flex: 1 }]}>{nameHint.hint}</Text>
-          </View>
+          {/* The listener's name, so they don't type it themselves (#315). */}
           <View style={s.row}>
             {nameHint.nameLabel ? (
               <>

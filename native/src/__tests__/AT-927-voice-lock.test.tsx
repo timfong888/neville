@@ -16,7 +16,7 @@ jest.mock("@/lib/createGate", () => ({
   createDisabledWhileCreditsLoading: () => false,
   freeNoteFor: () => "",
   isSignedIn: () => false,
-  nameHintInfo: () => ({ hint: "", nameLabel: null }),
+  nameHintInfo: () => ({ nameLabel: null }),
   showResetDemo: () => false,
 }));
 jest.mock("@/lib/paywall", () => ({ needsRecordingFirst: () => false }));
