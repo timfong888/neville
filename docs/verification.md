@@ -20,6 +20,7 @@ A feature with no script here is not covered by this job. When you add a User St
 | Script | Story |
 | --- | --- |
 | `verify-168.sh` | Credits are granted once and charged once |
+| `verify-938.sh` | Appearance is an expandable Settings section right after Pauses |
 | `verify-633.sh` | Settings and Profile show the app version and build |
 | `verify-645.sh` | Free library with no credits: the permission helper only, not playback |
 | `verify-728.sh` | Rename a recording |
