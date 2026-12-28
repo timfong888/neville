@@ -48,7 +48,7 @@ import { SortableList } from "../../src/ui/SortableList";
 import { PlayOptions } from "../../src/ui/PlayOptions";
 import { Button } from "../../src/ui/Button";
 import { lineForProgress, resolveLineStarts } from "@/lib/create";
-import { CurrentLinePanel } from "../../src/ui/CurrentLinePanel";
+import { Player, playerCard } from "../../src/ui/Player";
 import type { Manifestation } from "@/lib/library/model";
 
 export { selectHeroItem };
@@ -741,7 +741,7 @@ export default function HomeScreen() {
 
       <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
         {/* ── Pinned header + hero card (outside scroll) ──────────────── */}
-        <View style={[s.pinnedSection, isCompactScreen && s.pinnedSectionCompact]}>
+        <View style={s.pinnedSection}>
           <View style={s.headRow}>
             <Text style={[s.heading, { color: tc.text, fontFamily: "CormorantGaramond_700Bold" }]}>Neville</Text>
             {streak.days > 0 && (
@@ -778,120 +778,34 @@ export default function HomeScreen() {
             <View testID={hero ? "pinned-player" : undefined} style={s.heroWrap}>
               {heroWatermark}
               {!ready ? (
-                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Loading…">
+                <View style={[playerCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Loading…">
                   <Text style={[s.heroEmpty, { color: tc.text }]}>Loading…</Text>
                 </View>
               ) : error ? (
-                <View style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]} accessibilityLabel="Load error">
+                <View style={[playerCard, { backgroundColor: heroBg, borderColor: tc.border }]} accessibilityLabel="Load error">
                   <Text style={[s.heroEmpty, { color: tc.text }]}>{error}</Text>
                   <Button label="Try again" onPress={reload} />
                 </View>
               ) : hero ? (
-              <View
-                style={[s.heroCard, { backgroundColor: heroBg, borderColor: tc.border }, isCompactScreen && s.heroCardCompact]}
-                accessibilityLabel={`Now playing: ${hero.title}`}
-                {...swipePanDynamic.panHandlers}
-              >
-                {/* Title + Playback options */}
-                <View style={s.heroTitleRow}>
-                  <Text
-                    style={[s.heroTitle, { color: tc.text, fontFamily: "CormorantGaramond_700Bold", flex: 1 }]}
-                    numberOfLines={isCompactScreen ? 1 : 2}
-                  >
-                    {hero.title}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Playback options"
-                    style={s.openBtn}
-                    onPress={() => setShowSheet(true)}
-                  >
-                    <Text style={[s.slidersGlyph, { color: tc.muted }]}>⊟</Text>
-                  </Pressable>
-                </View>
-
-                {/* Progress bar */}
-                <View
-                  style={[s.progressTrack, { backgroundColor: tc.border }]}
-                  accessibilityRole="progressbar"
-                  accessibilityValue={{ min: 0, max: 1, now: progress }}
-                >
-                  <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tc.accent }]} />
-                </View>
-
-                {heroActive && (
-                  <CurrentLinePanel
-                    line={heroLineText}
-                    phase={isPlaying ? "speaking" : "done"}
-                    reducedMotion={reduceMotion}
-                  />
-                )}
-
-                {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
-                <View style={[s.transport, isCompactScreen && s.transportCompact]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={loopMode === null ? "Repeat: loading" : `Repeat: ${loopMode}`}
-                    onPress={cycleLoop}
-                    style={s.loopBtn}
-                    hitSlop={12}
-                    disabled={loopMode === null}
-                  >
-                    <View style={{ overflow: "visible", alignItems: "center" }}>
-                      <Text testID="loop-glyph" style={[s.transportGlyph, loopMode === "all" || loopMode === "one" ? { color: tc.accent } : loopMode === null ? [{ color: tc.muted }, s.loopLoading] : [{ color: tc.muted }, s.loopOff]]}>↺</Text>
-                      {loopMode === "one" && (
-                        <Text testID="loop-one-badge" style={[s.loopOneBadge, { color: tc.accent }]}>1</Text>
-                      )}
-                      {loopMode === "all" && (
-                        <View testID="loop-all-dot" style={[s.loopAllDot, { backgroundColor: tc.accent }]} />
-                      )}
-                    </View>
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Previous"
-                    onPress={handlePrev}
-                    disabled={!canNav}
-                    style={[s.transportBtn, !canNav && s.transportDim]}
-                    hitSlop={12}
-                  >
-                    <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏮</Text>
-                  </Pressable>
-
-                  <View style={s.playBtnWrap}>
-                    <Animated.View
-                      style={[
-                        s.pulseRing,
-                        { backgroundColor: tc.accent, transform: [{ scale: pulseScale }], opacity: pulseOpacity },
-                      ]}
-                      pointerEvents="none"
-                    />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={isPlaying ? "Pause" : isStopped ? "Resume" : "Play"}
-                      style={[s.playBtn, { backgroundColor: tc.accent }, (!heroReady || loopMode === null) && !isPlaying && s.playBtnDisabled]}
-                      onPress={handlePlayPause}
-                      disabled={(!heroReady || loopMode === null) && !isPlaying && !isStopped}
-                    >
-                      <Text style={[s.playGlyph, { color: tc.accentInk }]}>{isPlaying ? "⏸" : "▶"}</Text>
-                    </Pressable>
-                  </View>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Next"
-                    onPress={handleNext}
-                    disabled={!canNav}
-                    style={[s.transportBtn, !canNav && s.transportDim]}
-                    hitSlop={12}
-                  >
-                    <Text style={[s.transportGlyph, { color: canNav ? tc.text : tc.muted }]}>⏭</Text>
-                  </Pressable>
-
-                  <View style={s.transportBtn} />
-                </View>
-              </View>
+              <Player
+                recording={hero}
+                playing={isPlaying}
+                paused={isStopped}
+                progress={progress}
+                line={heroActive ? heroLineText : undefined}
+                loopMode={loopMode}
+                ready={heroReady && loopMode !== null}
+                canNav={canNav}
+                compact={isCompactScreen}
+                reduceMotion={reduceMotion}
+                glow={{ scale: pulseScale, opacity: pulseOpacity }}
+                panHandlers={swipePanDynamic.panHandlers}
+                onOptions={() => setShowSheet(true)}
+                onLoop={cycleLoop}
+                onPrev={handlePrev}
+                onPlayPause={handlePlayPause}
+                onNext={handleNext}
+              />
               ) : null}
             </View>
           ) : null}
@@ -983,9 +897,7 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg, flexShrink: 0 },
-  pinnedSectionCompact: { paddingTop: space.sm, gap: space.sm },
-  heroCardCompact: { padding: space.lg, gap: space.sm },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.sm, flexShrink: 0 },
   playlistScroll: { flex: 1 },
   playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
   playlistContentCompact: { paddingTop: space.sm },
@@ -993,34 +905,12 @@ const s = StyleSheet.create({
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
   streakText: { fontSize: 12, fontWeight: "600" },
-  heroWrap: { position: "relative", minHeight: 200 },
-  watermark: { position: "absolute", width: 220, height: 220, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
+  heroWrap: { position: "relative" },
+  watermark: { position: "absolute", width: 160, height: 160, alignSelf: "center", top: -10, opacity: 0.07, zIndex: 0 },
   watermarkLight: { opacity: 0.05 },
-  heroCard: { borderRadius: 16, borderWidth: 1, padding: space.xl, gap: space.md, zIndex: 1 },
-  heroTitleRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
-  heroTitle: { fontSize: 22, fontWeight: "700", lineHeight: 28 },
-  openBtn: { paddingTop: 3 },
-  slidersGlyph: { fontSize: 20 },
   heroEmpty: { fontSize: 18, fontWeight: "600", textAlign: "center", marginTop: space.lg },
   heroSub: { fontSize: 14, textAlign: "center" },
   emptyState: { paddingVertical: space.xl, alignItems: "center", gap: space.sm },
-  progressTrack: { height: 3, borderRadius: 2, overflow: "hidden" },
-  progressFill: { height: 3, borderRadius: 2 },
-  transport: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
-  transportCompact: { marginTop: 0 },
-  transportBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  transportDim: { opacity: 0.3 },
-  transportGlyph: { fontSize: 20 },
-  loopBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  loopLoading: { opacity: 0.2 },
-  loopOff: { opacity: 0.4 },
-  loopOneBadge: { position: "absolute", bottom: -2, right: -4, fontSize: 9, fontWeight: "700" },
-  loopAllDot: { position: "absolute", bottom: -4, width: 4, height: 4, borderRadius: 2 },
-  playBtnWrap: { width: 72, height: 72, alignItems: "center", justifyContent: "center" },
-  pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
-  playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
-  playBtnDisabled: { opacity: 0.4 },
-  playGlyph: { fontSize: 22 },
   pendingCard: { borderRadius: radius.md, borderWidth: 1, padding: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md },
   pendingText: { fontSize: 14, flex: 1 },
   quoteWrap: { height: QUOTE_WRAP_HEIGHT, paddingVertical: space.md, alignItems: "center", justifyContent: "center" },
