@@ -161,7 +161,6 @@ export default function Wish() {
             ))}
           </View>
           <View style={s.scriptRow}>
-            <Text style={s.muted}>Script</Text>
             <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
             <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
@@ -173,11 +172,9 @@ export default function Wish() {
           ) : <>
           {accountVoice.fixedVoice ? (
             <View>
-              <Text style={s.muted}>
-                {lockedVoice
-                  ? `Adult voice is on for your account, so new recordings use ${lockedVoice.name} and can include adult content.`
-                  : "Adult voice is off, so new recordings use the voice you choose."}
-              </Text>
+              {lockedVoice ? (
+                <Text style={s.muted}>{`Adult voice is on for your account, so new recordings use ${lockedVoice.name} and can include adult content.`}</Text>
+              ) : null}
               <Button small label={lockedVoice ? "Turn off Adult voice" : "Turn on Adult voice"} onPress={() => void toggleAdultVoice()} />
             </View>
           ) : null}

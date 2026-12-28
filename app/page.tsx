@@ -778,7 +778,6 @@ export default function DemoPage() {
             </p>
           )}
           <div className="row">
-            <span className="small muted">Script</span>
             <button
               type="button"
               className={`chip${scriptMode === "enhance" ? " active" : ""}`}
