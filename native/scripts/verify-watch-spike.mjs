@@ -156,7 +156,7 @@ check("watch: a failed save is reported to the phone (receiveFailed)", watchMgr.
 const phoneMod = readFileSync(join(root, "modules", "watch-connectivity", "WatchConnectivityModule.swift"), "utf8");
 check("phone: handles didReceiveUserInfo receiveFailed as a failed transfer", phoneMod.includes("didReceiveUserInfo") && phoneMod.includes('"receiveFailed"'));
 const watchSyncSrc = readFileSync(join(root, "src", "watchSync.ts"), "utf8");
-check("phone: a late failure clears the delivered record", watchSyncSrc.includes("kv.remove(KEY)"));
+check("phone: a late failure clears the delivered record", /!result\.ok && deliveredMap\[m\.id\] === file\) delete deliveredMap\[m\.id\]/.test(watchSyncSrc));
 
 // 5e. Expo autolinking must register the phone module, or requireOptionalNativeModule returns null and
 // the app reports "unsupported" (build 212). Expo only scans a package's top-level subdirectories for a
