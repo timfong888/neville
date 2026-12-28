@@ -656,7 +656,7 @@ export async function writeVisualizationScript(opts: {
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (lines && opts.isAdult) {
-        const verdict = classifyScript(lines);
+        const verdict = classifyScript(lines, opts.script);
         if (verdict.verdict === "refuse") {
           const ms = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
@@ -690,7 +690,7 @@ export async function writeVisualizationScript(opts: {
           // These lines can differ from the ones checked above: on the last model the pronoun
           // transform and the thank-you filter have run, and removing a line can join words into
           // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
-          const finalVerdict = classifyScript(titleParts?.title ? [...lines, titleParts.title] : lines);
+          const finalVerdict = classifyScript(titleParts?.title ? [...lines, titleParts.title] : lines, opts.script);
           if (finalVerdict.verdict === "refuse") {
             const ms = Date.now() - tryStart;
             console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));

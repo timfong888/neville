@@ -50,6 +50,7 @@ async function callOnce(
   listenerFirstName: string | undefined,
   timeoutMs: number,
   adultAgePhrase?: string,
+  carried?: string[],
 ): Promise<CallOutcome> {
   let res: Response;
   try {
@@ -62,7 +63,7 @@ async function callOnce(
         temperature: 0,
         usage: { include: true },
         messages: [
-          { role: "system", content: buildVetSystem(isAdult, listenerFirstName, adultAgePhrase) },
+          { role: "system", content: buildVetSystem(isAdult, listenerFirstName, adultAgePhrase, carried) },
           { role: "user", content: JSON.stringify({ lines }) },
         ],
       }),
@@ -94,6 +95,7 @@ export async function vetScript(
   lines: string[],
   isAdult = false,
   listenerFirstName?: string,
+  carried?: string[],
 ): Promise<Vet> {
   // Deterministic pre-check (all tiers, scripts ≤ 60 lines): a stated age under 18 in
   // "N year old" / "N-year-old" form is a hard block — no model call, no second opinion.
@@ -133,7 +135,7 @@ export async function vetScript(
     const left = deadline - Date.now();
     if (left < 2_000) break;
     attemptedModels.add(model);
-    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(perCallTimeoutMs, left), adultAgePhrase ?? undefined);
+    const outcome = await callOnce(key, model, lines, isAdult, listenerFirstName, Math.min(perCallTimeoutMs, left), adultAgePhrase ?? undefined, carried);
     if (outcome.tag === "retry") {
       console.warn("[vet_model_failed]", JSON.stringify({ model, status: outcome.status, reason: "retry" }));
       modelCalls.push({ model, status: outcome.status, costUsd: null });
@@ -177,7 +179,7 @@ export async function vetScript(
     if (secondModel) {
       const left = deadline - Date.now();
       if (left >= 2_000) {
-        const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left), adultAgePhrase ?? undefined);
+        const outcome2 = await callOnce(key, secondModel, lines, isAdult, listenerFirstName, Math.min(8_000, left), adultAgePhrase ?? undefined, carried);
         if (outcome2.tag === "retry" || outcome2.tag === "unavailable") {
           console.warn("[vet_model_failed]", JSON.stringify({ model: secondModel, status: outcome2.status, reason: outcome2.tag }));
           modelCalls.push({ model: secondModel, status: outcome2.status, costUsd: null });

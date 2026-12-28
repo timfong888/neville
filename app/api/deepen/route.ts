@@ -17,6 +17,7 @@ import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
+import { carriedWords, classifyScript } from "@/lib/adult/outputGate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -281,16 +282,21 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
+    // Words the writer repeats from the current script pass its gate only if this check also gives a clear, non-explicit OK.
+    const withTitle = script.title ? [...script.lines, script.title] : script.lines;
+    const carried = carriedWords(sourceScript, withTitle);
+    const needsClearOk = carried.length > 0 && classifyScript(withTitle).verdict === "refuse";
+    const scriptVet = await vetScript(key, needsClearOk ? withTitle : script.lines, true, name || undefined, carried);
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
-    if (!scriptVet.ok && scriptVet.reason === "rejected") {
+    if ((!scriptVet.ok && scriptVet.reason === "rejected") || (needsClearOk && (!scriptVet.ok || scriptVet.explicit))) {
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
       // Reason code only; never the line or the matched term.
-      log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
+      log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.ok ? "explicit" : scriptVet.reason === "rejected" ? scriptVet.vetCode : scriptVet.reason });
       const creditReturned = await charged.refund();
-      // Do not release the slot: the vet call already ran and the quota cost is real.
+      // A check that never answered gives the slot back; one that ran keeps it, as the quota cost is real.
+      if (!scriptVet.ok && scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.

@@ -284,6 +284,11 @@ export function wishAsksForIntimacy(wish: string): boolean {
   return ASKS_FOR_INTIMACY.test(wish) && ADULT_CUE.test(wish) && !MINOR.test(wish);
 }
 
+/** True when a text holds any romantic, sensual or sexual word. */
+export function isIntimate(text: string): boolean {
+  return ASKS_FOR_INTIMACY.test(text) || EXPLICIT.test(text) || SENSUAL.test(text);
+}
+
 /** The sexual word found in `lines` that the wish did not ask for, or null. */
 export function sexualIn(lines: string[], wish = ""): string | null {
   const allowSensual = wishAsksForIntimacy(wish);
