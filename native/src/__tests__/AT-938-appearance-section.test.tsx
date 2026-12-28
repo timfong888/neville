@@ -40,7 +40,7 @@ test("AT-938-1: Appearance expands and collapses like Speed and Tone", async () 
 
 test("AT-938-2: Appearance sits directly after Pauses", async () => {
   const screen = await render(<SettingsScreen />);
-  const shown = screen.root!.queryAll((n) => n.type === "Text").map((n) => n.children.join(""));
+  const shown = screen.container.queryAll((n) => n.type === "Text").map((n) => n.children.join(""));
   const pauses = shown.indexOf("Pauses");
   expect(shown.slice(pauses, pauses + 7)).toEqual(["Pauses", "Natural", "▼", "Appearance", "System", "▼", "Language"]);
 });
