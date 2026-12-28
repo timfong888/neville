@@ -250,12 +250,8 @@ async function generate(variant: number, restore: () => void, disclosedVoiceId: 
         const isAbort = caughtErr instanceof Error && caughtErr.name === "AbortError";
         if (apiError || isAbort) {
           // Server responded (ApiError) or watchdog fired (AbortError) — no retry.
-          const withReset = (err: ApiError) =>
-            err.code === "visitor_full" || err.code === "day_full"
-              ? `${err.message} It resets at midnight UTC.`
-              : err.message;
           const why = apiError
-            ? withReset(apiError)
+            ? apiError.message
             : "This is taking too long. A recording may already have been used. Check your balance, then try again.";
           const ref = apiError ? failureRef(apiError) : undefined;
           const support = ref?.supportCode ?? ref?.attemptId;

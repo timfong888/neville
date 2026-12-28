@@ -42,7 +42,7 @@ const nothing: Charged = { left: null, refund: async () => true, fulfil: async (
 const DUPLICATE: Record<DuplicateStatus, { code: string; error: string }> = {
   fulfilled: { code: "attempt_fulfilled_no_replay", error: "This recording was already delivered. Start a new recording to try again." },
   refunded: { code: "attempt_refunded", error: "The previous recording for this request failed. Start a new recording to try again." },
-  inflight: { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again." },
+  inflight: { code: "attempt_already_used", error: "This recording is already being made, so it was not started twice. Wait a minute. If it does not arrive, start a new recording." },
 };
 function duplicateAnswer(status: DuplicateStatus | undefined, balance: number): Response {
   return NextResponse.json({ ...DUPLICATE[status ?? "inflight"], balance }, { status: 409 });
@@ -140,7 +140,7 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     };
   } catch (e) {
     console.error("[credits] spend failed", e instanceof Error ? e.message : e);
-    return { response: NextResponse.json({ code: "credits_unavailable", error: "Recording is paused for a moment." }, { status: 503 }) };
+    return { response: NextResponse.json({ code: "credits_unavailable", error: "Neville could not check your recording balance just now. Try again in a minute." }, { status: 503 }) };
   }
 }
 

@@ -246,6 +246,7 @@ export default function LibraryDetail() {
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
+      {rrState.status === "no_credits" ? <Text accessibilityLiveRegion="polite" style={s.warn}>You have no recordings left. Get more to keep going.</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
       {voiceReady && !canRecordVoice && <Text style={type.muted}>This recording must keep its fixed voice, which is unavailable for this account.</Text>}
       {!voiceReady && <Text style={type.muted}>Checking the recording voice…</Text>}

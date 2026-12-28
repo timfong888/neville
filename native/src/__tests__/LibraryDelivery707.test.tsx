@@ -158,6 +158,13 @@ beforeEach(() => {
   rr.startRecording.mockReset();
 });
 
+it("AT-943-2: a re-record refused for no credits says so on the screen, sheet or no sheet", async () => {
+  mockRrStatus = "no_credits";
+  const screen = await render(<LibraryDetail />);
+  expect(screen.getByText("You have no recordings left. Get more to keep going.")).toBeTruthy();
+  await screen.unmount();
+});
+
 it("AT-908-1: recording has no player, even during Home playback, and can record without audio", async () => {
   const screen = await render(<LibraryDetail />);
   for (const status of ["idle", "playing", "stopped-mid"]) {

@@ -71,14 +71,10 @@ describe("the Create flow (#120)", () => {
       expect(m.note).toBe("A personal script could not be written just now, so this is a general one.");
     }
   });
-  it("says when the whole day's budget resets too", async () => {
-    const m = await makeManifestation(api(new ApiError("Today's free recordings are used up. Try again tomorrow.", 429, "day_full")), wish, true);
-    expect(m.note).toBe("Today's free recordings are used up. Try again tomorrow. It resets at midnight UTC.");
-  });
-  it("shows a limit refusal in the server's words and when it resets, without playable lines", async () => {
+  it("shows a limit refusal in the server's words, without playable lines", async () => {
     const m = await makeManifestation(api(new ApiError("You have used today's free recordings.", 429, "visitor_full")), wish, true);
     expect(m.recording).toBeNull();
-    expect(m.note).toBe("You have used today's free recordings. It resets at midnight UTC.");
+    expect(m.note).toBe("You have used today's free recordings.");
     expect(m.lines).toEqual([]);
   });
   it("discards the server's script when the voice failed", async () => {
