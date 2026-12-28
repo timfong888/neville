@@ -822,7 +822,6 @@ export default function HomeScreen() {
                 {heroActive && (
                   <CurrentLinePanel
                     line={heroLineText}
-                    railFill={progress}
                     phase={isPlaying ? "speaking" : "done"}
                     reducedMotion={reduceMotion}
                   />
