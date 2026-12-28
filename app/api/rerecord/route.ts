@@ -8,7 +8,7 @@ import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecor
 import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
-import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
+import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { currentUser } from "@/lib/server/accounts";
@@ -263,7 +263,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
             lines,
             instructions: TAKES_STYLE.test(v.model) ? styleInstruction(DEFAULT_PACE, toneOpt) : undefined,
             speed: speedOpt ? speedOpt.speed : speedFor(DEFAULT_PACE, toneOpt),
-            pauseMs: cadenceOpt ? cadenceOpt.pauseMs : pauseFor(DEFAULT_PACE, toneOpt),
+            // A voice with no style instruction carries the tone in its pauses, chosen ones included (#928).
+            pauseMs: !cadenceOpt ? pauseFor(DEFAULT_PACE, toneOpt)
+              : TAKES_STYLE.test(v.model) ? cadenceOpt.pauseMs : tonePause(cadenceOpt.pauseMs, toneOpt),
           }),
     });
 

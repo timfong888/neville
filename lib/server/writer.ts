@@ -374,7 +374,7 @@ export type AdultScriptResult =
  * Falls back to ok:false/"no_model" when no adult model is configured.
  * Tries every model in adultScriptModels in order within the script time budget.
  */
-export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
+export async function writeAdultScript(opts: { key: string; want: string; name: string; variant: number; toneNote?: string; attemptId?: string; timeoutMs?: number }): Promise<AdultScriptResult> {
   const started = Date.now();
   const timeoutMs = opts.timeoutMs == null ? limits.scriptTimeoutMs : Math.min(limits.scriptTimeoutMs, opts.timeoutMs);
   const deadline = started + timeoutMs;
@@ -412,7 +412,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
             usage: { include: true },
             messages: [
               { role: "system", content: ADULT_SYSTEM },
-              { role: "user", content: wishMessage(opts.want, opts.name, variant) },
+              { role: "user", content: wishMessage(opts.want, opts.name, variant, opts.toneNote) },
             ],
           }),
           signal: AbortSignal.timeout(Math.min(limits.scriptTryTimeoutMs, left)),
