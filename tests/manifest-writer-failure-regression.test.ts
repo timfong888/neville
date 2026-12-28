@@ -105,7 +105,7 @@ describe("Deepen writer failures with the credit ledger", () => {
     const response = await deepen(new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "X-Neville-Voice-Contract": "fixed-v1", "content-type": "application/json", "x-real-ip": "10.0.0.1" },
-      body: JSON.stringify({ parentId: "parent", want: "I am calm", focus: "I am calm", durationMinutes: 3 }),
+      body: JSON.stringify({ parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890", want: "I am calm", focus: "I am calm", durationMinutes: 3 }),
     }));
     const body = await response.json();
     expect(response.status).toBe(failure === "refusal" ? 422 : 503);

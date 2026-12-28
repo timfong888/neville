@@ -196,7 +196,7 @@ function deepenRequest(attemptId?: string): Request {
       ...(attemptId ? { "X-Attempt-Id": attemptId } : {}),
     },
     body: JSON.stringify({
-      parentId: "parent-uuid-1",
+      parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       want: "wake up refreshed every morning",
       focus: "I am a natural early riser",
       name: "Tim",
@@ -417,7 +417,7 @@ function deepenRequest10(attemptId?: string): Request {
       ...(attemptId ? { "X-Attempt-Id": attemptId } : {}),
     },
     body: JSON.stringify({
-      parentId: "parent-uuid-1",
+      parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       want: "wake up refreshed every morning",
       focus: "I am a natural early riser",
       name: "Tim",
@@ -542,7 +542,7 @@ describe("#715: every /api/deepen exit carries X-Attempt-Id and X-Build", () => 
     new Request("http://localhost/api/deepen", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": attemptId },
-      body: JSON.stringify({ parentId: "parent-uuid-1", want: "", focus: "I am a natural early riser", name: "Tim", voiceId: "bram", durationMinutes: 3 }),
+      body: JSON.stringify({ parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890", want: "", focus: "I am a natural early riser", name: "Tim", voiceId: "bram", durationMinutes: 3 }),
     });
   const exits: [string, number, () => unknown, boolean?][] = [
     ["guard: empty want", 400, () => undefined, true],
