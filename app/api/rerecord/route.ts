@@ -4,6 +4,7 @@ import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { estimateSpeech, record } from "@/lib/server/ledger";
+import { voiceFailure } from "@/lib/server/voiceFailure";
 import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
@@ -300,6 +301,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     const balanceAfterRefund = refunded && charged.left !== null
       ? charged.left === "unlimited" ? "unlimited" : String(Number(charged.left) + costOf("rerecord"))
       : undefined;
+    const balance = {
+      ...(creditReturned ? { creditReturned: true } : {}),
+      ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
+    };
+    const vf = voiceFailure(refused, speech.status);
+    if (vf.code === "budget_spent") return reply(attemptId, vf.status, { code: vf.code, error: vf.error, ...balance });
     return reply(attemptId, refused ? 422 : 502, {
       code: refused ? "not_recordable" : "voice_failed",
       error: refused
@@ -310,8 +317,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       hint: refused
         ? "Edit the script and try again, or hear it in your device's own voice."
         : "Provider issues usually clear quickly — tap Try again. If it keeps failing, hear the script now in your device's own voice.",
-      ...(creditReturned ? { creditReturned: true } : {}),
-      ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
+      ...balance,
     });
   }
   await record({

@@ -14,7 +14,9 @@ import {
   MAX_ACCOUNT_AUDIO_BYTES,
   MAX_ACCOUNT_RECORDINGS,
   putManifestation,
+  RECORDINGS_FULL,
   renameManifestation,
+  STORAGE_FULL,
   uploadRefusal,
 } from "@/lib/server/libraryDb";
 import { asOwner } from "@/lib/server/libraryRoute";
@@ -67,7 +69,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (keyField !== null && (typeof keyField !== "string" || file !== null)) {
     return NextResponse.json({ error: "Send audio or audioKey, not both." }, { status: 400 });
   }
-  if (file && file.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: "Recording too large." }, { status: 413 });
+  if (file && file.size > MAX_AUDIO_BYTES) return tooLarge(MAX_AUDIO_BYTES);
   // The type comes from the file's own bytes; the browser's label is ignored.
   const mime = file ? await audioType(file) : null;
   if (file && !mime) return NextResponse.json({ error: "Recording must be WAV or MP3." }, { status: 415 });
@@ -92,7 +94,7 @@ export async function PUT(req: Request, { params }: Ctx) {
     }
     const bytes = await storedAudioBytes(want.key);
     if (bytes === null) return NextResponse.json({ error: "That recording is no longer available." }, { status: 410 });
-    if (bytes > MAX_STORED_AUDIO_BYTES) return NextResponse.json({ error: "Recording too large." }, { status: 413 });
+    if (bytes > MAX_STORED_AUDIO_BYTES) return tooLarge(MAX_STORED_AUDIO_BYTES);
     const refusal = await uploadRefusal(getPool() as unknown as Db, user.id, bytes, id);
     if (refusal) return NextResponse.json({ error: refusal }, { status: 413 });
     adopted = want.key;
@@ -126,7 +128,8 @@ export async function PUT(req: Request, { params }: Ctx) {
       if (fresh) {
         // ensureProfile locked the profile row, so concurrent saves are serialized here.
         const used = await audioUsage(db, profileId);
-        if (used.bytes > MAX_ACCOUNT_AUDIO_BYTES || used.count > MAX_ACCOUNT_RECORDINGS) throw new QuotaExceeded();
+        if (used.count > MAX_ACCOUNT_RECORDINGS) throw new QuotaExceeded(RECORDINGS_FULL);
+        if (used.bytes > MAX_ACCOUNT_AUDIO_BYTES) throw new QuotaExceeded(STORAGE_FULL);
       }
       // The new file is now referenced by a row; the replaced ones are not.
       if (fresh) await clearTombstones(db, [fresh]);
@@ -141,7 +144,7 @@ export async function PUT(req: Request, { params }: Ctx) {
     // Rolled back: the reserved key is still on record, so this or a later sweep removes it.
     if (reserved) await purgeAudio([reserved]).catch(() => undefined);
     if (e instanceof QuotaExceeded) {
-      return NextResponse.json({ error: "Your account has reached its storage limit for recordings." }, { status: 413 });
+      return NextResponse.json({ error: e.message }, { status: 413 });
     }
     throw e;
   }
@@ -169,6 +172,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
 }
 
 class QuotaExceeded extends Error {}
+
+const tooLarge = (max: number) =>
+  NextResponse.json({ error: `This recording is over the ${Math.floor(max / 1e6)} MB limit for one recording. Make a shorter one, then save that.` }, { status: 413 });
 
 export async function DELETE(req: Request, { params }: Ctx) {
   const { id } = await params;

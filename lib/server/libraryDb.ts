@@ -274,6 +274,10 @@ export const MAX_ACCOUNT_AUDIO_BYTES = 200 * 1024 * 1024;
 export const MAX_ACCOUNT_RECORDINGS = 200;
 /** Uploads a user may have in flight at once (reserved but not yet saved). */
 export const MAX_PENDING_UPLOADS = 3;
+/** Shown to the listener as they are: the limit, its number and what to do. */
+export const RECORDINGS_FULL = `Your account has reached its limit of ${MAX_ACCOUNT_RECORDINGS} saved recordings. Delete a recording from your Library, then save again.`;
+export const STORAGE_FULL = `Your account has reached its ${MAX_ACCOUNT_AUDIO_BYTES / 1024 / 1024} MB storage limit for recordings. Delete a recording from your Library, then save again.`;
+const UPLOADS_FULL = `Too many uploads at once: your account can save ${MAX_PENDING_UPLOADS} recordings at a time. Wait for them to finish, then save again. This can take up to 10 minutes.`;
 
 /** Recordings the profile holds now: count and total bytes. */
 export async function audioUsage(db: Db, profileId: string): Promise<{ count: number; bytes: number }> {
@@ -311,9 +315,9 @@ export async function uploadRefusal(db: Db, userId: string, size: number, replac
     [`audio/${userId}/%`],
   );
   const inFlight = Number(pending.rows[0]?.n ?? 0);
-  if (inFlight >= MAX_PENDING_UPLOADS) return "Too many uploads at once. Try again in a minute.";
-  if (used.count + inFlight >= MAX_ACCOUNT_RECORDINGS) return "Your account has reached its limit of saved recordings.";
-  if (used.bytes + size > MAX_ACCOUNT_AUDIO_BYTES) return "Your account has reached its storage limit for recordings.";
+  if (inFlight >= MAX_PENDING_UPLOADS) return UPLOADS_FULL;
+  if (used.count + inFlight >= MAX_ACCOUNT_RECORDINGS) return RECORDINGS_FULL;
+  if (used.bytes + size > MAX_ACCOUNT_AUDIO_BYTES) return STORAGE_FULL;
   return null;
 }
 

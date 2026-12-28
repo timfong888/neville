@@ -9,8 +9,9 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import Page from "@/app/page";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children?: React.ReactNode }) => React.createElement("a", { href }, children) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/app/components/Onboarding", () => ({ Onboarding: () => null, default: () => null }));
 
 const flush = async () => {
@@ -148,6 +149,32 @@ describe("web Create after a refused script", () => {
     expect(JSON.stringify(root.toJSON())).toContain("Keep this, in a voice you choose");
     await act(async () => root.unmount());
   });
+});
+
+it("AT-943-3: a refused save shows the account's own reason and stays on the page with the recording", async () => {
+  window.localStorage.clear();
+  push.mockClear();
+  const refusal = "Your account has reached its 200 MB storage limit.";
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown) => {
+    if (String(url) === "/api/manifest") return new Response(new Blob(["audio"]), { headers: { "X-Script": btoa(JSON.stringify(["You are calm."])) } });
+    if (String(url).startsWith("/api/account")) return Response.json({ enabled: true, user: { id: "u", name: "", email: "u@x.test", image: null } });
+    if (String(url).startsWith("/api/library/")) return Response.json({ error: refusal }, { status: 413 });
+    return Response.json({ voices: [] });
+  }));
+  vi.stubGlobal("speechSynthesis", { speak: vi.fn(), cancel: () => undefined, getVoices: () => [], addEventListener: () => undefined, removeEventListener: () => undefined });
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(React.createElement(Page)); });
+  await flush();
+  const button = (label: string) => root.root.findAllByType("button").find((b) => b.children.join("") === label)!;
+  await act(async () => { root.root.findByType("textarea").props.onChange({ target: { value: "I am calm" } }); });
+  await act(async () => { button("Create my manifestation").props.onClick(); });
+  await flush();
+  await act(async () => { button("Save and open playlist").props.onClick(); });
+  await flush();
+  expect(JSON.stringify(root.toJSON())).toContain(refusal);
+  expect(push).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
 });
 
 describe("Create discloses the account voice before charging", () => {

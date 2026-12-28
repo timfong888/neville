@@ -31,6 +31,7 @@ let calls: Call[] = [];
 let usage = 0;
 let speechFails = false;
 let speechRefuses = false;
+let speechUnpaid = false;
 /** When set, only speech requests whose `voice` matches this string return 500. */
 let speechFailsForVoice = "";
 let server: Server;
@@ -58,6 +59,10 @@ beforeAll(async () => {
       if (path.startsWith("/audio/speech") && speechRefuses) {
         res.statusCode = 451;
         return res.end(JSON.stringify({ error: { message: "Content policy" } }));
+      }
+      if (path.startsWith("/audio/speech") && speechUnpaid) {
+        res.statusCode = 402;
+        return res.end(JSON.stringify({ error: { message: "Insufficient credits" } }));
       }
       const thisVoiceFails = speechFails || (speechFailsForVoice !== "" && speechBody?.voice === speechFailsForVoice);
       if (path.startsWith("/audio/speech") && thisVoiceFails) {
@@ -102,6 +107,7 @@ beforeEach(() => {
   webhookHits = [];
   speechFails = false;
   speechRefuses = false;
+  speechUnpaid = false;
   speechFailsForVoice = "";
   budgetNull = false;
   chargeOverride = undefined;
@@ -180,6 +186,16 @@ describe("POST /api/rerecord", () => {
     expect(res.status).toBe(200);
     const speech = calls.find((c) => c.path.startsWith("/audio/speech"));
     expect((speech?.body as { speed: number }).speed).toBe(expectedSpeed);
+  });
+
+  it("AT-943-3: a provider account out of money says the spending limit, never to try again", async () => {
+    speechUnpaid = true;
+    const res = await POST(req(script));
+    expect(res.status).toBe(429);
+    const body = (await res.json()) as { code: string; error: string; hint?: string };
+    expect(body.code).toBe("budget_spent");
+    expect(body.error).not.toMatch(/try again/i);
+    expect(body.hint).toBeUndefined();
   });
 
   it("error replies name the build that answered (X-Build), for the copied failure reference (#715)", async () => {

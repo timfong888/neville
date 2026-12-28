@@ -54,6 +54,8 @@ vi.mock("@/lib/server/libraryRoute", () => ({
 vi.mock("@/lib/server/libraryDb", () => ({
   MAX_ACCOUNT_AUDIO_BYTES: 200 * 1024 * 1024,
   MAX_ACCOUNT_RECORDINGS: 200,
+  RECORDINGS_FULL: "Recordings full.",
+  STORAGE_FULL: "Storage full.",
   isId: () => true,
   isPendingUpload: note("isPendingUpload", async () => pending),
   uploadRefusal: note("uploadRefusal", async () => refusal),
@@ -178,6 +180,7 @@ describe("AT-21: a save that does not go through leaves the file for a retry", (
     usage = { count: 201, bytes: 0 };
     const res = await PUT(put({ audioKey: KEY }));
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Recordings full." });
     expect(calls.purgeAudio).toBeUndefined();
   });
 });

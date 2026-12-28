@@ -390,7 +390,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     if (!speech?.ok) {
       log.warn("[voice_failed]", { route: "manifest", model: usedModel, voiceId: usedId, status: speech?.status, message: speech?.message });
       const refused = speech?.refused === true;
-      const vf = voiceFailure(refused);
+      const vf = voiceFailure(refused, speech?.status);
       if (refused) {
         log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
       } else {
@@ -576,7 +576,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // The upstream reason, so a failure can be read from the log (#73). Never the key.
     log.warn("[voice_failed]", { route: "manifest", model: voice.model, voiceId: voice.id, status: speech?.status, message: speech?.message });
     const refused = speech?.refused === true;
-    const vf = voiceFailure(refused);
+    const vf = voiceFailure(refused, speech?.status);
     if (refused) {
       log.event("attempt_failed", { route: "manifest", step: "voice", reason: vf.reason });
     } else {

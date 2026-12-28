@@ -90,7 +90,7 @@ export async function POST(req: Request) {
     const slot = await withTx((db) => reserveShareAttempt(db, user.id, parsed.manifestationId, LIMITS.maxScriptChars));
     if (!slot.ok) {
       if (slot.reason === "daily_limit") {
-        return NextResponse.json({ code: "daily_limit", error: `You can make ${MAX_LINKS_PER_DAY} public links a day.` }, { status: 429 });
+        return NextResponse.json({ code: "daily_limit", error: `You have reached the limit of ${MAX_LINKS_PER_DAY} tries to make a public link in 24 hours. Try again tomorrow.` }, { status: 429 });
       }
       if (slot.reason === "not_library") {
         return NextResponse.json({ code: "not_library", error: "Only free library content can be shared publicly. Your own creations cannot be shared publicly." }, { status: 403 });
