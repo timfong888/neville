@@ -6,87 +6,15 @@ import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
-jest.mock("expo-router", () => ({
-  Link: () => null,
-  useFocusEffect: () => {},
-  useRouter: () => ({ push: jest.fn() }),
-}));
-jest.mock("@/lib/createGate", () => ({
-  createAccess: () => "free",
-  createButtonProps: (_want: string, disabled: boolean) => ({ label: "Create", disabled }),
-  createDisabledWhileCreditsLoading: () => false,
-  freeNoteFor: () => "",
-  isSignedIn: () => false,
-  nameHintInfo: () => ({ hint: "", nameLabel: null }),
-  showResetDemo: () => false,
-}));
-jest.mock("@/lib/paywall", () => ({ needsRecordingFirst: () => false }));
-jest.mock("../accountStore", () => ({
-  refreshAccount: () => Promise.resolve(),
-  useAccountView: () => ({ account: {}, checked: true }),
-}));
-jest.mock("../create/session", () => ({
-  create: jest.fn(() => true),
-  edit: jest.fn(),
-  load: jest.fn(),
-  pickCadence: jest.fn(),
-  pickSpeed: jest.fn(),
-  pickTone: jest.fn(),
-  pickVoice: jest.fn(),
-  reset: jest.fn(),
-  setScriptMode: jest.fn(),
-  useCreate: () => ({ want: "I am", used: 0, voiceId: "gemini-kore", voiceName: "Kore", speedStep: "slower", cadenceStep: "natural", tone: "calm", scriptMode: "enhance" }),
-}));
-jest.mock("../profileNameStore", () => ({ loadProfileName: () => Promise.resolve(), useFirstName: () => null }));
-jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
-jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
-jest.mock("../create/ui", () => {
-  const { Pressable, Text } = require("react-native");
-  return {
-    Button: ({ label, onPress, disabled }: { label: string; onPress?: () => void; disabled?: boolean }) => (
-      <Pressable onPress={onPress} accessibilityRole="button" disabled={disabled}><Text>{label}</Text></Pressable>
-    ),
-    Gate: () => null,
-    useCreateStyles: () => ({}),
-  };
-});
-jest.mock("../ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
-jest.mock("../ui/Screen", () => {
-  const { View } = require("react-native");
-  return { Screen: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) => <View>{children}{footer}</View> };
-});
 let mockFixed: { id: string; name: string } | undefined;
 jest.mock("../api", () => ({
   api: { voices: async () => ({ voices: [], default: "gemini-kore", voiceRoute: mockFixed ? "adult" : "standard", fixedVoice: mockFixed }) },
 }));
-jest.mock("../adultVoice", () => ({ adultVoiceOff: async () => false, setAdultVoiceOff: jest.fn() }));
+let mockAdultOff = false;
+jest.mock("../adultVoice", () => ({ adultVoiceOff: async () => mockAdultOff, setAdultVoiceOff: jest.fn() }));
 jest.mock("../config", () => ({ PAYWALL_ENABLED: false, SHOW_VOICE_MODEL: false }));
-jest.mock("../creditsStore", () => ({ fetchCredits: jest.fn(), settleCreditsAfterPurchase: jest.fn(), useCredits: () => null }));
-jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
-jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
-const mockVoices = [
-  { id: "gemini-kore", name: "Kore", generate: true },
-  { id: "gemini-charon", name: "Charon", generate: true },
-  { id: "sample-only", name: "Sampler", generate: false },
-];
-jest.mock("../seams/voiceList", () => ({
-  useVoices: () => ({ voices: mockVoices, defaultId: "gemini-kore", ready: true, error: false }),
-  resolveVoiceId: (id: string) => id,
-}));
-jest.mock("../seams/settings", () => ({ useSettings: () => ({ settings: { language: "en" } }) }));
-jest.mock("@/lib/voiceDisplay", () => ({ filterVoicesByLanguage: (v: unknown[]) => v, voiceRowNote: () => "" }));
-jest.mock("../create/useSample", () => ({ useSample: () => ({ playing: null, toggle: jest.fn(), stop: jest.fn() }) }));
-jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: {} }) }));
-jest.mock("../ui/OptionRow", () => {
-  const { Pressable, Text } = require("react-native");
-  return {
-    OptionRow: ({ label, onPress }: { label: string; onPress?: () => void }) => (
-      <Pressable accessibilityRole="radio" accessibilityLabel={label} onPress={onPress}><Text>{label}</Text></Pressable>
-    ),
-    SmallButton: () => null,
-  };
-});
 
+import "./createScreenMocks";
 import Wish from "../../app/(tabs)/create/index";
 
 const CHIPS = /^(Voice|Tone|Speed|Pauses): /;
@@ -97,7 +25,7 @@ const press = (screen: Screen, role: "button" | "radio", name: string | RegExp) 
 const groups = (screen: Screen) =>
   ["Voice", "Tone", "Speed", "Pauses"].filter((label) => screen.queryByLabelText(label) !== null);
 
-beforeEach(() => { mockFixed = undefined; });
+beforeEach(() => { mockFixed = undefined; mockAdultOff = false; });
 
 it("AT-945-1: four chips with their values, and no combined Voice row", async () => {
   const screen = await render(<Wish />);
@@ -137,4 +65,17 @@ it("AT-945-4: a locked adult voice keeps Tone and Speed hidden", async () => {
   await press(screen, "button", "Voice: Tara");
   expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
   expect(groups(screen)).toEqual([]);
+});
+
+it("AT-945-4: turning the lock on closes an open Tone or Speed choice", async () => {
+  mockFixed = { id: "orpheus-tara", name: "Tara" };
+  mockAdultOff = true;
+  for (const label of ["Tone", "Speed"]) {
+    const screen = await render(<Wish />);
+    await press(screen, "button", new RegExp(`^${label}: `));
+    await press(screen, "button", "Turn on Adult voice");
+    expect(groups(screen)).toEqual([]);
+    expect(screen.queryByTestId("delivery-controls")).toBeNull();
+    await screen.unmount();
+  }
 });

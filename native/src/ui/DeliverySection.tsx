@@ -287,6 +287,8 @@ function ChipControls(props: Omit<FullProps, "voiceOnly">) {
     ...(capabilities.speed ? [{ id: "speed" as const, title: "Speed", value: resolveSpeed(speedStep).label }] : []),
     { id: "pauses", title: "Pauses", value: shortCadence(resolveCadence(cadenceStep).label) },
   ];
+  // A voice lock can remove the chip whose choices are open.
+  const shown = chips.some((c) => c.id === open) ? open : null;
 
   return (
     <View style={s.chipPanel}>
@@ -307,7 +309,7 @@ function ChipControls(props: Omit<FullProps, "voiceOnly">) {
         ))}
       </View>
       {/* Keyed, so leaving Voice unmounts its player and stops the sample. */}
-      {open && <Controls key={open} {...props} section={open} />}
+      {shown && <Controls key={shown} {...props} section={shown} />}
     </View>
   );
 }
