@@ -2,7 +2,7 @@
  * AT-725: Deepen adult-recording fix
  * https://github.com/timfong888/neville/issues/725
  *
- * AT-1: Mocked refusal/unusable reply on model[0] → model[1] is tried (not model[0] again).
+ * AT-1: An unusable reply is final: no second model is asked (issue #540).
  * AT-2: Non-allowlisted account → writeVisualizationScript uses standard scriptModels only.
  * AT-3: Allowlisted account (isAdult=true) → writeVisualizationScript uses adultScriptModels.
  * AT-4: Every unusable reply logs a reason code and reply length; never the script text.
@@ -117,16 +117,12 @@ async function callWriter(overrides: { isAdult?: boolean; want?: string; relaxed
 
 // ── AT-725-1 ────────────────────────────────────────────────────────────────
 
-describe("AT-725-1: unusable reply on model[0] → model[1] is tried", () => {
+describe("AT-725-1: unusable reply → no second model", () => {
   beforeEach(() => withCatalogFail(emptyResp));
 
-  it("AT-1: second generation fetch uses model[1], not model[0], after unusable reply", async () => {
-    await callWriter();
-    const calls = genCalls(fetchMock);
-    expect(calls.length).toBeGreaterThanOrEqual(2);
-    // On main: second call still uses "std-model" (m not advanced).
-    // On branch: second call uses "std-model-fallback".
-    expect(modelFromCall(calls[1])).toBe("std-model-fallback");
+  it("AT-1: one generation fetch, and the result is a failure", async () => {
+    expect((await callWriter()).ok).toBe(false);
+    expect(genCalls(fetchMock)).toHaveLength(1);
   });
 });
 
@@ -139,7 +135,7 @@ describe("AT-725-2: non-allowlisted account → standard models only", () => {
     await callWriter(); // isAdult deliberately absent → standard path
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
-    expect(modelFromCall(calls[0])).toBe("std-model");
+    expect(modelFromCall(calls[0])).toBe("std-model-fallback");
   });
 });
 
@@ -160,16 +156,14 @@ describe("AT-725-3: allowlisted account (isAdult=true) → adultScriptModels use
     await callWriter({ isAdult: true });
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
-    // On main: first call uses "std-model" (isAdult param ignored).
-    // On branch: first call uses "adult-model".
-    expect(modelFromCall(calls[0])).toBe("adult-model");
+    expect(modelFromCall(calls[0])).toBe("adult-model-fallback");
   });
 
   it("AT-3b: with isAdult=false, the first generation fetch uses a standard model, not adult", async () => {
     await callWriter({ isAdult: false });
     const calls = genCalls(fetchMock);
     expect(calls.length).toBeGreaterThanOrEqual(1);
-    expect(modelFromCall(calls[0])).not.toBe("adult-model");
+    expect(modelFromCall(calls[0])).not.toMatch(/^adult-model/);
   });
 });
 
@@ -318,8 +312,8 @@ describe("AT-725-11: minor pre-check withholds before any model on the adult pat
 
 // ── AT-725-19: output gate re-runs on the final lines after the thank-you filter ──
 //
-// The early classifyScript call runs on the lines as the model wrote them, so it can drive the
-// model fallback. On the last model the thank-you filter removes a line, and the words either
+// The early classifyScript call runs on the lines as the model wrote them.
+// Then the thank-you filter removes a line, and the words either
 // side of it join. Here "against her" and "will tonight." are separated by a thank-you line, so
 // the early check passes; once the line is removed the joined text reads "against her will",
 // which the non-consent matcher refuses. Speech must never receive those lines.
@@ -335,11 +329,10 @@ describe("AT-725-19: prohibited phrase joined by the thank-you filter is refused
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("AT-19a: both adult models reply with the split phrase → output_gate, no script returned", async () => {
+  it("AT-19a: the adult model replies with the split phrase → output_gate, no script returned", async () => {
     withCatalogFail(() => okResp(SPLIT_PHRASE_TEXT));
     const result = await callWriter({ isAdult: true });
-    // Model 1: thank-you line → unusable → advance. Model 2 (last): transform + filter → final check refuses.
-    expect(genCalls(fetchMock).length).toBe(2);
+    expect(genCalls(fetchMock).length).toBe(1);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe("output_gate");
   });

@@ -99,6 +99,7 @@ export function DeepenPanel({
         body: JSON.stringify({
           parentId: m.id,
           want: m.want,
+          script: m.lines.join(" "),
           focus: normFocus,
           name: m.firstName,
           voiceId: voiceId || m.voiceId,

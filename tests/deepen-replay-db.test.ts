@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 let pg: PGlite;
 let user: { id: string; name: string; email: string; image: null; emailVerified: boolean } | null;
 let voiceOk = true;
+let audioBytes = MAX_AUDIO_BYTES + 1;
 const takeSlot = vi.fn();
 const writeScript = vi.fn();
 const alice = { id: "alice", name: "Alice", email: "alice@x.test", image: null, emailVerified: true };
@@ -51,7 +52,7 @@ vi.mock("@/lib/server/writer", () => ({ writeVisualizationScript: (o: unknown) =
 vi.mock("@/lib/server/tts", () => ({
   synthesize: async () =>
     voiceOk
-      ? { ok: true, audio: new ArrayBuffer(MAX_AUDIO_BYTES + 1), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
+      ? { ok: true, audio: new ArrayBuffer(audioBytes), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
       : { ok: false, status: 502, message: "voice down" },
 }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
@@ -86,6 +87,7 @@ beforeEach(async () => {
   }
   user = { ...alice };
   voiceOk = true;
+  audioBytes = MAX_AUDIO_BYTES + 1;
   unlimitedUser = false;
   takeSlot.mockReset().mockResolvedValue({ refusal: null, release: async () => undefined });
   writeScript.mockReset().mockResolvedValue({
@@ -114,6 +116,22 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
     expect(takeSlot).toHaveBeenCalledTimes(1); // the retry was answered before the daily caps
     expect(await balance("alice")).toBe(9); // one debit
+  });
+
+  it.each([["inline", 8], ["stored", MAX_AUDIO_BYTES + 1]])("delivers %s audio once charged when the script, title and focus are not ASCII", async (_kind, bytes) => {
+    audioBytes = bytes;
+    const text = "It\u2019s home \u2014 \u0141ukasz smiles.";
+    writeScript.mockResolvedValue({
+      ok: true,
+      script: { lines: [text, "The house is quiet."], refrain: "It is done.", title: text, source: "model", model: "m", costUsd: 0 },
+    });
+    const res = await deepen("a-7", `I am sure ${text}`);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.headers.get("X-Script-Lines")!)).toEqual([text, "The house is quiet."]);
+    // Clients use the focus they sent when these are absent.
+    expect([res.headers.get("X-Script-Title"), res.headers.get("X-Variation-Focus")]).toEqual([null, null]);
+    const { rows } = await pg.query(`select reason, delta from credit_ledger where user_id = 'alice' and reason <> 'free'`);
+    expect(rows).toEqual([{ reason: "spend", delta: -1 }]);
   });
 
   it("returns 409 attempt_fulfilled_no_replay when the retry arrives with different inputs (fix d)", async () => {

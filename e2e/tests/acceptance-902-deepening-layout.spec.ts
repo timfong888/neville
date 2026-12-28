@@ -23,10 +23,16 @@ test("AT-902-1: one- and two-line quotes leave the Deepening layout in place", a
   await page.getByText("Edit", { exact: true }).click();
   await page.getByRole("button", { name: "Deepen", exact: true }).click();
   await page.clock.install();
+  const request = page.waitForRequest("**/api/deepen");
   await page.getByRole("button", { name: "Create", exact: true }).click();
 
   const quoteSlot = page.getByText("Neville Goddard", { exact: true }).locator("..");
-  const wish = page.getByText("Your wish", { exact: true });
+  // Issue #540: Deepen sends and shows the current script, not the original wish.
+  const script = SEED_MANIFESTATION.lines.join(" ");
+  expect((await request).postDataJSON().script).toBe(script);
+  await expect(page.getByText(script, { exact: true })).toBeVisible();
+  await expect(page.getByText("Your wish", { exact: true })).toHaveCount(0);
+  const wish = page.getByText("Current script", { exact: true });
   const progress = page.getByLabel("Generation progress");
   const measure = async (index: number) => {
     const quote = quoteSlot.getByText(QUOTES[index].text, { exact: true });
