@@ -122,9 +122,14 @@ export function speedFor(pace: Pace, tone: Tone): number {
   return Math.min(1.1, Math.max(0.6, s));
 }
 
+/** A pause stretched or shortened by the tone, in ms. */
+export function tonePause(ms: number, tone: Tone): number {
+  return Math.round(ms * tone.pauseFactor);
+}
+
 /** Silence between lines, in ms. */
 export function pauseFor(pace: Pace, tone: Tone): number {
-  return Math.round(pace.pauseMs * tone.pauseFactor);
+  return tonePause(pace.pauseMs, tone);
 }
 
 /**

@@ -16,7 +16,7 @@ import { buildAdultVoiceChain } from "@/lib/adult/tts";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
-import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction } from "@/lib/delivery";
+import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
 import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice, describeVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
@@ -267,7 +267,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       }
     } else {
       const scriptDeadline = Date.now() + SCRIPT_BUDGET_MS;
-      const adultResult = await writeAdultScript({ key, want, name, variant, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
+      const adultResult = await writeAdultScript({ key, want, name, variant, toneNote: tone.scriptNote, attemptId, timeoutMs: SCRIPT_BUDGET_MS });
       if (!adultResult.ok) {
         log.warn("[adult_script_refused]", { reason: adultResult.reason, category: adultResult.category ?? null, route: "manifest" });
         await recordFailedWriter(adultResult);
@@ -361,7 +361,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         const timeoutBody = await parseTimeoutBody(timeoutRes);
         return reply(attemptId, 504, timeoutBody);
       }
-      const { speed: synthSpeed, pauseMs: synthPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
+      const { speed: synthSpeed, pauseMs: chosenPauseMs } = resolvedSynthParams(pace, tone, speedOpt, cadenceOpt);
+      // A voice with no style instruction carries the tone in its pauses, chosen ones included (#928).
+      const synthPauseMs = cadenceOpt && !TAKES_STYLE.test(c.model) ? tonePause(cadenceOpt.pauseMs, tone) : chosenPauseMs;
       const cFormat = ALL_VOICES.find((v) => v.id === c.id)?.format;
       const audioStart = Date.now();
       let s: Awaited<ReturnType<typeof synthesize>>;

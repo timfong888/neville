@@ -38,7 +38,10 @@ Slow and Calm. The presets, with the numbers behind them, live in `lib/delivery.
 the browser sends only the two ids and the server turns them into speech settings.
 
 - **Script:** the prompt asks for 10 to 12 short present-tense lines, a repeated
-  refrain, no exclamation marks, no sales words. The tone adds a one-line "feel".
+  refrain, no exclamation marks, no sales words. The tone adds a one-line "feel",
+  on the adult voice too.
+- **Voices with no style instruction:** on the adult voice and on re-records, the
+  tone also scales a chosen pause (Energetic 0.8×, Calm 1×, Soft 1.2×, Sleep 1.5×).
 - **Speed:** sent to the model as `speed`. A model that refuses it is asked again
   without it; `X-Speed-Applied` on the response says which happened.
 - **Pauses:** voices that return raw PCM (HeyGen, Gemini) are recorded one line at

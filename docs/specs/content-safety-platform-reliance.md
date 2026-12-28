@@ -62,8 +62,9 @@ Provider text limits apply within every stitched line; subrequests are joined ba
 into the logical line before cadence gaps and line timing are calculated.
 
 Fixed-voice delivery controls and paid-edit comparisons use the delivered voice's
-capabilities. Tara supports cadence changes but not tone or speed controls; changing
-only unsupported settings never requests another paid take. iPhone Library also
+capabilities. Tara takes no speed or style instruction: tone changes a new script's
+wording and the pause length, and speed does nothing. Changing only settings that
+cannot change the audio never requests another paid take. iPhone Library also
 waits for account voice metadata and offers retry before enabling recording.
 
 Marked recordings retain their original dedicated voice even if the account default
