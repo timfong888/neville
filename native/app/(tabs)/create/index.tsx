@@ -98,7 +98,7 @@ export default function Wish() {
     <>
       {/* The Create button is the footer: it stays in sight and sits just above the keyboard (#149). */}
       <Screen
-        title="Type what you want. Hear it as already yours."
+        title="Write Your I AM"
         footer={
           <>
             {c.gate ? <Gate signedIn={signedIn} /> : null}
@@ -108,7 +108,6 @@ export default function Wish() {
           </>
         }
       >
-        <Text style={s.muted}>No sign-up. One tap. A short affirmation written and recorded for you.</Text>
         <View style={s.card}>
           {PAYWALL_ENABLED && credits?.paywallEnabled ? (
             <View style={s.row}>
@@ -117,13 +116,11 @@ export default function Wish() {
               </Text>
             </View>
           ) : null}
-          <Text nativeID="want" style={s.muted}>What is already yours?</Text>
           <Text style={[s.muted, { fontStyle: "italic", fontSize: 12 }]}>
             {"To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret."}
           </Text>
           <TextInput
-            accessibilityLabelledBy="want"
-            aria-labelledby="want"
+            accessibilityLabel="Write Your I AM"
             style={[s.input, s.area]}
             multiline
             returnKeyType="done"
