@@ -35,7 +35,7 @@ jest.mock("../ui/OptionRow", () => {
 import SettingsScreen from "../../app/(tabs)/settings";
 
 const texts = (screen: Awaited<ReturnType<typeof render>>) =>
-  screen.root!.queryAll((n) => n.type === "Text").map((n) => n.children.join("")).filter((t) => t && t !== "Appearance");
+  screen.container.queryAll((n) => n.type === "Text").map((n) => n.children.join("")).filter((t) => t && t !== "Appearance");
 
 test('AT-939-1: the "Your choices are kept" paragraph no longer shows', async () => {
   const screen = await render(<SettingsScreen />);
