@@ -12,6 +12,7 @@ let mockHeaderTitle: string | undefined;
 jest.mock("expo-router", () => ({
   Stack: { Screen: ({ options }: { options: { title?: string } }) => { mockHeaderTitle = options.title; return null; } },
   useFocusEffect: () => {},
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: "m1" }),
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn(), back: jest.fn() }),
 }));
@@ -84,6 +85,7 @@ jest.mock("../ui/Button", () => ({
   },
 }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
+jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
 jest.mock("../ui/Screen", () => {
   const mockReact = require("react");
   const { View: V } = require("react-native");
@@ -323,7 +325,7 @@ it("AT-899-1: Re-record opens Voice with one Re-Record button that records the s
   expect(screen.getByRole("button", { name: "Re-Record" })).toBeVisible();
 
   await fireEvent.press(screen.getByRole("tab", { name: "Edit" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Re-record with this script" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Review Voice Options" }));
 
   const voiceTab = screen.getByTestId("recording-tab-voice");
   const recordButton = screen.getByRole("button", { name: "Re-Record" });

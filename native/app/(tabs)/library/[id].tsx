@@ -1,7 +1,7 @@
 import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, type ScrollViewInstance, View } from "react-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, shouldShowPaywall } from "@/lib/paywall";
@@ -13,6 +13,7 @@ import { Button } from "../../../src/ui/Button";
 import { RecordingTabs, type RecordingTab } from "../../../src/ui/RecordingTabs";
 import { DeepenPanel } from "../../../src/components/DeepenPanel";
 import { Screen } from "../../../src/ui/Screen";
+import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 import { radius, space } from "../../../src/theme";
 import { useTheme, type ThemeColors } from "../../../src/appearanceContext";
 import { useAccountView } from "../../../src/accountStore";
@@ -74,6 +75,20 @@ export default function LibraryDetail() {
   const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
   const credits = useCredits();
   const rrState = useRerecordState(id);
+  // NEV-89: recording a saved script edit shows the Creating screen, then returns Home.
+  const [creating, setCreating] = useState(false);
+  const focused = useIsFocused();
+  const inFlight = rrState.status === "recording" || rrState.status === "charged";
+
+  useEffect(() => {
+    if (!creating || inFlight) return;
+    if (rrState.status !== "done") setCreating(false);
+    else if (focused) {
+      setCreating(false);
+      // The Library index redirects to Home.
+      router.dismissTo("/library");
+    }
+  }, [creating, inFlight, rrState.status, focused, router]);
 
   useFocusEffect(
     useCallback(() => {
@@ -191,6 +206,23 @@ export default function LibraryDetail() {
     <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
+  const record = () => {
+    if (!canRecordVoice) return;
+    setCreating(!!m.hasUnrecordedEdit);
+    void startRecording({ ...m, voiceId: recordingVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, recordingVoice?.id, m.voiceId);
+  };
+
+  // "done" stays here until the redirect, so the old page does not flash (or waits for this tab to be focused).
+  if (creating && (inFlight || rrState.status === "done")) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "Creating…" }} />
+        {/* onRetry is only reachable from the failed view, which this page shows itself. */}
+        <GeneratingScreen wish={m.want} making onRetry={record} />
+      </>
+    );
+  }
+
   const hero = (
     <View style={s.hero}>
       <View style={s.titleRow}>
@@ -235,7 +267,7 @@ export default function LibraryDetail() {
       {PAYWALL_ENABLED && m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") && (credits === null || (credits.paywallEnabled && !credits.unlimited)) ? (
         <Text testID="uses-copy" style={type.muted}>Uses 1 recording.</Text>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice} onPress={() => canRecordVoice && void startRecording({ ...m, voiceId: recordingVoice?.id ?? rrVoiceId ?? m.voiceId, speedStep: rrSpeed, cadenceStep: rrCadence, tone: rrTone }, recordingVoice?.id, m.voiceId)} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice} onPress={record} /> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
@@ -292,7 +324,7 @@ export default function LibraryDetail() {
         {!editing && m.hasAudio && rrState.status === "saved_not_recorded" ? (
           <View testID="edited-not-recorded-banner" style={s.editedBanner}>
             <Text style={s.editedBannerText}>Script edited. Your recording still uses the old script.</Text>
-            {selectedTab !== "voice" ? <Button kind="primary" label="Re-record with this script" onPress={() => setSelectedTab("voice")} /> : null}
+            {selectedTab !== "voice" ? <Button kind="primary" label="Review Voice Options" onPress={() => setSelectedTab("voice")} /> : null}
           </View>
         ) : null}
         {tabPanel}
