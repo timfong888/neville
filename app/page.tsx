@@ -8,7 +8,7 @@ import { FALLBACK_TITLE, isPlatformRefusal, noteForReason } from "@/lib/create";
 import { newAttemptId, codeRef, copyLine } from "@/lib/attemptId";
 import { anonymousTelemetryId } from "@/lib/anonymousTelemetryId";
 import { FREE_ANON_GENERATIONS } from "@/lib/architecture";
-import { readCount, writeCount, reserveCount, rollbackCount } from "@/lib/freeCountStore";
+import { readCount, writeCount, reserveCount, rollbackCount, watchCount } from "@/lib/freeCountStore";
 import Link from "next/link";
 import { useRouter as useNextRouter } from "next/navigation";
 import { DEFAULT_VOICE_ID, describeVoice, resolveVoice, voiceBlurb } from "@/lib/voices";
@@ -203,6 +203,7 @@ export default function DemoPage() {
 
   const lines = made?.lines ?? [];
   const hue = useMemo(() => hashOf(want + variant) % 360, [want, variant]);
+  useEffect(() => watchCount(setUsed), []);
   // Free counter and shared links.
   useEffect(() => {
     setUsed(readCount());
@@ -434,7 +435,7 @@ export default function DemoPage() {
     }
     if (!next) {
       if (restoreAttempt) {
-        setUsed(rollbackCount(used + 1));
+        void rollbackCount(used + 1).then(setUsed);
       }
       setMade(null);
       setEditScript("");
@@ -556,29 +557,31 @@ export default function DemoPage() {
     }
   };
 
-  const create = () => {
-    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim()) return;
-    const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
+  // Counting waits for the other tabs, so a second tap meanwhile must not count twice.
+  const counting = useRef(false);
+  const takeFreeCount = async () => {
+    if (counting.current) return false;
+    counting.current = true;
+    const reservation = await reserveCount(used, FREE_ANON_GENERATIONS);
+    counting.current = false;
     setUsed(reservation.count);
-    if (!reservation.reserved) {
-      setGate(true);
-      return;
-    }
+    if (!reservation.reserved) setGate(true);
+    return reservation.reserved;
+  };
+
+  const create = async () => {
+    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim()) return;
+    if (!(await takeFreeCount())) return;
     setGate(false);
     setShared(false);
     setVariant(0);
     void generate(0);
   };
 
-  const newVariation = () => {
+  const newVariation = async () => {
     if (rrLock.current) return;
     stop();
-    const reservation = reserveCount(used, FREE_ANON_GENERATIONS);
-    setUsed(reservation.count);
-    if (!reservation.reserved) {
-      setGate(true);
-      return;
-    }
+    if (!(await takeFreeCount())) return;
     const v = (variant + 1) % VARIANT_COUNT;
     setVariant(v);
     void generate(v);
