@@ -28,7 +28,7 @@ import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
-import { MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, normaliseFocus } from "@/lib/library/model";
+import { MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, isUuid, normaliseFocus } from "@/lib/library/model";
 import { scriptStatesMinorAge } from "@/lib/rerecord";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
@@ -139,8 +139,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!focus) {
     return reply(attemptId, 400, { code: "bad_request", error: "A focus starting with 'I am' is required." });
   }
-  if (!parentId) {
-    return reply(attemptId, 400, { code: "bad_request", error: "parentId is required." });
+  if (!isUuid(parentId)) {
+    return reply(attemptId, 400, { code: "bad_request", error: "parentId must be the source recording's id." });
   }
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
@@ -455,7 +455,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     "X-Script-Source": script.source,
     // Left out when not ASCII: clients then use the focus they sent.
     ...(script.title && isPlainAscii(script.title) ? { "X-Script-Title": script.title } : {}),
-    "X-Script-Refrain": script.refrain,
+    "X-Script-Refrain": asciiJson(script.refrain),
     "X-Voice-Id": routedVoice.id,
     "X-Requested-Voice-Id": voice.id,
     // X-Adult marks an adult-tier answer, as Create's does. It is information for clients, not the
@@ -486,6 +486,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     },
   };
 
+  // Built before the spend is marked delivered: if this throws, reconciliation must still be able to refund it.
+  const answer = storedReply
+    ? storedAnswer(storedReply)
+    : new NextResponse(speech.audio, { headers: { ...responseHeaders, "Content-Type": speech.mime } });
   if (!state.timedOut) await charged.fulfil(storedReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
@@ -506,8 +510,5 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     elapsedMs: totalElapsedMs,
   });
 
-  if (storedReply) return storedAnswer(storedReply);
-  return new NextResponse(speech.audio, {
-    headers: { ...responseHeaders, "Content-Type": speech.mime },
-  });
+  return answer;
 }

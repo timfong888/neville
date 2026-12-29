@@ -61,12 +61,13 @@ vi.mock("@/lib/server/telemetry", () => ({ captureEvent: () => undefined }));
 vi.mock("@/lib/server/alertFailure", () => ({ alertFailure: () => undefined }));
 vi.mock("@/lib/server/logger", () => ({ forAttempt: () => ({ info: () => undefined, warn: () => undefined }) }));
 
-const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0) =>
+const PARENT_ID = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+const deepen = async (attemptId: string, focus = "I am a natural early riser", durationMinutes = 3, name = "Al", variant = 0, parentId = PARENT_ID) =>
   (await import("@/app/api/deepen/route")).POST(
     new Request("https://getneville.vercel.app/api/deepen", {
       method: "POST",
       headers: { "content-type": "application/json", "x-real-ip": "1.2.3.4", "x-attempt-id": attemptId },
-      body: JSON.stringify({ parentId: "parent-1", want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant }),
+      body: JSON.stringify({ parentId, want: "wake up refreshed", focus, name, voiceId: "bram", durationMinutes, variant }),
     }),
   );
 const balance = async (id: string) =>
@@ -132,6 +133,48 @@ describe("POST /api/deepen: a retry of a finished attempt gets the same answer b
     expect([res.headers.get("X-Script-Title"), res.headers.get("X-Variation-Focus")]).toEqual([null, null]);
     const { rows } = await pg.query(`select reason, delta from credit_ledger where user_id = 'alice' and reason <> 'free'`);
     expect(rows).toEqual([{ reason: "spend", delta: -1 }]);
+  });
+
+  it.each([["inline", 8], ["stored", MAX_AUDIO_BYTES + 1]])("NEV-74 C1, C2: delivers %s audio once charged, with the refrain intact, when the refrain is not ASCII", async (_kind, bytes) => {
+    audioBytes = bytes;
+    const refrain = "It\u2019s home \u2014 \u0141ukasz smiles";
+    writeScript.mockResolvedValue({ ok: true, script: { lines: ["The house is quiet."], refrain, source: "model", model: "m", costUsd: 0 } });
+    const res = await deepen("a-74");
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.headers.get("X-Script-Refrain")!)).toBe(refrain);
+    const { rows } = await pg.query(`select reason, delta from credit_ledger where user_id = 'alice' and reason <> 'free'`);
+    expect(rows).toEqual([{ reason: "spend", delta: -1 }]);
+  });
+
+  it("NEV-74 C3: a retry of a stored recording with a non-ASCII refrain gets it again", async () => {
+    const refrain = "It\u2019s home \u2014 \u0141ukasz smiles";
+    writeScript.mockResolvedValue({ ok: true, script: { lines: ["The house is quiet."], refrain, source: "model", model: "m", costUsd: 0 } });
+    const sent = await (await deepen("a-75")).json();
+    const again = await deepen("a-75");
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(sent);
+    expect(JSON.parse(again.headers.get("X-Script-Refrain")!)).toBe(refrain);
+    expect(writeScript).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["inline", 8], ["stored", MAX_AUDIO_BYTES + 1]])("NEV-74 C4: a crash while building the %s answer leaves the spend unmarked, so reconciliation can still refund it", async (_kind, bytes) => {
+    audioBytes = bytes;
+    // `source` is sent as a raw header, so this value makes building the answer throw.
+    writeScript.mockResolvedValue({ ok: true, script: { lines: ["The house is quiet."], refrain: "It is done.", source: "mod\u2014el", model: "m", costUsd: 0 } });
+    await expect(deepen("a-76")).rejects.toThrow();
+    const { rows } = await pg.query(`select fulfilled_at from credit_ledger where user_id = 'alice' and reason = 'spend'`);
+    expect(rows).toEqual([{ fulfilled_at: null }]);
+    expect(await balance("alice")).toBe(10);
+  });
+
+  it.each(["parent-\u0141", "parent-1", ""])("NEV-74 C5: refuses parentId %j before the daily cap and the charge", async (parentId) => {
+    const res = await deepen("a-77", undefined, 3, "Al", 0, parentId);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "bad_request" });
+    expect(takeSlot).not.toHaveBeenCalled();
+    expect(writeScript).not.toHaveBeenCalled();
+    const { rows } = await pg.query(`select 1 from credit_ledger where user_id = 'alice' and reason <> 'free'`);
+    expect(rows).toEqual([]);
   });
 
   it("returns 409 attempt_fulfilled_no_replay when the retry arrives with different inputs (fix d)", async () => {

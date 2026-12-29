@@ -135,7 +135,7 @@ function deepenRequest(opts: { tone?: string; attemptId?: string } = {}): Reques
       ...(opts.attemptId ? { "X-Attempt-Id": opts.attemptId } : {}),
     },
     body: JSON.stringify({
-      parentId: "parent-uuid-1",
+      parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       want: "wake up refreshed every morning",
       focus: "I am a natural early riser",
       name: "Tim",
@@ -187,7 +187,7 @@ describe("AT-705-3: same inputs with different tones give different digests", ()
   const DURATION = 3;
   const VOICE = "bram";
   const WANT = "wake up refreshed every morning";
-  const PARENT = "parent-uuid-1";
+  const PARENT = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
   const NAME = "Tim";
   const VARIANT = 0;
 
@@ -211,7 +211,7 @@ describe("AT-705-4: same inputs with same tone give the same digest", () => {
   const DURATION = 3;
   const VOICE = "bram";
   const WANT = "wake up refreshed every morning";
-  const PARENT = "parent-uuid-1";
+  const PARENT = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
   const NAME = "Tim";
   const VARIANT = 0;
 
@@ -237,7 +237,7 @@ describe("AT-705-5: style instruction passed to synthesize based on voice model"
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "attempt-705-5a" },
       body: JSON.stringify({
-        parentId: "parent-uuid-1",
+        parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
         want: "wake up refreshed every morning",
         focus: "I am a natural early riser",
         name: "Tim",
@@ -258,7 +258,7 @@ describe("AT-705-5: style instruction passed to synthesize based on voice model"
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "1.2.3.4", "X-Attempt-Id": "attempt-705-5b" },
       body: JSON.stringify({
-        parentId: "parent-uuid-1",
+        parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
         want: "wake up refreshed every morning",
         focus: "I am a natural early riser",
         name: "Tim",
@@ -280,7 +280,7 @@ describe("AT-705-6: default-tone digest matches pre-tone legacy hash", () => {
   const DURATION = 3;
   const VOICE = "bram";
   const WANT = "wake up refreshed every morning";
-  const PARENT = "parent-uuid-1";
+  const PARENT = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
   const NAME = "Tim";
   const VARIANT = 0;
 
