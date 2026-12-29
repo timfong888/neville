@@ -27,7 +27,7 @@ beforeEach(() => {
   writeFileSync(join(root, "bt-x86_64-unknown-linux-gnu/bt"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   // Stands in for the vendor entry point: reports what it was started with.
   writeFileSync(join(root, "package/dist/index.mjs"), `export default (pi) => pi.on(JSON.stringify({
-    cwd: process.cwd(), settings: JSON.parse(process.env.BT_TRACE_INVOCATION_SETTINGS) }));`);
+    cwd: process.cwd(), firstOnPath: process.env.PATH.split(":")[0], settings: JSON.parse(process.env.BT_TRACE_INVOCATION_SETTINGS) }));`);
   for (const [name, dir] of [["bt.tgz", "bt-x86_64-unknown-linux-gnu"], ["extension.tgz", "package"]])
     expect(spawnSync("tar", ["-czf", join(root, name), "-C", root, dir]).status).toBe(0);
   writeFileSync(join(root, "bin/curl"), `#!/bin/sh
@@ -69,7 +69,7 @@ it("ships scripts/sinatra-braintrust.sh unchanged as the pre_clone command", () 
   expect(command).toBe(script);
 });
 
-it.each([undefined, ""])("does nothing without a key (%j)", (key) => {
+it.each([undefined, "", "  "])("does nothing without a key (%j)", (key) => {
   const run = spawnSync("sh", ["-c", command], { cwd: checkout, env: env(key), encoding: "utf8" });
   expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
   expect(requests()).toBe("");
@@ -80,6 +80,7 @@ it("captures to the fixed project and tags, without looking at the checkout", ()
   expect(setup().stderr).toBe("");
   expect(launch("synthetic-key")).toEqual({
     cwd: join(home, ".omp/braintrust"),
+    firstOnPath: join(home, ".omp/braintrust/bt-x86_64-unknown-linux-gnu"),
     settings: {
       trace_to_braintrust: true,
       route: {

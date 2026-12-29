@@ -1,7 +1,7 @@
 # Sinatra tracing, opt-in by BRAINTRUST_API_KEY. See "Sinatra session tracing" in README.md.
 # .sinatrarc.json holds a copy, because Sinatra runs it before the repository is cloned.
 (
-[ -n "${BRAINTRUST_API_KEY:-}" ] || exit 0
+case "${BRAINTRUST_API_KEY:-}" in *[![:space:]]*) ;; *) exit 0 ;; esac
 lib="$HOME/.omp/braintrust"
 loader="$HOME/.omp/agent/extensions/braintrust.js"
 fetch() {
@@ -30,7 +30,8 @@ export default async function sinatraBraintrust(pi) {
   if (!process.env.BRAINTRUST_API_KEY?.trim()) return;
   const lib = join(homedir(), ".omp/braintrust");
   const { default: extension } = await import(join(lib, "package/dist/index.mjs"));
-  process.env.PATH = `${process.env.PATH}:${join(lib, "bt-x86_64-unknown-linux-gnu")}`;
+  // First, so the extension's plain `bt` is the checksum-verified one.
+  process.env.PATH = `${join(lib, "bt-x86_64-unknown-linux-gnu")}:${process.env.PATH}`;
   process.env.BRAINTRUST_SHOW_UI = "false";
   process.env.BT_TRACE_INVOCATION_SETTINGS = JSON.stringify({
     trace_to_braintrust: true,
