@@ -67,17 +67,22 @@ export type Segment = {
  * each phrase is its own segment. The last body segment immediately before the
  * refrain gets `"refrain"` so that `segmentsToPausedLines` emits `refrainMs`
  * into that gap (the final segment's `pauseAfter` is always dropped).
+ *
+ * With `name`, a line that addresses the listener may hold one word over the
+ * limit, so naming a full line never adds a segment (and so a speech request).
  */
 export function segmentLines(
   lines: string[],
   tailCount = 0,
   maxWords = PAUSE_DEFAULTS.maxWords,
+  name?: string,
 ): Segment[] {
   const out: Segment[] = [];
   for (let i = 0; i < lines.length; i++) {
     const isRefrainLine = tailCount > 0 && i >= lines.length - tailCount;
     const isLastBeforeRefrain = tailCount > 0 && i === lines.length - tailCount - 1;
-    const phrases = splitPhrase(lines[i], maxWords);
+    const addressed = Boolean(name) && (lines[i].startsWith(`${name}, `) || lines[i].endsWith(`, ${name}.`));
+    const phrases = splitPhrase(lines[i], addressed ? maxWords + 1 : maxWords);
     for (let j = 0; j < phrases.length; j++) {
       const isLastPhrase = j === phrases.length - 1;
       let pauseAfter: PauseType;

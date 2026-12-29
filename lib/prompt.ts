@@ -318,50 +318,54 @@ export function firstToSecond(sentence: string): string {
 }
 
 /**
- * Adds the listener's first name to roughly one line in five, by a stable
- * deterministic hash of the input. Never cycles or expands the array.
- * Returns lines unchanged when name is empty.
+ * Adds the listener's first name to about 2 lines in 5 (at least one line),
+ * never on neighbouring lines, alternating between the end and the start of a
+ * line. Lines that already say the name count towards the target.
  *
- * For inputs of 5+ lines the selection is `(seed + i) % 5 === 0`, giving
- * exactly 2 uses per 10 lines (20%). For inputs shorter than 5 lines exactly
- * one line is chosen via `seed % lines.length`, so a 1-sentence wish still
- * speaks the name once.
- *
- * Placement alternates between appending ("…calm, Tim.") and prepending
- * ("Tim, your body is calm.") based on the same hash.  Lines that would
- * exceed the 9-word phrase contract after insertion are skipped.
- * No two consecutive lines receive the name.
+ * A name normally goes only on lines with room under the 9-word phrase
+ * contract. If no line has room, one full line takes it (10 words), so that a
+ * short script still says the name. See `segmentLines`, which keeps that line
+ * whole.
  *
  * @param _nameMin - accepted but ignored; kept for call-site compatibility.
  */
 export function addNameToExactLines(lines: string[], name: string, _nameMin?: number): string[] {
   if (!name || lines.length === 0) return lines;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const hasName = new RegExp(`\\b${escaped}\\b`, "i");
+  const occurrences = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, "giu");
+  // A lower-case match of a capitalised name is an ordinary word ("hope" for Hope).
+  const said = lines.map((line) => (line.match(occurrences) ?? []).some((m) => m === name || /^\p{Lu}/u.test(m)));
+  const saidCount = said.filter(Boolean).length;
+  const wanted = Math.max(1, Math.round(lines.length * 0.4)) - saidCount;
+  if (wanted <= 0) return lines;
+
+  // Lines of at most `maxWords` words that can take the name with no two neighbours named.
+  const roomFor = (maxWords: number) => {
+    const room: number[] = [];
+    lines.forEach((line, i) => {
+      if (said[i - 1] || said[i] || said[i + 1] || room.at(-1) === i - 1) return;
+      if (line.split(/\s+/).filter(Boolean).length <= maxWords) room.push(i);
+    });
+    return room;
+  };
+  let room = roomFor(MAX_PHRASE_WORDS - 1);
+  let count = Math.min(wanted, room.length);
+  if (count === 0 && saidCount === 0) {
+    room = roomFor(MAX_PHRASE_WORDS);
+    count = Math.min(1, room.length);
+  }
+
+  // Spread the names evenly; the hash decides whether the first goes at the end or the start.
+  const chosen = Array.from({ length: count }, (_, k) => room[Math.floor(((k + 0.5) * room.length) / count)]);
   const seed = spread(lines.join(""));
-  // For short inputs always pick one line so the name is never absent.
-  const isSelected = (i: number) =>
-    lines.length < 5 ? i === seed % lines.length : (seed + i) % 5 === 0;
-  let lastHadName = false;
-  return lines.map((line, i) => {
-    if (!isSelected(i) || lastHadName || hasName.test(line)) {
-      lastHadName = hasName.test(line);
-      return line;
-    }
-    // Skip when adding one word would exceed the 9-word phrase contract.
-    const wordCount = line.split(/\s+/).filter(Boolean).length;
-    if (wordCount + 1 > 9) {
-      lastHadName = false;
-      return line;
-    }
-    lastHadName = true;
-    // Alternate placement: append at end (even octant) or prepend at start (odd octant).
-    if ((seed + i) % 8 < 4) {
-      const stripped = line.replace(/[.!?]+$/, "");
-      return `${stripped}, ${name}.`;
-    }
-    return `${name}, ${line.charAt(0).toLowerCase() + line.slice(1)}`;
+  const out = [...lines];
+  chosen.forEach((i, k) => {
+    const line = lines[i];
+    out[i] = (seed + k) % 2 === 0
+      ? `${line.replace(/[.!?,;:]+$/, "")}, ${name}.`
+      : `${name}, ${line.charAt(0).toLowerCase() + line.slice(1)}`;
   });
+  return out;
 }
 
 /** First-person speaker word found in `lines`, or null. Used as a post-check on model output. */
@@ -397,10 +401,10 @@ export function pronounTransform(lines: string[]): string[] {
 }
 
 /**
- * Splits the wish into the person's own sentences for exact mode (#229). When
- * a name is given, first-person pronouns are converted to second-person and the
- * name is added as a prefix to sentences to reach at least 5 uses. The refrain
- * is the longest transformed sentence (without the name prefix so it loops cleanly).
+ * Splits the wish into the person's own sentences for exact mode (#229).
+ * First-person pronouns become second-person, and a given name is added by
+ * `addNameToExactLines`. The refrain is the longest transformed sentence
+ * (without the name, so it loops cleanly).
  */
 export function exactLines(want: string, name?: string): { lines: string[]; refrain: string } {
   const raw = want.trim();

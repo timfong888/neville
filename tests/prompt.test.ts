@@ -594,7 +594,7 @@ describe("firstToSecond (#255)", () => {
 });
 
 describe("addNameToExactLines (#317)", () => {
-  it("adds name to roughly 1 in 4 lines — never all, never >30%", () => {
+  it("adds name to about 2 lines in 5 — never all", () => {
     const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present.", "You are ready.", "You are here."];
     const out = addNameToExactLines(lines, "Tim");
     const withName = out.filter((l) => /\bTim\b/i.test(l));
@@ -619,11 +619,12 @@ describe("addNameToExactLines (#317)", () => {
     const { lines } = exactLines("I am calm.", "Tim");
     expect(lines.length).toBe(1);
   });
-  it("skips insertion when line + 1 word would exceed 9 words", () => {
-    // 9-word line: adding name would make 10 → must skip.
+  it("skips a full line when another line has room", () => {
+    // 9-word line: adding the name would make 10.
     const nineWordLine = "You are calm and confident when you speak out.";
-    const out = addNameToExactLines([nineWordLine], "Tim");
+    const out = addNameToExactLines([nineWordLine, "You are strong."], "Tim");
     expect(out[0]).toBe(nineWordLine);
+    expect(out[1]).toContain("Tim");
   });
 });
 
@@ -634,11 +635,11 @@ describe("exactLines with name (#255) — regression test", () => {
     expect(lines[0]).toMatch(/you are/i);
     expect(lines.join(" ")).toContain("Tim");
   });
-  it("adds name sparingly across sentences — no more than 1 in 4 (#317)", () => {
+  it("adds name sparingly across sentences — 2 in 5 (#969)", () => {
     const wish = "I am confident. I am strong. I am calm. I am clear. I am steady.";
     const { lines } = exactLines(wish, "Tim");
     const nameCount = lines.filter((l) => /\bTim\b/i.test(l)).length;
-    expect(nameCount).toBeLessThanOrEqual(2); // 5 lines × 1/4 = at most 2
+    expect(nameCount).toBeLessThanOrEqual(2); // 5 lines × 2/5
     expect(lines.join(" ")).not.toMatch(/\bI\b/);
   });
   it("no-name case transforms first-person to second-person (#255)", () => {

@@ -31,11 +31,11 @@ const LONG_LINES = [
 ];
 
 // ── AT-1 ─────────────────────────────────────────────────────────────────────
-describe("AT-1: fewer than 30% of lines contain the name; no two consecutive", () => {
-  it("exactLines with name: <30% name lines", () => {
+describe("AT-1: about 2 lines in 5 contain the name (#969); no two consecutive", () => {
+  it("exactLines with name: 4 of 10 lines", () => {
     const { lines } = exactLines(TEN_LINES.join(" "), "Tim");
     const withName = lines.filter((l) => /\bTim\b/i.test(l));
-    expect(withName.length / lines.length).toBeLessThan(0.3);
+    expect(withName).toHaveLength(4);
   });
 
   it("no two consecutive lines both contain the name", () => {
