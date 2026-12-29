@@ -107,7 +107,7 @@ export function LibraryRow({
       <Pressable
         ref={rowRef}
         testID="library-item-row"
-        style={[s.row, onOpen ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && { borderColor: colors.violet, borderWidth: 2 }]}
+        style={[s.row, onOpen ? s.rowWithChevron : null, { borderColor: colors.border, backgroundColor: colors.nightRaised }, isPlaying && s.rowPlaying, isPlaying && onOpen ? s.rowPlayingWithChevron : null, isPlaying && { borderColor: colors.violet }]}
         onPress={onPress}
         accessibilityRole={onOpen && m.hasAudio ? "button" : "link"}
         accessibilityHint={
@@ -162,6 +162,9 @@ const s = StyleSheet.create({
   row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderWidth: 1, borderRadius: radius.md },
   rowInner: { flexDirection: "row", alignItems: "center", gap: space.sm },
   rowWithChevron: { paddingRight: 44 },
+  // The wider border comes out of the padding, so a playing row stays the same size.
+  rowPlaying: { borderWidth: 2, paddingVertical: space.md - 1, paddingHorizontal: space.sm - 1 },
+  rowPlayingWithChevron: { paddingRight: 43 },
   openSlot: { position: "absolute", top: 0, bottom: 0, right: 0, width: 44, alignItems: "center", justifyContent: "center" },
   chevron: { width: 9, height: 9, borderTopWidth: 2, borderRightWidth: 2, transform: [{ rotate: "45deg" }] },
   handleSlot: { width: 32, alignItems: "center" },

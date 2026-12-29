@@ -111,7 +111,7 @@ vi.mock("@/native/src/ui/LibraryRow", () => ({ LibraryRow: "LibraryRow" }));
 
 // CurrentLinePanel is rendered as a passthrough that keeps its testID.
 vi.mock("@/native/src/ui/CurrentLinePanel", () => ({
-  CurrentLinePanel: (props: { line: string; railFill?: number; phase?: string; reducedMotion?: boolean }) =>
+  CurrentLinePanel: (props: { line?: string; railFill?: number; phase?: string; reducedMotion?: boolean }) =>
     React.createElement("View", { testID: "script-line-box" },
       React.createElement("Text", { testID: "script-line-text" }, props.line)),
 }));
@@ -195,7 +195,8 @@ describe("Issue #302: CurrentLinePanel in Home hero", () => {
     const playBtn = Array.isArray(json) ? json.reduce<ReturnType<typeof findByLabel>>((f, j) => f ?? findByLabel(j, "Play"), null) : findByLabel(json, "Play");
     expect(playBtn).not.toBeNull();
 
-    expect(findByTestId(tree, "script-line-box")).toBeNull();
+    // NEV-93: the viewer is there when idle, with no script line in it.
+    expect((findByTestId(tree, "script-line-text") as { children: unknown }).children).toBeNull();
 
     await act(async () => { playBtn!.props.onPress(); });
     await settle();
