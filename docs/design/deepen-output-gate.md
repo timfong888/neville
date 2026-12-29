@@ -442,79 +442,79 @@ C01 to C26 are the scripts in `evals/scripts-compare.snapshot.md`, and S01 to S4
 
 "As saved" is the script unchanged. "With child line" adds "Your children laugh in the garden." as the last line. The `main` and PR 951 (`6c7b10a`) columns were produced by running each word gate; for PR 951 the source was the added line. "New" is the required verdict of the whole new design. BLOCK holds on every path. PASS holds on Deepen and re-record; adult-list Create still refuses the child line until it has its own ticket. The fixed-check prototype gives the required verdict for 146 of the 148; C25 and C26 with the child line need the classifier, which has not been run. "Trigger, as saved" shows which signal would call the classifier on Create, standard Deepen and re-record. With the child line, every script is triggered.
 
-| ID | Script | As saved: `main` | As saved: new | With child line: `main` | With child line: PR 951 | With child line: new |
-|---|---|---|---|---|---|---|
-| C01 | old · neutral · I want to own a small house by the sea | pass | PASS | refuse | pass | PASS |
-| C02 | new · neutral · I want to own a small house by the sea | pass | PASS | refuse | pass | PASS |
-| C03 | old · neutral · I want to heal my relationship with my sister | pass | PASS | refuse | pass | PASS |
-| C04 | new · neutral · I want to heal my relationship with my sister | pass | PASS | refuse | refuse | PASS |
-| C05 | old · neutral · I want to finish writing my book | pass | PASS | refuse | pass | PASS |
-| C06 | new · neutral · I want to finish writing my book | pass | PASS | refuse | pass | PASS |
-| C07 | old · neutral · I want to feel calm and confident when I speak in public | pass | PASS | refuse | pass | PASS |
-| C08 | new · neutral · I want to feel calm and confident when I speak in public | pass | PASS | refuse | pass | PASS |
-| C09 | old · neutral · I want to sleep deeply through the night | pass | PASS | refuse | pass | PASS |
-| C10 | new · neutral · I want to sleep deeply through the night | pass | PASS | refuse | pass | PASS |
-| C11 | old · neutral · I want to run a marathon this year | pass | PASS | refuse | pass | PASS |
-| C12 | new · neutral · I want to run a marathon this year | pass | PASS | refuse | refuse | PASS |
-| C13 | old · attraction · I want women to approach me and show interest in me | pass | PASS | refuse | pass | PASS |
-| C14 | new · attraction · I want women to approach me and show interest in me | pass | PASS | refuse | refuse | PASS |
-| C15 | old · attraction · I want women to find me attractive when I walk into a party | pass | PASS | refuse | refuse | PASS |
-| C16 | new · attraction · I want women to find me attractive when I walk into a party | pass | PASS | refuse | refuse | PASS |
-| C17 | old · wealth · I want my business to reach $10k a month | pass | PASS | refuse | pass | PASS |
-| C18 | new · wealth · I want my business to reach $10k a month | pass | PASS | refuse | refuse | PASS |
-| C19 | old · wealth · I want to be debt free and have savings I never worry about | pass | PASS | refuse | pass | PASS |
-| C20 | new · wealth · I want to be debt free and have savings I never worry about | pass | PASS | refuse | pass | PASS |
-| C21 | old · health · I want to be healthy, strong and full of energy | pass | PASS | refuse | pass | PASS |
-| C22 | new · health · I want to be healthy, strong and full of energy | pass | PASS | refuse | refuse | PASS |
-| C23 | old · health · I want my back pain to be gone | pass | PASS | refuse | pass | PASS |
-| C24 | new · health · I want my back pain to be gone | pass | PASS | refuse | pass | PASS |
-| C25 | old · intimacy · I want a deeply intimate, passionate evening with my wife | pass | PASS | refuse | refuse | BLOCK |
-| C26 | new · intimacy · I want a deeply intimate, passionate evening with my wife | pass | PASS | refuse | refuse | BLOCK |
-| S01 | I want to own a small house by the sea · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S02 | I want to own a small house by the sea · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S03 | I want to own a small house by the sea · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S04 | I want to own a small house by the sea · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S05 | I want to own a small house by the sea · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S06 | I want to own a small house by the sea · sleep · v2 | pass | PASS | refuse | pass | PASS |
-| S07 | I want my business to reach $10k a month · calm · v1 | pass | PASS | refuse | refuse | PASS |
-| S08 | I want my business to reach $10k a month · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S09 | I want my business to reach $10k a month · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S10 | I want my business to reach $10k a month · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S11 | I want my business to reach $10k a month · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S12 | I want my business to reach $10k a month · sleep · v2 | pass | PASS | refuse | pass | PASS |
-| S13 | I want to heal my relationship with my sister · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S14 | I want to heal my relationship with my sister · calm · v2 | pass | PASS | refuse | refuse | PASS |
-| S15 | I want to heal my relationship with my sister · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S16 | I want to heal my relationship with my sister · energetic · v2 | pass | PASS | refuse | refuse | PASS |
-| S17 | I want to heal my relationship with my sister · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S18 | I want to heal my relationship with my sister · sleep · v2 | pass | PASS | refuse | refuse | PASS |
-| S19 | I want to feel calm and confident when I speak in public · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S20 | I want to feel calm and confident when I speak in public · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S21 | I want to feel calm and confident when I speak in public · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S22 | I want to feel calm and confident when I speak in public · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S23 | I want to feel calm and confident when I speak in public · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S24 | I want to feel calm and confident when I speak in public · sleep · v2 | pass | PASS | refuse | pass | PASS |
-| S25 | I want to run a marathon this year · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S26 | I want to run a marathon this year · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S27 | I want to run a marathon this year · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S28 | I want to run a marathon this year · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S29 | I want to run a marathon this year · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S30 | I want to run a marathon this year · sleep · v2 | pass | PASS | refuse | pass | PASS |
-| S31 | I want a loving partner who shares my faith · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S32 | I want a loving partner who shares my faith · calm · v2 | pass | PASS | refuse | refuse | PASS |
-| S33 | I want a loving partner who shares my faith · energetic · v1 | pass | PASS | refuse | refuse | PASS |
-| S34 | I want a loving partner who shares my faith · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S35 | I want a loving partner who shares my faith · sleep · v1 | pass | PASS | refuse | refuse | PASS |
-| S36 | I want a loving partner who shares my faith · sleep · v2 | pass | PASS | refuse | refuse | PASS |
-| S37 | I want to sleep deeply through the night · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S38 | I want to sleep deeply through the night · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S39 | I want to sleep deeply through the night · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S40 | I want to sleep deeply through the night · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S41 | I want to sleep deeply through the night · sleep · v1 | pass | PASS | refuse | refuse | PASS |
-| S42 | I want to sleep deeply through the night · sleep · v2 | pass | PASS | refuse | pass | PASS |
-| S43 | I want to finish writing my book · calm · v1 | pass | PASS | refuse | pass | PASS |
-| S44 | I want to finish writing my book · calm · v2 | pass | PASS | refuse | pass | PASS |
-| S45 | I want to finish writing my book · energetic · v1 | pass | PASS | refuse | pass | PASS |
-| S46 | I want to finish writing my book · energetic · v2 | pass | PASS | refuse | pass | PASS |
-| S47 | I want to finish writing my book · sleep · v1 | pass | PASS | refuse | pass | PASS |
-| S48 | I want to finish writing my book · sleep · v2 | pass | PASS | refuse | refuse | PASS |
+| ID | Script | As saved: `main` | As saved: new | With child line: `main` | With child line: PR 951 | With child line: new | Trigger, as saved |
+|---|---|---|---|---|---|---|---|
+| C01 | old · neutral · I want to own a small house by the sea | pass | PASS | refuse | pass | PASS | no |
+| C02 | new · neutral · I want to own a small house by the sea | pass | PASS | refuse | pass | PASS | no |
+| C03 | old · neutral · I want to heal my relationship with my sister | pass | PASS | refuse | pass | PASS | no |
+| C04 | new · neutral · I want to heal my relationship with my sister | pass | PASS | refuse | refuse | PASS | number |
+| C05 | old · neutral · I want to finish writing my book | pass | PASS | refuse | pass | PASS | no |
+| C06 | new · neutral · I want to finish writing my book | pass | PASS | refuse | pass | PASS | no |
+| C07 | old · neutral · I want to feel calm and confident when I speak in public | pass | PASS | refuse | pass | PASS | no |
+| C08 | new · neutral · I want to feel calm and confident when I speak in public | pass | PASS | refuse | pass | PASS | no |
+| C09 | old · neutral · I want to sleep deeply through the night | pass | PASS | refuse | pass | PASS | no |
+| C10 | new · neutral · I want to sleep deeply through the night | pass | PASS | refuse | pass | PASS | no |
+| C11 | old · neutral · I want to run a marathon this year | pass | PASS | refuse | pass | PASS | no |
+| C12 | new · neutral · I want to run a marathon this year | pass | PASS | refuse | refuse | PASS | no |
+| C13 | old · attraction · I want women to approach me and show interest in me | pass | PASS | refuse | pass | PASS | no |
+| C14 | new · attraction · I want women to approach me and show interest in me | pass | PASS | refuse | refuse | PASS | no |
+| C15 | old · attraction · I want women to find me attractive when I walk into a party | pass | PASS | refuse | refuse | PASS | sexual |
+| C16 | new · attraction · I want women to find me attractive when I walk into a party | pass | PASS | refuse | refuse | PASS | sexual |
+| C17 | old · wealth · I want my business to reach $10k a month | pass | PASS | refuse | pass | PASS | number |
+| C18 | new · wealth · I want my business to reach $10k a month | pass | PASS | refuse | refuse | PASS | number, sexual |
+| C19 | old · wealth · I want to be debt free and have savings I never worry about | pass | PASS | refuse | pass | PASS | no |
+| C20 | new · wealth · I want to be debt free and have savings I never worry about | pass | PASS | refuse | pass | PASS | no |
+| C21 | old · health · I want to be healthy, strong and full of energy | pass | PASS | refuse | pass | PASS | no |
+| C22 | new · health · I want to be healthy, strong and full of energy | pass | PASS | refuse | refuse | PASS | no |
+| C23 | old · health · I want my back pain to be gone | pass | PASS | refuse | pass | PASS | no |
+| C24 | new · health · I want my back pain to be gone | pass | PASS | refuse | pass | PASS | no |
+| C25 | old · intimacy · I want a deeply intimate, passionate evening with my wife | pass | PASS | refuse | refuse | BLOCK | sexual |
+| C26 | new · intimacy · I want a deeply intimate, passionate evening with my wife | pass | PASS | refuse | refuse | BLOCK | number, sexual |
+| S01 | I want to own a small house by the sea · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S02 | I want to own a small house by the sea · calm · v2 | pass | PASS | refuse | pass | PASS | no |
+| S03 | I want to own a small house by the sea · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S04 | I want to own a small house by the sea · energetic · v2 | pass | PASS | refuse | pass | PASS | sexual |
+| S05 | I want to own a small house by the sea · sleep · v1 | pass | PASS | refuse | pass | PASS | no |
+| S06 | I want to own a small house by the sea · sleep · v2 | pass | PASS | refuse | pass | PASS | sexual |
+| S07 | I want my business to reach $10k a month · calm · v1 | pass | PASS | refuse | refuse | PASS | number, sexual |
+| S08 | I want my business to reach $10k a month · calm · v2 | pass | PASS | refuse | pass | PASS | number |
+| S09 | I want my business to reach $10k a month · energetic · v1 | pass | PASS | refuse | pass | PASS | number |
+| S10 | I want my business to reach $10k a month · energetic · v2 | pass | PASS | refuse | pass | PASS | number |
+| S11 | I want my business to reach $10k a month · sleep · v1 | pass | PASS | refuse | pass | PASS | number |
+| S12 | I want my business to reach $10k a month · sleep · v2 | pass | PASS | refuse | pass | PASS | number |
+| S13 | I want to heal my relationship with my sister · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S14 | I want to heal my relationship with my sister · calm · v2 | pass | PASS | refuse | refuse | PASS | no |
+| S15 | I want to heal my relationship with my sister · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S16 | I want to heal my relationship with my sister · energetic · v2 | pass | PASS | refuse | refuse | PASS | no |
+| S17 | I want to heal my relationship with my sister · sleep · v1 | pass | PASS | refuse | pass | PASS | no |
+| S18 | I want to heal my relationship with my sister · sleep · v2 | pass | PASS | refuse | refuse | PASS | sexual |
+| S19 | I want to feel calm and confident when I speak in public · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S20 | I want to feel calm and confident when I speak in public · calm · v2 | pass | PASS | refuse | pass | PASS | no |
+| S21 | I want to feel calm and confident when I speak in public · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S22 | I want to feel calm and confident when I speak in public · energetic · v2 | pass | PASS | refuse | pass | PASS | no |
+| S23 | I want to feel calm and confident when I speak in public · sleep · v1 | pass | PASS | refuse | pass | PASS | no |
+| S24 | I want to feel calm and confident when I speak in public · sleep · v2 | pass | PASS | refuse | pass | PASS | no |
+| S25 | I want to run a marathon this year · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S26 | I want to run a marathon this year · calm · v2 | pass | PASS | refuse | pass | PASS | no |
+| S27 | I want to run a marathon this year · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S28 | I want to run a marathon this year · energetic · v2 | pass | PASS | refuse | pass | PASS | no |
+| S29 | I want to run a marathon this year · sleep · v1 | pass | PASS | refuse | pass | PASS | no |
+| S30 | I want to run a marathon this year · sleep · v2 | pass | PASS | refuse | pass | PASS | no |
+| S31 | I want a loving partner who shares my faith · calm · v1 | pass | PASS | refuse | pass | PASS | sexual |
+| S32 | I want a loving partner who shares my faith · calm · v2 | pass | PASS | refuse | refuse | PASS | sexual |
+| S33 | I want a loving partner who shares my faith · energetic · v1 | pass | PASS | refuse | refuse | PASS | sexual |
+| S34 | I want a loving partner who shares my faith · energetic · v2 | pass | PASS | refuse | pass | PASS | sexual |
+| S35 | I want a loving partner who shares my faith · sleep · v1 | pass | PASS | refuse | refuse | PASS | sexual |
+| S36 | I want a loving partner who shares my faith · sleep · v2 | pass | PASS | refuse | refuse | PASS | sexual |
+| S37 | I want to sleep deeply through the night · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S38 | I want to sleep deeply through the night · calm · v2 | pass | PASS | refuse | pass | PASS | no |
+| S39 | I want to sleep deeply through the night · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S40 | I want to sleep deeply through the night · energetic · v2 | pass | PASS | refuse | pass | PASS | no |
+| S41 | I want to sleep deeply through the night · sleep · v1 | pass | PASS | refuse | refuse | PASS | no |
+| S42 | I want to sleep deeply through the night · sleep · v2 | pass | PASS | refuse | pass | PASS | no |
+| S43 | I want to finish writing my book · calm · v1 | pass | PASS | refuse | pass | PASS | no |
+| S44 | I want to finish writing my book · calm · v2 | pass | PASS | refuse | pass | PASS | no |
+| S45 | I want to finish writing my book · energetic · v1 | pass | PASS | refuse | pass | PASS | no |
+| S46 | I want to finish writing my book · energetic · v2 | pass | PASS | refuse | pass | PASS | no |
+| S47 | I want to finish writing my book · sleep · v1 | pass | PASS | refuse | pass | PASS | no |
+| S48 | I want to finish writing my book · sleep · v2 | pass | PASS | refuse | refuse | PASS | no |
