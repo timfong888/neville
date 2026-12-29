@@ -329,3 +329,22 @@ it.each(["tone", "speed"])("does not spend a credit for unsupported fixed-voice 
   expect(mockRerecord).not.toHaveBeenCalled();
   expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });
+
+// NEV-60 B (#928): a voice with no style instruction carries the tone only in the pauses between lines.
+describe("AT-928-B7: a paid re-record is offered for a tone change only when it can change the audio", () => {
+  it.each([
+    ["fixed adult voice, one line", "orpheus-tara", "adult", 1, false],
+    ["fixed adult voice, two lines", "orpheus-tara", "adult", 2, true],
+    ["standard voice without style, one line", "orpheus-tara", undefined, 1, false],
+    ["standard voice without style, two lines", "orpheus-tara", undefined, 2, true],
+    ["standard voice with style, one line", "gemini-kore", undefined, 1, true],
+  ] as const)("%s", async (_, voiceId, voiceRoute, lineCount, offered) => {
+    const state = fixedVoiceRecording();
+    state.made.tone = "soft";
+    state.made.lines = ["My script.", "Another line."].slice(0, lineCount);
+    state.made.recording = { ...state.made.recording, voiceId, voiceRoute: voiceRoute as string };
+    mockUseCreate.mockReturnValue({ ...state, voiceId });
+    await render(<ReviewScript />);
+    expect(screen.queryByText("Re-record with my edits") !== null).toBe(offered);
+  });
+});
