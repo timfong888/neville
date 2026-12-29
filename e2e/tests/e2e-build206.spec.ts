@@ -189,7 +189,7 @@ test("Home playback uses the replacement audio after a Sleep re-record", async (
   await expect(page.getByRole("radiogroup", { name: "Pitch filter" })).toBeVisible();
   await expect(page.getByText(/Choose a voice/i)).toHaveCount(0);
   await page.getByRole("radio", { name: /Sleep/ }).click();
-  await page.getByRole("button", { name: /^Record(?: · 1 recording)?$/ }).click();
+  await page.getByRole("button", { name: /^Re-Record(?: · 1 recording)?$/ }).click();
   await expect.poll(() => played.includes(replacementSeconds)).toBe(true);
 
   await page.getByRole("tab", { name: /Profile/ }).click();
