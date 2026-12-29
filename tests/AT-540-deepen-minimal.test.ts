@@ -42,6 +42,7 @@ vi.mock("@/lib/server/tts", () => ({
     : { ok: false, status: 502, message: "voice down" },
 }));
 
+const PARENT_ID = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
 const WISH = "a small house by the sea";
 // Everyday narration that adultGate, tuned for a short wish, refuses line by line.
 const LINES = [
@@ -50,7 +51,7 @@ const LINES = [
 ];
 const SCRIPT = LINES.join(" ");
 const M: Manifestation = {
-  id: "m1", title: "I am home", want: WISH, firstName: "Al", lines: LINES, voiceId: "gemini-algieba", voiceName: "Algieba",
+  id: PARENT_ID, title: "I am home", want: WISH, firstName: "Al", lines: LINES, voiceId: "gemini-algieba", voiceName: "Algieba",
   hasAudio: true, createdAt: 1, updatedAt: 1,
 };
 /** `count` nine-word lines; a 3-minute Deepen aims for 360 words. */
@@ -59,7 +60,7 @@ const reply = (count: number) => Array<string>(count).fill("You see dawn light s
 let writerCalls: string[], provider: () => Response;
 const said = (content: string) => () => Response.json({ choices: [{ message: { content } }], usage: { cost: 0.01 } });
 const post = (attemptId: string, input: { want?: string; script?: string } = {}) => POST(new Request("https://x.test/api/deepen", {
-  method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: "m1", want: WISH, script: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3, ...input }),
+  method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: PARENT_ID, want: WISH, script: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3, ...input }),
 }));
 const ledger = async () => (await pg.query<{ reason: string; delta: number }>(`select reason, delta from credit_ledger where reason <> 'free' order by id`)).rows;
 
@@ -101,7 +102,7 @@ describe("AT-540 minimal Deepen", () => {
     const { save } = await deepenFromPanel();
     expect(writerCalls[0]).toContain(SCRIPT);
     expect(writerCalls[0]).not.toContain(WISH);
-    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ want: WISH, parentId: "m1" }), expect.anything());
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ want: WISH, parentId: PARENT_ID }), expect.anything());
   });
 
   it.each([

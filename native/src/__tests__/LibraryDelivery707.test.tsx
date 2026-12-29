@@ -1,15 +1,18 @@
 /**
  * AT-909: Recording delivery settings.
  * N761: edited-not-recorded banner, voice-tab scroll fix, Recorded date.
+ * AT-953 (NEV-79): Edit Recording title, Re-Record button, no replace/Unlimited text.
  */
 import React from "react";
 import { render, act, fireEvent } from "@testing-library/react-native";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
+let mockHeaderTitle: string | undefined;
 jest.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
+  Stack: { Screen: ({ options }: { options: { title?: string } }) => { mockHeaderTitle = options.title; return null; } },
   useFocusEffect: () => {},
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({ id: "m1" }),
   useRouter: () => ({ push: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn(), back: jest.fn() }),
 }));
@@ -82,6 +85,7 @@ jest.mock("../ui/Button", () => ({
   },
 }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
+jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
 jest.mock("../ui/Screen", () => {
   const mockReact = require("react");
   const { View: V } = require("react-native");
@@ -101,10 +105,11 @@ jest.mock("../accountStore", () => ({
   useAccountView: () => ({ account: {}, checked: true }),
 }));
 jest.mock("../config", () => ({ PAYWALL_ENABLED: false }));
+let mockCredits: { paywallEnabled: boolean; unlimited: boolean; balance: number } | null = null;
 jest.mock("../creditsStore", () => ({
   fetchCredits: jest.fn(() => Promise.resolve()),
   settleCreditsAfterPurchase: jest.fn(),
-  useCredits: () => null,
+  useCredits: () => mockCredits,
 }));
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
@@ -152,6 +157,7 @@ beforeEach(() => {
   jest.requireMock("../api").api.voices.mockReset().mockResolvedValue({ voices: [], default: "v1" });
   mockRrStatus = "idle";
   mockPlaybackStatus = "idle";
+  mockCredits = null;
   const lib = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
   lib.library.get.mockResolvedValue({ ...m });
   const rr = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
@@ -177,7 +183,7 @@ it("AT-908-1: recording has no player, even during Home playback, and can record
   await screen.unmount();
   jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...m, hasAudio: false });
   const withoutAudio = await render(<LibraryDetail />);
-  await fireEvent.press(withoutAudio.getByText("Record"));
+  await fireEvent.press(withoutAudio.getByText("Re-Record"));
   expect(jest.requireMock("../rerecordSession").startRecording).toHaveBeenCalledWith(
     expect.objectContaining({ id: m.id, hasAudio: false }), undefined, m.voiceId,
   );
@@ -238,10 +244,17 @@ it("AT-909-1: shows Voice, Speed and Pauses collapsed and opens them independent
   await fireEvent.press(headers[0]);
   expect(screen.queryByLabelText("Gender filter")).toBeNull();
   expect(screen.getByRole("radio", { name: "Faster" })).toBeTruthy();
-  expect(screen.queryByRole("radio", { name: "Long pauses" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Long" })).toBeNull();
 });
 
-it("keeps unsupported Speed and Tone off a fixed-voice recording", async () => {
+it("NEV-88: Pauses offers the short names, so the choices fit one line", async () => {
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Natural" }));
+  for (const name of ["Short", "Natural", "Long"]) expect(screen.getByRole("radio", { name })).toBeTruthy();
+  expect(screen.queryByText(/ pauses$/)).toBeNull();
+});
+
+it("keeps unsupported Speed off a fixed-voice recording and offers Tone", async () => {
   jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...m, voiceId: "orpheus-tara", voiceName: "Tara" });
   jest.requireMock("../api").api.voices.mockResolvedValueOnce({
     voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
@@ -250,8 +263,9 @@ it("keeps unsupported Speed and Tone off a fixed-voice recording", async () => {
   expect(screen.queryByRole("button", { name: /^Speed: / })).toBeNull();
   expect(screen.getByRole("button", { name: /^Pauses: /, expanded: false })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Voice: Tara", expanded: false }));
-  expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
-  expect(screen.queryByLabelText("Tone")).toBeNull();
+  expect(screen.getByText("This recording was made with Adult voice, so it keeps Tara.")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Voice" })).toBeNull();
+  expect(screen.getByLabelText("Tone")).toBeTruthy();
 });
 
 it("AT-909-2: Voice has no prompt and combines gender and pitch filters", async () => {
@@ -275,11 +289,11 @@ it("AT-909-3: changed Speed and Pauses survive collapse and apply to Record", as
   await fireEvent.press(screen.getByRole("radio", { name: "Faster" }));
   await fireEvent.press(screen.getByRole("button", { name: "Speed: Faster", expanded: true }));
   await fireEvent.press(screen.getByRole("button", { name: "Pauses: Natural" }));
-  await fireEvent.press(screen.getByRole("radio", { name: "Long pauses" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: true }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Long" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Long", expanded: true }));
   expect(screen.getByRole("button", { name: "Speed: Faster", expanded: false })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: false })).toBeTruthy();
-  await fireEvent.press(screen.getByRole("button", { name: "Record" }));
+  expect(screen.getByRole("button", { name: "Pauses: Long", expanded: false })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Re-Record" }));
   expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ speedStep: "faster", cadenceStep: "long" }), undefined, m.voiceId);
 });
 
@@ -288,7 +302,7 @@ it("AT-707-P1-2: pressing Record sends tone with the re-record request", async (
   const screen = await render(<LibraryDetail />);
 
   await act(async () => {
-    fireEvent.press(screen.getByText("Record"));
+    fireEvent.press(screen.getByText("Re-Record"));
   });
 
   expect(rr.startRecording).toHaveBeenCalledTimes(1);
@@ -306,7 +320,7 @@ it("N761-1: edited-not-recorded banner is visible when status is saved_not_recor
   expect(screen.queryByText(/Script edited/i)).not.toBeNull();
 });
 
-it("AT-899-1: Re-record opens Voice with one Record button that records the saved edits", async () => {
+it("AT-899-1: Re-record opens Voice with one Re-Record button that records the saved edits", async () => {
   mockRrStatus = "saved_not_recorded";
   const { library } = jest.requireMock("../seams/library") as { library: { get: jest.Mock } };
   const { startRecording } = jest.requireMock("../rerecordSession") as { startRecording: jest.Mock };
@@ -315,13 +329,13 @@ it("AT-899-1: Re-record opens Voice with one Record button that records the save
   const screen = await render(<LibraryDetail />);
 
   expect(screen.getAllByRole("button", { name: /^(?:re-)?record\b/i })).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Record" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Re-Record" })).toBeVisible();
 
   await fireEvent.press(screen.getByRole("tab", { name: "Edit" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Re-record with this script" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Review Voice Options" }));
 
   const voiceTab = screen.getByTestId("recording-tab-voice");
-  const recordButton = screen.getByRole("button", { name: "Record" });
+  const recordButton = screen.getByRole("button", { name: "Re-Record" });
   expect(voiceTab).toContainElement(recordButton);
   expect(screen.getAllByRole("button", { name: /^(?:re-)?record\b/i })).toHaveLength(1);
   expect(screen.getByText(/Script edited/i)).toBeVisible();
@@ -333,16 +347,35 @@ it("AT-899-1: Re-record opens Voice with one Record button that records the save
   expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ id: m.id, lines: editedLines }), undefined, m.voiceId);
 });
 
-it("N761-3: voice tab always shows replace copy for items with audio; credit info absent when paywall off", async () => {
+it("AT-953-1: the page title reads Edit Recording", async () => {
   const screen = await render(<LibraryDetail />);
-  await act(async () => {});
+  await screen.findByRole("tab", { name: "Edit" });
 
-  // Replace line always present for items with audio — no credit info embedded.
-  expect(screen.queryByTestId("replace-copy")).not.toBeNull();
-  expect(screen.queryByText(/replaces your current recording/i)).not.toBeNull();
-  // Credit info lines are separate elements, absent when PAYWALL_ENABLED: false.
-  expect(screen.queryByTestId("uses-copy")).toBeNull();
-  expect(screen.queryByTestId("unlimited-copy")).toBeNull();
+  expect(mockHeaderTitle).toBe("Edit Recording");
+});
+
+it("AT-953-2: the record button reads Re-Record", async () => {
+  const screen = await render(<LibraryDetail />);
+
+  expect(await screen.findByRole("button", { name: "Re-Record" })).toBeTruthy();
+});
+
+it("AT-953-3: no This replaces or Unlimited text, with or without the paywall", async () => {
+  const config = jest.requireMock("../config") as { PAYWALL_ENABLED: boolean };
+  try {
+    for (const paywall of [false, true]) {
+      config.PAYWALL_ENABLED = paywall;
+      mockCredits = { paywallEnabled: paywall, unlimited: true, balance: 0 };
+      const screen = await render(<LibraryDetail />);
+      await act(async () => {});
+      expect(screen.queryByText(/This replaces/i)).toBeNull();
+      expect(screen.queryByText(/Unlimited/i)).toBeNull();
+      expect(screen.queryByText("Uses 1 recording.")).toBeNull();
+      await screen.unmount();
+    }
+  } finally {
+    config.PAYWALL_ENABLED = false;
+  }
 });
 
 it("N761-3b: shows 'Uses 1 recording.' when PAYWALL_ENABLED and credits still loading (null)", async () => {
@@ -402,14 +435,14 @@ it("does not record before account voice lookup succeeds and offers retry after 
   api.voices.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectLookup = reject; }));
   const { startRecording } = jest.requireMock("../rerecordSession");
   const screen = await render(<LibraryDetail />);
-  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  await act(async () => { fireEvent.press(screen.getByText("Re-Record")); });
   expect(startRecording).not.toHaveBeenCalled();
   await act(async () => { rejectLookup(new Error("Offline")); });
-  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  await act(async () => { fireEvent.press(screen.getByText("Re-Record")); });
   expect(startRecording).not.toHaveBeenCalled();
   api.voices.mockResolvedValueOnce({ voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" } });
   await act(async () => { fireEvent.press(screen.getByText("Retry voice lookup")); });
-  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  await act(async () => { fireEvent.press(screen.getByText("Re-Record")); });
   expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ voiceId: m.voiceId }), undefined, m.voiceId);
 });
 

@@ -2,7 +2,7 @@
  * Regression tests for issues #533 and #536.
  *
  * #536: The library [id] screen (single recording) was titled "Library",
- *       same as the list screen. It should read "Recording".
+ *       same as the list screen. It reads "Edit Recording" (NEV-79).
  * #533: CurrentLinePanel must have a fixed minimum height so controls
  *       below it do not shift from line to line.
  *
@@ -17,17 +17,15 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const libLayout = readFileSync(join(root, "native/app/(tabs)/library/_layout.tsx"), "utf8");
 const currentLinePanel = readFileSync(join(root, "native/src/ui/CurrentLinePanel.tsx"), "utf8");
-const libraryDetail = readFileSync(join(root, "native/app/(tabs)/library/[id].tsx"), "utf8");
 
 // ── #536: Screen title uniqueness ─────────────────────────────────────────────
 
 describe("#536: library stack screen titles are unique and descriptive", () => {
-  it("the [id] screen is titled 'Recording', not 'Library'", () => {
+  it("the [id] screen is titled 'Edit Recording', not 'Library'", () => {
     // Finds the Stack.Screen for [id] and checks its title option.
     const match = /Stack\.Screen\s+name="\[id\]"[^>]*title:\s*"([^"]+)"/.exec(libLayout);
     expect(match).not.toBeNull();
-    expect(match![1]).toBe("Recording");
-    expect(match![1]).not.toBe("Library");
+    expect(match![1]).toBe("Edit Recording");
   });
 
   it("all Stack.Screen titles within the library stack are unique", () => {
@@ -38,14 +36,6 @@ describe("#536: library stack screen titles are unique and descriptive", () => {
     // Filter out empty; every declared title must be unique.
     const unique = new Set(titles);
     expect(unique.size).toBe(titles.length);
-  });
-
-  it("the [id].tsx component dynamically sets title to m.title, falling back to 'Recording'", () => {
-    const match = /Stack\.Screen\s+options=\{[^<]*title:\s*([^,}\n]+)/.exec(libraryDetail);
-    expect(match).not.toBeNull();
-    expect(match![1]).toMatch(/m\??\.title/);
-    expect(match![1]).toMatch(/["']Recording["']/);
-    expect(match![1]).not.toMatch(/["']Library["']/);
   });
 });
 

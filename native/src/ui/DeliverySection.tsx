@@ -1,5 +1,5 @@
 import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
-// Shared delivery controls; Recording shows separate Voice, Speed and Pauses sections.
+// Shared delivery controls; Recording shows separate sections, Create a row of chips.
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -49,12 +49,20 @@ type VoiceOnlyProps = BaseProps & { voiceOnly: true };
 type FullProps = BaseProps & {
   voiceOnly?: false;
   split?: boolean;
+  /** Create: Voice, Tone, Speed and Pauses as one row of chips, each opening its own choices. */
+  chips?: boolean;
   onPickTone: (id: ToneId) => void;
   onPickSpeed: (id: SpeedStep) => void;
   onPickCadence: (id: CadenceStep) => void;
 };
 
 type Props = VoiceOnlyProps | FullProps;
+
+type Section = "voice" | "tone" | "speed" | "pauses";
+
+/** "Short pauses" reads "Short" where the control already says Pauses. */
+const shortCadence = (label: string) => label.replace(/ pauses$/, "");
+const SHORT_CADENCE_OPTIONS = CADENCE_OPTIONS.map((o) => ({ ...o, label: shortCadence(o.label) }));
 
 type GenderFilter = "all" | "female" | "male";
 type PitchFilter = "any" | "Low" | "Medium" | "High";
@@ -127,11 +135,11 @@ function deliveryLabel(voiceName: string, toneId: ToneId, speedStep: SpeedStep, 
 
 function Controls({
   voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled, contained, showSampleVoices,
-  voiceNote, voiceFallbackNotice, voiceOnly, split,
+  voiceNote, voiceFallbackNotice, voiceOnly, split, section,
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
-}: Omit<FullProps, "voiceOnly"> & { voiceOnly?: boolean }) {
+}: Omit<FullProps, "voiceOnly"> & { voiceOnly?: boolean; section?: Section }) {
   const { colors, type: ty } = useTheme();
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
+  const speedShown = !fixedVoiceName || deliveryCapabilities(voiceId).speed;
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
@@ -158,7 +166,8 @@ function Controls({
   const renderVoice = () => {
     const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
     return <>
-      {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : !split && (
+      {/* Split is Edit Recording, where the lock belongs to the recording, not the account. */}
+      {fixedVoiceName ? <Text style={ty.muted}>{split ? `This recording was made with Adult voice, so it keeps ${fixedVoiceName}.` : `Voice fixed for your account: ${fixedVoiceName}`}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : !split && (
         <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
       )}
       {voiceFallbackNotice ? <Text style={ty.muted}>{voiceFallbackNotice}</Text> : null}
@@ -204,16 +213,26 @@ function Controls({
         )}
       </View>
       </>}
-      {!voiceOnly && capabilities.tone && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
+      {!voiceOnly && !section && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
     </>;
   };
 
-  const speed = !voiceOnly && capabilities.speed && (
+  const speed = !voiceOnly && speedShown && (
     <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
   );
   const pauses = !voiceOnly && (
-    <ChipRow label="Pauses" items={CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
+    <ChipRow label="Pauses" items={section || split ? SHORT_CADENCE_OPTIONS : CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
   );
+
+  if (section) {
+    return (
+      <View testID="delivery-controls" style={[s.panel, s.panelBody, { backgroundColor: colors.bg }]}>
+        {section === "voice" ? renderVoice()
+          : section === "tone" ? <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />
+          : section === "speed" ? speed : pauses}
+      </View>
+    );
+  }
 
   if (split) {
     return (
@@ -226,7 +245,7 @@ function Controls({
             {speed}
           </CollapsibleSection>
         )}
-        <CollapsibleSection title="Pauses" summary={resolveCadence(cadenceStep).label}>
+        <CollapsibleSection title="Pauses" summary={shortCadence(resolveCadence(cadenceStep).label)}>
           {pauses}
         </CollapsibleSection>
       </>
@@ -258,6 +277,44 @@ function Controls({
   );
 }
 
+function ChipControls(props: Omit<FullProps, "voiceOnly">) {
+  const { voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled } = props;
+  const { colors, type: ty } = useTheme();
+  const [open, setOpen] = useState<Section | null>(null);
+  const speedShown = !fixedVoiceName || deliveryCapabilities(voiceId).speed;
+  const chips: { id: Section; title: string; value: string }[] = [
+    { id: "voice", title: "Voice", value: fixedVoiceName ?? voiceName },
+    { id: "tone", title: "Tone", value: TONES.find((t) => t.id === toneId)?.label ?? toneId },
+    ...(speedShown ? [{ id: "speed" as const, title: "Speed", value: resolveSpeed(speedStep).label }] : []),
+    { id: "pauses", title: "Pauses", value: shortCadence(resolveCadence(cadenceStep).label) },
+  ];
+  // A voice lock can remove the chip whose choices are open.
+  const shown = chips.some((c) => c.id === open) ? open : null;
+
+  return (
+    <View style={s.chipPanel}>
+      <View testID="delivery-chips" style={s.chipBar}>
+        {chips.map((c) => (
+          <TouchableOpacity
+            key={c.id}
+            accessibilityRole="button"
+            aria-expanded={open === c.id}
+            accessibilityLabel={`${c.title}: ${c.value}`}
+            disabled={disabled}
+            onPress={() => setOpen(open === c.id ? null : c.id)}
+            style={[s.barChip, { borderColor: open === c.id ? colors.text : colors.line, backgroundColor: colors.card }, disabled && s.chipDim]}
+          >
+            <Text style={[ty.muted, s.barTitle]} numberOfLines={1}>{c.title} {open === c.id ? "▲" : "▼"}</Text>
+            <Text style={[ty.body, s.barValue]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{c.value}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {/* Keyed, so leaving Voice unmounts its player and stops the sample. */}
+      {shown && <Controls key={shown} {...props} section={shown} />}
+    </View>
+  );
+}
+
 export function DeliverySection(props: Props) {
   const {
     voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep,
@@ -282,6 +339,7 @@ export function DeliverySection(props: Props) {
   };
 
   if (split) return <Controls {...controlProps} />;
+  if (!props.voiceOnly && props.chips) return <ChipControls {...controlProps} />;
 
   if (alwaysOpen) {
     return (
@@ -291,8 +349,9 @@ export function DeliverySection(props: Props) {
     );
   }
 
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
-  const summary = fixedVoiceName ? [fixedVoiceName, capabilities.tone ? (TONES.find(t => t.id === toneId)?.label ?? toneId) : null, capabilities.speed ? resolveSpeed(speedStep).label : null, resolveCadence(cadenceStep).label].filter(Boolean).join(" · ") : deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
+  const summary = fixedVoiceName && !deliveryCapabilities(voiceId).speed
+    ? [fixedVoiceName, TONES.find((t) => t.id === toneId)?.label ?? toneId, resolveCadence(cadenceStep).label].join(" · ")
+    : deliveryLabel(fixedVoiceName ?? voiceName, toneId, speedStep, cadenceStep);
   const close = () => {
     stop();
     setOpen(false);
@@ -330,5 +389,10 @@ const s = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.sm, borderWidth: 1 },
   chipDim: { opacity: 0.4 },
+  chipPanel: { gap: space.sm },
+  chipBar: { flexDirection: "row", flexWrap: "nowrap", gap: space.xs },
+  barChip: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: radius.md, paddingVertical: 6, paddingHorizontal: space.xs, alignItems: "center" },
+  barTitle: { fontSize: 11 },
+  barValue: { fontSize: 14 },
   filterChip: { borderWidth: 1, borderRadius: 20, paddingVertical: 6, paddingHorizontal: 14, justifyContent: "center", alignItems: "center" },
 });
