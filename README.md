@@ -12,6 +12,34 @@ Voice manifestation app. This repo holds the architecture spec and a clickable p
   - `/settings` — choose a voice. The choice is kept on the device; no account.
   - `/voices` — voice bake-off: one script, several OpenRouter voices, price per clip.
 
+## Sinatra session tracing
+
+With `BRAINTRUST_API_KEY` set as a Sinatra secret, a new Sinatra task on this repository
+sends a trace to Braintrust: org `Fong888`, project `coding-agents`, tags `sinatra` and
+`neville`. Read tokens and estimated cost on the `llm` spans there.
+
+**Traces contain prompts, model replies, tool inputs and outputs, and the contents of files
+the agent reads.** They also carry the working directory path, session id and model name. Do not
+print secrets in a task. The key itself stays in the environment and is never written to a file.
+Captured events also stay in the sandbox, in `$HOME/.braintrust/state/bt-daemon/`, for up to 7 days.
+
+- `scripts/sinatra-braintrust.sh` runs when the sandbox is created. It installs `bt` 0.37.0 and
+  `@braintrust/pi-extension` 2.5.0, both checksum-verified, then a loader that starts capture.
+- Without the key, or with a blank one, it does nothing, and an earlier install captures nothing.
+- If a download, checksum or install fails, it warns, tracing stays off and the task continues.
+- It never changes a checkout file and never opens the checkout's `.braintrust.json`. The `bt` daemon
+  itself opens `.bt/config.json` in the checkout, read-only. That is vendor behavior; traces still go
+  to `Fong888` / `coding-agents`.
+
+Sinatra runs the copy in `.sinatrarc.json` on `main`, only when the task names this repository
+at the start. After editing the script, update that copy (a unit test compares them):
+
+```sh
+node -e 'const fs=require("fs"),f=".sinatrarc.json",c=JSON.parse(fs.readFileSync(f));c.sandbox.setup_commands.pre_clone=[fs.readFileSync("scripts/sinatra-braintrust.sh","utf8")];fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")'
+```
+
+To turn tracing off, delete the secret. Existing traces stay in Braintrust.
+
 ## Voices on offer
 
 `config/voices.json` holds the list people can choose from and the default.
