@@ -54,7 +54,14 @@ vi.mock("@/native/src/ui/PlaybackBar", async () => (await import("./helpers/nati
 vi.mock("@/native/src/create/WaitingPhrases", async () => (await import("./helpers/native-screen-mocks")).createScriptWaitingPhrasesMock);
 vi.mock("@/native/src/create/GeneratingScreen", async () => (await import("./helpers/native-screen-mocks")).createScriptGeneratingScreenMock);
 vi.mock("@/native/src/ui/CopyCode", async () => (await import("./helpers/native-screen-mocks")).createScriptCopyCodeMock);
-vi.mock("@/native/src/ui/Screen", () => ({ Screen: "View" }));
+// Renders the footer too: Review keeps its Record button there.
+vi.mock("@/native/src/ui/Screen", async () => {
+  const R = await import("react");
+  return {
+    Screen: ({ children, footer }: { children?: React.ReactNode; footer?: React.ReactNode }) =>
+      R.createElement("View", null, children, footer),
+  };
+});
 
 let root: ReactTestRenderer | undefined;
 async function renderReview() {
@@ -132,7 +139,7 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     const review = await renderReview();
     await act(async () => { expect(session.create()).toBe(true); });
     expect(h.manifest).toHaveBeenCalledWith(expect.objectContaining({ voiceId: requestedVoiceId }), expect.anything());
-    const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record this");
+    const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record");
     expect(next).toBeDefined();
     await act(async () => { next!.props.onPress(); });
     expect(h.push).toHaveBeenCalledWith("/create/recording");
@@ -150,7 +157,7 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     const review = await renderReview();
     await act(async () => { expect(session.create()).toBe(true); });
     expect(session.getCreateState().made?.recording).toMatchObject({ voiceId: actualVoice.id, voiceName: actualVoice.name });
-    const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record this");
+    const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record");
     expect(next).toBeDefined();
     await act(async () => { next!.props.onPress(); });
     expect(h.push).toHaveBeenCalledWith("/create/recording");

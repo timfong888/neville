@@ -4,8 +4,8 @@ import { useTheme } from "../appearanceContext";
 
 const TAP = 44;
 
-/** A script text box with a faint x that empties it and leaves the cursor in it (#929). */
-export function ScriptBox({ value, onChangeText, style, ...input }: TextInputProps & { value: string; onChangeText: (text: string) => void }) {
+/** A script text box with a faint x that empties it and leaves the cursor in it (#929), or runs `onClear` instead. */
+export function ScriptBox({ value, onChangeText, onClear, style, ...input }: TextInputProps & { value: string; onChangeText: (text: string) => void; onClear?: () => void }) {
   const { colors } = useTheme();
   const ref = useRef<TextInputInstance>(null);
   return (
@@ -16,7 +16,7 @@ export function ScriptBox({ value, onChangeText, style, ...input }: TextInputPro
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear script"
-          onPress={() => { onChangeText(""); ref.current?.focus(); }}
+          onPress={onClear ?? (() => { onChangeText(""); ref.current?.focus(); })}
           style={{ position: "absolute", top: 0, right: 0, width: TAP, height: TAP, alignItems: "center", justifyContent: "center" }}
         >
           <Text style={{ color: colors.muted, opacity: 0.6, fontSize: 22 }}>×</Text>

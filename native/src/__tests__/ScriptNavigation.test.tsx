@@ -274,7 +274,7 @@ it("re-record failure with no server answer: CopyCode names this attempt, not th
     },
   });
   await render(<ReviewScript />);
-  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   await act(async () => {});
 
   const sent = mockRerecord.mock.calls[0][2] as { attemptId?: string };
@@ -301,8 +301,7 @@ it("does not re-record a fixed voice because the picker selection differs", asyn
   mockUseCreate.mockReturnValue(fixedVoiceRecording());
   await render(<ReviewScript />);
   expect(screen.getByText("Fixed voice: Dedicated voice")).toBeTruthy();
-  expect(screen.queryByText("Re-record with my edits")).toBeNull();
-  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   expect(mockRerecord).not.toHaveBeenCalled();
   expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });
@@ -314,7 +313,7 @@ it.each(["script", "cadence"])("still records a real %s edit with the fixed voic
   mockUseCreate.mockReturnValue(state);
   mockRerecord.mockResolvedValue({ audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "orpheus-tara", voiceRoute: "adult" });
   await render(<ReviewScript />);
-  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Re-record with my edits" })); });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   expect(mockRerecord).toHaveBeenCalledWith(expect.any(Array), "orpheus-tara", expect.objectContaining({ originalLines: state.made.lines }));
 });
 
@@ -323,8 +322,7 @@ it("does not spend a credit for an unsupported fixed-voice speed change", async 
   state.made.speedStep = "slower";
   mockUseCreate.mockReturnValue(state);
   await render(<ReviewScript />);
-  expect(screen.queryByText("Re-record with my edits")).toBeNull();
-  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record this" })); });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   expect(mockRerecord).not.toHaveBeenCalled();
   expect(mockPush).toHaveBeenCalledWith("/create/recording");
 });
@@ -344,6 +342,7 @@ describe("AT-928-B7: a paid re-record is offered for a tone change only when it 
     state.made.recording = { ...state.made.recording, voiceId, voiceRoute: voiceRoute as string };
     mockUseCreate.mockReturnValue({ ...state, voiceId });
     await render(<ReviewScript />);
-    expect(screen.queryByText("Re-record with my edits") !== null).toBe(offered);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
+    expect(mockRerecord).toHaveBeenCalledTimes(offered ? 1 : 0);
   });
 });

@@ -125,7 +125,7 @@ it("#615: a double-tap sends one request; the next tap sends a new attempt id", 
   mockCreateState = { ...mockCreateState, voiceId: "v2" }; // a change, so the button re-records
 
   const screen = await render(<ReviewScript />);
-  const button = screen.getByText("Re-record with my edits");
+  const button = screen.getByText("Record");
   await act(async () => {
     fireEvent.press(button);
     fireEvent.press(button);
@@ -133,7 +133,7 @@ it("#615: a double-tap sends one request; the next tap sends a new attempt id", 
   expect(mockRerecord).toHaveBeenCalledTimes(1);
 
   await act(async () => { fail(new Error("network")); });
-  await act(async () => { fireEvent.press(screen.getByText("Re-record with my edits")); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
   expect(mockRerecord).toHaveBeenCalledTimes(2);
   expect(mockRerecord.mock.calls[1][2].attemptId).not.toBe(mockRerecord.mock.calls[0][2].attemptId);
 });

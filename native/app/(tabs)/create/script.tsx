@@ -1,10 +1,10 @@
 import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, edit, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
 import { useNowPlaying } from "../../../src/player/nowPlayingStore";
@@ -12,6 +12,7 @@ import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
 import { Screen } from "../../../src/ui/Screen";
+import { ScriptBox } from "../../../src/ui/ScriptBox";
 import { GeneratingScreen } from "../../../src/create/GeneratingScreen";
 import { DEFAULT_TONE_ID } from "@/lib/delivery";
 import { DEFAULT_CADENCE_STEP, DEFAULT_SPEED_STEP } from "@/lib/voice/options";
@@ -221,6 +222,8 @@ export default function ReviewScript() {
     }
   };
 
+  const toCreate = () => { leave(); router.dismissTo("/create"); };
+
   if (rerecording) {
     return (
       <Screen title="Recording your edits…">
@@ -232,7 +235,21 @@ export default function ReviewScript() {
   }
 
   return (
-    <Screen title="Review your script" footer={isActive(np) ? <PlaybackBar np={np} /> : undefined}>
+    <Screen
+      title="Review your script"
+      footer={
+        <>
+          <Button label="Record" onPress={() => void recordThis(needsRerecord)} disabled={over > 0 || !editScript.trim()} />
+          {canRetryVoice ? (
+            <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} />
+          ) : null}
+          <View style={{ alignItems: "center" }}>
+            <Button small label="Cancel" onPress={toCreate} />
+          </View>
+          {isActive(np) ? <PlaybackBar np={np} /> : null}
+        </>
+      }
+    >
       <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
       {/* Fix #301: top note only when it truthfully describes the box contents. */}
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
@@ -245,10 +262,11 @@ export default function ReviewScript() {
         />
       ) : null}
       <Text style={[s.muted, { fontSize: 12 }]}>✏ Tap to edit any word.</Text>
-      <TextInput
+      <ScriptBox
         accessibilityLabel="Script"
         value={editScript}
         onChangeText={(t) => { setEditScript(t); setRrStatus(null); }}
+        onClear={() => { edit({ want: "" }); toCreate(); }}
         multiline
         style={[s.card, { color: colors.text, minHeight: 120, textAlignVertical: "top", lineHeight: 22, padding: space.md, ...(scriptDiffers ? { borderColor: colors.accent } : {}) }]}
       />
@@ -280,26 +298,12 @@ export default function ReviewScript() {
         toneId={c.tone}
         speedStep={c.speedStep}
         cadenceStep={c.cadenceStep}
-        initiallyOpen
+        chips
         onPickVoice={(id) => void pickVoice(id)}
         onPickTone={(id) => void pickTone(id)}
         onPickSpeed={(id) => void pickSpeed(id, false)}
         onPickCadence={(id) => void pickCadence(id, false)}
       />
-      <View style={s.row}>
-        <Button
-          label={needsRerecord ? "Re-record with my edits" : "Record this"}
-          onPress={() => void recordThis(needsRerecord)}
-          disabled={over > 0 || !editScript.trim()}
-        />
-        {canRetryVoice ? (
-          <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} />
-        ) : null}
-        <Button small label="Write a new script" onPress={newVariation} />
-      </View>
-      <View style={s.row}>
-        <Button small label="← Create another" onPress={() => { leave(); router.dismissTo("/create"); }} />
-      </View>
       {c.gate || !canCreate(signedIn, c.used) ? <Gate signedIn={signedIn} /> : null}
     </Screen>
   );

@@ -1,6 +1,6 @@
 /**
  * AT-707-2: Review your script screen shows DeliverySection (voice, tone,
- * speed, pauses) before "Record this", defaulted from Settings.
+ * speed, pauses) before "Record", defaulted from Settings.
  *
  * Fails without the fix (script.tsx showed only "Voice: … · Change").
  */
@@ -168,21 +168,23 @@ it("AT-707-P1: non-default delivery matching recording does not trigger spurious
     voiceId: "v1",
   };
   const screen = await render(<ReviewScript />);
-  expect(screen.getByText("Record this")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(api.rerecord).not.toHaveBeenCalled();
 });
 
 it("AT-707-P1: voice-only change triggers re-record", async () => {
   // create state picks a different voice than what the recording used
   mockCreateState = { ...mockCreateState, voiceId: "v2" };
   const screen = await render(<ReviewScript />);
-  expect(screen.getByText("Re-record with my edits")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(api.rerecord).toHaveBeenCalledTimes(1);
 });
 
 it("#887: Review Script offers a separate voice retry when another voice spoke", async () => {
   const recording = { ...BASE_MADE.recording, requestedVoiceId: "v2" };
   mockCreateState = { ...mockCreateState, made: { ...BASE_MADE, recording }, voiceId: "v2" };
   const screen = await render(<ReviewScript />);
-  expect(screen.getByText("Record this")).toBeTruthy();
+  expect(screen.getByText("Record")).toBeTruthy();
 
   jest.mocked(api.rerecord).mockRejectedValueOnce(new Error("Voice unavailable"));
   await fireEvent.press(screen.getByText("Re-record with selected voice"));
@@ -202,7 +204,7 @@ it("AT-707-P1: speed/cadence picks on script screen do not persist to Settings (
   expect(pickCadence).toHaveBeenCalledWith("long", false);
 });
 
-it("AT-707-P1: pressing Record this when tone changed triggers re-record with the chosen tone", async () => {
+it("AT-707-P1: pressing Record when tone changed triggers re-record with the chosen tone", async () => {
   const mockRerecord = api.rerecord as jest.Mock;
   mockRerecord.mockResolvedValueOnce({
     audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Voice", starts: [],
@@ -213,7 +215,7 @@ it("AT-707-P1: pressing Record this when tone changed triggers re-record with th
 
   const screen = await render(<ReviewScript />);
   await act(async () => {
-    fireEvent.press(screen.getByText("Re-record with my edits"));
+    fireEvent.press(screen.getByText("Record"));
   });
   expect(mockRerecord).toHaveBeenCalledTimes(1);
   expect(mockRerecord.mock.calls[0][2]).toMatchObject({ tone: "energetic" });
