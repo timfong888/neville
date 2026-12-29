@@ -3,6 +3,7 @@
  * Review Your Script: top-level Tone, Speed and Pauses, one Record button, a clear ×, and Cancel.
  */
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react-native";
 
 const mockRouter = { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() };
@@ -95,14 +96,14 @@ it("AT-986-1: Voice, Tone, Speed and Pauses are separate top-level controls", as
 
 it("AT-986-2: one Record button in the footer, styled as Create's main button", async () => {
   const create = await render(<Button label="Create my manifestation" onPress={() => {}} />);
-  const createStyle = create.getByRole("button").props.style;
+  const createStyle = StyleSheet.flatten(create.getByRole("button").props.style);
   await create.unmount();
 
   const screen = await render(<ReviewScript />);
   const records = screen.getAllByRole("button", { name: /record/i });
   expect(records).toHaveLength(1);
   expect(records[0]).toHaveTextContent("Record", { exact: true });
-  expect(records[0].props.style).toEqual(createStyle);
+  expect(StyleSheet.flatten(records[0].props.style)).toEqual(createStyle);
   expect(screen.getByTestId("footer")).toContainElement(records[0]);
 });
 

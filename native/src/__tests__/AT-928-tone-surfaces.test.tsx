@@ -36,7 +36,7 @@ it.each([["on", TARA], ["off", undefined]] as const)("AT-928-B1: Create offers t
   expectFourTones(screen);
 });
 
-it.each([["Review your script", { initiallyOpen: true }], ["Library", { split: true }]] as const)(
+it.each([["Review your script", { chips: true }], ["Library", { split: true }]] as const)(
   "AT-928-B3: %s controls offer the same four tones for the fixed adult voice",
   async (surface, layout) => {
     const onPickTone = jest.fn();
@@ -48,7 +48,8 @@ it.each([["Review your script", { initiallyOpen: true }], ["Library", { split: t
         onPickVoice={jest.fn()} onPickTone={onPickTone} onPickSpeed={jest.fn()} onPickCadence={jest.fn()}
       />,
     );
-    if (surface === "Library") await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Voice: Tara" })); });
+    const opener = surface === "Library" ? "Voice: Tara" : "Tone: Calm";
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: opener })); });
     expectFourTones(screen);
     await act(async () => { fireEvent.press(screen.getByRole("radio", { name: "Sleep" })); });
     expect(onPickTone).toHaveBeenCalledWith("sleep");
