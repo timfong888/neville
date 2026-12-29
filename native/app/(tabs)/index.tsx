@@ -811,12 +811,12 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        {/* ── Scrollable playlist area ────────────────────────────────── */}
+        {/* ── Scrollable playlist area. The gap above it is the pinned section's, so rows clip below it. */}
         <ScrollView
           ref={scrollRef}
           testID="playlist-scroll"
           style={s.playlistScroll}
-          contentContainerStyle={[s.playlistContent, isCompactScreen && s.playlistContentCompact]}
+          contentContainerStyle={s.playlistContent}
           showsVerticalScrollIndicator={false}
           onScrollBeginDrag={() => { isDraggingRef.current = true; }}
           onScrollEndDrag={() => { isDraggingRef.current = false; }}
@@ -897,10 +897,9 @@ const s = StyleSheet.create({
   root: { flex: 1 },
   tintLayer: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.55, height: "55%" },
   safe: { flex: 1 },
-  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.sm, flexShrink: 0 },
+  pinnedSection: { paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, flexShrink: 0 },
   playlistScroll: { flex: 1 },
-  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, paddingTop: space.lg, gap: space.lg },
-  playlistContentCompact: { paddingTop: space.sm },
+  playlistContent: { paddingHorizontal: space.xl, paddingBottom: 40, gap: space.lg },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   heading: { fontSize: 28, fontWeight: "700", letterSpacing: 0.5 },
   streakBadge: { borderRadius: 12, borderWidth: 1, paddingHorizontal: space.sm, paddingVertical: 3 },
