@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type * as Writer from "@/lib/server/writer";
 import type { POST as DeepenPost } from "@/app/api/deepen/route";
 import type { deepenRequest } from "./helpers/deepen-route-mocks";
+import { budgetVerdict } from "@/lib/limits";
 
 vi.mock("server-only", () => ({}));
 const { state, alerts, storage, voiceMode, captureEventSpy } = await vi.hoisted(async () => ({
@@ -78,6 +79,18 @@ describe("Deepen provider failures", () => {
     expect(state.synthCalls).toHaveLength(0);
     expect(storage).not.toHaveBeenCalled();
     expect(state.fulfilled).toHaveLength(0);
+  });
+
+  it("names the spending limit when the voice provider is out of money (#991)", async () => {
+    voiceMode.enabled = true;
+    state.speech = { ok: false, status: 402, message: "Insufficient credits" };
+    const res = await POST(request());
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({
+      code: "budget_spent", reason: "provider_balance", creditReturned: true,
+      error: `${budgetVerdict(Infinity, null)!.error} No credit was used.`,
+    });
+    expect(state.refunds).toBe(1);
   });
 
   it("refunds voice refusal without exposing the script and reports its reason", async () => {

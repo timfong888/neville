@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { POST } from "@/app/api/manifest/route";
 import { POST as deepen } from "@/app/api/deepen/route";
 import limits from "@/config/limits.json";
+import { budgetVerdict } from "@/lib/limits";
 import type * as Limits from "@/lib/server/limits";
 // @ts-expect-error plain .mjs script, no type declarations
 import { runMigrations } from "../scripts/migrate-core.mjs";
@@ -38,7 +39,7 @@ vi.mock("@/lib/server/db", () => ({
   withTx: <T>(fn: (db: unknown) => Promise<T>) => pg.transaction((tx) => fn({ query: (q: string, p?: unknown[]) => tx.query(q, p) })),
 }));
 
-let mode: "refusal" | "content_filter" | "message_refusal" | "billed_unusable" | "timeout" | "outage";
+let mode: "refusal" | "content_filter" | "message_refusal" | "billed_unusable" | "timeout" | "outage" | "unfunded";
 let audioMode: "ok" | "refusal" | "fallback";
 let audioCalls: string[];
 let writerCalls: number;
@@ -53,6 +54,7 @@ const fetchProvider = vi.fn(async (input: string | URL | Request, init?: Request
     if (mode === "content_filter") return Response.json({ choices: [{ finish_reason: "content_filter", message: { content: null } }] });
     if (mode === "message_refusal") return Response.json({ choices: [{ message: { content: null, refusal: "unsafe provider text" } }] });
     if (mode === "billed_unusable" && writerCalls === 1) return Response.json({ choices: [], usage: { cost: writerCost } });
+    if (mode === "unfunded") return Response.json({ error: { message: "Insufficient credits" } }, { status: 402 });
     return Response.json({ error: { message: "service unavailable" } }, { status: 503 });
   }
   const { voice } = JSON.parse(String(init?.body)) as { voice: string };
@@ -178,6 +180,29 @@ describe("manifest writer failures", () => {
       route: "manifest", kind: "script", source: "template", ok: false, model: expect.any(String),
       chars: 0, estUsd: writerCost, attempt_id: response.headers.get("X-Attempt-Id"),
     })]]);
+  });
+});
+
+// #991: a provider 402 is the spending limit. "Try again" cannot work.
+describe("provider out of money at the script writer", () => {
+  it.each(["Create", "adult Create", "Deepen"] as const)("%s names the spending limit and refunds", async (path) => {
+    mode = "unfunded";
+    if (path === "adult Create") allowlistAdult();
+    const before = await balance();
+    const response = path === "Deepen"
+      ? await deepen(new Request("http://localhost/api/deepen", {
+        method: "POST",
+        headers: { "X-Neville-Voice-Contract": "fixed-v1", "content-type": "application/json", "x-real-ip": "10.0.0.1" },
+        body: JSON.stringify({ parentId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890", want: "I am calm", focus: "I am calm", durationMinutes: 3 }),
+      }))
+      : await create();
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({
+      code: "budget_spent", reason: "provider_balance", creditReturned: true,
+      error: `${budgetVerdict(Infinity, null)!.error} No credit was used.`,
+    });
+    expect(await balance()).toBe(before);
+    expect(audioCalls).toEqual([]);
   });
 });
 
