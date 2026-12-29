@@ -5,6 +5,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // Set up browser globals that page.tsx reads before any module loads.
 // In Vitest's node environment these are absent; without them the page throws on render.
 (globalThis as unknown as Record<string, unknown>).window = globalThis;
+Object.assign(globalThis, { addEventListener: () => undefined, removeEventListener: () => undefined });
 (globalThis as unknown as Record<string, unknown>).localStorage = {
   getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {},
 };
