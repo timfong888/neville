@@ -4,6 +4,7 @@ import type { LoopMode } from "../player/loop";
 import { space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import { CurrentLinePanel } from "./CurrentLinePanel";
+import { TransportIcon } from "./TransportIcon";
 
 type Props = {
   /** The recording on the Player. */
@@ -90,10 +91,10 @@ export function Player({ recording, playing, paused, progress = 0, line, loopMod
           accessibilityLabel="Previous"
           onPress={onPrev}
           disabled={!canNav}
-          style={[s.transportBtn, !canNav && s.transportDim]}
+          style={({ pressed }) => [s.transportBtn, !canNav && s.transportDim, pressed && s.pressed]}
           hitSlop={12}
         >
-          <Text style={[s.transportGlyph, { color: canNav ? colors.text : colors.muted }]}>⏮</Text>
+          <TransportIcon name="previous" color={colors.accent} />
         </Pressable>
 
         <View style={s.playBtnWrap}>
@@ -104,11 +105,11 @@ export function Player({ recording, playing, paused, progress = 0, line, loopMod
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={playing ? "Pause" : paused ? "Resume" : "Play"}
-            style={[s.playBtn, { backgroundColor: colors.accent }, !ready && !playing && s.playBtnDisabled]}
+            style={({ pressed }) => [s.playBtn, { backgroundColor: colors.accent }, !ready && !playing && s.playBtnDisabled, pressed && s.pressed]}
             onPress={onPlayPause}
             disabled={!ready && !playing && !paused}
           >
-            <Text style={[s.playGlyph, { color: colors.accentInk }]}>{playing ? "⏸" : "▶"}</Text>
+            <TransportIcon name={playing ? "pause" : "play"} color={colors.accentInk} />
           </Pressable>
         </View>
 
@@ -117,10 +118,10 @@ export function Player({ recording, playing, paused, progress = 0, line, loopMod
           accessibilityLabel="Next"
           onPress={onNext}
           disabled={!canNav}
-          style={[s.transportBtn, !canNav && s.transportDim]}
+          style={({ pressed }) => [s.transportBtn, !canNav && s.transportDim, pressed && s.pressed]}
           hitSlop={12}
         >
-          <Text style={[s.transportGlyph, { color: canNav ? colors.text : colors.muted }]}>⏭</Text>
+          <TransportIcon name="next" color={colors.accent} />
         </Pressable>
 
         <View style={s.transportBtn} />
@@ -150,7 +151,7 @@ const s = StyleSheet.create({
   pulseRing: { position: "absolute", width: 72, height: 72, borderRadius: 36 },
   playBtn: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center" },
   playBtnDisabled: { opacity: 0.4 },
-  playGlyph: { fontSize: 22 },
+  pressed: { opacity: 0.6, transform: [{ scale: 0.94 }] },
 });
 
 /** The card frame, also used by Home's loading and error states. */
