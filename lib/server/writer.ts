@@ -10,7 +10,7 @@ import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, c
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
-import { applyNamePass, deterministicNameFallback } from "@/lib/server/namePlacement";
+import { applyNamePass, deterministicNameFallback, nameInFirstSentence } from "@/lib/server/namePlacement";
 import { generateIAmTitle } from "@/lib/server/titleWriter";
 
 type Catalog = { at: number; ids: Set<string> };
@@ -173,7 +173,10 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         : addedCost,
     };
   };
-  const finalizeScript = async (s: Script): Promise<Script> => addIAmTitle(await withNamePass(s));
+  const finalizeScript = async (s: Script): Promise<Script> => {
+    const named = await withNamePass(s);
+    return addIAmTitle({ ...named, lines: nameInFirstSentence(named.lines, opts.name) });
+  };
   // A romantic or sexual wish about someone under 18 is never sent to a model (#170).
   // Relaxed accounts use the narrower MINOR_CLEAR list; the check is never fully off.
   const withheld = opts.relaxed ? wishSexualisesMinorRelaxed(opts.want) : (wishSexualisesMinor(opts.want) || wishSexualisesFamilyRole(opts.want));
@@ -460,9 +463,11 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       // Adult scripts may contain explicit content: skip the sexualIn guard but keep
       // bannedIn (stock phrases) and grammarIssue. cleanLines still enforces length.
       // The output gate (classifyScript) handles content appropriateness instead.
-      const lines = titleParts
+      const cleaned = titleParts
         ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true, formatForManifest: true })
         : null;
+      // Named before the output gate, so the gate reads exactly what is spoken.
+      const lines = cleaned && nameInFirstSentence(cleaned, opts.name);
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.
