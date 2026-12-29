@@ -254,7 +254,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         creditReturned,
       });
     }
-    const failure = writerFailure({ source: "template", reason: scriptResult.reason })!;
+    const failure = writerFailure({ source: "template", reason: scriptResult.reason, unfunded: scriptResult.unfunded })!;
     alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason === "word_budget" ? "word_budget" : failure.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
     if (scriptResult.reason === "word_budget") {
       return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned });
@@ -392,7 +392,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!speech.ok) {
     const creditReturned = await charged.refund();
     await slot?.release();
-    const vf = voiceFailure(speech.refused === true);
+    const vf = voiceFailure(speech.refused === true, speech.status);
     if (vf.reason === "voice_refused") {
       log.event("attempt_failed", { route: "deepen", step: "voice", reason: vf.reason });
     } else {

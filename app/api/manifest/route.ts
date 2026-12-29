@@ -278,7 +278,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
           return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again." });
         }
         if (!adultResult.called) await slot?.release();
-        const failure = writerFailure({ source: "template", reason: adultResult.reason })!;
+        const failure = writerFailure({ source: "template", reason: adultResult.reason, unfunded: adultResult.unfunded })!;
         return rejectWriter(failure.code === "writer_unavailable" ? { ...failure, code: "adult_writer_unavailable" } : failure, "adult_models_unavailable", adultResult.model);
       } else {
         adultScript = adultResult.script;

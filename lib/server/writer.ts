@@ -78,6 +78,8 @@ export type Script = {
   refrain: string;
   /** Why the template was used; set when source is "template". */
   reason?: string;
+  /** The provider answered 402: its account is out of money. */
+  unfunded?: boolean;
   /** 2–5 word noun phrase from the model; absent when missing or invalid, absent for templates. */
   title?: string;
   /** The minor word that caused a withheld result, for use in guidance text. Never the full wish. */
@@ -153,7 +155,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     if (failure.reason === "withheld") {
       captureEvent("script_withheld", { route: "manifest", reason: code, attempt_id: opts.attemptId });
     }
-    return { lines: failure.reason === "withheld" ? neutralScript(opts.name) : [], source: "template", reason: failure.reason, costUsd: priced ? cost : null, ...(priced ? { model } : {}), refrain: DEFAULT_REFRAIN };
+    return { lines: failure.reason === "withheld" ? neutralScript(opts.name) : [], source: "template", reason: failure.reason, costUsd: priced ? cost : null, ...(priced ? { model } : {}), ...(failure.status === 402 ? { unfunded: true } : {}), refrain: DEFAULT_REFRAIN };
   };
   // Adds an "I AM..." title to a finished model script after the name pass.
   // Falls back to a built-in clause if the title call fails or returns bad output.
@@ -371,7 +373,7 @@ const ADULT_VISUALIZATION_SYSTEM = VISUALIZATION_SYSTEM + ADULT_ADDENDUM;
 export type AdultScriptResult =
   | { ok: true; script: Script }
   /** `called` is false only when no model was asked, so nothing was billed. */
-  | { ok: false; reason: "output_gate" | "no_model" | "platform_refusal" | "timeout"; category?: string; called: boolean; model?: string; costUsd?: number | null };
+  | { ok: false; reason: "output_gate" | "no_model" | "platform_refusal" | "timeout"; category?: string; called: boolean; model?: string; costUsd?: number | null; unfunded?: boolean };
 
 /**
  * Write a script for an adult-tier wish. Applies the output gate before returning.
@@ -392,7 +394,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
   const template = (): AdultScriptResult => {
     console.warn("[adult_script_fallback]", JSON.stringify({ reason: failure.reason, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-    return { ok: false, reason: failure.reason === "timeout" ? "timeout" : "no_model", called: model !== undefined, ...(priced ? { costUsd: cost, model } : {}) };
+    return { ok: false, reason: failure.reason === "timeout" ? "timeout" : "no_model", called: model !== undefined, ...(priced ? { costUsd: cost, model } : {}), ...(failure.status === 402 ? { unfunded: true } : {}) };
   };
 
   try {
@@ -533,7 +535,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; costUsd?: number | null; tries?: Array<{ model: string; ms: number; outcome: string }> };
+  | { ok: false; reason: string; model?: string; costUsd?: number | null; unfunded?: boolean; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
 /** Deepen makes one call with nothing behind it: longer than a Create try, and the voice still gets most of the route's 290 s. */
 const DEEPEN_TIMEOUT_MS = 90_000;
@@ -589,7 +591,7 @@ export async function writeVisualizationScript(opts: {
   const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
     console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     const reason = ["output_gate", "timeout", "word_budget"].includes(failure.reason) ? failure.reason : publicReason(failure);
-    return { ok: false, reason, ...(model ? { model } : {}), ...(priced ? { costUsd: cost } : {}), tries };
+    return { ok: false, reason, ...(model ? { model } : {}), ...(priced ? { costUsd: cost } : {}), ...(failure.status === 402 ? { unfunded: true } : {}), tries };
   };
 
   try {
