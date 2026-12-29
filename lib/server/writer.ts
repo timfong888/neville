@@ -10,6 +10,7 @@ import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, c
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
+import { record } from "@/lib/server/ledger";
 import { applyNamePass, deterministicNameFallback, nameInFirstSentence } from "@/lib/server/namePlacement";
 import { generateIAmTitle } from "@/lib/server/titleWriter";
 
@@ -120,6 +121,10 @@ function classify(e: unknown): Failure {
   return name === "TimeoutError" || name === "AbortError" ? { reason: "timeout" } : { reason: "exception", error: name };
 }
 
+/** A try that ended with no reply may still have been billed, for an amount nobody told us. */
+const recordUnanswered = (model: string, tryNo: number, attemptId?: string) =>
+  record({ route: "manifest", kind: "script", model, chars: 0, estUsd: null, ok: false, attempt_id: attemptId, try: tryNo });
+
 /** Maps internal failure reasons to public reason codes for telemetry. */
 function publicReason(f: Failure): string {
   if (f.reason === "withheld") return "filter_withheld";
@@ -157,24 +162,18 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     const titleModel = (limits as unknown as { titleModel?: string }).titleModel;
     const left = deadline - Date.now();
     if (!titleModel || left < 1) return s;
-    const { title, costUsd: titleCost } = await generateIAmTitle({
+    const { title } = await generateIAmTitle({
       key: opts.key,
       lines: s.lines,
       model: titleModel,
       attemptId: opts.attemptId,
       timeoutMs: left,
     });
-    const addedCost = titleCost != null && titleCost > 0 ? titleCost : null;
-    return {
-      ...s,
-      title,
-      costUsd: s.costUsd != null
-        ? (s.costUsd + (addedCost ?? 0))
-        : addedCost,
-    };
+    return { ...s, title };
   };
+  // The chosen script can be from an earlier try, so it takes the cost of every try so far.
   const finalizeScript = async (s: Script): Promise<Script> => {
-    const named = await withNamePass(s);
+    const named = await withNamePass({ ...s, costUsd: priced ? cost : null });
     return addIAmTitle({ ...named, lines: nameInFirstSentence(named.lines, opts.name) });
   };
   // A romantic or sexual wish about someone under 18 is never sent to a model (#170).
@@ -204,7 +203,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
     if (!vetModel) return fallback();
     left = deadline - Date.now();
     if (left < 1) return fallback();
-    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left);
+    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left, opts.attemptId);
     return { ...s, lines: named };
   };
   // Vividness retry state: first passing-content script that failed vividness.
@@ -251,6 +250,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         });
       } catch (e) {
         failure = classify(e);
+        await recordUnanswered(model, attempt, opts.attemptId);
         m++;
         continue;
       }
@@ -271,6 +271,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         json = await res.json();
       } catch (e) {
         failure = classify(e);
+        await recordUnanswered(model, attempt, opts.attemptId);
         m++;
         continue;
       }
@@ -422,6 +423,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         });
       } catch (e) {
         failure = classify(e);
+        await recordUnanswered(model, m + 1, opts.attemptId);
         const ms0 = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms0 }));
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms0 });
@@ -444,6 +446,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       let json: WriterReply;
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
+        await recordUnanswered(model, m + 1, opts.attemptId);
         const ms2 = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms2 }));
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms2 });
@@ -477,7 +480,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
-          return { ok: false, reason: "output_gate", category: verdict.category, called: true };
+          return { ok: false, reason: "output_gate", category: verdict.category, called: true, model, ...(priced ? { costUsd: cost } : {}) };
         }
         const adultTitleModel = (limits as unknown as { adultTitleModel?: string; titleModel?: string }).adultTitleModel
           ?? (limits as unknown as { titleModel?: string }).titleModel;
@@ -501,7 +504,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "output_gate", ms: msGate }));
           captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: "output_gate", elapsedMs: msGate });
-          return { ok: false, reason: "output_gate", category: finalVerdict.category, called: true };
+          return { ok: false, reason: "output_gate", category: finalVerdict.category, called: true, model, ...(priced ? { costUsd: cost } : {}) };
         }
         const msOk = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "ok", ms: msOk }));

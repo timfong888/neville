@@ -11,7 +11,26 @@ type Sent = { event: string; uuid?: string; properties: Record<string, unknown> 
 let sent: Sent[] = [];
 let failVoice = "";
 let generation = 0;
+let billed = 0;
+let brokenModel = "";
+let extraLine = "";
 let server: Server;
+
+const SCRIPT = [
+  "Take a slow breath in, and let it go.", "Warm light rests on your shoulders now.", "Your hands are loose and warm.", "You are whole and complete.", "You are calm and confident.",
+  "You are strong and capable.", "You are loved and worthy.", "You are here and present.",
+  "You are open and willing.", "You are clear and at ease.", "You are more than enough.",
+  "You are free and at peace.", "You are exactly where you need to be.", "It is done.",
+].join("\n");
+
+/** Stands in for the script, name and title models. The name reply is unusable, so the pass asks twice. */
+function textReply(raw: string): string | null {
+  if (brokenModel && (JSON.parse(raw) as { model: string }).model === brokenModel) return null;
+  const [content, cost] = raw.includes("You place a listener's first name") ? ['{"lines":[]}', 0.0002]
+    : raw.includes("Generate a title") ? ["I AM CALM AND CONFIDENT", 0.0003] : [`${SCRIPT}\n${extraLine}`, 0.004];
+  billed += cost as number;
+  return JSON.stringify({ choices: [{ message: { content } }], usage: { cost } });
+}
 let POST: (req: Request) => Promise<Response>;
 
 beforeAll(async () => {
@@ -23,6 +42,10 @@ beforeAll(async () => {
       if (path.startsWith("/key")) return res.end(JSON.stringify({ data: { usage: 0, limit_remaining: null } }));
       if (path.startsWith("/models")) {
         return res.end(JSON.stringify({ data: [{ id: "heygen/heygen-voice-1-turbo", pricing: { prompt: "0.000004", completion: "0" } }] }));
+      }
+      if (path.startsWith("/chat/completions")) {
+        const text = textReply(raw);
+        return text ? res.end(text) : res.destroy(); // the connection drops with no answer
       }
       res.setHeader("X-Generation-Id", `gen-tts-${++generation}`);
       if ((JSON.parse(raw) as { voice?: string }).voice === failVoice) {
@@ -56,6 +79,9 @@ beforeEach(() => {
   sent = [];
   failVoice = "";
   generation = 0;
+  billed = 0;
+  brokenModel = "";
+  extraLine = "";
 });
 
 const ATTEMPT = "3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e5f";
@@ -101,6 +127,42 @@ describe("AT-943-4: what a recording cost can be read later", () => {
     await rerecord(attempt, "heygen-nadine");
     const calls = await paid();
     expect(new Set(calls.map((c) => c.uuid)).size).toBe(2);
+  });
+
+  const write = async (kind: "writeScript" | "writeAdultScript", attemptId: string) => {
+    const writer = await import("@/lib/server/writer");
+    const { runWithTelemetryIdentity } = await import("@/lib/server/telemetryIdentity");
+    const { runWithPaidCalls } = await import("@/lib/server/paidCalls");
+    const result = await runWithTelemetryIdentity("u", () => runWithPaidCalls<unknown>(() => writer[kind]({ key: "k", want: "I want to be calm", name: "Sam", variant: 0, attemptId })));
+    const calls = (await paid()).map((c) => c.properties);
+    expect(calls.every((c) => c.attempt_id === attemptId && c.route === "manifest")).toBe(true);
+    return { result, calls, logged: calls.reduce((sum, c) => sum + Number(c.estUsd), 0) };
+  };
+
+  it("logs both name passes and the title, and adds each cost once", async () => {
+    const { result, calls, logged } = await write("writeScript", "3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e63");
+    expect(calls.map((c) => [c.step, c.try, c.estUsd])).toEqual([["name", 1, 0.0002], ["name", 2, 0.0002], ["title", undefined, 0.0003]]);
+    // The route logs the script's own cost; together they are the whole bill.
+    expect(logged + (result as { costUsd: number }).costUsd).toBeCloseTo(billed, 10);
+  });
+
+  it("logs the adult writer's title", async () => {
+    const { result, calls, logged } = await write("writeAdultScript", "3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e64");
+    expect(calls.map((c) => c.step)).toEqual(["title"]);
+    expect(logged + (result as { script: { costUsd: number } }).script.costUsd).toBeCloseTo(billed, 10);
+  });
+
+  it("keeps the cost of an adult script that the content check refused", async () => {
+    extraLine = "You kiss a naked child.";
+    const { result } = await write("writeAdultScript", "3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e67");
+    expect(result).toMatchObject({ ok: false, reason: "output_gate", costUsd: 0.004 });
+  });
+
+  it.each(["writeScript", "writeAdultScript"] as const)("%s counts a try that never answered as a call without a cost", async (kind) => {
+    const limits = (await import("@/config/limits.json")).default;
+    brokenModel = (kind === "writeScript" ? limits.scriptModels : limits.adultScriptModels)[0];
+    const { calls } = await write(kind, `3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e${kind === "writeScript" ? 65 : 66}`);
+    expect(calls[0]).toMatchObject({ step: "script", model: brokenModel, ok: false, try: 1, estUsd: null });
   });
 
   it("stores the same call once, however often it is recorded", async () => {

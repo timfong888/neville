@@ -45,7 +45,7 @@ A complete API failure (network error, server 500 before the response body) is c
 
 ## 4. What a recording cost
 
-Every paid call sends one PostHog event, `paid_call`: `attempt_id`, `route`, `step` (`script`, `speech` or `vet`), `model`, `voice`, `chars`, `estUsd`, `audioSec`, `ok`, `try`, `generation_ids` and `build`. Codes and numbers only, never script or wish text. Section 1 shows them for one attempt.
+Every paid call sends one PostHog event, `paid_call`: `attempt_id`, `route`, `step` (`script`, `name`, `title`, `speech` or `vet`), `model`, `voice`, `chars`, `estUsd`, `audioSec`, `ok`, `try`, `generation_ids` and `build`. Codes and numbers only, never script or wish text. Section 1 shows them for one attempt.
 
 OpenRouter separately sends what it billed for each request as `$ai_generation`. `generation_ids` joins the two. This query gives one row per recording, last 30 days, newest first. It uses the billed cost, or `estUsd` when a billed cost is missing. Filter on `attempt` for one recording.
 
@@ -71,7 +71,9 @@ SELECT attempt, min(at) AS started, any(route) AS made_by, groupUniqArray(model)
 FROM calls GROUP BY attempt ORDER BY started DESC
 ```
 
-- `usd` includes failed tries. `calls_without_a_cost` above 0 means the total is too low.
-- `estUsd` is the billed cost for a script. For speech it is characters times the list price, and empty for Gemini voices, which are priced by token.
+- `usd` includes failed tries. `calls_without_a_cost` above 0 means the total may be too low: a call that never answered may still be billed.
+- `name` is the call that adds the listener's name to a script; it runs once or twice. `script` covers every script try that answered.
+- `estUsd` is the billed cost for `script`, `name`, `title` and `vet`. For speech it is characters times the list price, and empty for Gemini voices, which are priced by token.
 - Deepen does not send `audioSec`. Its length in seconds is `audioBytes / 48000` on its `deepen_done` event (24 kHz voices).
+- Known gap: on an adult Deepen the content check logs one call. If it asked a second model or got no answer, the other calls are missing from the total.
 - Share-link checks are not recordings. They stay in the `[ledger]` log lines only.

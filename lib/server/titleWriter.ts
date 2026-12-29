@@ -2,6 +2,7 @@
 // Keeps the title call cheap and fast (Haiku on the standard path, the
 // script model on the adult path) so it never blocks the recording.
 import "server-only";
+import { record } from "@/lib/server/ledger";
 import { OPENROUTER } from "@/lib/server/openrouter";
 
 const TITLE_SYSTEM = `Generate a title for a spoken affirmation recording.
@@ -88,6 +89,9 @@ export async function generateIAmTitle(opts: {
   // A title is optional metadata; never borrow time reserved for speech.
   if (opts.timeoutMs !== undefined && opts.timeoutMs < 1) return fallback("deadline");
 
+  const paid = (costUsd?: number, chars = 0) =>
+    record({ route: "manifest", kind: "title", model: opts.model, chars, estUsd: costUsd ?? null, ok: chars > 0, attempt_id: opts.attemptId });
+
   try {
     const res = await fetch(`${OPENROUTER}/chat/completions`, {
       method: "POST",
@@ -123,12 +127,14 @@ export async function generateIAmTitle(opts: {
       : null;
 
     const costUsd = typeof json.usage?.cost === "number" ? json.usage.cost : undefined;
+    await paid(costUsd, raw?.length);
 
     if (raw && validateIAmTitle(raw)) {
       return { title: raw, source: "model", costUsd, latencyMs };
     }
     return { ...fallback("invalid_format"), costUsd, latencyMs };
   } catch (e) {
+    await paid(); // a timed-out call may still be billed
     return fallback(e instanceof Error ? e.name : "unknown");
   }
 }
