@@ -235,7 +235,14 @@ it("AT-909-1: shows Voice, Speed and Pauses collapsed and opens them independent
   await fireEvent.press(headers[0]);
   expect(screen.queryByLabelText("Gender filter")).toBeNull();
   expect(screen.getByRole("radio", { name: "Faster" })).toBeTruthy();
-  expect(screen.queryByRole("radio", { name: "Long pauses" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Long" })).toBeNull();
+});
+
+it("NEV-88: Pauses offers the short names, so the choices fit one line", async () => {
+  const screen = await render(<LibraryDetail />);
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Natural" }));
+  for (const name of ["Short", "Natural", "Long"]) expect(screen.getByRole("radio", { name })).toBeTruthy();
+  expect(screen.queryByText(/ pauses$/)).toBeNull();
 });
 
 it("keeps unsupported Speed off a fixed-voice recording and offers Tone", async () => {
@@ -247,7 +254,8 @@ it("keeps unsupported Speed off a fixed-voice recording and offers Tone", async 
   expect(screen.queryByRole("button", { name: /^Speed: / })).toBeNull();
   expect(screen.getByRole("button", { name: /^Pauses: /, expanded: false })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Voice: Tara", expanded: false }));
-  expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
+  expect(screen.getByText("This recording was made with Adult voice, so it keeps Tara.")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Voice" })).toBeNull();
   expect(screen.getByLabelText("Tone")).toBeTruthy();
 });
 
@@ -272,10 +280,10 @@ it("AT-909-3: changed Speed and Pauses survive collapse and apply to Record", as
   await fireEvent.press(screen.getByRole("radio", { name: "Faster" }));
   await fireEvent.press(screen.getByRole("button", { name: "Speed: Faster", expanded: true }));
   await fireEvent.press(screen.getByRole("button", { name: "Pauses: Natural" }));
-  await fireEvent.press(screen.getByRole("radio", { name: "Long pauses" }));
-  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: true }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Long" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Pauses: Long", expanded: true }));
   expect(screen.getByRole("button", { name: "Speed: Faster", expanded: false })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Pauses: Long pauses", expanded: false })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pauses: Long", expanded: false })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Re-Record" }));
   expect(startRecording).toHaveBeenCalledWith(expect.objectContaining({ speedStep: "faster", cadenceStep: "long" }), undefined, m.voiceId);
 });
