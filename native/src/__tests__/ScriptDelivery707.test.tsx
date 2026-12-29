@@ -207,8 +207,9 @@ it("AT-707-P1: pressing Record this when tone changed triggers re-record with th
   mockRerecord.mockResolvedValueOnce({
     audio: new ArrayBuffer(0), mime: "audio/m4a", voiceId: "v1", voiceName: "Voice", starts: [],
   });
-  // User changed tone to energetic while recording was made with calm
-  mockCreateState = { ...mockCreateState, tone: "energetic" as const };
+  // User changed tone to energetic while recording was made with calm. This voice takes no style
+  // instruction, so the tone needs a second line to change the audio (#928).
+  mockCreateState = { ...mockCreateState, tone: "energetic" as const, made: { ...BASE_MADE, lines: ["I am calm.", "I am here."] } };
 
   const screen = await render(<ReviewScript />);
   await act(async () => {

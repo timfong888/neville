@@ -238,7 +238,7 @@ it("AT-909-1: shows Voice, Speed and Pauses collapsed and opens them independent
   expect(screen.queryByRole("radio", { name: "Long pauses" })).toBeNull();
 });
 
-it("keeps unsupported Speed and Tone off a fixed-voice recording", async () => {
+it("keeps unsupported Speed off a fixed-voice recording and offers Tone", async () => {
   jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...m, voiceId: "orpheus-tara", voiceName: "Tara" });
   jest.requireMock("../api").api.voices.mockResolvedValueOnce({
     voices: [], voiceRoute: "adult", fixedVoice: { id: "orpheus-tara", name: "Tara" },
@@ -248,7 +248,7 @@ it("keeps unsupported Speed and Tone off a fixed-voice recording", async () => {
   expect(screen.getByRole("button", { name: /^Pauses: /, expanded: false })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Voice: Tara", expanded: false }));
   expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
-  expect(screen.queryByLabelText("Tone")).toBeNull();
+  expect(screen.getByLabelText("Tone")).toBeTruthy();
 });
 
 it("AT-909-2: Voice has no prompt and combines gender and pitch filters", async () => {

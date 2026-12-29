@@ -166,8 +166,9 @@ export default function ReviewScript() {
   const scriptDiffers = editEnablesRerecord(c.made.lines, editScript);
   const recording = c.made.recording;
   const fixedVoice = recording?.voiceRoute === "adult";
-  const capabilities = fixedVoice ? deliveryCapabilities(recording.voiceId) : { tone: true, speed: true };
-  const deliveryDiffers = (capabilities.tone && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
+  const audible = deliveryCapabilities(fixedVoice ? recording.voiceId : c.voiceId);
+  const capabilities = fixedVoice ? audible : { tone: true, speed: true };
+  const deliveryDiffers = ((audible.tone || c.made.lines.length > 1) && c.tone !== (c.made.tone ?? DEFAULT_TONE_ID)) ||
     (capabilities.speed && c.speedStep !== (c.made.speedStep ?? DEFAULT_SPEED_STEP)) ||
     ((!fixedVoice || c.made.lines.length > 1) && c.cadenceStep !== (c.made.cadenceStep ?? DEFAULT_CADENCE_STEP));
   const voiceChanged = !!recording && !fixedVoice && c.voiceId !== recording.voiceId;
