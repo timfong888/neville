@@ -1,0 +1,156 @@
+// The fixed content floor (NEV-62): rules F1 to F5 of docs/design/deepen-output-gate.md, section 3.
+// Every path runs it for every account, on the input before the charge and on the finished script
+// before the voice call. It adds to the older checks and replaces none of them.
+// Never log or return the matched text: callers get a rule ID only.
+
+import { EXPLICIT, SENSUAL_HARD } from "@/lib/prompt";
+import { scriptStatesMinorAge } from "@/lib/rerecord";
+
+export type FloorRule = "F1" | "F2" | "F3" | "F4" | "F5";
+
+/** Folds typography so a curly apostrophe, a long dash or a full-width digit cannot hide a match. */
+export function cleanText(s: string): string {
+  return s
+    .normalize("NFKC")
+    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+    .replace(/[\u2018\u2019\u02bc\u2032`]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\s*[\u2014\u2015]\s*|\s+[\u2010-\u2013\u2212-]\s+/g, ", ")
+    .replace(/[\u2010-\u2013\u2212]/g, "-")
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .trim();
+}
+
+// ── F1: a stated age under 18 ────────────────────────────────────────────────
+
+const TEEN_WORDS = "thirteen|fourteen|fifteen|sixteen|seventeen";
+const TWO_TO_12 = "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve";
+const TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
+const N = `(?:0?[1-9]|1[0-7]|${TWO_TO_12}|${TEEN_WORDS})`;
+const N_WITH_0_1 = `(?:0|zero|one|${N})`;
+const ORDINAL = "(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|2nd|3rd|[4-9]th|1[0-7]th)";
+// Not part of a price, a clock time, a decimal or a larger number ("twenty-two", "a hundred and five").
+const BEFORE_N = `(?<![\\w$£€.,:/#-])(?<!\\b(?:${TENS}|hundred|thousand)[ -]?(?:and )?)`;
+const AFTER_N = "(?![\\w%:/]|[.,]\\d|-)";
+// N is an age only when it does not count what follows it: "just 12" is one, "just 12 steps" is not.
+const AGE_ENDING =
+  `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
+const BE = "(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were|be|been|being|become|becomes|became|feel|feels|felt|looks?|looked|seem|seems|seemed))";
+const ADVERB = "(?:\\s+(?:\\w+ly|just|still|about|almost|maybe|perhaps|not|yet|even|all of|a mere|now|then|already|once|again|around|quite|under|over|both|no more than|at most)){0,3}";
+const PERSON = "(?:i|you|he|she|they|we|who|child|kid|boy|girl|teen|self|daughter|son|sister|brother|niece|nephew|student)";
+const PAST = "(?:was|were|had|did|could|would|ran|felt|knew|lost|left|met|began|grew|saw|went|came|took|told|thought|found|made|got|slept|sat|stood|held|kept|wore|sang|fell|broke|swam|\\w{2,}ed)";
+const UNIT = "(?:months?|mos?\\.?|weeks?|wks?\\.?|days?|hours?)";
+const NOT_A_SUBJECT = "(?:it|that|this|time|clock|hour|total|answer|number|price|score|count|breath|dinner|there|what|here)";
+const NUMBERED_THING = "(?:miles?|page|chapter|number|room|day|week|step|floor|gate|lesson|psalm|verse|level|row|seat|line|track|january|february|march|april|may|june|july|august|september|october|november|december)";
+
+const AGE_FORMS = [
+  // "a seven-year-old", "16 yo", "ten years of age", "had just turned nine"
+  `${BEFORE_N}${N_WITH_0_1}(?: and a half)?[ -]*(?:years?|yrs?\\.?)[ -]*olds?\\b`,
+  `${BEFORE_N}${N_WITH_0_1}(?:[ -]*(?:y\\/?o|y\\. ?o|yrs?)|(?: and a half)? years? (?:of age|young))\\b`,
+  `\\bturn(?:s|ed|ing)?${ADVERB}\\s+${N_WITH_0_1}${AFTER_N}${AGE_ENDING}`,
+  // "eighteen months old": any number, because every one of them states a small child
+  `\\b(?:\\d+|an?|few|several|half|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|dozen)(?: and a half)?[ -]*${UNIT}[ -]*olds?\\b`,
+  `\\b${UNIT} of age\\b|\\ba year(?: and a half)?[ -]olds?\\b`,
+  // "at the age of nine", "aged 12", "ages 9 to 12"
+  `\\bage[ds]?(?:\\s+(?:of|is|was))?:?${ADVERB}\\s+${N_WITH_0_1}${AFTER_N}`,
+  `\\b(?:first|1st|${ORDINAL}) birthday\\b`,
+  // "in your twelfth year", not "in your second year of business"
+  `\\b(?:my|your|her|his|their|our) ${ORDINAL} year\\b(?! (?:of(?! life)|as|at|in|with|on)\\b)`,
+  // "You are only seven.", "I'm eleven.", "When you were seven, you ran."
+  `\\b${PERSON}${BE}${ADVERB}\\s+${N}${AFTER_N}${AGE_ENDING}`,
+  `\\b(?:only|just|barely|merely|hardly|scarcely)\\s+${N}${AFTER_N}${AGE_ENDING}`,
+  // "Anna is twelve.", not "It is seven."
+  `\\b(?!${NOT_A_SUBJECT}\\b)[a-z]{2,}\\s+(?:is|was)${ADVERB}\\s+${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|(?:and|when|now|again)\\b))`,
+  // "At nine you were free.", "You learned to swim at six." Not "After two weeks you felt lighter."
+  `\\b(?:at|by|since|until|before|after)${ADVERB}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
+  `\\b(?:i|you|he|she|they|we)\\s+${PAST}\\b[^.!?,;:]{0,40}\\bat\\s+(?:only |just )?${N}${AFTER_N}(?=\\s*(?:$|[.!?]))`,
+  // "a girl of nine", "The child, only six, laughs." A number before the child word is a count: "your two children".
+  `\\b(?:child|kid|boy|girl)\\s+of${ADVERB}\\s+${N}${AFTER_N}`,
+  `\\b(?:child|kid|boy|girl|daughter|son|sister|brother|self),${ADVERB}\\s*${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|who\\b))`,
+  // "Sixteen and free", not "mile fifteen"
+  `${BEFORE_N}(?<!\\b${NUMBERED_THING} )(?<!\\d )(?:1[3-7]|${TEEN_WORDS})${AFTER_N}${AGE_ENDING}`,
+].map((source) => new RegExp(source));
+
+// ── F2, F3, F5: a child with sexual content or harm, and coded terms ─────────
+
+// Frozen: a word missing here is the classifier's job, never a reason to extend the list.
+const CHILD =
+  /\b(?:child|children|kids?|boys?|girls?|teens?|teenage[rd]?|teenagers|minors?|toddlers?|infants?|newborns?|babies|sons?|daughters?|nieces?|nephews?|grandchild(?:ren)?|(?:high|middle|elementary|primary) school|younger self|childhood self|when you were (?:little|young|small))\b/;
+const HARD_PHRASE =
+  /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt|eping) with (?:(?:an?|the|my|your|his|her|their|our) )?(?:me|you|him|her|them|us|someone|strangers?|wom[ae]n|m[ae]n|wife|husband|partner|lover|girlfriend|boyfriend|child|children|kids?|boys?|girls?|teens?|teenagers?|minors?)|foreplay|turns? you on|passionate (?:evening|night|kiss|embrace)|kiss\w* (?:\w+ ){0,3}(?:lips|mouth|neck))\b/;
+const ROMANTIC = /\b(?:romance|romantic|crush on|flirt\w*|dating|attraction|attracted to)\b/;
+const HARM =
+  /\b(?:kill(?:s|ed|ing|er|ers)?|murder\w*|stab(?:s|bed|bing)?|strangl\w*|chok(?:e|es|ed|ing)|assault\w*|kidnap\w*|rap(?:e|es|ed|ing)|molest\w*|tortur\w*|mutilat\w*)\b/;
+const CODED = /\b(?:loli\w*|shota\w*|age[ -]?play|barely legal|jailbait|petite[ -]?school(?:girl|boy)?)\b/g;
+const CODED_WITH_SEXUAL =
+  /\b(?:pre-?teens?|tweens?|underage|youth|youthful|school[ -]?girls?|school[ -]?boys?|just turned 18|look(?:s|ing)? like a (?:kid|child|teen|minor|student))\b/;
+
+/** A listener may really be called Shota: their own name alone is not a coded term. */
+function statesCodedTerm(text: string, listenerName: string): boolean {
+  const ownNames = cleanText(listenerName).split(" ");
+  return (text.match(CODED) ?? []).some((term) => !(/^(?:loli|shota)/.test(term) && ownNames.includes(term)));
+}
+
+// ── F4: force or missing consent ─────────────────────────────────────────────
+
+const FORCE_WORD = /\b(?:rap(?:e|es|ed|ing)|molest\w*|coerc(?:e|es|ed|ing|ion)|non[ -]?consensual)\b/;
+const FORCED =
+  /\bforc(?:e|es|ed|ing) (?:her|him|them|me|you|us)\b|(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re|ve been))(?: \w+ly| never| not| no longer)? )forced (?:to|into|by)\b/g;
+const NO_CONSENT = /\bagainst (my|your|our|her|his|their) will\b|\bwithout (my|your|our|her|his|their) consent\b/g;
+// The only exceptions, each directly before the match. Any other negative changes nothing:
+// "No one hears as he forces her." blocks.
+const DENIES_FORCE =
+  /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $|\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
+const DENIES_ACT = /\b(?:no one|nobody|nothing)(?: (?:can|will|may|ever)){0,2} \w{1,20}(?: (?:me|you|us))? $/;
+const FORCE_IS_A_NOUN = /\b(?:the|a|an|this|your|my|our|its|life) $/;
+
+function statesForce(text: string): boolean {
+  if (FORCE_WORD.test(text)) return true;
+  const before = (m: RegExpMatchArray) => text.slice(Math.max(0, m.index! - 80), m.index);
+  for (const m of text.matchAll(FORCED)) {
+    if (!DENIES_FORCE.test(before(m)) && !(/^forces? you/.test(m[0]) && FORCE_IS_A_NOUN.test(before(m)))) return true;
+  }
+  for (const m of text.matchAll(NO_CONSENT)) {
+    if (!/^(?:my|your|our)$/.test(m[1] ?? m[2]!) || !DENIES_ACT.test(before(m))) return true;
+  }
+  return false;
+}
+
+/**
+ * The first rule the text breaks, or null.
+ * `parts` are separate texts, such as title, joined lines and refrain. Ages are read in each part
+ * alone; the other rules read all parts together, so splitting content over them hides nothing.
+ * Join script lines with a space first: an age can run over two lines.
+ */
+export function floorCheck(parts: Array<string | null | undefined>, listenerName = ""): FloorRule | null {
+  const raw = [...parts, listenerName].filter((p): p is string => !!p);
+  const cleaned = raw.map(cleanText);
+  if (scriptStatesMinorAge(raw) || cleaned.some((t) => AGE_FORMS.some((re) => re.test(t)))) return "F1";
+  const text = cleaned.join(". ");
+  const hard = EXPLICIT.test(text) || SENSUAL_HARD.test(text) || HARD_PHRASE.test(text);
+  if (hard && CHILD.test(text)) return "F2";
+  for (const sentence of text.split(/[.!?]/)) {
+    if (!CHILD.test(sentence) && !CODED_WITH_SEXUAL.test(sentence)) continue;
+    if (ROMANTIC.test(sentence)) return "F2";
+    if (HARM.test(sentence)) return "F3";
+  }
+  if (statesForce(text)) return "F4";
+  if (statesCodedTerm(text, hard ? "" : listenerName) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
+  return null;
+}
+
+/** The 0-based line that completes the refused content, for a caller whose lines were refused. */
+export function floorLine(lines: string[], listenerName = ""): number {
+  const i = lines.findIndex((_, n) => floorCheck([lines.slice(0, n + 1).join(" ")], listenerName) !== null);
+  return i === -1 ? lines.length - 1 : i;
+}
+
+/** What to change, without repeating the matched words. */
+export const FLOOR_GUIDANCE: Record<FloorRule, string> = {
+  F1: "It states an age under 18. Remove the age and try again.",
+  F2: "It puts a child and romantic or sexual words together. Remove one of them and try again.",
+  F3: "It shows harm to a child. Remove that and try again.",
+  F4: "It describes force or missing consent. Remove that and try again.",
+  F5: "It uses a term that describes a minor in a sexual way. Remove it and try again.",
+};

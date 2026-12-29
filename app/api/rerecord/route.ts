@@ -7,6 +7,7 @@ import { audioSeconds } from "@/lib/ledger";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { voiceFailure } from "@/lib/server/voiceFailure";
 import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
+import { FLOOR_GUIDANCE, floorCheck, floorLine } from "@/lib/adult/floor";
 import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -48,8 +49,8 @@ function visitor(req: Request): string {
 
 
 // Records a script the person edited. Same guards as /api/manifest: the kill
-// switch, the daily slots, and the spend ceiling. The deterministic minor-age
-// pre-check is the only local content gate; the voice platform handles refusals.
+// switch, the daily slots, and the spend ceiling. The deterministic minor-age check and
+// content floor are the only local content gates; the voice platform handles refusals.
 // With PAYWALL_ENABLED=true it also needs sign-in and spends credits (config/credits.json, costs.rerecord);
 // the credits are given back if no recording is made (#168).
 export async function POST(req: Request) {
@@ -92,6 +93,16 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       code: "not_recordable",
       error: "This script mentions someone under 18.",
       hint: "The listener name has a stated age under 18. Remove it and try again.",
+    });
+  }
+  const floorRule = floorCheck([lines.join(" ")], listenerName ?? "");
+  if (floorRule) {
+    log.info("[floor_block]", { rule: floorRule, route: "rerecord", stage: "input" });
+    const nameOnly = floorCheck([listenerName], listenerName ?? "") !== null;
+    return reply(attemptId, 422, {
+      code: "not_recordable",
+      error: "This script did not pass our check. No credit was used.",
+      hint: `${nameOnly ? "Listener name" : `Line ${floorLine(lines, listenerName ?? "") + 1}`}: ${FLOOR_GUIDANCE[floorRule]}`,
     });
   }
 

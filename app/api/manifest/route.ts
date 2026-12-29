@@ -10,6 +10,7 @@ import { DEFAULT_REFRAIN, exactLines, wishSexualisesMinor, wishSexualisesMinorCa
 import { displayTitle, neutralScript, toYouStatement } from "@/lib/script";
 import { formatScriptLines } from "@/lib/script/formatLines";
 import { adultGate } from "@/lib/adult/gate";
+import { FLOOR_GUIDANCE, floorCheck } from "@/lib/adult/floor";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultVoiceTurnedOff } from "@/lib/adult/voiceContract";
 import { buildAdultVoiceChain } from "@/lib/adult/tts";
@@ -113,6 +114,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         ? "The listener name has a stated age under 18. Remove it and try again."
         : "Your wish has a stated age under 18. Remove it and try again.",
     });
+  }
+  const wishRule = floorCheck([want], name);
+  if (wishRule) {
+    log.info("[floor_block]", { rule: wishRule, route: "manifest", stage: "input" });
+    const error = `This wish did not pass our check. ${FLOOR_GUIDANCE[wishRule]} No credit was used.`;
+    return reply(attemptId, 422, { code: "content_policy", reason: error, error });
   }
 
   // The browser sends only an id. The model and voice come from the config.
@@ -288,6 +295,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // Exact mode calls no writer. A model script was paid for, so from here its daily slot stays counted.
     let spent = adultScript.source === "model";
     const statesMinorAge = scriptStatesMinorAge([...adultScript.lines, ...(adultScript.refrain ? [adultScript.refrain] : [])]);
+    const scriptRule = floorCheck([adultScript.title, adultScript.lines.join(" "), adultScript.refrain], name);
     const explicitRoute = explicitVoiceRoute({
       allowlistedAdult: true,
       providerId: LIMITS.adultExplicitTtsProvider,
@@ -297,8 +305,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       const scriptChars = [...adultScript.lines, adultScript.refrain].join(" ").length;
       await record({ route: "manifest", kind: "script", source: adultScript.source, model: adultScript.model ?? null, chars: scriptChars, estUsd: adultScript.costUsd ?? null, attempt_id: attemptId });
     }
-    if (statesMinorAge) {
-      log.warn("[script_minor_age]", { route: "manifest" });
+    if (statesMinorAge || scriptRule) {
+      log.warn(statesMinorAge ? "[script_minor_age]" : "[floor_block]", { route: "manifest", stage: "script", ...(scriptRule ? { rule: scriptRule } : {}) });
       const creditReturned = await charged.refund();
       if (!spent) await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
@@ -460,6 +468,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     return rejectWriter(failedWriter, "script_failed", script.model);
   }
   const statesMinorAge = scriptStatesMinorAge([...script.lines, ...(script.refrain ? [script.refrain] : [])]);
+  const scriptRule = floorCheck([script.title, script.lines.join(" "), script.refrain], name);
   if (script.source === "model") {
     log.event("script_ok", { route: "manifest", model: script.model, elapsedMs: Date.now() - started });
   }
@@ -490,8 +499,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // The writer returns what OpenRouter billed for the script, tries that gave nothing included (#170).
     await record({ route: "manifest", kind: "script", source: script.source, model: script.model ?? null, chars: spoken, estUsd: script.costUsd ?? null, attempt_id: attemptId });
   }
-  if (statesMinorAge) {
-    log.warn("[script_minor_age]", { route: "manifest" });
+  if (statesMinorAge || scriptRule) {
+    log.warn(statesMinorAge ? "[script_minor_age]" : "[floor_block]", { route: "manifest", stage: "script", ...(scriptRule ? { rule: scriptRule } : {}) });
     const creditReturned = await charged.refund();
     // Exact mode calls no model, so nothing was paid for and the daily slot is given back.
     if (isExact) await slot?.release();

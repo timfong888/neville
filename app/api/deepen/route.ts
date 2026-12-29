@@ -18,6 +18,7 @@ import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
 import { classifyUnvettedScript, mentionsChild } from "@/lib/adult/outputGate";
+import { FLOOR_GUIDANCE, floorCheck } from "@/lib/adult/floor";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -143,6 +144,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (!isUuid(parentId)) {
     return reply(attemptId, 400, { code: "bad_request", error: "parentId must be the source recording's id." });
   }
+  // Judged together: a harmless focus cannot be paired with a sensual source script.
+  const inputRule = floorCheck([want, focus, sourceScript], name);
+  if (inputRule) {
+    log.info("[floor_block]", { rule: inputRule, route: "deepen", stage: "input" });
+    const error = `This request did not pass our check. ${FLOOR_GUIDANCE[inputRule]} No credit was used.`;
+    return reply(attemptId, 422, { code: "content_policy", reason: error, error });
+  }
 
   const voice = resolveVoice(typeof body.voiceId === "string" ? body.voiceId : null);
   const pace = resolvePace(undefined);
@@ -265,6 +273,15 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   }
 
   const script = scriptResult.script;
+  // Before state.scriptLines is set: a refused script must not reach the client in a timeout answer either.
+  const scriptRule = floorCheck([script.title, script.lines.join(" "), script.refrain], name);
+  if (scriptRule) {
+    log.warn("[floor_block]", { rule: scriptRule, route: "deepen", stage: "script" });
+    const creditReturned = await charged.refund();
+    await slot?.release();
+    await record({ route: "deepen", kind: "script", source: script.source, model: script.model ?? null, chars: script.lines.join(" ").length, estUsd: script.costUsd ?? null, ok: false, attempt_id: attemptId });
+    return reply(attemptId, 422, { code: "content_policy", error: "The new version did not pass our check. Your original is unchanged.", creditReturned });
+  }
   // Set scriptLines before the first await so the outer runPaid deadline carries the
   // script even if it fires during vetScript or a subsequent record() call.
   if (script.source === "model") state.scriptLines = script.lines;
