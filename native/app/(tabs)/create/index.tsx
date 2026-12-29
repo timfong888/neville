@@ -126,12 +126,9 @@ export default function Wish() {
               </Text>
             </View>
           ) : null}
-          <Text style={[s.muted, { fontStyle: "italic", fontSize: 12 }]}>
-            {"To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret."}
-          </Text>
           <ScriptBox
             accessibilityLabel="Write Your I AM"
-            style={[s.input, s.area]}
+            style={[s.input, s.area, { minHeight: 184 }]}
             multiline
             returnKeyType="done"
             submitBehavior="blurAndSubmit"
@@ -141,10 +138,7 @@ export default function Wish() {
             placeholderTextColor={colors.muted}
             onChangeText={(want) => edit({ want })}
           />
-          {/* Name hint: tells the user the app adds their name, so they don't type it themselves (#315). */}
-          <View style={s.row}>
-            <Text style={[s.muted, { fontSize: 12, flex: 1 }]}>{nameHint.hint}</Text>
-          </View>
+          {/* The listener's name, so they don't type it themselves (#315). */}
           <View style={s.row}>
             {nameHint.nameLabel ? (
               <>
@@ -161,7 +155,6 @@ export default function Wish() {
             ))}
           </View>
           <View style={s.scriptRow}>
-            <Text style={s.muted}>Script</Text>
             <Button small label="Enhance with AI" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "enhance"} onPress={() => setScriptMode("enhance")} />
             <Button small label="Exactly my words" style={{ flex: 1, minWidth: 0 }} active={c.scriptMode === "exact"} onPress={() => setScriptMode("exact")} />
           </View>
@@ -173,11 +166,9 @@ export default function Wish() {
           ) : <>
           {accountVoice.fixedVoice ? (
             <View>
-              <Text style={s.muted}>
-                {lockedVoice
-                  ? `Adult voice is on for your account, so new recordings use ${lockedVoice.name} and can include adult content.`
-                  : "Adult voice is off, so new recordings use the voice you choose."}
-              </Text>
+              {lockedVoice ? (
+                <Text style={s.muted}>{`Adult voice is on for your account, so new recordings use ${lockedVoice.name} and can include adult content.`}</Text>
+              ) : null}
               <Button small label={lockedVoice ? "Turn off Adult voice" : "Turn on Adult voice"} onPress={() => void toggleAdultVoice()} />
             </View>
           ) : null}

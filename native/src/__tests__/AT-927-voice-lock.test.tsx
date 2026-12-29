@@ -78,3 +78,17 @@ it("AT-927-3: the same screen turns the lock off, remembers it, sends it, and tu
   await api.voices();
   expect(sentHeaders()["X-Neville-Adult-Voice"]).toBeUndefined();
 });
+
+it("AT-946-1: Create has no Script label (iPhone)", async () => {
+  const screen = await render(<Wish />);
+  expect(screen.queryByText("Script")).toBeNull();
+  expect(screen.getByRole("button", { name: "Exactly my words" })).toBeTruthy();
+});
+
+it('AT-946-2: no "Adult voice is off" words, and the switch still works', async () => {
+  const screen = await render(<Wish />);
+  await press(screen, "Turn off Adult voice");
+  expect(screen.queryByText(/Adult voice is off/)).toBeNull();
+  await press(screen, "Turn on Adult voice");
+  expect(screen.getByText(LOCK)).toBeTruthy();
+});

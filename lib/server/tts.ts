@@ -220,6 +220,11 @@ export async function synthesize(opts: {
    * the entry at index `bodyGaps` (the last body line to refrain gap) is also used.
    */
   pauseMsPerGap?: number[];
+  /**
+   * Gaps to stitch with, in place of `pauseMsPerGap`, which then only guides
+   * where an atomic take is cut: changing that could cost a second recording.
+   */
+  stitchPauseMsPerGap?: number[];
   /** Record `lines` in one request with inline pauses (#76). For voices flagged `atomic`. */
   atomic?: boolean;
   /**
@@ -400,10 +405,11 @@ export async function synthesize(opts: {
   let gapBytes: number | number[];
   let tailGapBytes = 0;
   let pauseMs: number;
-  if (opts.pauseMsPerGap && opts.pauseMsPerGap.length >= bodyGaps) {
+  const perGap = opts.stitchPauseMsPerGap ?? opts.pauseMsPerGap;
+  if (perGap && perGap.length >= bodyGaps) {
     // Include the body→tail gap at index bodyGaps when present and there is a tail.
-    const sliceLen = tail > 0 && opts.pauseMsPerGap.length > bodyGaps ? bodyGaps + 1 : bodyGaps;
-    const fitted = fitPauses({ pauseMsArr: opts.pauseMsPerGap.slice(0, sliceLen), speechBytes, rate, maxBytes });
+    const sliceLen = tail > 0 && perGap.length > bodyGaps ? bodyGaps + 1 : bodyGaps;
+    const fitted = fitPauses({ pauseMsArr: perGap.slice(0, sliceLen), speechBytes, rate, maxBytes });
     gapBytes = fitted.slice(0, bodyGaps).map((ms) => silenceBytes(ms, rate));
     tailGapBytes = tail > 0 ? silenceBytes(fitted[bodyGaps] ?? 0, rate) : 0;
     pauseMs = fitted.reduce((mx, ms) => Math.max(mx, ms), 0);
