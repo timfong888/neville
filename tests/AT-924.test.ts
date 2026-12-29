@@ -46,6 +46,7 @@ import NativeCreate from "@/native/app/(tabs)/create/index";
 const TITLE = "Write Your I AM";
 const web = { title: "", text: "", boxName: "" };
 const native = { title: "", text: "", boxName: "" };
+let nativeBoxStyle: unknown;
 
 beforeAll(async () => {
   vi.stubGlobal("__DEV__", false);
@@ -65,6 +66,7 @@ beforeAll(async () => {
   native.title = String(screen.root.find((n) => String(n.type) === "Heading").props.children);
   native.text = JSON.stringify(screen.toJSON());
   native.boxName = screen.root.find((n) => String(n.type) === "TextInput").props.accessibilityLabel ?? "";
+  nativeBoxStyle = screen.root.find((n) => String(n.type) === "TextInput").props.style;
 });
 afterAll(() => vi.unstubAllGlobals());
 
@@ -84,4 +86,18 @@ describe.each([["web", web], ["native", native]])("#924 create screen (%s)", (_,
   it("AT-5: screen readers still hear a name for the wish box", () => {
     expect(screen.boxName).toBe(TITLE);
   });
+});
+
+describe.each([["web", web], ["native", native]])("#942 create screen (%s)", (_, screen) => {
+  it('AT-942-1: the "Write it as" line is gone', () => {
+    expect(screen.text).not.toContain("Write it as");
+  });
+  it("AT-942-2: the Neville quote above the script box is gone", () => {
+    expect(screen.text).not.toContain("To feel I will be");
+  });
+});
+
+it("AT-942-3: the iPhone script box takes the freed space", () => {
+  const style = Object.assign({}, ...[nativeBoxStyle].flat(Infinity)) as { minHeight?: number };
+  expect(style.minHeight).toBe(184);
 });

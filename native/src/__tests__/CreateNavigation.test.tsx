@@ -36,7 +36,7 @@ jest.mock("@/lib/createGate", () => ({
   createDisabledWhileCreditsLoading: () => false,
   freeNoteFor: () => null,
   isSignedIn: () => true,
-  nameHintInfo: () => ({ hint: "", nameLabel: "" }),
+  nameHintInfo: () => ({ nameLabel: "" }),
   showResetDemo: () => false,
 }));
 jest.mock("../api", () => ({ api: { voices: jest.fn().mockResolvedValue({ voices: [] }) } }));

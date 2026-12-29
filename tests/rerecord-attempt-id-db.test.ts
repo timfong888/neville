@@ -166,6 +166,8 @@ function browser(adultAccount = false) {
   const answers: Promise<Response>[] = [];
   vi.stubGlobal("window", {
     localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
     location: { search: "", origin: "https://getneville.vercel.app" },
     matchMedia: () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }),
   });
