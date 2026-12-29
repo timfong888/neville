@@ -54,7 +54,7 @@ export function CurrentLinePanel({ line, phase = "speaking", reducedMotion = fal
 }
 
 const s = StyleSheet.create({
-  card: { padding: space.lg, paddingBottom: space.md, borderWidth: 1, borderRadius: radius.md },
+  card: { paddingHorizontal: space.md, paddingVertical: space.sm, borderWidth: 1, borderRadius: radius.md },
   lineBox: { minHeight: 72, justifyContent: "center", alignItems: "center" },
   line: { fontSize: 16, lineHeight: 24, fontWeight: "500", textAlign: "center", alignSelf: "stretch" },
 });
