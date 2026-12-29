@@ -472,7 +472,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const recorded = repeat ? [...lines, script.refrain] : lines;
   // Split long sentences into natural-pause phrases and assign per-gap pause lengths.
   const tail = repeat ? 1 : 0;
-  const segments = segmentLines(recorded, tail, undefined, script.source === "exact" ? name : undefined);
+  const segments = segmentLines(recorded, tail, undefined, script.source === "template" ? undefined : name);
   const { lines: pausedLines, pauseMsPerGap } = segmentsToPausedLines(segments);
   // A chosen pause replaces the gaps between lines; a break inside a line stays short (#935).
   const chosenMsPerGap = cadenceOpt

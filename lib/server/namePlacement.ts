@@ -108,6 +108,39 @@ export function maxNonAdjacentEligibleIndices(lines: string[]): number[] {
   return selected;
 }
 
+/**
+ * Make the first sentence of a model-written script say the name (#969). The
+ * writer may leave it out, and the name pass does not run once the script budget
+ * is spent. Costs no model call. The name goes at the end of the sentence, or
+ * opens it when only its first line has room. A named neighbour loses its name,
+ * so two lines in a row never carry it.
+ */
+export function nameInFirstSentence(lines: string[], name: string): string[] {
+  if (!name || lines.length === 0) return lines;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, "giu");
+  // A lower-case match of a capitalised name is an ordinary word ("hope" for Hope).
+  const says = (line: string) => (line.match(word) ?? []).some((m) => m === name || /^\p{Lu}/u.test(m));
+  const end = Math.max(0, lines.findIndex((line) => /[.!?…]["'”’)\]]*$/u.test(line)));
+  if (lines.slice(0, end + 1).some(says)) return lines;
+
+  const hasRoom = (i: number) => lines[i].trim().split(/\s+/).length < MAX_PHRASE_WORDS;
+  const target = !hasRoom(end) && hasRoom(0) ? 0 : end;
+  const out = [...lines];
+  out[target] = target === end
+    ? lines[end].replace(/[,;:]?([.!?…]*["'”’)\]]*)$/u, (_, tail: string) => `, ${name}${tail || "."}`)
+    // Lower-case only words that are not "I" and its contractions.
+    : `${name}, ${/^I\b/.test(lines[0]) ? lines[0] : lines[0].charAt(0).toLowerCase() + lines[0].slice(1)}`;
+  const next = out[target + 1];
+  if (next !== undefined && says(next)) {
+    const bare = next
+      .replace(new RegExp(`^${escaped},\\s*`, "u"), "")
+      .replace(new RegExp(`,\\s*${escaped}(?=[,.!?…]|$)`, "u"), "");
+    out[target + 1] = bare.charAt(0).toUpperCase() + bare.slice(1);
+  }
+  return out;
+}
+
 /** Detect whether a named line uses start, end, or middle position. */
 function detectNamePosition(line: string, name: string): "start" | "end" | "middle" {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
