@@ -6,15 +6,15 @@ import { ApiError } from "@/lib/api/client";
 import { makeManifestation } from "@/lib/create";
 import { MemoryCounter, type Refusal, budgetVerdict, forgetDenied, takeSlot } from "@/lib/limits";
 import { underCeiling } from "@/lib/server/limits";
-import { charge } from "@/lib/server/paywall";
+import { charge, priorAttempt } from "@/lib/server/paywall";
 
-const { withTx } = vi.hoisted(() => ({ withTx: vi.fn() }));
+const { withTx, query } = vi.hoisted(() => ({ withTx: vi.fn(), query: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/accounts", () => ({ accountsEnabled: () => true, currentUser: async () => null }));
-vi.mock("@/lib/server/db", () => ({ dbConfigured: () => true, getPool: () => ({}), withTx }));
+vi.mock("@/lib/server/db", () => ({ dbConfigured: () => true, getPool: () => ({ query }), withTx }));
 
 beforeEach(() => forgetDenied());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 async function dailyRefusals() {
   const visitor = new MemoryCounter();
@@ -68,6 +68,22 @@ describe("AT-943-1: each recording refusal names its own limit and when it lifts
     if (!("response" in out)) throw new Error("expected a refusal");
     expect(out.response.status).toBe(409);
     expect((await out.response.json()).error).toMatch(/already being made.*Wait a minute/);
+  });
+  it("a Deepen still running asks for the full wait and the free retry, never for a new recording", async () => {
+    vi.stubEnv("PAYWALL_ENABLED", "true");
+    query.mockResolvedValue({ rows: [{ spend_id: "1", fulfilled_at: null, refunded: false, balance: 1, response_meta: null }] });
+    const user = { id: "u", email: "u@x.test" } as never;
+    const retry = await priorAttempt(user, "a", async () => null);
+    withTx.mockResolvedValueOnce({ ok: false, duplicate: true, duplicateStatus: "inflight", balance: 1 });
+    const raced = await charge({ enabled: true, user }, "deepen", { attemptId: "a" });
+    if (!retry || !("response" in raced)) throw new Error("expected two refusals");
+    for (const res of [retry, raced.response]) {
+      expect(res.status).toBe(409);
+      const { code, error } = (await res.json()) as { code: string; error: string };
+      expect(code).toBe("attempt_already_used");
+      expect(error).toMatch(/Wait 5 minutes, then tap Try again/);
+      expect(error).not.toMatch(/Wait a minute|start a new recording/);
+    }
   });
   it("no two limits share a message, and all are plain ASCII", async () => {
     const d = await dailyRefusals();
