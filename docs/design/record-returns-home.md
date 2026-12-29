@@ -57,7 +57,7 @@ Charge, refund and slot are for the Record tap. Create has already charged 1 and
 | Failed save, unchanged | 0 | None (D2) | 0 | 0 in the Library. The audio is kept on the phone, or in memory if the phone is full | "Could not save your recording. Try saving again. This does not use another recording." | Review, button reads "Try saving again" |
 | Failed save, changed | 1, for the new audio | None (D2) | 1 | Same as above, new audio | Same as above | Same as above |
 | Retry after a failed save | 0 | None | 0 | 1, never 2 | None on success, the same message on failure | Home on success, Review on failure |
-| Leaves after a failed save | 0 | None | 0 | 1 after a retry from Home or the next launch | Existing Home banner: "A paid recording could not be saved to your Library." | Where they went |
+| Leaves after a failed save | 0 | None | 0 | 1 after a retry from Home or the next launch. If the phone was full, only a retry before the app closes | Existing Home banner: "A paid recording could not be saved to your Library." | Where they went |
 | Double tap, unchanged | 0 | None | 0 | 1 | None | Home, once |
 | Double tap, changed | 1 | None | 1 | 1 | "Recording your edits…" | Home, once |
 | Offline, unchanged | 0 | None | 0 | 1. Saving needs no network | None | Home, Player on it, paused |
