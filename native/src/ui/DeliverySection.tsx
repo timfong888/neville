@@ -166,7 +166,8 @@ function Controls({
   const renderVoice = () => {
     const visibleVoices = applyFilters(candidateVoices, genderFilter, pitchFilter);
     return <>
-      {fixedVoiceName ? <Text style={ty.muted}>Voice fixed for your account: {fixedVoiceName}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : !split && (
+      {/* Split is Edit Recording, where the lock belongs to the recording, not the account. */}
+      {fixedVoiceName ? <Text style={ty.muted}>{split ? `This recording was made with Adult voice, so it keeps ${fixedVoiceName}.` : `Voice fixed for your account: ${fixedVoiceName}`}</Text> : voiceNote ? <Text style={ty.muted}>{voiceNote}</Text> : !split && (
         <Text style={ty.muted}>Choose a voice — samples are pre-made, so listening is free.</Text>
       )}
       {voiceFallbackNotice ? <Text style={ty.muted}>{voiceFallbackNotice}</Text> : null}
@@ -220,7 +221,7 @@ function Controls({
     <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
   );
   const pauses = !voiceOnly && (
-    <ChipRow label="Pauses" items={section ? SHORT_CADENCE_OPTIONS : CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
+    <ChipRow label="Pauses" items={section || split ? SHORT_CADENCE_OPTIONS : CADENCE_OPTIONS} selected={cadenceStep} onSelect={onPickCadence} disabled={disabled} chipStyle="option" />
   );
 
   if (section) {
@@ -244,7 +245,7 @@ function Controls({
             {speed}
           </CollapsibleSection>
         )}
-        <CollapsibleSection title="Pauses" summary={resolveCadence(cadenceStep).label}>
+        <CollapsibleSection title="Pauses" summary={shortCadence(resolveCadence(cadenceStep).label)}>
           {pauses}
         </CollapsibleSection>
       </>
