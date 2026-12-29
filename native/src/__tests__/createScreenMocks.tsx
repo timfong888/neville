@@ -67,8 +67,8 @@ jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: 
 jest.mock("../ui/OptionRow", () => {
   const { Pressable, Text } = require("react-native");
   return {
-    OptionRow: ({ label, onPress }: { label: string; onPress?: () => void }) => (
-      <Pressable accessibilityRole="radio" accessibilityLabel={label} onPress={onPress}><Text>{label}</Text></Pressable>
+    OptionRow: ({ label, note, onPress }: { label: string; note?: string; onPress?: () => void }) => (
+      <Pressable accessibilityRole="radio" accessibilityLabel={label} onPress={onPress}><Text>{label}</Text><Text>{note}</Text></Pressable>
     ),
     SmallButton: () => null,
   };

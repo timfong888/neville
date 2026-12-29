@@ -252,7 +252,7 @@ describe("fixed voice controls", () => {
 
 it("offers only supported delivery controls for the fixed Tara voice", async () => {
   await render(<DeliverySection {...baseProps} voiceId="orpheus-tara" fixedVoiceName="Tara" initiallyOpen alwaysOpen />);
-  expect(screen.queryByLabelText("Tone")).toBeNull();
+  expect(screen.getByLabelText("Tone")).toBeTruthy();
   expect(screen.queryByLabelText("Speed")).toBeNull();
   expect(screen.getByLabelText("Pauses")).toBeTruthy();
 });

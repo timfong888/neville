@@ -139,7 +139,7 @@ function Controls({
   onPickVoice, onPickTone, onPickSpeed, onPickCadence,
 }: Omit<FullProps, "voiceOnly"> & { voiceOnly?: boolean; section?: Section }) {
   const { colors, type: ty } = useTheme();
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
+  const speedShown = !fixedVoiceName || deliveryCapabilities(voiceId).speed;
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [pitchFilter, setPitchFilter] = useState<PitchFilter>("any");
   const { playing, toggle, stop } = useSample();
@@ -212,11 +212,11 @@ function Controls({
         )}
       </View>
       </>}
-      {!voiceOnly && !section && capabilities.tone && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
+      {!voiceOnly && !section && <ToneSection toneId={toneId} onSelect={onPickTone} disabled={disabled} />}
     </>;
   };
 
-  const speed = !voiceOnly && capabilities.speed && (
+  const speed = !voiceOnly && speedShown && (
     <ChipRow label="Speed" items={SPEED_OPTIONS} selected={speedStep} onSelect={onPickSpeed} disabled={disabled} chipStyle="option" />
   );
   const pauses = !voiceOnly && (
@@ -280,11 +280,11 @@ function ChipControls(props: Omit<FullProps, "voiceOnly">) {
   const { voiceId, voiceName, fixedVoiceName, toneId, speedStep, cadenceStep, disabled } = props;
   const { colors, type: ty } = useTheme();
   const [open, setOpen] = useState<Section | null>(null);
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
+  const speedShown = !fixedVoiceName || deliveryCapabilities(voiceId).speed;
   const chips: { id: Section; title: string; value: string }[] = [
     { id: "voice", title: "Voice", value: fixedVoiceName ?? voiceName },
-    ...(capabilities.tone ? [{ id: "tone" as const, title: "Tone", value: TONES.find((t) => t.id === toneId)?.label ?? toneId }] : []),
-    ...(capabilities.speed ? [{ id: "speed" as const, title: "Speed", value: resolveSpeed(speedStep).label }] : []),
+    { id: "tone", title: "Tone", value: TONES.find((t) => t.id === toneId)?.label ?? toneId },
+    ...(speedShown ? [{ id: "speed" as const, title: "Speed", value: resolveSpeed(speedStep).label }] : []),
     { id: "pauses", title: "Pauses", value: shortCadence(resolveCadence(cadenceStep).label) },
   ];
   // A voice lock can remove the chip whose choices are open.
@@ -348,8 +348,9 @@ export function DeliverySection(props: Props) {
     );
   }
 
-  const capabilities = fixedVoiceName ? deliveryCapabilities(voiceId) : { tone: true, speed: true };
-  const summary = fixedVoiceName ? [fixedVoiceName, capabilities.tone ? (TONES.find(t => t.id === toneId)?.label ?? toneId) : null, capabilities.speed ? resolveSpeed(speedStep).label : null, resolveCadence(cadenceStep).label].filter(Boolean).join(" · ") : deliveryLabel(voiceName, toneId, speedStep, cadenceStep);
+  const summary = fixedVoiceName && !deliveryCapabilities(voiceId).speed
+    ? [fixedVoiceName, TONES.find((t) => t.id === toneId)?.label ?? toneId, resolveCadence(cadenceStep).label].join(" · ")
+    : deliveryLabel(fixedVoiceName ?? voiceName, toneId, speedStep, cadenceStep);
   const close = () => {
     stop();
     setOpen(false);

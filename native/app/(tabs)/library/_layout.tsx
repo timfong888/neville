@@ -23,7 +23,7 @@ export default function LibraryLayout() {
       <Stack.Screen
         name="[id]"
         options={{
-          title: "Recording",
+          title: "Edit Recording",
           headerBackVisible: false,
           // The web stack ignores headerBackVisible and falls back to its own back link.
           headerLeft: () => null,
