@@ -1,22 +1,47 @@
 # Record returns Home with the Player set (NEV-78)
 
 Ticket: [#952](https://github.com/timfong888/neville/issues/952). Path: Gated. Plan only: no product code changed.
-Line numbers are for `main` at `e5d5cc2`. Paths under `create/`, `library/` and `index.tsx` are in `native/app/(tabs)/`.
+Line numbers are for `main` at `e5d5cc2`. At `9ff7a75` the Create and Home screens are the same, but some lines in `session.ts` and the server routes have moved. Paths under `create/`, `library/` and `index.tsx` are in `native/app/(tabs)/`.
 
 **Product rule:** Record on Review saves the recording once, then opens Home with the Player on it, paused.
 
 ## 1. Decisions to confirm
+
+Tim answered on 2026-12-29. **D2 is confirmed. D4 is confirmed: Re-Record stays as it is. D1 is still open;** the two options are compared below the table.
 
 | # | Chosen | Alternative |
 | --- | --- | --- |
 | D1 | The charge stays where it is today. Create charges 1. Record charges 1 more only when the script, voice or delivery changed. | Tim's words can also mean "Record is what charges". That needs `/api/manifest` split into a script call and a voice call: a new server contract and a credit-timing change, which this ticket excludes. |
 | D2 | "A failed save does not charge" means the save and its retry never add a charge. The earlier charge for making the audio stays. | Refund when the phone cannot save. This is a refund-policy change. |
 | D3 | An old `neville://player/<id>` link opens Expo Router's "not found" page. No app code makes such a link. | Keep the 10-line redirect. The ticket says no dead route remains. |
-| D4 | Re-Record on Edit Recording (NEV-89) still starts playing by itself on Home. | Make it land paused too: remove `native/src/rerecordSession.ts:122-137`. A separate story. |
+| D4 | Re-Record on Edit Recording (NEV-89) still starts playing by itself on Home. | None in this story. Tim: leave the setting as it is. |
 | D5 | If the listener is on another tab when Record finishes, the app does not move them. They land on Home when they return to Create. Same as NEV-89. | Move them at once. |
 | D6 | A save fails, the listener edits and taps Record again. Both paid recordings end up in the Library. | Keep only the newer one: delete the first kept copy once the second is saved. That deletes audio the listener paid for. |
 | D7 | If the listener has started other audio by the time they return to Create, landing leaves that audio and the Player alone. Create resets, and the new recording is in the Library. | Stop that audio and open Home on the new recording. |
-| D8 | `/spike` stays. No screen opens it, but it is a developer page listed in `native/README.md:31`. | Delete it too, in PR C. |
+| D8 | `/spike` stays. No screen opens it, but it is a developer page. `native/README.md:31` says it is "kept until Player replaces it", and the Player now exists, so by that rule it is due to go. | Delete it too, in PR C. |
+
+### D1: the two options
+
+**Today, and in this plan,** every change that needs new audio is charged at Record: the script, the voice, or the tone, speed or pauses. The only Record that costs nothing is one that reuses the audio Create already made and charged for. Adding a charge to every Record without changing Create would make an unedited recording cost 2.
+
+**The alternative: Record always charges 1, and Create only writes the script.** `/api/manifest` writes the script and makes the audio in one charged call, so it would be split. Create would call a script-only request that takes no credit. Record would call a voice request that takes 1 credit just before the voice starts, on every new recording, edited or not. A failed script would have nothing to refund. A failed voice would refund the credit at Record, as `/api/rerecord` does today. A failed save and its retry would still add no charge (D2). This would replace B2 with a version where Record always makes the audio, and add two Gated PRs before it: S1, the server split, and S2, Create and Review working with a script that has no audio yet (today `script.tsx:83` shows that as a failure). A, B1, C, D tests, D screen, E and F would stay. S1 must keep the old `/api/manifest` answer for the website and installed apps, which expect audio from it. The ticket's "no credit-policy change" line would also have to change.
+
+| | As written | Record always charges 1 |
+| --- | --- | --- |
+| Create, then Record with no change | 1 | 1 |
+| Create, edit, then Record | 2 | 1 |
+| Create, then Cancel | 1, and the audio is lost (R5) | 0 |
+| The wait | Script and voice at Create. Record is quick unless something changed | Script at Create. The voice at every Record, up to about half a minute |
+| Cost to us | Every script is paid for by a credit | Scripts nobody records cost us money and bring in no credit |
+| Lost connection after the server finished (R4) | Can cost a credit at Create, or at Record after a change | Can cost a credit at any Record |
+| PRs | 8 | 10 |
+
+If Tim picks the alternative, he also decides:
+- How many free scripts a listener may make. If a script and a recording each take a daily slot, the 6 slots a day cover 3 recordings.
+- Whether Create needs sign-in and a credit in the balance before it writes.
+- Whether the website changes too. If not, it still charges at Create.
+
+### What a listener loses
 
 What a listener loses with the old screen: hearing the recording before it is saved, "Undo re-record", "Write a new script" (`create/recording.tsx:481`), and the voice name shown straight after Record.
 A listener whose save keeps failing has paid and cannot hear the audio until a save works. Today the Recording screen plays it from memory.
@@ -59,7 +84,7 @@ Charge, refund and slot are for the Record tap. Create has already charged 1 and
 | --- | --- | --- | --- | --- | --- | --- |
 | Success, unchanged | 0 | None | 0 | 1, the audio Create made | None | Home, Player on it, paused |
 | Success, changed | 1 | None | 1 | 1, the new audio only | "Recording your edits…" while it runs | Home, Player on it, paused |
-| "Re-record with selected voice" (`script.tsx:243-245`) | 1 | None | 1 | 1, the new audio only, even if the server falls back again | "Recording your edits…" while it runs | Home, Player on it, paused |
+| "Re-record with selected voice" (`script.tsx:243-245`) | 1 | None | 1 | 1, the new audio only | "Recording your edits…" while it runs | Home, Player on it, paused |
 | Failed save, unchanged | 0 | None (D2) | 0 | 0 in the Library. The audio is kept on the phone, or in memory if the phone is full. **The listener cannot play it until a save works.** A browser that cannot store audio also shows a script-only Library item, which the retry fills | "Could not save your recording. Try saving again. This does not use another recording." | Review, button reads "Try saving again" |
 | Failed save, changed | 1, for the new audio | None (D2) | 1 | Same as above, new audio. **Paid for and not playable until a save works** | Same as above | Same as above |
 | Retry after a failed save | 0 | None | 0 | 1, never 2 | None on success, the same message on failure | Home on success, Review on failure |
@@ -72,11 +97,15 @@ Charge, refund and slot are for the Record tap. Create has already charged 1 and
 | Offline, changed, request never arrives | 0 | None | 0 | 0. The first audio stays on Review | "The recording could not be made just now." with a code | Review, edits kept |
 | Connection lost after the server finished, changed | 1, as today (risk R4) | None, as today | 1 | 0 | "The recording could not be made just now." with a code | Review, edits kept |
 | Provider failure, unchanged | 0 | None | 0 | 1. Record calls no provider | None | Home, Player on it, paused |
-| Provider failure, changed | 1 | 1, before the answer | 1, kept as today | 0. The first audio stays on Review | "The voice had a problem recording." If refused, the existing "can't be recorded" text | Review, edits kept |
+| Provider failure, changed | 1 | 1, before the answer | 1, kept as today | 0. The first audio stays on Review | "The voice had a problem recording." If refused, the existing "can't be recorded" text. If the provider account is out of money, the spending-limit text (#992) | Review, edits kept |
 | Provider timeout, changed | 1 | 1, before the answer | 1, kept once the voice has started | 0. The first audio stays on Review | "The recording took too long. Your recording balance was restored." | Review, edits kept |
 | No recordings left, changed | 0 | None | 0, given back | 0. The first audio stays on Review | "You have no recordings left. Get more to keep going." | Review, edits kept |
 
-The "Re-record with selected voice" button shows when the server used a fallback voice. If its request or save fails, the "changed" rows apply. It is hidden while the button reads "Try saving again".
+The "Re-record with selected voice" button shows when the server used a fallback voice. If its request or save fails, the "changed" rows apply, with two differences:
+- The voice is unavailable: 0 charge, 0 slots, "This voice is unavailable. Choose an available voice and try again. No credit was used."
+- The voice fails: the charge is refunded, no other voice is tried, and the message is "The selected voice could not record this script. Try again."
+
+The button is hidden while the button reads "Try saving again".
 
 Server code does not change. The charge, refund and slot cells for a changed Record are today's `/api/rerecord` behaviour.
 
@@ -85,7 +114,7 @@ Server code does not change. The charge, refund and slot cells for a changed Rec
 1. **Save.** `session.save()` calls `keepAndSave`. It makes one Library id per piece of audio (`made.recording`) and reuses it on every retry.
 2. **Record.** `recordThis` takes the existing lock on both paths, stops playback at the tap, re-records if needed, then saves. Both Record buttons use it.
    A `saving` state joins `usePreventRemove` (`script.tsx:81`), because the lock is a ref and blocks no navigation. While it is on, Record reads "Saving…" and Record, Cancel, the script box and the chips are disabled.
-3. **Retry.** After a failed save the button calls the save only. It must not go through `needsRerecord` (R2). Editing the script or a chip brings Record back.
+3. **Retry.** After a failed save the button stops playback, then calls the save only. Without the stop, a playlist started on Home meanwhile would be restarted by the save (R6) and landing would skip Home (D7). It must not go through `needsRerecord` (R2). Editing the script or a chip brings Record back.
 4. **Landing.** When `savedId` is set and nothing is running, Review renders a small `LandOnHome`. On focus with the player idle, it selects the recording, calls `dismissTo("/create")`, then `navigate("/")`. If the player's status is not `idle`, it only calls `dismissTo("/create")` (D7).
 5. **Home.** The "last played" ref (`index.tsx:248-253`) becomes a small store, `homeSelection.ts`. Playing a recording sets it, and so does landing.
 
@@ -106,14 +135,16 @@ Each PR starts from `main` after the ones it needs have merged. No stacking.
 
 | PR | One concern | Files | Path | Needs |
 | --- | --- | --- | --- | --- |
-| A | A paid recording is kept until the Library has it | 5 | Gated | #971 |
+| A | A paid recording is kept until the Library has it | 5 | Gated | Nothing. #971 has merged |
 | B1 | Home can be told which recording to show | 3 | Standard: not a paid path | Nothing. Can run beside A |
-| B2 | Record saves and lands on Home, paused | 8 | Gated | A, B1, and Tim's answer on D1 and D2 |
+| B2 | Record saves and lands on Home, paused | 8 | Gated | A, B1, and Tim's answer on D1 |
 | C | Delete `/player/[id]` and `/create/voice` | 12 | Standard | Nothing |
 | D tests | Delete the tests of the Recording screen | 13 | Standard: tests only | B2, C |
 | D screen | Delete `/create/recording` | 3 | Gated: it removes a paid caller | D tests |
 | E | Delete the playback code only that screen used | 9 | Standard | D screen |
 | F | Delete the voice sheet and leftover session code | 10 | Standard | E |
+
+If Tim picks the D1 alternative, S1 and S2 come before B2 and B2 is rewritten. The other rows stay.
 
 I estimate A and B2 at 400 lines or less each, tests included. The story is visible to Tim after B2.
 D tests is about 940 deleted lines and D screen about 510.
@@ -157,7 +188,7 @@ D tests is about 940 deleted lines and D screen about 510.
 
 ### F. Delete the leftovers
 - Delete: `native/src/ui/VoiceSheet.tsx`, `voiceSheet832.test.tsx`, `tests/native538-title-persistence.test.ts`, and `native/src/ui/darkTheme.ts` (only `nativeRecording554` imports it).
-- Change: `native/src/create/session.ts` (`renameRecording`, `persistTitle`, the `savedId` branch of `updateMade`), `native/src/ui/PlayOptions.tsx` (`loop`), `lib/create.ts` (`LIBRARY_TAB_ROUTE`, `lineAt`).
+- Change: `native/src/create/session.ts` (`renameRecording`, `persistTitle`, the `savedId` branch of `updateMade`, the `asDefault` option of `pickVoice` that only `/create/voice` used), `native/src/ui/PlayOptions.tsx` (`loop`), `lib/create.ts` (`LIBRARY_TAB_ROUTE`, `lineAt`, `asDefault` in `pickOnCreate`).
 - Tests: `tests/create.test.ts`, `nativeAT811-timing-persist`, `AT-538-title-fix` (538-4 and the export check).
 - Keep `playlistLabel` and `rrButtonLabel`: `app/page.tsx` uses them.
 
@@ -173,7 +204,7 @@ Each fails on `main` unless the table says otherwise.
 | Done when | Test | Asserts | PR |
 | --- | --- | --- | --- |
 | Record saves and charges once | `AT-952-1a: Record on an unchanged script saves once and sends no paid request` | 1 save, 0 `rerecord`, 0 `manifest` | B2 |
-| (same) | `AT-952-1b: Record after an edit sends one paid request and saves that audio` | 1 `rerecord`, then 1 save of the new bytes. Same for "Re-record with selected voice" | B2 |
+| (same) | `AT-952-1b: Record after an edit sends one paid request and saves that audio` | 1 `rerecord`, then 1 save of the new bytes. Same for "Re-record with selected voice", which also shows the selected-voice message when the voice fails | B2 |
 | (same) | `AT-952-1c: a double tap saves once` (unchanged, changed) | 1 save, at most 1 `rerecord`, 1 landing | B2 |
 | (same) | `AT-952-1d: a second recording after a failed save is kept, not dropped` | Two pieces of audio get two ids and both reach the Library | A |
 | (same) | `AT-952-1e: the old Recording screen still saves once` | A failed `save()` rejects with its reason. Save, re-record, save again: the Library holds 1. This pins today's behaviour, so it passes on `main` | A |
@@ -187,7 +218,7 @@ Each fails on `main` unless the table says otherwise.
 | Player screen and routes removed | `AT-952-4a: the app has no player route` | The route files under `native/app` do not include `player/[id]`, and the root stack does not register it | C |
 | (same) | `AT-952-4b: Create has only its index and script steps` | The route files do not include `create/voice` (C) or `create/recording` (D screen), and Create's stack does not register them | C, D screen |
 | (same) | `AT-952-4c: the deleted modules are gone` | `playback`, `pauseWatch`, `VoiceSheet` and `darkTheme` do not exist; the type check passes | E, F |
-| Failed save does not charge, shows a retry | `AT-952-5a: a failed save stays on Review and offers a retry` | The message and "Try saving again"; no navigation | B2 |
+| Failed save does not charge, shows a retry | `AT-952-5a: a failed save stays on Review and offers a retry` | The message and "Try saving again"; no navigation. With a playlist playing, the retry stops it and lands on Home | B2 |
 | (same) | `AT-952-5b: the retry never sends a paid request` (unchanged, changed, voice id the server replaced) | 0 further `rerecord` calls | B2 |
 | (same) | `AT-952-5c: retrying saves one recording, not two` | Same id each time; the Library holds 1, the pending store 0 | A |
 | (same) | `AT-952-5d: a failed save survives a restart` | The pending store holds it; `replayPendingSaves` puts it in the Library | A |
@@ -235,8 +266,9 @@ Checked on 2026-12-29.
 | NEV-81, [#962](https://github.com/timfong888/neville/pull/962) | Merged | None. | Done |
 | NEV-82, [#961](https://github.com/timfong888/neville/pull/961) | Merged | None. | Done |
 | NEV-93, [#989](https://github.com/timfong888/neville/pull/989) | Merged | Helps: the paused Player already has its full height. | Done |
-| NEV-73 1 of 3, [#971](https://github.com/timfong888/neville/pull/971) | Open | Same file as A (`session.ts`), different lines. Changes some limit messages. | #971 first |
-| NEV-73 2 and 3 of 3, [#972](https://github.com/timfong888/neville/pull/972), [#973](https://github.com/timfong888/neville/pull/973) | Open | No file in common. They change server routes this plan does not touch. | Any |
+| NEV-73 1 of 3, [#971](https://github.com/timfong888/neville/pull/971) | Merged | None left. | Done |
+| NEV-73 2 and 3 of 3, [#972](https://github.com/timfong888/neville/pull/972), [#973](https://github.com/timfong888/neville/pull/973) | Merged | None. The charge, refund and slot rules are the same. | Done |
+| NEV-94, [#992](https://github.com/timfong888/neville/pull/992) | Merged | One new message, in the contract table. | Done |
 | [#791](https://github.com/timfong888/neville/pull/791), [#813](https://github.com/timfong888/neville/pull/813), [#864](https://github.com/timfong888/neville/pull/864) | Closed, not merged | None. | None |
 
 No other story should edit `create/script.tsx`, `session.ts` or Home's `index.tsx` while A, B1 and B2 are open.
