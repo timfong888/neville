@@ -37,6 +37,9 @@ import { NevilleQuotesFade } from "@/app/components/NevilleQuotesFade";
 import { charOverage, editEnablesRerecord, linesFromText, rrButtonLabel, rrErrorMessage } from "@/lib/scriptEdit";
 import EditableTitle from "@/app/components/EditableTitle";
 
+/** The account's own reason a save was refused (a storage limit, for one); a device or network error is not for people. */
+const saveReason = (e: unknown) => (e instanceof Error && e.name === "Error" ? e.message : "Could not save on this device.");
+
 type Stage = "form" | "making" | "player";
 
 const EXAMPLES = [
@@ -524,7 +527,9 @@ export default function DemoPage() {
             { id: savedId, title: renamedTitle || (newMade.source === "template" ? FALLBACK_TITLE : (newMade.title ?? displayTitle(toYouStatement(want)))), want: want.trim(), firstName: name.trim(), lines, voiceId: usedVoice.id, voiceName: usedVoice.name, hasAudio: true, createdAt: Date.now(), updatedAt: Date.now(), ...(newMade.starts ? { lineStarts: newMade.starts } : {}), ...(newMade.ends ? { lineEnds: newMade.ends } : {}) },
             audio,
           );
-        } catch { /* library save failure is non-fatal: in-memory audio still plays */ }
+        } catch (e) {
+          setRrError(`The new recording plays here but was not saved. ${saveReason(e)}`);
+        }
       }
     } catch {
       setRrError("The recording could not be made just now.");
@@ -588,8 +593,9 @@ export default function DemoPage() {
   };
 
   // Keeps this result in the library on this device: script, title and recording.
-  const save = async () => {
-    if (saving || savedId) return;
+  const save = async (): Promise<boolean> => {
+    if (saving || savedId) return !!savedId;
+    let ok = false;
     setSaving(true);
     try {
       const kept = made ? savedRecording(made) : null;
@@ -617,15 +623,17 @@ export default function DemoPage() {
       );
       setSavedId(id);
       setToast("Saved to your library.");
-    } catch {
-      setToast("Could not save on this device.");
+      ok = true;
+    } catch (e) {
+      setToast(saveReason(e));
     }
     setSaving(false);
-    setTimeout(() => setToast(""), 2500);
+    setTimeout(() => setToast(""), ok ? 2500 : 10_000);
+    return ok;
   };
 
   const goToPlaylist = async () => {
-    if (!savedId) await save();
+    if (!(await save())) return;
     nextRouter.push(LIBRARY_WEB_ROUTE);
   };
 
