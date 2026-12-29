@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, type ScrollViewInstance, View }
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { isEditScriptGated, shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { FALLBACK_TITLE } from "@/lib/create";
 import { library } from "../../../src/seams/library";
@@ -21,7 +21,7 @@ import { PAYWALL_ENABLED } from "../../../src/config";
 import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
-import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { creditsAvailable, editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
@@ -126,6 +126,11 @@ export default function LibraryDetail() {
   useEffect(() => {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
+
+  // Read from the balance, not from the purchase: credits arrive later, by webhook, and a restore may add none.
+  useEffect(() => {
+    if (m && rrState.status === "no_credits" && credits && !needsRecordingFirst(credits)) creditsAvailable(id, m.hasAudio, m.hasUnrecordedEdit);
+  }, [id, m, rrState.status, credits]);
 
   if (m === undefined) return <Screen />;
   if (m === null) {
