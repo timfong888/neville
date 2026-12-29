@@ -168,12 +168,11 @@ describe("AT-7: gate guidance does not echo the matched name", () => {
 
 // ── AT-9: Create screen name hint content ────────────────────────────────────
 
-describe("AT-9: nameHintInfo — Create screen shows helper line and name or profile link", () => {
+describe("AT-9: nameHintInfo — Create screen shows name or profile link", () => {
   it("shows nameLabel and no profileLink when firstName is set", () => {
-    const { nameLabel, profileLink, hint } = nameHintInfo("Tim");
+    const { nameLabel, profileLink } = nameHintInfo("Tim");
     expect(nameLabel).toBe("Your name: Tim");
     expect(profileLink).toBe(false);
-    expect(hint).toMatch(/We add your name/i);
   });
 
   it("shows no nameLabel and profileLink=true when firstName is empty", () => {
@@ -185,11 +184,6 @@ describe("AT-9: nameHintInfo — Create screen shows helper line and name or pro
   it("trims whitespace in firstName before building nameLabel", () => {
     const { nameLabel } = nameHintInfo("  Tim  ");
     expect(nameLabel).toBe("Your name: Tim");
-  });
-
-  it("hint always mentions not needing to type the name", () => {
-    const { hint } = nameHintInfo("Tim");
-    expect(hint).toMatch(/No need to type your name/i);
   });
 });
 

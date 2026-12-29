@@ -17,7 +17,7 @@ import { alertFailure } from "@/lib/server/alertFailure";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { forAttempt } from "@/lib/server/logger";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
-import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
+import { PAUSE_DEFAULTS, segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEndsToLineEnds } from "@/lib/speech/pauses";
 import { ALL_VOICES, ENABLED_VOICES, resolveVoice, describeVoice } from "@/lib/voices";
 import { resolveCadence, resolveSpeed, type SpeedOption, type CadenceOption } from "@/lib/voice/options";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
@@ -474,6 +474,10 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const tail = repeat ? 1 : 0;
   const segments = segmentLines(recorded, tail);
   const { lines: pausedLines, pauseMsPerGap } = segmentsToPausedLines(segments);
+  // A chosen pause replaces the gaps between lines; a break inside a line stays short (#935).
+  const chosenMsPerGap = cadenceOpt
+    ? segmentsToPausedLines(segments, { ...PAUSE_DEFAULTS, sentenceMs: cadenceOpt.pauseMs, refrainMs: cadenceOpt.pauseMs }).pauseMsPerGap
+    : undefined;
   // A blank line between lines is the pause we can ask of voices whose audio
   // cannot be stitched; the others get real silence between lines.
   const text = pausedLines.join("\n\n");
@@ -546,6 +550,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
         tail,
         pauseMs: vcPauseMs,
         pauseMsPerGap,
+        stitchPauseMsPerGap: chosenMsPerGap,
         speed: vcSpeed,
         format: vcFormat,
         instructions: TAKES_STYLE.test(vc.model) ? styleInstruction(pace, tone) : undefined,
