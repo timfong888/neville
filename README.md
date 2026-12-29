@@ -145,7 +145,7 @@ lines or built-in device-voice playback. Existing saved recordings are unchanged
   script can be billed in part before it fails; the admin page marks them.
   A script check that answers with nothing usable is recorded as well.
   Script-writing calls, the name pass and the title are recorded at the cost
-  OpenRouter reports; a call that never answered is recorded unpriced.
+  OpenRouter reports; a call that got an HTTP error or never answered is recorded unpriced.
   The listener can retry and the reserved credit is returned. The ceiling and alerts are not
   affected: they use OpenRouter's own usage counter.
 - **Admin page.** Set `ADMIN_TOKEN` in Vercel, open `/admin/usage` and enter

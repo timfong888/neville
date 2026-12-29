@@ -115,7 +115,10 @@ export async function generateIAmTitle(opts: {
 
     const latencyMs = Date.now() - started;
 
-    if (!res.ok) return fallback(`http_${res.status}`);
+    if (!res.ok) {
+      await paid();
+      return fallback(`http_${res.status}`);
+    }
 
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: unknown } }>;

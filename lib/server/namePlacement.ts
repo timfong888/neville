@@ -288,7 +288,7 @@ export async function applyNamePass(
         }),
         signal: AbortSignal.timeout(Math.max(1, Math.min(8000, left))),
       });
-      if (!res.ok) continue;
+      if (!res.ok) { await paid(null); continue; }
       let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
       try { json = await res.json(); } catch { await paid(null); continue; }
       const text = json.choices?.[0]?.message?.content;

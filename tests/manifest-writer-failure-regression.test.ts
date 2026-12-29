@@ -174,10 +174,11 @@ describe("manifest writer failures", () => {
 
     expect(response.status).toBe(503);
     expect(audioCalls).toEqual([]);
-    expect(ledgerRecord.mock.calls).toEqual([[expect.objectContaining({
-      route: "manifest", kind: "script", source: "template", ok: false, model: expect.any(String),
-      chars: 0, estUsd: writerCost, attempt_id: response.headers.get("X-Attempt-Id"),
-    })]]);
+    const entries = ledgerRecord.mock.calls.map(([entry]) => entry as { estUsd: number | null });
+    const failed = { route: "manifest", kind: "script", ok: false, model: expect.any(String), chars: 0, attempt_id: response.headers.get("X-Attempt-Id") };
+    // The bill is logged once; the tries that got an HTTP error follow it as calls without a cost.
+    expect(entries.filter((e) => e.estUsd !== null)).toEqual([expect.objectContaining({ ...failed, source: "template", estUsd: writerCost })]);
+    expect(entries.filter((e) => e.estUsd === null)).toEqual(Array(writerCalls - 1).fill(expect.objectContaining(failed)));
   });
 });
 

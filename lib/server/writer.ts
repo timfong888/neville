@@ -121,8 +121,8 @@ function classify(e: unknown): Failure {
   return name === "TimeoutError" || name === "AbortError" ? { reason: "timeout" } : { reason: "exception", error: name };
 }
 
-/** A try that ended with no reply may still have been billed, for an amount nobody told us. */
-const recordUnanswered = (model: string, tryNo: number, attemptId?: string) =>
+/** A try that ended with an HTTP error or no reply may still have been billed, for an amount nobody told us. */
+const recordFailedTry = (model: string, tryNo: number, attemptId?: string) =>
   record({ route: "manifest", kind: "script", model, chars: 0, estUsd: null, ok: false, attempt_id: attemptId, try: tryNo });
 
 /** Maps internal failure reasons to public reason codes for telemetry. */
@@ -250,11 +250,12 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         });
       } catch (e) {
         failure = classify(e);
-        await recordUnanswered(model, attempt, opts.attemptId);
+        await recordFailedTry(model, attempt, opts.attemptId);
         m++;
         continue;
       }
       if (!res.ok) {
+        await recordFailedTry(model, attempt, opts.attemptId);
         if (await refusedHttp(res)) {
           failure = { reason: "platform_refusal", status: res.status };
           return template();
@@ -271,7 +272,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
         json = await res.json();
       } catch (e) {
         failure = classify(e);
-        await recordUnanswered(model, attempt, opts.attemptId);
+        await recordFailedTry(model, attempt, opts.attemptId);
         m++;
         continue;
       }
@@ -423,13 +424,14 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         });
       } catch (e) {
         failure = classify(e);
-        await recordUnanswered(model, m + 1, opts.attemptId);
+        await recordFailedTry(model, m + 1, opts.attemptId);
         const ms0 = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms0 }));
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms0 });
         continue;
       }
       if (!res.ok) {
+        await recordFailedTry(model, m + 1, opts.attemptId);
         if (await refusedHttp(res)) {
           const ms = Date.now() - tryStart;
           console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: "platform_refusal", status: res.status, ms }));
@@ -446,7 +448,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
       let json: WriterReply;
       try { json = await res.json(); } catch (e) {
         failure = classify(e);
-        await recordUnanswered(model, m + 1, opts.attemptId);
+        await recordFailedTry(model, m + 1, opts.attemptId);
         const ms2 = Date.now() - tryStart;
         console.info("[adult_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: m + 1, outcome: failure.reason, ms: ms2 }));
         captureEvent("adult_script_try", { attempt_id: opts.attemptId, model, try: m + 1, reason: failure.reason, elapsedMs: ms2 });

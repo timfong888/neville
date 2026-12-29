@@ -14,6 +14,8 @@ let generation = 0;
 let billed = 0;
 let brokenModel = "";
 let extraLine = "";
+/** The step whose first call gets an HTTP 500. */
+let httpError = "";
 let server: Server;
 
 const SCRIPT = [
@@ -44,6 +46,12 @@ beforeAll(async () => {
         return res.end(JSON.stringify({ data: [{ id: "heygen/heygen-voice-1-turbo", pricing: { prompt: "0.000004", completion: "0" } }] }));
       }
       if (path.startsWith("/chat/completions")) {
+        const step = raw.includes("You place a listener's first name") ? "name" : raw.includes("Generate a title") ? "title" : "script";
+        if (httpError === step) {
+          httpError = "";
+          res.statusCode = 500;
+          return res.end("{}");
+        }
         const text = textReply(raw);
         return text ? res.end(text) : res.destroy(); // the connection drops with no answer
       }
@@ -82,6 +90,7 @@ beforeEach(() => {
   billed = 0;
   brokenModel = "";
   extraLine = "";
+  httpError = "";
 });
 
 const ATTEMPT = "3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e5f";
@@ -163,6 +172,15 @@ describe("AT-943-4: what a recording cost can be read later", () => {
     brokenModel = (kind === "writeScript" ? limits.scriptModels : limits.adultScriptModels)[0];
     const { calls } = await write(kind, `3f0c1a52-7b1e-4c55-9d2f-0a1b2c3d4e${kind === "writeScript" ? 65 : 66}`);
     expect(calls[0]).toMatchObject({ step: "script", model: brokenModel, ok: false, try: 1, estUsd: null });
+  });
+
+  it.each([
+    ["writeScript", "script", 1], ["writeScript", "name", 1], ["writeScript", "title", undefined],
+    ["writeAdultScript", "script", 1], ["writeAdultScript", "title", undefined],
+  ] as const)("%s counts a %s call that got an HTTP error", async (kind, step, tryNo) => {
+    httpError = step;
+    const { calls } = await write(kind, crypto.randomUUID());
+    expect(calls.filter((c) => c.estUsd === null).map((c) => [c.step, c.try, c.ok])).toEqual([[step, tryNo, false]]);
   });
 
   it("stores the same call once, however often it is recorded", async () => {

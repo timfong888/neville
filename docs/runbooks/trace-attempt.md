@@ -57,22 +57,23 @@ WITH billed AS (
 ), requests AS (
   SELECT properties.attempt_id AS attempt, uuid AS call, timestamp AS at, properties.route AS route, properties.step AS step,
          properties.model AS model, toFloat(properties.chars) AS chars, toFloat(properties.audioSec) AS sec, toFloat(properties.estUsd) AS est,
+         toString(properties.ok) IN ('true', '1') AS ok,
          arrayJoin(splitByChar(',', ifNull(properties.generation_ids, ''))) AS id
   FROM events WHERE event = 'paid_call' AND timestamp > now() - INTERVAL 30 DAY
 ), calls AS (
   SELECT r.attempt AS attempt, r.call AS call, min(r.at) AS at, any(r.route) AS route, any(r.step) AS step, any(r.model) AS model,
-         any(r.chars) AS chars, any(r.sec) AS sec, if(countIf(b.usd IS NOT NULL) = count(), sum(b.usd), any(r.est)) AS cost
+         any(r.chars) AS chars, any(r.sec) AS sec, any(r.ok) AS ok, if(countIf(b.usd IS NOT NULL) = count(), sum(b.usd), any(r.est)) AS cost
   FROM requests AS r LEFT JOIN billed AS b ON b.id = r.id
   GROUP BY attempt, call
 )
 SELECT attempt, min(at) AS started, any(route) AS made_by, groupUniqArray(model) AS models,
-       sumIf(chars, step = 'speech') AS characters_spoken, max(sec) AS seconds,
+       sumIf(chars, step = 'speech' AND ok) AS characters_spoken, max(sec) AS seconds,
        round(sum(cost), 5) AS usd, countIf(cost IS NULL) AS calls_without_a_cost
 FROM calls GROUP BY attempt ORDER BY started DESC
 ```
 
-- `usd` includes failed tries. `calls_without_a_cost` above 0 means the total may be too low: a call that never answered may still be billed.
-- `name` is the call that adds the listener's name to a script; it runs once or twice. `script` covers every script try that answered.
+- `usd` includes failed tries; `characters_spoken` does not. `calls_without_a_cost` above 0 means the total may be too low: a call that got an HTTP error or never answered may still be billed.
+- `name` is the call that adds the listener's name to a script; it runs once or twice. `script` covers every script try that answered; each Create try that failed is its own call.
 - `estUsd` is the billed cost for `script`, `name`, `title` and `vet`. For speech it is characters times the list price, and empty for Gemini voices, which are priced by token.
 - Deepen does not send `audioSec`. Its length in seconds is `audioBytes / 48000` on its `deepen_done` event (24 kHz voices).
 - Known gap: on an adult Deepen the content check logs one call. If it asked a second model or got no answer, the other calls are missing from the total.
