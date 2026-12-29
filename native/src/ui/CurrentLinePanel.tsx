@@ -1,13 +1,17 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, StyleSheet, View } from "react-native";
+import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 import type { LinePhase } from "@/lib/focusFrame";
 
 export type { LinePhase };
 
+const LINES = 3;
+const LINE_HEIGHT = 24;
+
 type Props = {
-  line: string;
+  /** Absent when nothing is playing: the panel shows a placeholder. */
+  line?: string;
   /** Speaking / done-in-pause / next-line transition. Defaults to "speaking". */
   phase?: LinePhase;
   /** Skip all animations (accessibilityReduceMotion). */
@@ -18,7 +22,9 @@ type Props = {
  *  States: speaking (full text), done (text 60%), next (text fades in). Progress is the Player's one bar. */
 export function CurrentLinePanel({ line, phase = "speaking", reducedMotion = false }: Props) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const textOpacity = useRef(new Animated.Value(1)).current;
+  const idle = line === undefined;
 
   // Text opacity transitions by phase.
   useEffect(() => {
@@ -40,13 +46,14 @@ export function CurrentLinePanel({ line, phase = "speaking", reducedMotion = fal
   return (
     <View
       testID="script-viewer"
-      style={[s.card, { borderColor: colors.accentText, backgroundColor: colors.card }]}
+      style={[s.card, { borderColor: idle ? colors.border : colors.accentText, backgroundColor: colors.card }]}
       accessibilityLiveRegion={phase === "next" ? "polite" : "none"}
       accessibilityLabel={phase === "next" ? `Now speaking: ${line}` : undefined}
     >
-      <View style={s.lineBox} testID="script-line-box">
-        <Animated.Text testID="script-line-text" style={[s.line, { color: colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={3}>
-          {line}
+      {/* The full height of the longest line at this text size, so the Player never changes height. */}
+      <View style={[s.lineBox, { minHeight: LINES * LINE_HEIGHT * fontScale }]} testID="script-line-box">
+        <Animated.Text testID="script-line-text" style={[s.line, { color: idle ? colors.muted : colors.text, opacity: textOpacity }]} adjustsFontSizeToFit numberOfLines={LINES}>
+          {line ?? "Press Play to read along"}
         </Animated.Text>
       </View>
     </View>
@@ -55,6 +62,6 @@ export function CurrentLinePanel({ line, phase = "speaking", reducedMotion = fal
 
 const s = StyleSheet.create({
   card: { paddingHorizontal: space.md, paddingVertical: space.sm, borderWidth: 1, borderRadius: radius.md },
-  lineBox: { minHeight: 72, justifyContent: "center", alignItems: "center" },
-  line: { fontSize: 16, lineHeight: 24, fontWeight: "500", textAlign: "center", alignSelf: "stretch" },
+  lineBox: { justifyContent: "center", alignItems: "center" },
+  line: { fontSize: 16, lineHeight: LINE_HEIGHT, fontWeight: "500", textAlign: "center", alignSelf: "stretch" },
 });

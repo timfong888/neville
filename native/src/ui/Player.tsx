@@ -13,7 +13,7 @@ type Props = {
   paused?: boolean;
   /** 0–1 through the current clip. */
   progress?: number;
-  /** The script line to show; the Script Viewer is hidden without one. */
+  /** The script line to show; without one the Script Viewer holds its height with a placeholder. */
   line?: string;
   loopMode: LoopMode | null;
   /** False while audio or the repeat mode is still loading. */
@@ -61,9 +61,7 @@ export function Player({ recording, playing, paused, progress = 0, line, loopMod
         <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: colors.accent }]} />
       </View>
 
-      {line !== undefined && (
-        <CurrentLinePanel line={line} phase={playing ? "speaking" : "done"} reducedMotion={reduceMotion} />
-      )}
+      <CurrentLinePanel line={line} phase={playing || line === undefined ? "speaking" : "done"} reducedMotion={reduceMotion} />
 
       {/* Transport row: [loop] [prev] [play/pause] [next] [spacer] */}
       <View style={s.transport}>

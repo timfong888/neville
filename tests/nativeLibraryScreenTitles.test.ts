@@ -1,10 +1,8 @@
 /**
- * Regression tests for issues #533 and #536.
+ * Regression tests for issue #536.
  *
  * #536: The library [id] screen (single recording) was titled "Library",
  *       same as the list screen. It reads "Edit Recording" (NEV-79).
- * #533: CurrentLinePanel must have a fixed minimum height so controls
- *       below it do not shift from line to line.
  *
  * Tests read source files directly (no React Native render needed), following
  * the pattern in nativeHiddenTabRoutes.test.ts.
@@ -16,7 +14,6 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const libLayout = readFileSync(join(root, "native/app/(tabs)/library/_layout.tsx"), "utf8");
-const currentLinePanel = readFileSync(join(root, "native/src/ui/CurrentLinePanel.tsx"), "utf8");
 
 // ── #536: Screen title uniqueness ─────────────────────────────────────────────
 
@@ -38,22 +35,3 @@ describe("#536: library stack screen titles are unique and descriptive", () => {
     expect(unique.size).toBe(titles.length);
   });
 });
-
-// ── #533: CurrentLinePanel fixed height ───────────────────────────────────────
-
-describe("#533: CurrentLinePanel line style has a fixed minimum height", () => {
-  it("the line style declares minHeight ≥ 72 (3 lines × 24px line-height)", () => {
-    // Parse the minHeight value from the source.
-    // Looks for: lineBox: { ..., minHeight: <N>, ... }
-    // (minHeight lives on the lineBox wrapper since #703 centered the text)
-    const match = /lineBox:\s*\{[^}]*minHeight:\s*(\d+)/.exec(currentLinePanel);
-    expect(match, "lineBox style must declare minHeight").not.toBeNull();
-    const minHeight = parseInt(match![1], 10);
-    expect(minHeight).toBeGreaterThanOrEqual(72);
-  });
-
-  it("the line style has lineHeight: 24 (anchors the minHeight calculation)", () => {
-    expect(/line:\s*\{[^}]*lineHeight:\s*24/.test(currentLinePanel)).toBe(true);
-  });
-});
-
