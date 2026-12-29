@@ -42,10 +42,13 @@ const nothing: Charged = { left: null, refund: async () => true, fulfil: async (
 const DUPLICATE: Record<DuplicateStatus, { code: string; error: string }> = {
   fulfilled: { code: "attempt_fulfilled_no_replay", error: "This recording was already delivered. Start a new recording to try again." },
   refunded: { code: "attempt_refunded", error: "The previous recording for this request failed. Start a new recording to try again." },
-  inflight: { code: "attempt_already_used", error: "This recording request was already received. Start a new recording to try again." },
+  inflight: { code: "attempt_already_used", error: "This recording is already being made, so it was not started twice. Wait a minute. If it does not arrive, start a new recording." },
 };
-function duplicateAnswer(status: DuplicateStatus | undefined, balance: number): Response {
-  return NextResponse.json({ ...DUPLICATE[status ?? "inflight"], balance }, { status: 409 });
+/** A Deepen may run for almost 5 minutes, and only "Try again" (same attempt id) gets its recording without a second charge. */
+const DEEPEN_INFLIGHT = { ...DUPLICATE.inflight, error: "This recording is already being made, so it was not started twice. It can take up to 5 minutes. Wait 5 minutes, then tap Try again. Do not start a new one: that can use another recording." };
+function duplicateAnswer(status: DuplicateStatus = "inflight", balance: number, action: Action): Response {
+  const body = action === "deepen" && status === "inflight" ? DEEPEN_INFLIGHT : DUPLICATE[status];
+  return NextResponse.json({ ...body, balance }, { status: 409 });
 }
 
 /**
@@ -67,7 +70,7 @@ export async function priorAttempt(
     // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
     await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);
   }
-  return duplicateAnswer(prior.status, prior.balance);
+  return duplicateAnswer(prior.status, prior.balance, "deepen"); // only Deepen calls this
 }
 
 /** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
@@ -99,7 +102,7 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
       await ensureFreeCredit(db, user.id, CREDITS.freeCredits);
       return spendCredit(db, user.id, c);
     });
-    if (out.duplicate) return { response: duplicateAnswer(out.duplicateStatus, out.balance) };
+    if (out.duplicate) return { response: duplicateAnswer(out.duplicateStatus, out.balance, action) };
     if (!out.ok) {
       return {
         response: NextResponse.json(
@@ -140,7 +143,7 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
     };
   } catch (e) {
     console.error("[credits] spend failed", e instanceof Error ? e.message : e);
-    return { response: NextResponse.json({ code: "credits_unavailable", error: "Recording is paused for a moment." }, { status: 503 }) };
+    return { response: NextResponse.json({ code: "credits_unavailable", error: "Neville could not check your recording balance just now. Try again in a minute." }, { status: 503 }) };
   }
 }
 

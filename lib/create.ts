@@ -149,9 +149,6 @@ export function isPlatformRefusal(code: string | undefined, reason: string | und
   return code === "not_recordable" && (reason === "writer_refused" || reason === "voice_refused");
 }
 
-/** The server's words, plus when a daily limit lifts: its day is the UTC date (lib/limits.ts). */
-const withReset = (e: ApiError): string => (e.code === "visitor_full" || e.code === "day_full" ? `${e.message} It resets at midnight UTC.` : e.message);
-
 /** The user-facing note when the server returned a template script instead of a personal one. */
 export function noteForReason(reason: string | undefined, term?: string): string {
   if (reason === "withheld") {
@@ -186,7 +183,6 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
     } catch (e) {
       // ApiError means the server responded — don't retry; show the server's message.
       if (e instanceof ApiError) {
-        const why = withReset(e);
         const ref = failureRef(e);
         const support = ref.supportCode ?? ref.attemptId;
         const gateBlock = e.code === "content_policy";
@@ -197,7 +193,7 @@ export async function makeManifestation(api: Pick<Api, "manifest">, w: Wish, _de
         return {
           title: FALLBACK_TITLE,
           lines: [],
-          note: why,
+          note: e.message,
           recording: null,
           attemptId,
           ...(support ? { supportCode: support } : {}),

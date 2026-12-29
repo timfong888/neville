@@ -16,7 +16,7 @@ import { library } from "./seams/library";
 import { audio } from "./seams/audio";
 import { nowPlaying } from "./player/nowPlayingStore";
 import { MUSIC_ENABLED } from "./player/musicStore";
-import { refreshCredits } from "./creditsStore";
+import { markCreditsSpent, refreshCredits } from "./creditsStore";
 import { reportUnanswered } from "./reportFailure";
 
 type Session = { id: string; state: RerecordState };
@@ -44,7 +44,12 @@ function dispatch(id: string, event: RerecordEvent): RerecordState {
  */
 export function initSession(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
   if (session.id === id) return; // already tracking: keep state across nav
-  setState(id, hasAudio && hasUnrecordedEdit ? savedNotRecorded() : (hasAudio ? INITIAL_STATE : savedNotRecorded()));
+  setState(id, hasAudio && !hasUnrecordedEdit ? INITIAL_STATE : savedNotRecorded());
+}
+
+/** Clears the "no recordings left" refusal after a purchase, or once the balance shows recordings again. */
+export function purchaseSettled(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
+  dispatch(id, { type: "purchase_settled", hasRecording: hasAudio && !hasUnrecordedEdit });
 }
 
 /** Fire after saving an edit that removes the audio. */
@@ -142,6 +147,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);
     if (pe?.type === "no_credits") {
+      markCreditsSpent();
       dispatch(id, { type: "server_402" });
       return;
     }

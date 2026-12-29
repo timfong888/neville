@@ -35,7 +35,7 @@ export function generationEnabled(): boolean {
  * do not record.
  */
 export async function underCeiling(key: string): Promise<{ ok: true; usage: number } | { ok: false; refusal: Refusal }> {
-  const closed: Refusal = { status: 503, code: "budget_unknown", error: "Recording is paused for a moment." };
+  const closed: Refusal = { status: 503, code: "budget_unknown", error: "Neville could not check its spending limit just now, so new recordings and new public links are paused. Try again in a minute." };
   try {
     const res = await fetch(`${OPENROUTER}/key`, {
       headers: { Authorization: `Bearer ${key}` },

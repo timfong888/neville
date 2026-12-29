@@ -47,6 +47,11 @@ export async function fetchCredits(): Promise<void> {
   if (mine === generation) setState({ credits });
 }
 
+/** The server refused for want of credits, so a higher cached balance is out of date. */
+export function markCreditsSpent(): void {
+  if (state.credits) setState({ credits: { ...state.credits, balance: 0 } });
+}
+
 /** Resets the credits cache to null — call on sign-out so the previous user's balance does not persist. */
 export function clearCredits(): void {
   generation++;

@@ -80,8 +80,23 @@ const DAY_TTL = 2 * 24 * 60 * 60; // a little over a day, so a key outlives its 
 
 export type Refusal = { status: number; code: string; error: string };
 
-const DAY_FULL: Refusal = { status: 429, code: "day_full", error: "Today's free recordings are used up. Try again tomorrow." };
-const VISITOR_FULL: Refusal = { status: 429, code: "visitor_full", error: "You have used today's free recordings." };
+// Both apps show `error` as it is, so each one names its limit and when, or how, it lifts.
+// The day is the UTC date (`today`). Installed apps add "It resets at midnight UTC." to the two daily ones.
+const DAY_FULL: Refusal = {
+  status: 429,
+  code: "day_full",
+  error: `Neville has reached its limit of ${limits.globalPerDay} recordings a day for all listeners together. Try again after midnight UTC.`,
+};
+const VISITOR_FULL: Refusal = {
+  status: 429,
+  code: "visitor_full",
+  error: `This internet connection has reached its limit of ${limits.perIpPerDay} recordings a day. Everyone on the connection shares it. Try again after midnight UTC.`,
+};
+const BUDGET_SPENT: Refusal = {
+  status: 429,
+  code: "budget_spent",
+  error: "Neville has reached its spending limit, so new recordings and new public links are paused. The limit does not reset by itself: the Neville team has to raise it. Your saved recordings still play.",
+};
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -140,7 +155,7 @@ export async function takeSlot(visitor: string, counter: Counter = memory): Prom
     // acts if this request's marker exists, so this cannot lower a count that
     // this request never raised.
     await counter.release(keys).catch(() => undefined);
-    return { refusal: { status: 503, code: "limits_unavailable", error: "Recording is paused for a moment." }, release: nothing };
+    return { refusal: { status: 503, code: "limits_unavailable", error: "Neville could not check today's recording count just now, so recording is paused. Try again in a minute." }, release: nothing };
   }
   if (verdict === "visitor") {
     rememberFull(keys.visitor, VISITOR_FULL, now);
@@ -165,7 +180,5 @@ export async function takeSlot(visitor: string, counter: Counter = memory): Prom
 export function budgetVerdict(usage: number, limitRemaining: number | null | undefined): Refusal | null {
   const spent = usage >= limits.spendCeilingUsd;
   const empty = typeof limitRemaining === "number" && limitRemaining <= 0.02;
-  return spent || empty
-    ? { status: 429, code: "budget_spent", error: "The free recording budget is used up for now." }
-    : null;
+  return spent || empty ? BUDGET_SPENT : null;
 }

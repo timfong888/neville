@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, type ScrollViewInstance, View }
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
-import { isEditScriptGated, shouldShowPaywall } from "@/lib/paywall";
+import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
 import { FALLBACK_TITLE } from "@/lib/create";
 import { library } from "../../../src/seams/library";
@@ -21,7 +21,7 @@ import { PAYWALL_ENABLED } from "../../../src/config";
 import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
-import { editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { editSaved, initSession, purchaseSettled, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
@@ -127,6 +127,11 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
+  // Recordings can also arrive without a purchase on this screen, or after the listener left it.
+  useEffect(() => {
+    if (m && rrState.status === "no_credits" && credits && !needsRecordingFirst(credits)) purchaseSettled(id, m.hasAudio, m.hasUnrecordedEdit);
+  }, [id, m, rrState.status, credits]);
+
   if (m === undefined) return <Screen />;
   if (m === null) {
     return (
@@ -203,7 +208,7 @@ export default function LibraryDetail() {
   const deepenLoading = createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError);
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); purchaseSettled(id, m.hasAudio, m.hasUnrecordedEdit); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
   const record = () => {
@@ -271,6 +276,7 @@ export default function LibraryDetail() {
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}
+      {rrState.status === "no_credits" ? <Text accessibilityLiveRegion="polite" style={s.warn}>You have no recordings left. Get more to keep going.</Text> : null}
       {rrState.status === "failed" ? <RerecordFailureFeedback message={failMessage} hint={rrState.failHint} failCode={rrState.failCode} supportCode={rrState.supportCode} attemptId={rrState.attemptId} build={rrState.build} onEditScript={handleEditScript} /> : null}
       {voiceReady && !canRecordVoice && <Text style={type.muted}>This recording must keep its fixed voice, which is unavailable for this account.</Text>}
       {!voiceReady && <Text style={type.muted}>Checking the recording voice…</Text>}

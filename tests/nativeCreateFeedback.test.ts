@@ -120,6 +120,16 @@ describe("native create session — PAYWALL_ENABLED=true feedback (issue #429)",
     expect(s.made!.recording).toBeNull();
   });
 
+  it("AT-943-2: a daily limit shows the server's words with nothing added", async () => {
+    const words = "The limit is 6 recordings a day. Try again after midnight UTC.";
+    mockManifest.mockRejectedValueOnce(new ApiError(words, 429, "visitor_full"));
+
+    createFn();
+    await wait();
+
+    expect(getCreateState().made!.note).toBe(words);
+  });
+
   it("sets paywallError for 402 no_credits — quota message must surface to user", async () => {
     mockManifest.mockRejectedValueOnce(new ApiError("No credits.", 402, "no_credits"));
 
