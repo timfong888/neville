@@ -672,9 +672,6 @@ export default function DemoPage() {
           </>
         )}
         <div className="card">
-          <p className="small muted" style={{ fontStyle: "italic", margin: "2px 0 6px" }}>
-            To feel I will be is to confess I am not. — Neville Goddard, Feeling Is the Secret.
-          </p>
           <textarea
             id="want"
             aria-label="Write Your I AM"
@@ -778,7 +775,6 @@ export default function DemoPage() {
             </p>
           )}
           <div className="row">
-            <span className="small muted">Script</span>
             <button
               type="button"
               className={`chip${scriptMode === "enhance" ? " active" : ""}`}

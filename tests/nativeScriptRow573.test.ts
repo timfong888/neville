@@ -1,5 +1,5 @@
-// Layout test for GH-573: the Script label and its two option chips must share
-// one row on the Create screen. Tests verify both the style contract and that
+// Layout test for GH-573: the two script-mode chips must share one row on the
+// Create screen. Tests verify both the style contract and that
 // the row content fits at SE (375 pt) and 6.1-inch (390 pt) device widths.
 
 import { describe, it, expect } from "vitest";
@@ -31,7 +31,6 @@ function availableWidth(screenW: number): number {
   return screenW - 2 * SCREEN_PADDING - 2 * CARD_BORDER - 2 * CARD_PADDING;
 }
 
-const LABEL = "Script";
 const CHIP_LABELS = ["Enhance with AI", "Exactly my words"];
 
 describe("Create screen Script row layout (GH-573)", () => {
@@ -48,7 +47,7 @@ describe("Create screen Script row layout (GH-573)", () => {
     expect(line).toContain("nowrap");
   });
 
-  it("create/index.tsx uses s.scriptRow for the Script section", () => {
+  it("create/index.tsx uses s.scriptRow for the script-mode chips", () => {
     const src = readFileSync(INDEX_SRC, "utf-8");
     expect(src).toContain("s.scriptRow");
   });
@@ -61,10 +60,8 @@ describe("Create screen Script row layout (GH-573)", () => {
   });
 
   // --- Measurement assertions at SE and 6.1-inch widths ---
-  // With `flex: 1` on each chip the row distributes remaining space equally after
-  // the fixed-width "Script" label and gaps. Tests verify that:
-  //   (a) the fixed elements alone (label + gaps) leave enough room for two chips, and
-  //   (b) each chip receives at least CHIP_MIN = 24 pt (padding only, label excluded).
+  // With `flex: 1` on each chip the row splits the space left after the gap equally.
+  // Each chip must receive at least CHIP_MIN = 24 pt (padding only).
 
   it("script-row chips carry flex: 1 and minWidth: 0 to prevent overflow", () => {
     const src = readFileSync(INDEX_SRC, "utf-8");
@@ -85,38 +82,19 @@ describe("Create screen Script row layout (GH-573)", () => {
     expect(src).toContain("numberOfLines");
   });
 
-  it("'Script' label (8 pt/char upper bound) fits within SE and 6.1-in available widths", () => {
-    const labelW = LABEL.length * CH_UPPER; // 6 × 8 = 48 pt
-    expect(labelW).toBeLessThan(availableWidth(SE_WIDTH));     // 48 < 293
-    expect(labelW).toBeLessThan(availableWidth(SIXONE_WIDTH)); // 48 < 308
-  });
-
-  it("each chip gets ≥ CHIP_MIN (24 pt) of flex space at SE width", () => {
-    const avail = availableWidth(SE_WIDTH); // 293 pt
-    const labelW = LABEL.length * CH_UPPER; // 48 pt
-    const gaps = ROW_GAP * (CHIP_LABELS.length - 1 + 1); // 2 gaps for 3 items = 16 pt
-    const perChip = (avail - labelW - gaps) / CHIP_LABELS.length;
-    // 293 − 48 − 16 = 229 pt → 114.5 pt per chip ≥ 24 pt
-    expect(perChip).toBeGreaterThanOrEqual(CHIP_MIN);
-  });
-
-  it("each chip gets ≥ CHIP_MIN (24 pt) of flex space at 6.1-inch width", () => {
-    const avail = availableWidth(SIXONE_WIDTH); // 308 pt
-    const labelW = LABEL.length * CH_UPPER;
-    const gaps = ROW_GAP * (CHIP_LABELS.length - 1 + 1);
-    const perChip = (avail - labelW - gaps) / CHIP_LABELS.length;
-    // 308 − 48 − 16 = 244 pt → 122 pt per chip ≥ 24 pt
+  it.each([SE_WIDTH, SIXONE_WIDTH])("each chip gets ≥ CHIP_MIN (24 pt) of flex space at %i pt", (screenW) => {
+    const perChip = (availableWidth(screenW) - ROW_GAP) / CHIP_LABELS.length;
     expect(perChip).toBeGreaterThanOrEqual(CHIP_MIN);
   });
 
   it("chip text at SE stays fully visible: adjustsFontSizeToFit scales font rather than truncating", () => {
-    // Each chip gets ~114.5 pt at SE; after 24 pt padding, the text area is ~90.5 pt.
+    // Each chip gets ~142.5 pt at SE; after 24 pt padding, the text area is ~118.5 pt.
     // "Exactly my words" (16 chars × 8 pt/char upper bound = 128 pt) exceeds this.
     // adjustsFontSizeToFit shrinks the font to fit — every character is visible (no ellipsis).
     // minimumFontScale={0.7} sets a floor of 9.8 pt so text stays legible.
     const src = readFileSync(UI_SRC, "utf-8");
     const longestLabel = CHIP_LABELS.reduce((a, b) => (a.length > b.length ? a : b));
-    const textAreaAtSE = (availableWidth(SE_WIDTH) - LABEL.length * CH_UPPER - ROW_GAP * 2) / CHIP_LABELS.length - CHIP_PADDING_H * 2;
+    const textAreaAtSE = (availableWidth(SE_WIDTH) - ROW_GAP) / CHIP_LABELS.length - CHIP_PADDING_H * 2;
     const worstCaseTextWidth = longestLabel.length * CH_UPPER;
     // Confirm the problem exists (worst-case text wider than available area)
     expect(worstCaseTextWidth).toBeGreaterThan(textAreaAtSE);
