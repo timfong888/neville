@@ -42,3 +42,39 @@ The title appears when `writeScript` returns `source: "template"` (`lib/server/w
 Voice failure (`voice_provider_error`) shows "The voice could not be recorded" — the title stays as whatever was generated. A platform content refusal (`voice_refused`) shows "The voice platform cannot record this script."
 
 A complete API failure (network error, server 500 before the response body) is caught on the client and also shows "A moment of calm" with note "The recording could not be made just now."
+
+## 4. What a recording cost
+
+Every paid call sends one PostHog event, `paid_call`: `attempt_id`, `route`, `step` (`script`, `name`, `title`, `speech` or `vet`), `model`, `voice`, `chars`, `estUsd`, `audioSec`, `ok`, `try`, `generation_ids` and `build`. Codes and numbers only, never script or wish text. Section 1 shows them for one attempt.
+
+OpenRouter separately sends what it billed for each request as `$ai_generation`. `generation_ids` joins the two. This query gives one row per recording, last 30 days, newest first. It uses the billed cost, or `estUsd` when a billed cost is missing. Filter on `attempt` for one recording.
+
+```sql
+WITH billed AS (
+  SELECT properties.$ai_span_id AS id, max(toFloat(properties.$ai_total_cost_usd)) AS usd
+  FROM events WHERE event = '$ai_generation' AND timestamp > now() - INTERVAL 30 DAY
+  GROUP BY id
+), requests AS (
+  SELECT properties.attempt_id AS attempt, uuid AS call, timestamp AS at, properties.route AS route, properties.step AS step,
+         properties.model AS model, toFloat(properties.chars) AS chars, toFloat(properties.audioSec) AS sec, toFloat(properties.estUsd) AS est,
+         toString(properties.ok) IN ('true', '1') AS ok,
+         arrayJoin(splitByChar(',', ifNull(properties.generation_ids, ''))) AS id
+  FROM events WHERE event = 'paid_call' AND timestamp > now() - INTERVAL 30 DAY
+), calls AS (
+  SELECT r.attempt AS attempt, r.call AS call, min(r.at) AS at, any(r.route) AS route, any(r.step) AS step, any(r.model) AS model,
+         any(r.chars) AS chars, any(r.sec) AS sec, any(r.ok) AS ok, if(countIf(b.usd IS NOT NULL) = count(), sum(b.usd), any(r.est)) AS cost
+  FROM requests AS r LEFT JOIN billed AS b ON b.id = r.id
+  GROUP BY attempt, call
+)
+SELECT attempt, min(at) AS started, any(route) AS made_by, groupUniqArray(model) AS models,
+       sumIf(chars, step = 'speech' AND ok) AS characters_spoken, max(sec) AS seconds,
+       round(sum(cost), 5) AS usd, countIf(cost IS NULL) AS calls_without_a_cost
+FROM calls GROUP BY attempt ORDER BY started DESC
+```
+
+- `usd` includes failed tries; `characters_spoken` does not. `calls_without_a_cost` above 0 means the total may be too low: a call that got an HTTP error or never answered may still be billed.
+- `name` is the call that adds the listener's name to a script; it runs once or twice. `script` covers every script try that answered; each Create try that failed is its own call.
+- `estUsd` is the billed cost for `script`, `name`, `title` and `vet`. For speech it is characters times the list price, and empty for Gemini voices, which are priced by token.
+- Deepen does not send `audioSec`. Its length in seconds is `audioBytes / 48000` on its `deepen_done` event (24 kHz voices).
+- Known gap: on an adult Deepen the content check logs one call. If it asked a second model or got no answer, the other calls are missing from the total.
+- Share-link checks are not recordings. They stay in the `[ledger]` log lines only.

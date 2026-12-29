@@ -5,6 +5,7 @@
 // line ≤ MAX_PHRASE_WORDS. One retry on failure, then a deterministic
 // fallback. Logs counts only — never the name or script text.
 import "server-only";
+import { record } from "@/lib/server/ledger";
 import { OPENROUTER } from "@/lib/server/openrouter";
 import { MAX_PHRASE_WORDS } from "@/lib/prompt";
 
@@ -252,6 +253,7 @@ export async function applyNamePass(
   name: string,
   model: string,
   timeoutMs?: number,
+  attemptId?: string,
 ): Promise<{ lines: string[]; retries: number; fallbackUsed: boolean }> {
   if (!name || lines.length === 0) return { lines, retries: 0, fallbackUsed: false };
 
@@ -264,6 +266,10 @@ export async function applyNamePass(
     if (attempt > 0) retries++;
     const left = deadline === undefined ? 8000 : deadline - Date.now();
     if (left < 1) break;
+    const paid = (cost: unknown, text?: unknown) => record({
+      route: "manifest", kind: "name", model, chars: typeof text === "string" ? text.length : 0,
+      estUsd: typeof cost === "number" ? cost : null, ok: typeof text === "string", attempt_id: attemptId, try: attempt + 1,
+    });
     try {
       const res = await fetch(`${OPENROUTER}/chat/completions`, {
         method: "POST",
@@ -276,15 +282,17 @@ export async function applyNamePass(
           model,
           max_tokens: 1500,
           temperature: 0,
+          usage: { include: true },
           messages: [{ role: "user", content: `${NAME_PLACEMENT_PROMPT}\n\nInput: ${input}` }],
           response_format: { type: "json_object" },
         }),
         signal: AbortSignal.timeout(Math.max(1, Math.min(8000, left))),
       });
-      if (!res.ok) continue;
-      let json: { choices?: Array<{ message?: { content?: unknown } }> };
-      try { json = await res.json(); } catch { continue; }
+      if (!res.ok) { await paid(null); continue; }
+      let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: { cost?: unknown } };
+      try { json = await res.json(); } catch { await paid(null); continue; }
       const text = json.choices?.[0]?.message?.content;
+      await paid(json.usage?.cost, text);
       if (typeof text !== "string") continue;
       let parsed: { lines?: unknown };
       try { parsed = JSON.parse(text); } catch { continue; }
@@ -297,7 +305,7 @@ export async function applyNamePass(
         console.log("[name_pass]", JSON.stringify({ lineCount: lines.length, withName, retries, fallbackUsed: false }));
         return { lines: result, retries, fallbackUsed: false };
       }
-    } catch { /* network/timeout — try again on next iteration */ }
+    } catch { await paid(null); /* network/timeout: may still be billed. Try again on next iteration */ }
   }
 
   const fallbackLines = deterministicNameFallback(lines, name);

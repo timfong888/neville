@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/server/accounts";
 import type { SignedIn } from "@/lib/server/accounts";
 import { newAttemptId } from "@/lib/attemptId";
 import { BUILD } from "@/lib/server/build";
+import { runWithPaidCalls } from "@/lib/server/paidCalls";
 import { captureEvent } from "@/lib/server/telemetry";
 import { runWithTelemetryIdentity } from "@/lib/server/telemetryIdentity";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,7 +22,7 @@ export async function withTelemetryIdentity<T>(req: Request, work: () => Promise
   finally { clearTimeout(timer); }
   const anonymousId = req.headers.get("X-Neville-Anonymous-Id");
   const identity = user?.id || (anonymousId && UUID.test(anonymousId) ? anonymousId.toLowerCase() : `anonymous:${randomUUID()}`);
-  return runWithTelemetryIdentity(identity, work);
+  return runWithTelemetryIdentity(identity, () => runWithPaidCalls(work));
 }
 
 /** Every reply names the build in X-Build, so a copied failure reference says which build answered. */

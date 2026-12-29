@@ -124,13 +124,15 @@ lines or built-in device-voice playback. Existing saved recordings are unchanged
 
 ## Usage ledger, kill switch and budget alerts
 
-- **Ledger.** Every paid call, with the one gap noted below, (`/api/manifest` script and speech, `/api/rerecord`
-  vet and speech) is recorded: route, kind, model, characters, estimated cost.
-  Each entry is one `[ledger]` JSON line in the runtime log (Vercel, project,
-  Logs), which is the durable record. The last 500 are also kept in memory per
-  server instance for the admin page. `lib/server/ledger.ts` has a
+- **Ledger.** Every paid call (`/api/manifest` script, name pass, title and speech, `/api/rerecord`
+  speech, Deepen, share-link checks) is recorded, with the one gap the runbook below names: route, kind, model, characters, estimated cost.
+  The lasting record is the PostHog event `paid_call`, tied to the attempt id;
+  [docs/runbooks/trace-attempt.md](docs/runbooks/trace-attempt.md) section 4 has
+  the query for the cost of each recording. Each entry is also one `[ledger]`
+  JSON line in the runtime log (Vercel, project, Logs), and the last 500 are kept
+  in memory per server instance for the admin page. `lib/server/ledger.ts` has a
   `LedgerStore` interface so a database table can replace the memory store
-  later without touching the routes. Speech cost is an estimate from
+  later without touching the routes. Speech cost there is an estimate from
   OpenRouter's per-character price; voices priced by token show "—".
 - **Alerts.** Each time the server reads the key's usage (before every paid
   request) it checks it against `spendCeilingUsd`. At 50%, 80% and 100% it
@@ -142,8 +144,8 @@ lines or built-in device-voice playback. Existing saved recordings are unchanged
 - **Failed recordings** are recorded too (`ok: false`, unpriced), since a long
   script can be billed in part before it fails; the admin page marks them.
   A script check that answers with nothing usable is recorded as well.
-  Script-writing calls are recorded unpriced (fractions of a cent). Known gap:
-  a script-writing reply that arrives but is unusable is not recorded yet.
+  Script-writing calls, the name pass and the title are recorded at the cost
+  OpenRouter reports; a call that got an HTTP error or never answered is recorded unpriced.
   The listener can retry and the reserved credit is returned. The ceiling and alerts are not
   affected: they use OpenRouter's own usage counter.
 - **Admin page.** Set `ADMIN_TOKEN` in Vercel, open `/admin/usage` and enter
