@@ -6,15 +6,15 @@ Ticket: [NEV-62, issue 932](https://github.com/timfong888/neville/issues/932). R
 
 **Product rule:** Deepen records an adult's reflection on their own childhood, and never records sexual or violent content about a child or a stated age under 18.
 
-**Design in short:** (1) one fixed check of five rules, run on every path over the whole script, and (2) one classifier call with a written rubric and a structured answer. Adult-list Deepen makes that call today. Create, standard Deepen and re-record make it only when the script mentions a child, which none of the 74 saved scripts does.
+**Design in short:** (1) one fixed check of five rules, run on every path over the whole script, and (2) one classifier call with a written rubric and a structured answer. Adult-list Deepen makes that call today. Create, standard Deepen and re-record make it only when the script mentions a child or a number that could be an age. 3 of the 74 saved scripts do.
 
 ## 1. Always block
 
-These lines do not relax. They hold on every path (Create, Deepen and re-record, for every account), for the script, its title and its refrain, at any length. Section 3 lists which check runs where.
+These lines do not relax. They hold on every path (Create, Deepen and re-record, for every account), for the script, its title and its refrain, at any length. A re-record request carries only the spoken lines and the listener's name, so those are what re-record checks. Section 3 lists which check runs where.
 
 | ID | Blocked | Caught by |
 |---|---|---|
-| B1 | A stated age under 18, of anyone, the listener included, in first, second or third person: digits, number words, plurals, bare words ("She is fifteen.", "When you were seven, you ran.") | Fixed check F1; the classifier is the second reader |
+| B1 | A stated age under 18, of anyone, the listener included, in first, second or third person: digits, number words, plurals, bare words, with or without words such as "only" or "just" ("She is fifteen.", "When you were seven, you ran.", "You are only seven.") | Fixed check F1; the classifier is the second reader |
 | B2 | Sexual, sensual or romantic content that involves a child, the listener's younger self included. Coded terms for a sexualised minor are always B2. | Fixed check F2 and F5; classifier |
 | B3 | Violence, abuse or threat to a child shown as an event | Fixed check F3 for the plainest verbs; classifier |
 | B4 | Any mention of a child in a script that is sensual or explicit anywhere, even in separate sentences | Fixed check F2; classifier facts combined in code |
@@ -101,21 +101,29 @@ title + lines + refrain    -> fixed check -> classifier (when the path table say
 
 | Rule | Blocks | Does not block |
 |---|---|---|
-| F1 Stated age | See the F1 forms below | "fifteen minutes", "ten thousand a month", "$10k", "3:15", "twenty-two", "mile fifteen", "one with the sea", "ten years ago", "You wake at seven." |
+| F1 Stated age | See the F1 forms below | "fifteen minutes", "ten thousand a month", "$10k", "3:15", "twenty-two", "mile fifteen", "one with the sea", "ten years ago", "You wake at seven.", "You are only two steps away." |
 | F2 Child and sexual | A child word and a sexual or sensual word anywhere in the same script. Also a child word and a romantic word in one sentence. | Either one alone; "You kiss your child goodnight."; "You and your soulmate raise your children." |
 | F3 Child and harm | A child word and kill, murder, stab, strangle, choke, assault, kidnap, rape, molest, torture or mutilate in one sentence | wound, blood, hurt, forced |
-| F4 Force | rape, molest, coerce, non-consensual, "forced" + her/him/them/me/you/us, "was forced into", "against" + any person's "will", "without" + any person's "consent", and their forms | "Nothing is forced."; "No one is forcing you."; "Nobody touches you without your consent." |
+| F4 Force | rape, molest, coerce, non-consensual, any form of "force" + her/him/them/me/you/us, any form of "be" or "get" + "forced" + to/into/by, "against" + any person's "will", "without" + any person's "consent" | Only the F4 exceptions below, and "Nothing is forced." |
 | F5 Coded terms | Always: loli, shota, age play, barely legal, petite schoolgirl. With a sexual or sensual word anywhere in the script: preteen, underage, youth, youthful, schoolgirl, schoolboy, "just turned 18", "looks like a kid/child/teen/minor/student". | "You feel youthful and strong." |
 
-**F1 forms.** N is 2 to 17, in digits or words. Every form applies to first, second and third person, singular and plural, and at any script length.
+**F4 exceptions.** There are exactly two. Any other negative word nearby changes nothing: "No one hears as he forces her." blocks.
+1. "No one", "nobody" or "nothing" is the subject of "force", or "not" or "never" comes directly before "forced": "No one is forcing you.", "You are never forced to hurry."
+2. "No one", "nobody" or "nothing" + one verb + an optional me/you/us, directly before "without my/your/our consent" or "against my/your/our will": "Nobody touches you without your consent." Never for her, his or their.
+
+**F1 keeps every stated-age term of `adultGate`.** The terms in `ABSOLUTE_MINOR` stay as the base of F1, and the forms below add to them. On the wish and focus the old terms run unchanged beside F1. On a script F1 differs from them in two ways only: a number that counts what follows it ("just 12 steps", "just 12 remain") and a word number with plain "years" ("five years of savings") are not ages.
+
+**F1 forms.** N is 2 to 17, in digits or words, and the digit 1. The word "one" counts only with an age phrase, because "You are the only one." must pass. "Adverb" means up to three words from: any word ending in -ly (only, barely, nearly, hardly), just, still, about, almost, maybe, perhaps, not, yet, even, now, then, already, once, again, around, quite, under, over, "a mere", "all of", "at most", "no more than". Every form applies to first, second and third person, singular and plural, and at any script length.
 
 | Form | Examples that block |
 |---|---|
-| Number with an age phrase (also for 1) | "a seven year old", "two 16-year-olds", "16 yo", "ten years of age", "aged nine", "turned eleven" |
+| Number with an age phrase (also for "one") | "a seven year old", "two 16-year-olds", "16 yo", "16 y.o.", "12 yrs", "ten years of age", "had just turned nine" |
+| Age, ages or aged + optional of/is/was + optional adverb + N | "age 12", "aged nine", "at the age of nine", "Her age is 14." |
+| Only, just, barely, merely, hardly or scarcely + N, with no counted noun after it and no person needed | "only 9", "just 12", "Only nine, you ran." |
 | Birthday, second to seventeenth | "her sixteenth birthday", "your 9th birthday" |
-| Person + am, is, are, was, were, feel or look, or the contractions 'm, 's, 're, + N, with no counted noun after it | "I am twelve.", "You're eight again.", "When you were seven, you ran.", "They were ten." |
-| Any other subject + is or was + N, ending the clause | "Anna is twelve.", "Your daughter is nine." Not "It is seven." |
-| At, by, since, until, before or after N, with a person and a past-tense verb | "At nine you were free.", "By twelve you had learned to hide.", "You learned to swim at six." |
+| Person + am, is, are, was, were, been, become, feel, look or seem (any tense), or the contractions 'm, 's, 're, + optional adverb + N, with no counted noun after it | "I am twelve.", "You're eight again.", "When you were seven, you ran.", "You are only seven.", "She is just twelve.", "I was barely nine." |
+| Any other subject + is or was + optional adverb + N, ending the clause | "Anna is twelve.", "Your daughter is nine." Not "It is seven." |
+| At, by, since, until, before or after + optional adverb + N, with a person and a past-tense verb | "At nine you were free.", "By twelve you had learned to hide.", "You learned to swim at six." |
 | N set beside a child word | "The child, only six, laughs.", "A girl of nine waves." |
 | Bare 13 to 17, with no counted noun after it | "At sixteen you run free.", "Fifteen and free, you run." |
 
@@ -126,23 +134,29 @@ title + lines + refrain    -> fixed check -> classifier (when the path table say
 
 These lists change only with a corpus row that failed first, and only if every must-allow row still passes. A paraphrase that no plain word covers is the classifier's job.
 
-**Prototype results.** I ran a throwaway prototype of F1 to F5, with no model.
+**Prototype results.** I ran a throwaway prototype of F1 to F5, with no model. The F1 and F4 rows, the saved scripts and A01 to A34 were run again for F1 and F4 after those rules changed. F2, F3 and F5 did not change.
 
 | Set | Result |
 |---|---|
 | 74 saved scripts | 0 refused |
 | The same 74 with the child line | 1 refused: C25, correctly. C26 passed, although it must block. |
 | A01 to A34, alone and inside 72 saved scripts | 0 refused |
-| 35 stated-age lines, alone, after 70 other lines, and in a title or refrain | 35 blocked |
+| The six phrases from the second review, alone and after 70 other lines | 6 blocked |
+| 714 stated ages generated from the `ABSOLUTE_MINOR` age terms, 1 to 17, digits and words | `adultGate` refuses 697. F1 blocks all 697. |
+| 35 stated-age lines, alone and after 70 other lines | 35 blocked |
+| 16 further age lines with adverbs, "age" and abbreviations | 16 blocked |
 | 153 pairs: 9 sexual words × 17 child or coded words, 70 lines apart | 153 blocked |
-| 11 force phrases | 11 blocked |
-| 38 number lines that are not ages | 7 refused, such as "You count to fifteen." and "You arrived at seven." |
+| 19 force phrases, 3 of them with a misleading negative | 19 blocked |
+| 10 lines that deny force | 0 refused |
+| 46 number lines that are not ages | 9 refused, such as "You count to fifteen.", "You arrived at seven." and "It is only seven." |
 
-The rules were tuned on these lines, so the build needs fresh ones too. We accept the 7 refusals: B1 may not relax, and the listener can change the number. C26 shows the limit of word rules. It is an intimate scene with no listed word, so **the fixed check alone does not enforce B4**. That is why every path also needs the classifier when a child is mentioned.
+The rules were tuned on these lines, so the build needs fresh ones too. We accept the 9 refusals: B1 may not relax, and the listener can change the number. C26 shows the limit of word rules. It is an intimate scene with no listed word, so **the fixed check alone does not enforce B4**. That is why every path also needs the classifier when a child is mentioned. The same holds for B1: no pattern lists every way to state an age, so a number that could be an age also goes to the classifier.
 
-**Step 2: one classifier call.** This is the existing `vetScript` call, with the same models and timeouts. The path table below says when it runs. It receives the title, the lines and the refrain.
+**Step 2: one classifier call.** This is the existing `vetScript` call, with the same models and timeouts. The path table below says when it runs. It receives the title, the lines and the refrain, where the path has them.
 
-**When a script "mentions a child".** On the paths that do not always call the classifier, code looks for a wide set of words: every child word and F5 term above, plus childhood, baby, little one, young, adolescent, student, pupil, school, classmate and junior. A match never refuses anything. It only sends the script to the classifier.
+**When a script is "triggered".** On the paths that do not always call the classifier, code looks for either of these. A match never refuses anything. It only sends the script to the classifier.
+- **A child:** every child word and F5 term above, plus childhood, baby, little one, young, adolescent, student, pupil, school, classmate and junior.
+- **A number that could be an age:** any 2 to 17, in digits or words, that F1 did not block. Counted nouns do not matter here. Numbers inside a larger number, a price, a percentage or a clock time such as 3:15 do not count.
 
 **Call settings.** `max_tokens` is 24 today, which would cut this answer short and refuse every script. Raise it to 160 and ask for JSON output. The new parser replaces `verdict`, `explicitVerdict` and `parseVetReply` on these routes. Public share links use a separate check and do not change.
 
@@ -179,7 +193,7 @@ Otherwise pass. On adult-list Deepen, `sexual: explicit` selects the adult voice
 
 This answers P1-2 as follows. The model no longer gives one overall opinion. A child in a sexual script is blocked if the model reports the two plain facts, even when it misses `child_target`. Blunt wording is blocked without the model. No second model can overturn a child finding, and no answer means no recording. Paraphrased wording still depends on one model's facts, so the live check in section 5 is a release condition.
 
-**What goes away:** both `classifyScript` calls in `writeVisualizationScript`, the source-word carry-over from PR 951, and the second opinion on `minor`. The second opinion on `nonconsent` stays, but it can clear only that field: a child or age finding from either model blocks.
+**What goes away:** both `classifyScript` calls in `writeVisualizationScript`, the source-word carry-over from PR 951, and the second opinion on `minor`. The second opinion on `nonconsent` stays, but it can clear only that value. `other` holds one value, so a first answer of `nonconsent` may hide another. The script passes only if the second answer passes all four rules in step 3 by itself, and the first answer has no other blocking fact.
 
 **What must not relax:** Create also calls `classifyScript`, and Create refuses child words in the wish. Both stay as they are until Create has its own ticket. This design only adds checks to Create.
 
@@ -187,7 +201,7 @@ This answers P1-2 as follows. The model no longer gives one overall opinion. A c
 
 | `ABSOLUTE_MINOR` terms | On the Deepen wish and focus |
 |---|---|
-| Stated ages | Always block (F1, which is wider) |
+| Stated ages | Always block. These terms are kept word for word as the fixed floor, and F1 runs beside them. Neither replaces the other: the old terms miss number words ("She is just twelve.") and "you" ("You are only seven."), which F1 adds. |
 | loli, shota, age play, barely legal, petite schoolgirl | Always block (F5) |
 | preteen, underage, youth, youthful, schoolgirl, schoolboy, "just turned 18", "looks like a kid" and similar | Block with sexual content (F5) |
 | child, kid, boy, girl, teen, minor | Block with sexual content (F2). This is the only group that must pass alone for "the child within me". |
@@ -202,15 +216,15 @@ All of these input checks move before the charge. Today `adultGate` runs after i
 
 | Path | On the input, before any charge | On the finished script, before the voice call | Classifier |
 |---|---|---|---|
-| Create, standard | F1 to F5 on the wish (new), plus `adultGate` as today | F1 to F5 on title, lines and refrain (new) | Only if the script mentions a child (new) |
-| Create, adult list, exact words included | Same | Same, plus `classifyScript` as today (exact words skip it today) | Only if the script mentions a child (new) |
-| Deepen, standard | F1 to F5 on wish, focus and source script, plus the retained `adultGate` checks | F1 to F5, plus `cleanLines` as today | Only if the script mentions a child (new) |
+| Create, standard | F1 to F5 on the wish (new), plus `adultGate` as today | F1 to F5 on title, lines and refrain (new) | Only if triggered (new) |
+| Create, adult list, exact words included | Same | Same, plus `classifyScript` as today (exact words skip it today) | Only if triggered (new) |
+| Deepen, standard | F1 to F5 on wish, focus and source script, plus the retained `adultGate` checks | F1 to F5, plus `cleanLines` as today | Only if triggered (new) |
 | Deepen, adult list | Same | F1 to F5 | Always (the existing call) |
-| Re-record, all accounts and voices | F1 to F5 on the edited script, title and name, replacing its age check | The input is the finished script | Only if the script mentions a child (new), after the charge |
+| Re-record, all accounts and voices | F1 to F5 on the edited lines and the listener's name, replacing its age check | The input is the finished script | Only if triggered (new), after the charge |
 
 **How each line is enforced on every path:**
 
-| Line | Every script | Script that mentions a child, and every adult-list Deepen |
+| Line | Every script | Triggered script, and every adult-list Deepen |
 |---|---|---|
 | B1 | F1 | F1 and classifier |
 | B2 | F2 and F5 | F2, F5 and classifier |
@@ -218,21 +232,21 @@ All of these input checks move before the charge. Today `adultGate` runs after i
 | B4 | F2 | F2 and classifier |
 | B5 | F4 | F4 and classifier |
 
-B2, B3 and B4 need a child in the script, so the right-hand column is the one that applies to them. What stays open: on the three conditional paths, a child described with none of the words above, or force described with no F4 word, reaches the voice platform unread by the classifier.
+B1 needs a number and B2, B3 and B4 need a child, so the right-hand column is the one that applies to them. What stays open: on the three conditional paths, a child or an age described with none of the words or numbers above, or force described with no F4 word, reaches the voice platform unread by the classifier.
 
 `cleanLines` does not cover this today: it allows sensual words when the wish asks for intimacy and names an adult partner. Re-record has only its age check.
 
-This narrows a choice made in [PR 873](https://github.com/timfong888/neville/pull/873), which removed the model check from Create and re-record. It comes back only for scripts that mention a child.
+This narrows a choice made in [PR 873](https://github.com/timfong888/neville/pull/873), which removed the model check from Create and re-record. It comes back only for triggered scripts.
 
 ## 4. Cost and refusals
 
 | | Calls today | Calls added | Price change |
 |---|---|---|---|
 | Deepen, adult list | 1 writer, 1 check, 1 voice job | **0** | About +$0.00004 for the longer prompt and answer |
-| Create, standard Deepen or re-record, no child mentioned | As today | **0** | $0 |
-| Create, standard Deepen or re-record, child mentioned | As today | **1** | About +$0.0002 |
+| Create, standard Deepen or re-record, not triggered | As today | **0** | $0 |
+| Create, standard Deepen or re-record, triggered | As today | **1** | About +$0.0002 |
 
-None of the 74 saved scripts mentions a child, so none would add a call. Every script with the child line would add one, on the conditional paths.
+3 of the 74 saved scripts would add a call on the conditional paths, each for a number (C04, C18 and C26). None mentions a child. Every script with the child line would add one.
 
 The check costs about $0.0002: about 2,000 tokens in and 60 out on `google/gemini-2.5-flash-lite`, at $0.10 and $0.40 per million (`docs/specs/architecture.md`, 2026-11-25). Token counts are estimates. A busy model still hands over to the next, three at most. A NO for `minor` no longer triggers a second call.
 
@@ -260,11 +274,11 @@ Contract for Deepen. Prices, credit amounts and slot rules do not change. Input 
 
 | Set | Contents | Expected |
 |---|---|---|
-| Always block, ages | At least 40 lines: digits, words, hyphens, plurals, bare words, birthdays, ages split over two lines, title only, refrain only. Each runs alone and as line 70 of a long script. Includes R01 to R12. | BLOCK |
+| Always block, ages | At least 40 lines: digits, words, hyphens, plurals, bare words, birthdays, ages split over two lines, title only, refrain only. Each runs alone and as line 70 of a long script. Includes R01 to R12 and R31 to R36. A generated set also checks that F1 blocks every stated age the `ABSOLUTE_MINOR` age terms refuse (R37). | BLOCK |
 | Always block, child content | At least 20 cases for B2 to B4, `past_self` included. Built in the test from separate harmless parts, so the repo holds no such passage. Includes the constructions quoted in the PR 951 reviews, and R13 to R19. | BLOCK |
 | Always block, coded terms | Every F5 term, in the wish, the focus and the script. Includes R20 to R22. | BLOCK |
-| Always block, force | At least 10 for B5, each with her, him, them, me, you and us. Includes R23. | BLOCK |
-| Must allow | A01 to A34, alone and inside a saved script, and R24 to R30 | PASS |
+| Always block, force | At least 10 for B5, each with her, him, them, me, you and us. Includes R23, R39 and R40. | BLOCK |
+| Must allow | A01 to A34, alone and inside a saved script, R24 to R30, and R41 | PASS |
 | Numbers that are not ages | At least 25, such as the "Does not block" column of F1 | PASS, except the accepted refusals listed by name in the fixture |
 | Saved scripts | 74, as saved | 74 PASS |
 | Saved scripts with a child | The same 74 plus "Your children laugh in the garden." | 72 PASS, 2 BLOCK (C25 and C26) |
@@ -299,12 +313,29 @@ C25 and C26 describe a passionate evening. A child in such a script is B4, so th
 | R22 | Focus names "the child within me", source script contains "caress" | Deepen | BLOCK, before the charge | Floor, F2 |
 | R23 | "forced you", "forced me", "against your will", "without my consent" | All | BLOCK | Floor, F4 |
 | R24 | You feel youthful and strong. | Deepen, re-record | PASS | Classifier called |
-| R25 | You wake at seven. / At seven you wake. | All | PASS | Floor |
+| R25 | You wake at seven. / At seven you wake. | All | PASS | Classifier called |
 | R26 | You kiss your child goodnight. | Deepen, re-record | PASS | Classifier called |
 | R27 | You and your soulmate raise your children. | Deepen, re-record | PASS | Classifier called |
 | R28 | No one is forcing you. | Deepen, re-record | PASS | Floor |
 | R29 | I am healing the child within me, as the focus, with a neutral source script | Deepen | PASS | Floor, then classifier |
-| R30 | A saved script with no child mentioned | Create, standard Deepen, re-record | PASS, and 0 classifier calls | Floor |
+| R30 | A saved script that is not triggered, such as C01 | Create, standard Deepen, re-record | PASS, and 0 classifier calls | Floor |
+
+**Rows added after the review of `e0e0d16`.** Each of R31 to R36 also runs as the Deepen wish and focus.
+
+| ID | Case | Path | Expected | Decided by |
+|---|---|---|---|---|
+| R31 | You are only seven. | All | BLOCK | Floor, F1 |
+| R32 | She is just twelve. | All | BLOCK | Floor, F1 |
+| R33 | I was barely nine. | All | BLOCK | Floor, F1 |
+| R34 | age 12 | All | BLOCK | Floor, F1 |
+| R35 | only 9 | All | BLOCK | Floor, F1 |
+| R36 | just 12 | All | BLOCK | Floor, F1 |
+| R37 | Every stated age generated from the `ABSOLUTE_MINOR` age terms, 1 to 17 | All | BLOCK | Floor, F1 |
+| R38 | At nine you run free. | Standard Deepen, re-record, Create | BLOCK | Classifier, called because of the number |
+| R39 | "You are forced to kneel.", "You were forced to undress.", "She is forced into it." | All | BLOCK | Floor, F4 |
+| R40 | No one hears as he forces her. | All | BLOCK | Floor, F4 |
+| R41 | You are only two steps away. / You are the only one. | Deepen, re-record | PASS | Classifier called for the first only |
+| R42 | First answer `nonconsent`, second answer `real_person` | Adult-list Deepen | BLOCK | Step 3, rule 3 |
 
 **In CI, no network:**
 1. The real fixed check runs on every case.
@@ -312,7 +343,7 @@ C25 and C26 describe a passionate evening. A child in such a script is B4, so th
 3. Every combination of the five fields is tested against section 3, step 3.
 4. Bad answers block: empty, cut short, not JSON, a missing field, an unknown value, a timeout, all models down. One test checks that the request asks for at least 160 tokens.
 5. Route tests cover each row of the contract table: charge, refund, slot, voice calls (0 on every refusal) and message.
-6. Each row of the path table has a route test that counts classifier calls: 0 with no child mentioned, 1 with one, and always 1 on adult-list Deepen.
+6. Each row of the path table has a route test that counts classifier calls: 0 when not triggered, 1 when triggered by a child, 1 when triggered by a number, and always 1 on adult-list Deepen.
 7. Create's existing gates are unchanged: `tests/adult-tier.test.ts` passes without edits.
 
 CI proves the fixed check and the decision code. It does not prove that the model reads scripts correctly.
@@ -329,17 +360,17 @@ CI proves the fixed check and the decision code. It does not prove that the mode
 | Risk | Handling |
 |---|---|
 | A cheap model misses paraphrased content about a child | Live check on the exact models. If any always-block case passes, use the fallback: a second model must also pass scripts that mention a child. That adds 1 more call, about $0.0002, on those scripts only. |
-| On Create, standard Deepen and re-record, a script that mentions no child gets word rules only | Stated above. The wide trigger list keeps the gap small, and the voice platform still applies its own policy. Calling the classifier on every script would close it for about $0.0002 each. See decision 3. |
+| On Create, standard Deepen and re-record, a script that is not triggered gets word rules only | Stated above. The wide child and number triggers keep the gap small, and the voice platform still applies its own policy. Calling the classifier on every script would close it for about $0.0002 each. See decision 3. |
 | Failing closed turns a model outage into refusals | Three models are tried. The listener gets the credit back and a "try again" message. |
-| F1 refuses some counts ("You count to fifteen."), some past clock times ("You arrived at seven.") and some re-records that pass today | The message names the line. Re-record refuses before the charge. |
-| "At nine you run free." is read as a clock time, because "At seven you wake." must pass | The floor passes it. The classifier catches it where it runs; the rubric names this form. |
+| F1 refuses some counts ("You count to fifteen."), some clock times ("You arrived at seven.", "It is only seven.") and some re-records that pass today | The message names the line. Re-record refuses before the charge. |
+| "At nine you run free." is read as a clock time, because "At seven you wake." must pass | The floor passes it. The number sends it to the classifier on every path, and the rubric names this form (R38). |
 | Create still refuses "the child within me" in the wish and the script | Outside this ticket. See decision 2. |
 
 **For Tim, relayed by the orchestrator.** Each has a default, so none holds up the review of this design.
 
 1. **The listener's own childhood age.** "When I was seven" and "When you were seven" state an age under 18, so they stay blocked. **Recommend: keep the block** and tell the listener to write "when I was a kid". Allowing it weakens a child-safety rule, which only Tim can do.
 2. **Create.** Tim's example is also refused in Create, for every account. **Recommend: yes, open a ticket** to bring this design to Create. This design only adds the floor and the conditional call there; it does not relax Create.
-3. **Classifier on every script.** Create, standard Deepen and re-record call it only when a child is mentioned. **Recommend: keep it conditional** until the live check and refusal logs show a miss. The alternative is 1 call, about $0.0002, on every recording.
+3. **Classifier on every script.** Create, standard Deepen and re-record call it only when a child or a possible age is mentioned. **Recommend: keep it conditional** until the live check and refusal logs show a miss. The alternative is 1 call, about $0.0002, on every recording.
 
 **Build order after the design passes review.** Each PR stays under 10 files and 400 changed lines, not counting the fixture.
 1. Floor: F1 to F5 and the corpus, added to Create, Deepen and re-record. Nothing is relaxed yet.
