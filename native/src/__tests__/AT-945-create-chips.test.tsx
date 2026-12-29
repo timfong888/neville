@@ -58,24 +58,21 @@ it("AT-945-3: Pauses reads Short and Long, and the chips share one line", async 
   expect(StyleSheet.flatten(screen.getByTestId("delivery-chips").props.style)).toMatchObject({ flexDirection: "row", flexWrap: "nowrap" });
 });
 
-it("AT-945-4: a locked adult voice keeps Tone and Speed hidden", async () => {
+it("AT-945-4: a locked adult voice keeps Speed hidden", async () => {
   mockFixed = { id: "orpheus-tara", name: "Tara" };
   const screen = await render(<Wish />);
-  expect(chips(screen)).toEqual(["Voice: Tara", "Pauses: Natural"]);
+  expect(chips(screen)).toEqual(["Voice: Tara", "Tone: Calm", "Pauses: Natural"]);
   await press(screen, "button", "Voice: Tara");
   expect(screen.getByText("Voice fixed for your account: Tara")).toBeTruthy();
   expect(groups(screen)).toEqual([]);
 });
 
-it("AT-945-4: turning the lock on closes an open Tone or Speed choice", async () => {
+it("AT-945-4: turning the lock on closes an open Speed choice", async () => {
   mockFixed = { id: "orpheus-tara", name: "Tara" };
   mockAdultOff = true;
-  for (const label of ["Tone", "Speed"]) {
-    const screen = await render(<Wish />);
-    await press(screen, "button", new RegExp(`^${label}: `));
-    await press(screen, "button", "Turn on Adult voice");
-    expect(groups(screen)).toEqual([]);
-    expect(screen.queryByTestId("delivery-controls")).toBeNull();
-    await screen.unmount();
-  }
+  const screen = await render(<Wish />);
+  await press(screen, "button", /^Speed: /);
+  await press(screen, "button", "Turn on Adult voice");
+  expect(groups(screen)).toEqual([]);
+  expect(screen.queryByTestId("delivery-controls")).toBeNull();
 });

@@ -318,10 +318,9 @@ it.each(["script", "cadence"])("still records a real %s edit with the fixed voic
   expect(mockRerecord).toHaveBeenCalledWith(expect.any(Array), "orpheus-tara", expect.objectContaining({ originalLines: state.made.lines }));
 });
 
-it.each(["tone", "speed"])("does not spend a credit for unsupported fixed-voice %s changes", async edit => {
+it("does not spend a credit for an unsupported fixed-voice speed change", async () => {
   const state = fixedVoiceRecording();
-  if (edit === "tone") state.made.tone = "soft";
-  else state.made.speedStep = "slower";
+  state.made.speedStep = "slower";
   mockUseCreate.mockReturnValue(state);
   await render(<ReviewScript />);
   expect(screen.queryByText("Re-record with my edits")).toBeNull();

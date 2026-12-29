@@ -1,6 +1,9 @@
 import { describeVoice } from "@/lib/voices";
 
-/** Tone cannot affect non-style voices when explicit speed/cadence override its defaults. */
+/**
+ * Which changes alter the audio when a script is re-recorded unchanged. `tone` is true when the voice takes a
+ * style instruction. Other voices carry the tone only in the pauses, so it needs two lines or more (#928).
+ */
 export function deliveryCapabilities(voiceId: string) {
   const voice = describeVoice(voiceId);
   return {
