@@ -37,7 +37,9 @@ export type RerecordEvent =
   | { type: "server_charged"; balance: string | null }
   | { type: "server_done" }
   | { type: "server_failed"; reason: string; creditReturned: boolean; code?: string; hint?: string; supportCode?: string; attemptId?: string; build?: string; vetCode?: string }
-  | { type: "server_402" };
+  | { type: "server_402" }
+  /** A purchase completed, or the balance shows recordings again: the refusal no longer applies. */
+  | { type: "purchase_settled"; hasRecording: boolean };
 
 export const INITIAL_STATE: RerecordState = {
   status: "idle",
@@ -95,6 +97,10 @@ export function transition(state: RerecordState, event: RerecordEvent): Rerecord
     case "server_402":
       if (state.status !== "recording") return state;
       return { status: "no_credits", balance: null, failReason: null, creditReturned: false };
+
+    case "purchase_settled":
+      if (state.status !== "no_credits") return state;
+      return event.hasRecording ? INITIAL_STATE : savedNotRecorded();
 
     default:
       return state;

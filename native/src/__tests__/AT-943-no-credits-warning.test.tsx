@@ -1,6 +1,6 @@
 /**
- * #943 (NEV-73): "You have no recordings left" goes away once a purchase adds recordings,
- * and not before. Runs the real re-record session and credits store.
+ * #943 (NEV-73): "You have no recordings left" goes away when a purchase completes,
+ * and the purchase sheet stays closed. Runs the real re-record session and credits store.
  */
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
@@ -70,19 +70,24 @@ async function refused(id: string, cachedBalance = 0) {
 beforeEach(() => { jest.useFakeTimers(); clearCredits(); });
 afterEach(() => { jest.useRealTimers(); });
 
-it("clears the warning when the bought recordings arrive, and it stays gone after leaving and returning", async () => {
+it("clears the warning and the sheet when the purchase completes, before and after the recordings arrive, and after leaving and returning", async () => {
   const screen = await refused("bought");
   await fireEvent.press(screen.getByText("Buy"));
   await act(async () => {});
-  expect(screen.getByText(WARNING)).toBeTruthy(); // paid, but the balance is still 0
+  // Paid, but the webhook has not added the recordings yet: the balance still reads 0.
+  expect(screen.queryByText(WARNING)).toBeNull();
+  expect(screen.queryByText("Buy")).toBeNull();
 
   balance(5);
   await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
   expect(screen.queryByText(WARNING)).toBeNull();
+  expect(screen.queryByText("Buy")).toBeNull();
   expect(screen.getByText("Uses 1 recording.")).toBeTruthy();
 
   await screen.unmount();
-  expect((await open("bought")).queryByText(WARNING)).toBeNull();
+  const back = await open("bought");
+  expect(back.queryByText(WARNING)).toBeNull();
+  expect(back.queryByText("Buy")).toBeNull();
 });
 
 it("clears the warning on return when the recordings arrived while the listener was away", async () => {

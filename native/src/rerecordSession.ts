@@ -37,9 +37,6 @@ function dispatch(id: string, event: RerecordEvent): RerecordState {
   return next;
 }
 
-const restingState = (hasAudio: boolean, hasUnrecordedEdit?: boolean): RerecordState =>
-  hasAudio && !hasUnrecordedEdit ? INITIAL_STATE : savedNotRecorded();
-
 /**
  * Called when the library detail screen mounts. If the item is the active
  * session, its in-flight state is kept. Otherwise resets for this id,
@@ -47,12 +44,12 @@ const restingState = (hasAudio: boolean, hasUnrecordedEdit?: boolean): RerecordS
  */
 export function initSession(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
   if (session.id === id) return; // already tracking: keep state across nav
-  setState(id, restingState(hasAudio, hasUnrecordedEdit));
+  setState(id, hasAudio && !hasUnrecordedEdit ? INITIAL_STATE : savedNotRecorded());
 }
 
-/** The account can record again, so the "no recordings left" refusal no longer applies. */
-export function creditsAvailable(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
-  if (session.id === id && session.state.status === "no_credits") setState(id, restingState(hasAudio, hasUnrecordedEdit));
+/** Clears the "no recordings left" refusal after a purchase, or once the balance shows recordings again. */
+export function purchaseSettled(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
+  dispatch(id, { type: "purchase_settled", hasRecording: hasAudio && !hasUnrecordedEdit });
 }
 
 /** Fire after saving an edit that removes the audio. */

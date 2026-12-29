@@ -21,7 +21,7 @@ import { PAYWALL_ENABLED } from "../../../src/config";
 import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
-import { creditsAvailable, editSaved, initSession, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { editSaved, initSession, purchaseSettled, startRecording, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
@@ -127,9 +127,9 @@ export default function LibraryDetail() {
     if (rrState.status === "no_credits" && PAYWALL_ENABLED && shouldShowPaywall(credits)) setPaywallOpen(true);
   }, [rrState.status, credits]);
 
-  // Read from the balance, not from the purchase: credits arrive later, by webhook, and a restore may add none.
+  // Recordings can also arrive without a purchase on this screen, or after the listener left it.
   useEffect(() => {
-    if (m && rrState.status === "no_credits" && credits && !needsRecordingFirst(credits)) creditsAvailable(id, m.hasAudio, m.hasUnrecordedEdit);
+    if (m && rrState.status === "no_credits" && credits && !needsRecordingFirst(credits)) purchaseSettled(id, m.hasAudio, m.hasUnrecordedEdit);
   }, [id, m, rrState.status, credits]);
 
   if (m === undefined) return <Screen />;
@@ -208,7 +208,7 @@ export default function LibraryDetail() {
   const deepenLoading = createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError);
 
   const paywallSheet = PAYWALL_ENABLED && paywallOpen && credits !== null && shouldShowPaywall(credits) ? (
-    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); void settleCreditsAfterPurchase(credits.balance); }} />
+    <PaywallSheet credits={credits} purchaseClient={purchaseClient} onClose={() => setPaywallOpen(false)} onPurchased={() => { setPaywallOpen(false); purchaseSettled(id, m.hasAudio, m.hasUnrecordedEdit); void settleCreditsAfterPurchase(credits.balance); }} />
   ) : null;
 
   const record = () => {
