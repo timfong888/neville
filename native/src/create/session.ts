@@ -21,6 +21,7 @@ import { PAYWALL_ENABLED } from "../config";
 import { kv } from "../seams/kv";
 import { library } from "../seams/library";
 import { settings } from "../seams/settings";
+import { keepAndSave } from "./saveRecovery";
 
 export type CreateState = {
   want: string;
@@ -471,21 +472,40 @@ export async function renameRecording(title: string): Promise<void> {
   if (state.made && state.made.attemptId === made.attemptId) set({ made: { ...state.made, title } });
 }
 
-/** Keeps the result in the Library on this device and gives its id. Rejects with a message to show. */
+/**
+ * The Library id of each piece of audio, and its title when first saved. saveRecovery never writes
+ * over an id the Library already holds, so a second recording under the first one's id would be lost.
+ * Keyed by the audio itself: a rename or an undone re-record keeps the id, new audio gets its own.
+ */
+const takes = new WeakMap<ArrayBuffer, { id: string; title: string }>();
+
+/**
+ * Keeps the result in the Library on this device and gives its id. Rejects with a message to show;
+ * the recording then stays on the device, and calling this again retries under the same id.
+ */
 export async function save(): Promise<string> {
   const made = state.made;
   if (!made) throw new Error("Nothing to save.");
   if (state.savedId) return state.savedId;
-  const id = newId();
-  const audio = made.recording ? { bytes: new Uint8Array(made.recording.audio), mime: made.recording.mime } : null;
-  await library.save(toManifestation(made, asked, id), audio);
+  const audio = made.recording?.audio;
+  const take = (audio && takes.get(audio)) ?? { id: newId(), title: made.title };
+  const { id } = take;
+  const variation = toManifestation(made, asked, id);
+  if (made.recording && audio) {
+    takes.set(audio, take);
+    const saved = await keepAndSave({ variation, bytes: new Uint8Array(audio), mime: made.recording.mime });
+    if (!saved.ok) throw new Error(saved.reason);
+  } else {
+    await library.save(variation, null);
+  }
   // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
   // A rename preserves attemptId, so the check survives a title change.
   const currentMade = state.made;
   if (currentMade != null && currentMade.attemptId === made.attemptId) {
-    set({ savedId: id });
-    // If renameRecording was called while save was in-flight, the saved title is stale.
-    if (currentMade.title !== made.title) {
+    // Audio re-recorded while the save ran is not in the Library yet, so it must not read as saved.
+    if (currentMade.recording?.audio === audio) set({ savedId: id });
+    // Renamed during the save, or after a failed one that was retried elsewhere: the saved title is stale.
+    if (currentMade.title !== take.title) {
       await persistTitle(id, currentMade.title);
     }
   }

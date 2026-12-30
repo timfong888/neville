@@ -46,7 +46,8 @@ vi.mock("@/native/src/seams/kv", () => ({
 vi.mock("@/native/src/seams/library", () => ({
   library: {
     save: mockLibrarySave,
-    get: vi.fn().mockResolvedValue(null),
+    // Holds, with its audio, whatever save() was given.
+    get: vi.fn(async (id: string) => mockLibrarySave.mock.calls.find(([m]) => m.id === id)?.[0] ?? null),
     subscribe: vi.fn(() => () => {}),
   },
 }));

@@ -17,7 +17,8 @@ import { DEFAULT_VOICE_ID } from "@/lib/voices";
 
 const mockManifest = vi.fn();
 const mockLibrarySave = vi.fn().mockResolvedValue(undefined);
-const mockLibraryGet = vi.fn().mockResolvedValue(null);
+// Holds, with its audio, whatever save() was given.
+const mockLibraryGet = vi.fn(async (id: string) => mockLibrarySave.mock.calls.find(([m]) => m.id === id)?.[0] ?? null);
 const signedInUser = { enabled: true as const, user: { id: "u1", name: "Tim", email: "t@test.com", image: null } };
 const settingsDefault = { voiceId: DEFAULT_VOICE_ID, pace: "slow", tone: "calm", speedStep: "slower", cadenceStep: "natural" };
 
@@ -68,7 +69,6 @@ beforeAll(async () => {
 afterEach(async () => {
   mockManifest.mockReset();
   mockLibrarySave.mockClear();
-  mockLibraryGet.mockReset().mockResolvedValue(null);
   leaveFn();
   clearPaywallErrorFn();
   editFn({ want: "" });
