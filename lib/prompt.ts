@@ -320,6 +320,7 @@ export function firstToSecond(sentence: string): string {
 /** Gaps between named sentences: three on average, so the name never falls on a beat (NEV-1). */
 const NAME_GAPS = [3, 4, 2];
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
+const COMMON_OPENER = /^(?:You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
 
 /**
  * Puts the listener's first name where NEV-1 wants it: every sentence of a
@@ -387,21 +388,14 @@ export function nameByCadence(
     }
     const first = sentence[0];
     const final = sentence[sentence.length - 1];
-    // Every third name sits mid-sentence, where a comma already leads into "you".
-    const middle = added++ % 3 === 2 ? sentence.find((i) => hasRoom(i) && /, (?=you)/i.test(out[i])) : undefined;
-    if (middle !== undefined) {
-      out[middle] = out[middle].replace(/, (?=you)/i, `, ${name}, `);
-      last = "middle";
-      return;
-    }
     let place = last === "end" ? "start" : "end";
     if (!hasRoom(place === "end" ? final : first) && hasRoom(place === "end" ? first : final)) {
       place = place === "end" ? "start" : "end";
     }
     out[place === "end" ? final : first] = place === "end"
       ? out[final].replace(/[,;:]?([.!?…]*["'”’)\]]*)$/u, (_, tail: string) => `, ${name}${tail || "."}`)
-      // Lower-case only words that are not "I" and its contractions.
-      : `${name}, ${/^I\b/.test(out[first]) ? out[first] : out[first].charAt(0).toLowerCase() + out[first].slice(1)}`;
+      // Lower-case only a common opener: any other first word may be a proper noun.
+      : `${name}, ${out[first].replace(COMMON_OPENER, (word) => word.toLowerCase())}`;
     last = place;
   });
   return out;

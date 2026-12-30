@@ -80,6 +80,11 @@ describe("NEV-1: five sentences or fewer carry the name in every sentence", () =
     expect(named(lines)).toEqual([0, 1, 2]);
   });
 
+  it("leaves a comma list and a proper noun as the listener typed them", () => {
+    const { lines } = exactLines("I am calm. Paris is my home. I am brave, youthful, and free.", "Tim");
+    expect(lines).toEqual(["You are calm, Tim.", "Tim, Paris is your home.", "You are brave, youthful, and free, Tim."]);
+  });
+
   it("AI script, counting sentences that wrap over several lines", async () => {
     // Four sentences on twelve lines, and the writer's closing line makes five.
     const wrapped = SENTENCES.slice(0, 4).flatMap((s) => ["Deep down in your own heart today,", "you know that this is quietly true and", s]);
