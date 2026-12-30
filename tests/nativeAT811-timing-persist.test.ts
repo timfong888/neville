@@ -13,8 +13,9 @@ import type { Manifestation } from "@/lib/library/model";
 
 // ── All vi.mock calls must precede imports ────────────────────────────────────
 
-const mockLibraryGet = vi.fn();
 const mockLibrarySave = vi.fn().mockResolvedValue(undefined);
+// Holds, with its audio, whatever save() was given. mockReset() goes back to this.
+const mockLibraryGet = vi.fn(async (id: string) => mockLibrarySave.mock.calls.find(([m]) => m.id === id)?.[0] ?? null);
 const mockManifest = vi.fn();
 
 vi.mock("@/native/src/accountStore", () => ({
