@@ -2,7 +2,7 @@
 // at a varied position; a script of five sentences or fewer has it in every one.
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { exactLines } from "@/lib/prompt";
+import { exactLines, nameByCadence } from "@/lib/prompt";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/config/limits.json", async () => {
@@ -82,7 +82,16 @@ describe("NEV-1: five sentences or fewer carry the name in every sentence", () =
 
   it("leaves a comma list and a proper noun as the listener typed them", () => {
     const { lines } = exactLines("I am calm. Paris is my home. I am brave, youthful, and free.", "Tim");
-    expect(lines).toEqual(["You are calm, Tim.", "Tim, Paris is your home.", "You are brave, youthful, and free, Tim."]);
+    expect(lines).toEqual(["You are calm, Tim.", "Paris is your home, Tim.", "Tim, you are brave, youthful, and free."]);
+  });
+
+  it("thins a model's name without damaging the sentence around it", () => {
+    // Six sentences, so sentence 2 is not named.
+    const lines = ["You open the door.", "You walk across the floor and into", "the warm hall that waits, Tim.", "You rest.", "You sit.", "You eat.", "You sleep."];
+    const out = nameByCadence(lines, "Tim", { trim: true });
+    expect(out[2]).toBe("the warm hall that waits.");
+    expect(nameByCadence(["You wake.", "You, Tim, are calm.", "You sit.", "You eat.", "You walk.", "You sleep."], "Tim", { trim: true })[1])
+      .toBe("You are calm.");
   });
 
   it("AI script, counting sentences that wrap over several lines", async () => {

@@ -320,7 +320,8 @@ export function firstToSecond(sentence: string): string {
 /** Gaps between named sentences: three on average, so the name never falls on a beat (NEV-1). */
 const NAME_GAPS = [3, 4, 2];
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
-const COMMON_OPENER = /^(?:You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
+// Words a name can lead into: lower-casing any other first word could hit a proper noun.
+const COMMON_OPENER = /^(?:Here|There|Feel|Let|You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
 
 /**
  * Puts the listener's first name where NEV-1 wants it: every sentence of a
@@ -346,11 +347,13 @@ export function nameByCadence(
   // A lower-case match of a capitalised name is an ordinary word ("hope" for Hope).
   const says = (line: string) => (line.match(occurrences) ?? []).some((m) => m === name || /^\p{Lu}/u.test(m));
   const unaddressed = (line: string) => {
-    const bare = line
-      .replace(new RegExp(`^${escaped},\\s*`, "u"), "")
+    let bare = line.replace(new RegExp(`^${escaped},\\s*`, "u"), "");
+    if (bare !== line) bare = bare.charAt(0).toUpperCase() + bare.slice(1);
+    return bare
+      // "You, Tim, are" keeps neither comma.
+      .replace(new RegExp(`(?<=\\b[Yy]ou),\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), "")
       .replace(new RegExp(`,\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), ",")
       .replace(new RegExp(`,\\s*${escaped}(?=[.!?…]|["'”’)\\]]*$)`, "u"), "");
-    return bare === line ? line : bare.charAt(0).toUpperCase() + bare.slice(1);
   };
 
   const sentences: number[][] = [];
@@ -388,13 +391,12 @@ export function nameByCadence(
     }
     const first = sentence[0];
     const final = sentence[sentence.length - 1];
-    let place = last === "end" ? "start" : "end";
-    if (!hasRoom(place === "end" ? final : first) && hasRoom(place === "end" ? first : final)) {
-      place = place === "end" ? "start" : "end";
-    }
+    const canOpen = COMMON_OPENER.test(out[first]) || /^I\b/.test(out[first]);
+    let place = canOpen && last === "end" ? "start" : "end";
+    if (place === "start" && !hasRoom(first) && hasRoom(final)) place = "end";
+    else if (place === "end" && !hasRoom(final) && canOpen && hasRoom(first)) place = "start";
     out[place === "end" ? final : first] = place === "end"
       ? out[final].replace(/[,;:]?([.!?…]*["'”’)\]]*)$/u, (_, tail: string) => `, ${name}${tail || "."}`)
-      // Lower-case only a common opener: any other first word may be a proper noun.
       : `${name}, ${out[first].replace(COMMON_OPENER, (word) => word.toLowerCase())}`;
     last = place;
   });
