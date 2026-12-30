@@ -26,6 +26,7 @@ A feature with no script here is not covered by this job. When you add a User St
 | `verify-728.sh` | Rename a recording |
 | `verify-watch-playback.sh` | The newest recording reaches the Apple Watch |
 | `verify-939.sh` | Settings has no "Your choices are kept" paragraph |
+| `verify-952.sh` | Record saves the recording once and returns Home with the Player on it, paused |
 
 ## Command inventory
 

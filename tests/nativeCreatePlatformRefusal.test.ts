@@ -14,7 +14,8 @@ const h = vi.hoisted(() => ({
   rerecord: vi.fn(),
   clientEvent: vi.fn().mockResolvedValue(undefined),
   write: vi.fn().mockResolvedValue(undefined),
-  push: vi.fn(),
+  navigate: vi.fn(),
+  save: vi.fn(),
 }));
 const requestedVoiceId = "heygen-bram";
 const hiddenVoiceId = "orpheus-tara";
@@ -27,7 +28,8 @@ vi.mock("react-native", async () => ({
 vi.mock("expo-router", () => ({
   Stack: { Screen: "StackScreen" },
   Redirect: "Redirect",
-  useRouter: () => ({ push: h.push }),
+  useIsFocused: () => true,
+  useRouter: () => ({ dismissTo: () => {}, navigate: h.navigate }),
   usePreventRemove: () => {},
 }));
 vi.mock("@/native/src/config", () => ({ get PAYWALL_ENABLED() { return h.paywall; } }));
@@ -38,7 +40,8 @@ vi.mock("@/native/src/accountStore", () => ({
 vi.mock("@/native/src/api", () => ({ api: { manifest: h.manifest, rerecord: h.rerecord, clientEvent: (...args: unknown[]) => h.clientEvent(...args) } }));
 vi.mock("@/native/src/profileNameStore", () => ({ getFirstName: () => "" }));
 vi.mock("@/native/src/seams/kv", () => ({ kv: { set: h.write } }));
-vi.mock("@/native/src/seams/library", () => ({ library: {} }));
+vi.mock("@/native/src/seams/library", () => ({ library: { get: async () => h.save.mock.calls[0]?.[0] ?? null, save: h.save } }));
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: { put: async () => {}, list: async () => [], remove: async () => {} } }));
 vi.mock("@/native/src/seams/settings", () => ({
   settings: { read: async () => ({ voiceId: requestedVoiceId }) },
 }));
@@ -75,7 +78,8 @@ beforeEach(() => {
   h.manifest.mockReset();
   h.rerecord.mockReset();
   h.write.mockClear();
-  h.push.mockClear();
+  h.navigate.mockClear();
+  h.save.mockClear();
   h.account = null;
   session.reset();
   session.setScriptMode("enhance");
@@ -142,7 +146,8 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record");
     expect(next).toBeDefined();
     await act(async () => { next!.props.onPress(); });
-    expect(h.push).toHaveBeenCalledWith("/create/recording");
+    expect(h.save).toHaveBeenCalledOnce();
+    expect(h.navigate).toHaveBeenCalledWith("/");
     expect(h.rerecord).not.toHaveBeenCalled();
   });
 
@@ -160,7 +165,8 @@ describe.each([false, true])("native Create with paywall %s", (enabled) => {
     const next = review.root.findAllByType("Button").find((button) => button.props.label === "Record");
     expect(next).toBeDefined();
     await act(async () => { next!.props.onPress(); });
-    expect(h.push).toHaveBeenCalledWith("/create/recording");
+    expect(h.save).toHaveBeenCalledOnce();
+    expect(h.navigate).toHaveBeenCalledWith("/");
     expect(h.rerecord).not.toHaveBeenCalled();
   });
 });

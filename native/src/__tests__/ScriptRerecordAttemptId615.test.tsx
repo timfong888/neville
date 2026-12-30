@@ -50,7 +50,7 @@ jest.mock("../create/session", () => ({
 }));
 
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
-jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
+jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { stop: jest.fn() }, useNowPlaying: () => null }));
 jest.mock("../create/ui", () => {
   const mockReact = require("react");
   const { Pressable, Text: T } = require("react-native");

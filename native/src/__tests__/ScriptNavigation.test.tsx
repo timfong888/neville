@@ -9,6 +9,7 @@ import ReviewScript from "../../app/(tabs)/create/script";
 import { mockCopyCode } from "../testing/copyCodeMock";
 
 const mockPush = jest.fn();
+const mockSave = jest.fn(() => Promise.resolve("saved"));
 const mockScriptDiffers = jest.fn(() => false);
 const mockRerecord = jest.fn();
 const mockBack = jest.fn();
@@ -44,13 +45,14 @@ jest.mock("../create/session", () => ({
   newVariation: (...args: unknown[]) => mockNewVariation(...args),
   useCreate: (...args: unknown[]) => mockUseCreate(...args),
   updateMade: jest.fn(),
+  save: () => mockSave(),
   pickTone: jest.fn(),
   pickSpeed: jest.fn(),
   pickCadence: jest.fn(),
   pickVoice: jest.fn(),
 }));
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
-jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
+jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { stop: jest.fn() }, useNowPlaying: () => null }));
 jest.mock("../create/ui", () => {
   const mockReact = require("react");
   const { Pressable, Text: MockText } = require("react-native");
@@ -130,6 +132,7 @@ afterEach(() => cleanup());
 
 beforeEach(() => {
   mockPush.mockReset();
+  mockSave.mockClear();
   mockBack.mockReset();
   mockDismissTo.mockReset();
   mockLeave.mockReset();
@@ -303,7 +306,7 @@ it("does not re-record a fixed voice because the picker selection differs", asyn
   expect(screen.getByText("Fixed voice: Dedicated voice")).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   expect(mockRerecord).not.toHaveBeenCalled();
-  expect(mockPush).toHaveBeenCalledWith("/create/recording");
+  expect(mockSave).toHaveBeenCalledTimes(1);
 });
 
 it.each(["script", "cadence"])("still records a real %s edit with the fixed voice", async (edit) => {
@@ -324,7 +327,7 @@ it("does not spend a credit for an unsupported fixed-voice speed change", async 
   await render(<ReviewScript />);
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Record" })); });
   expect(mockRerecord).not.toHaveBeenCalled();
-  expect(mockPush).toHaveBeenCalledWith("/create/recording");
+  expect(mockSave).toHaveBeenCalledTimes(1);
 });
 
 // NEV-60 B (#928): a voice with no style instruction carries the tone only in the pauses between lines.

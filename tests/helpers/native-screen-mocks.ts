@@ -162,6 +162,7 @@ export const createScriptAppearanceContextMock = {
 };
 
 export const createScriptNowPlayingStoreMock = {
+  nowPlaying: { stop: () => {}, state: () => ({ status: "idle" }) },
   useNowPlaying: () => ({ status: "idle", id: "", title: "", route: "", index: 0, position: 0, total: 0, loop: false, note: "", progress: 0, itemId: "" }),
 };
 
