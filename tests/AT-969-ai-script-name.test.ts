@@ -73,8 +73,8 @@ describe("#969: an AI script says the first name in its first sentence", () => {
     expect(namerCalls).toBe(0);
     expect(result.source).toBe("model");
     expect(result.lines[0]).toBe("You open the door and step inside, Tim.");
-    // The writer's own placement stays.
-    expect(result.lines[3]).toBe(BODY[3]);
+    // The writer's name sat where sentence 1's does, so it moves to the other end.
+    expect(result.lines[3]).toBe("Tim, you hear laughter from the kitchen.");
   });
 
   it("when the writer leaves the name out and the name pass fails", async () => {
@@ -107,10 +107,10 @@ describe("#969: an AI script says the first name in its first sentence", () => {
     expect(result.lines[1]).toBe(lines[1]);
   });
 
-  it("adds nothing when the first sentence already says it", async () => {
+  it("adds nothing to a first sentence that already says it", async () => {
     const lines = ["Tim, you open the door and step inside.", ...BODY.slice(1)];
     const result = await write(lines, { hang: true });
-    expect(result.lines.slice(0, lines.length)).toEqual(lines);
+    expect(result.lines[0]).toBe(lines[0]);
   });
 
   it("adds nothing without a known name", async () => {

@@ -192,12 +192,9 @@ describe("#251: writeScript tries all models when first is unusable (FAILS on ma
       expect(result.source).toBe("model");
       expect(result.lines).toHaveLength(5);
       const named = result.lines.filter((line) => /\bTim\b/i.test(line));
-      expect(named).toHaveLength(2);
+      expect(named).toHaveLength(5);
       expect(named.some((line) => /^Tim,/i.test(line))).toBe(true);
       expect(named.some((line) => /,\s*Tim[.!?]$/i.test(line))).toBe(true);
-      for (let i = 1; i < result.lines.length; i++) {
-        expect(/\bTim\b/i.test(result.lines[i]) && /\bTim\b/i.test(result.lines[i - 1])).toBe(false);
-      }
       expect(modelRequested).not.toContain("test-vet");
     } finally {
       modelBReply = VALID_REPLY;

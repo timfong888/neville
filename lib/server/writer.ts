@@ -6,12 +6,12 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { classifyScript } from "@/lib/adult/outputGate";
 import { record } from "@/lib/server/ledger";
-import { applyNamePass, deterministicNameFallback, nameInFirstSentence } from "@/lib/server/namePlacement";
+import { applyNamePass } from "@/lib/server/namePlacement";
 import { generateIAmTitle } from "@/lib/server/titleWriter";
 
 type Catalog = { at: number; ids: Set<string> };
@@ -176,7 +176,7 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   // The chosen script can be from an earlier try, so it takes the cost of every try so far.
   const finalizeScript = async (s: Script): Promise<Script> => {
     const named = await withNamePass({ ...s, costUsd: priced ? cost : null });
-    return addIAmTitle({ ...named, lines: nameInFirstSentence(named.lines, opts.name) });
+    return addIAmTitle({ ...named, lines: nameByCadence(named.lines, opts.name, { trim: true }) });
   };
   // A romantic or sexual wish about someone under 18 is never sent to a model (#170).
   // Relaxed accounts use the narrower MINOR_CLEAR list; the check is never fully off.
@@ -194,19 +194,19 @@ export async function writeScript(opts: { key: string; want: string; name: strin
   const nameOpts: NameOpts | undefined = opts.name
     ? { nameMin: limits.nameMin, nameMax: limits.nameMax, minGapWords: limits.minGapWords }
     : undefined;
-  // Apply the name placement pass to a finished model script.
+  // Apply the name placement pass to a finished model script. `nameByCadence` then
+  // decides which sentences carry the name, so a pass that failed changes nothing.
   const withNamePass = async (s: Script): Promise<Script> => {
     if (!opts.name) return s;
-    const fallback = () => ({ ...s, lines: deterministicNameFallback(s.lines, opts.name) });
     let left = deadline - Date.now();
-    if (left < 1) return fallback();
+    if (left < 1) return s;
     const vet = await vetModels(left);
     const vetModel = vet[0];
-    if (!vetModel) return fallback();
+    if (!vetModel) return s;
     left = deadline - Date.now();
-    if (left < 1) return fallback();
-    const { lines: named } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left, opts.attemptId);
-    return { ...s, lines: named };
+    if (left < 1) return s;
+    const { lines: named, fallbackUsed } = await applyNamePass(opts.key, s.lines, opts.name, vetModel, left, opts.attemptId);
+    return fallbackUsed ? s : { ...s, lines: named };
   };
   // Vividness retry state: first passing-content script that failed vividness.
   let vividCandidate: Script | null = null;
@@ -474,7 +474,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
         ? cleanLines(titleParts.script, limits.maxScriptChars, opts.want, { lines: limits.scriptMinLines, words: limits.scriptMinWords }, { skipSexual: true, formatForManifest: true })
         : null;
       // Named before the output gate, so the gate reads exactly what is spoken.
-      const lines = cleaned && nameInFirstSentence(cleaned, opts.name);
+      const lines = cleaned && nameByCadence(cleaned, opts.name, { trim: true });
       if (lines) {
         // Output gate: classify before speech. Any match → refuse, log verdict only.
         // Gate order is unchanged: output gate runs on the phrase-repaired lines.

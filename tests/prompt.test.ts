@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { exactLines, firstToSecond, addNameToExactLines, speakerFirstPersonIn, thankYouIn, pronounTransform, grammarIssue, sexualIn, wishAsksForIntimacy, wishSexualisesMinor, wishSexualisesMinorRelaxed, BANNED, CLOSING, DEFAULT_REFRAIN, METHOD_VERSION, splitRefrain, splitTitle, MOMENTS, OPENINGS, momentFor, SYSTEM, bannedIn, cleanLines, openingFor, wishMessage, checkPhraseLines, splitPhraseLines, MAX_PHRASE_WORDS } from "@/lib/prompt";
+import { exactLines, firstToSecond, nameByCadence, speakerFirstPersonIn, thankYouIn, pronounTransform, grammarIssue, sexualIn, wishAsksForIntimacy, wishSexualisesMinor, wishSexualisesMinorRelaxed, BANNED, CLOSING, DEFAULT_REFRAIN, METHOD_VERSION, splitRefrain, splitTitle, MOMENTS, OPENINGS, momentFor, SYSTEM, bannedIn, cleanLines, openingFor, wishMessage, checkPhraseLines, splitPhraseLines, MAX_PHRASE_WORDS } from "@/lib/prompt";
 import { TONES } from "@/lib/delivery";
 import limits from "@/config/limits.json";
 
@@ -593,25 +593,18 @@ describe("firstToSecond (#255)", () => {
   });
 });
 
-describe("addNameToExactLines (#317)", () => {
-  it("adds name to about 2 lines in 5 — never all", () => {
-    const lines = ["You are confident.", "You are strong.", "You are calm.", "You are clear.", "You are steady.", "You are present.", "You are ready.", "You are here."];
-    const out = addNameToExactLines(lines, "Tim");
-    const withName = out.filter((l) => /\bTim\b/i.test(l));
-    expect(withName.length).toBeGreaterThan(0);
-    expect(withName.length / out.length).toBeLessThan(0.4);
-  });
+describe("nameByCadence (#317, NEV-1)", () => {
   it("returns exactly the same number of lines as input (no cycling)", () => {
     const lines = ["You are confident.", "You are calm."];
-    const out = addNameToExactLines(lines, "Tim");
+    const out = nameByCadence(lines, "Tim");
     expect(out.length).toBe(lines.length);
   });
   it("returns lines unchanged when no name is given", () => {
     const lines = ["You are confident."];
-    expect(addNameToExactLines(lines, "")).toEqual(lines);
+    expect(nameByCadence(lines, "")).toEqual(lines);
   });
   it("does not double the name on lines that already contain it", () => {
-    const out = addNameToExactLines(["Tim, you are calm.", "You are strong."], "Tim");
+    const out = nameByCadence(["Tim, you are calm.", "You are strong."], "Tim");
     expect(out[0]).toBe("Tim, you are calm.");
     expect(out[0]).not.toMatch(/^Tim,\s+Tim,/i);
   });
@@ -619,12 +612,9 @@ describe("addNameToExactLines (#317)", () => {
     const { lines } = exactLines("I am calm.", "Tim");
     expect(lines.length).toBe(1);
   });
-  it("skips a full line when another line has room", () => {
-    // 9-word line: adding the name would make 10.
-    const nineWordLine = "You are calm and confident when you speak out.";
-    const out = addNameToExactLines([nineWordLine, "You are strong."], "Tim");
-    expect(out[0]).toBe(nineWordLine);
-    expect(out[1]).toContain("Tim");
+  it("takes the other end of a wrapped sentence when one line is full", () => {
+    const full = "into the hall that is yours from this day.";
+    expect(nameByCadence(["You open the door and step", full], "Tim")).toEqual(["Tim, you open the door and step", full]);
   });
 });
 
@@ -634,13 +624,6 @@ describe("exactLines with name (#255) — regression test", () => {
     expect(lines[0]).not.toMatch(/\bI\b/);
     expect(lines[0]).toMatch(/you are/i);
     expect(lines.join(" ")).toContain("Tim");
-  });
-  it("adds name sparingly across sentences — 2 in 5 (#969)", () => {
-    const wish = "I am confident. I am strong. I am calm. I am clear. I am steady.";
-    const { lines } = exactLines(wish, "Tim");
-    const nameCount = lines.filter((l) => /\bTim\b/i.test(l)).length;
-    expect(nameCount).toBeLessThanOrEqual(2); // 5 lines × 2/5
-    expect(lines.join(" ")).not.toMatch(/\bI\b/);
   });
   it("no-name case transforms first-person to second-person (#255)", () => {
     const { lines, refrain } = exactLines("I am calm. I am strong.");

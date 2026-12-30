@@ -81,7 +81,7 @@ export function segmentLines(
   for (let i = 0; i < lines.length; i++) {
     const isRefrainLine = tailCount > 0 && i >= lines.length - tailCount;
     const isLastBeforeRefrain = tailCount > 0 && i === lines.length - tailCount - 1;
-    const addressed = Boolean(name) && (lines[i].startsWith(`${name}, `) || lines[i].endsWith(`, ${name}.`));
+    const addressed = Boolean(name) && (lines[i].startsWith(`${name}, `) || lines[i].includes(`, ${name}`));
     const phrases = splitPhrase(lines[i], addressed ? maxWords + 1 : maxWords);
     for (let j = 0; j < phrases.length; j++) {
       const isLastPhrase = j === phrases.length - 1;

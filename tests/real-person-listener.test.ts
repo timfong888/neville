@@ -10,13 +10,13 @@
  * AT-7  gate result guidance does not echo the wish text or matched word
  * AT-8  AT-1, AT-5-b and AT-10-a fail on current main (documented here; run before the fix)
  * AT-9  EXAMPLES are free of personal names (wish placeholder / examples)
- * AT-10 addNameToExactLines does not double the name when a line already starts with it
+ * AT-10 nameByCadence does not double the name when a line already starts with it
  * AT-11 wish placeholder and examples contain no personal name (regression guard)
  */
 
 import { describe, expect, it } from "vitest";
 import { adultGate } from "@/lib/adult/gate";
-import { addNameToExactLines } from "@/lib/prompt";
+import { nameByCadence } from "@/lib/prompt";
 import { EXAMPLES } from "@/lib/create";
 import { nameHintInfo } from "@/lib/createGate";
 
@@ -187,33 +187,33 @@ describe("AT-9: nameHintInfo — Create screen shows name or profile link", () =
   });
 });
 
-// ── AT-10: addNameToExactLines does not double the name ──────────────────────
+// ── AT-10: nameByCadence does not double the name ──────────────────────
 
-describe("AT-10: addNameToExactLines skips prefix when line already starts with the name", () => {
+describe("AT-10: nameByCadence skips prefix when line already starts with the name", () => {
   it("line starting with 'Name,' is not prefixed again", () => {
-    const result = addNameToExactLines(["Tim, you are amazing"], "Tim");
+    const result = nameByCadence(["Tim, you are amazing"], "Tim");
     for (const line of result) {
       expect(line, "double-name in: " + line).not.toMatch(/^Tim,\s+Tim,/i);
     }
   });
 
   it("does not double the name on a line that lacks it initially (#317)", () => {
-    // A line without the name may or may not receive it (depends on hash).
+    // A line without the name may receive it.
     // What must never happen is "Tim, Tim, …" on any line.
-    const result = addNameToExactLines(["you are amazing", "you are strong", "you are calm", "you are clear"], "Tim");
+    const result = nameByCadence(["you are amazing", "you are strong", "you are calm", "you are clear"], "Tim");
     for (const line of result) {
       expect(line).not.toMatch(/^Tim,\s+Tim,/i);
     }
   });
 
   it("does not double the name on a line that already contains it (#317)", () => {
-    const result = addNameToExactLines(["Tim, you are amazing", "you are strong"], "Tim");
+    const result = nameByCadence(["Tim, you are amazing", "you are strong"], "Tim");
     expect(result[0]).toBe("Tim, you are amazing");
     expect(result[0]).not.toMatch(/^Tim,\s+Tim,/i);
   });
 
   it("does not expand or cycle the array (#317)", () => {
-    const result = addNameToExactLines(["Tim, you are strong"], "Tim");
+    const result = nameByCadence(["Tim, you are strong"], "Tim");
     expect(result.length).toBe(1);
     expect(result[0]).toBe("Tim, you are strong");
   });
