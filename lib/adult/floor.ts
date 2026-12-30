@@ -38,14 +38,16 @@ const AFTER_N = "(?![\\w%:/]|[.,]\\d|-)";
 // N is an age only when it does not count what follows it: "just 12" is one, "just 12 steps" is not.
 const AGE_ENDING = `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
 const NUMBERED_THING = "(?:miles?|page|chapter|number|room|day|week|step|floor|gate|lesson|psalm|verse|level|row|seat|line|track|january|february|march|april|may|june|july|august|september|october|november|december)";
-// An age cue. No list of subjects, tenses or auxiliaries: "must've been nine" is read through "been".
-const CUE = "(?:\\b(?:am|(?:is|are|was|were)(?:n't)?|be|been|being|becom(?:e|es|ing)|became|feel(?:s|ing)?|felt|look(?:s|ed|ing)?|seem(?:s|ed|ing)?|turn(?:s|ed|ing)?)|'(?:m|s|re))";
-// Up to five words may stand between a cue and its number. The reach ends at another number, a
-// numbered thing or a word that starts a new phrase: "one of ten", "on page nine", "a mother of two".
-const GAP_STOP = `\\d|(?:zero|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|${NUMBERED_THING}|of|with|by|in|on|for|to|from|into|at|and|but|or|so|while|when|because|if|that|has|have|had)\\b`;
-const GAP = `(?:\\s+(?:all of|at most|no more than|a mere|(?!${GAP_STOP})[\\w'-]+)){0,5}`;
-// The closed list of words that make the number a count or a measure, not an age.
-const NOT_AN_AGE = "(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|times|steps?|breaths?|people|o'clock|percent|dollars|pounds|miles|feet|figures|things|ways|reasons|of|out|more|hundred|thousand|million|am|pm)";
+const AUXILIARY = "will|would|could|should|might|must|may|can|have|has|had";
+// An age cue. No list of subjects or tenses: "must've been nine" is read through "been".
+// After one of these subjects the number is a clock time or a sum, not an age: "It is seven."
+const NOT_A_SUBJECT = "(?:it|that|this|time|clock|hour|total|answer|number|price|score|count|there|what|here)";
+const CUE = `(?:\\bturn(?:s|ed|ing)?|(?<!\\b${NOT_A_SUBJECT}(?:'ll|'d)?(?: (?:${AUXILIARY}|not|just|only|now|almost|nearly)){0,2} )\\b(?:am|(?:is|are|was|were)(?:n't)?|be|been|being|becom(?:e|es|ing)|became|feel(?:s|ing)?|felt|look(?:s|ed|ing)?|seem(?:s|ed|ing)?)|(?<!\\b${NOT_A_SUBJECT})'(?:m|s|re))`;
+// At most two of these may stand between a cue and its number.
+const FILL = `(?:\\s+(?:\\w+ly|just|still|about|almost|maybe|perhaps|not|yet|even|now|then|already|once|again|around|quite|under|over|both|a mere|all of|all|at most|no more than|${AUXILIARY})){0,2}`;
+// After a cue the number is an age only at the end of a clause or before one of these words.
+// Any other word after it ("three slow breaths", "six foot two") is left to the classifier.
+const AGE_NEXT = `(?=\\s*(?:$|[.,;:!?)\\]"']|(?:old|yo|of age|since|for|then|now|today|tomorrow|yet|again|when|and|but|next|already|soon|back|at|by|in|on)\\b))`;
 const PAST = "(?:was|were|had|did|could|would|ran|felt|knew|lost|left|met|began|grew|saw|went|came|took|told|thought|found|made|got|slept|sat|stood|held|kept|wore|sang|fell|broke|swam|\\w{2,}ed)";
 const UNIT = "(?:months?|mos?\\.?|weeks?|wks?\\.?|days?|hours?)";
 
