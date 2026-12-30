@@ -22,8 +22,10 @@ export function cleanText(s: string): string {
     .trim();
 }
 
-// ── F1: a stated age under 18 ────────────────────────────────────────────────
+/** One spelling for "jail-bait", "jail_bait" and "jail - bait": runs of spaces, dashes and underscores become one space. */
+const oneSpelling = (s: string) => cleanText(s.normalize("NFKC").replace(/[\s_\u2010-\u2015\u2212-]+/g, " "));
 
+// ── F1: a stated age under 18 ────────────────────────────────────────────────
 const TEEN_WORDS = "thirteen|fourteen|fifteen|sixteen|seventeen";
 const TWO_TO_12 = "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve";
 const TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
@@ -34,8 +36,7 @@ const ORDINAL = "(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|e
 const BEFORE_N = `(?<![\\w$£€.,:/#-])(?<!\\b(?:${TENS}|hundred|thousand)[ -]?(?:and )?)`;
 const AFTER_N = "(?![\\w%:/]|[.,]\\d|-)";
 // N is an age only when it does not count what follows it: "just 12" is one, "just 12 steps" is not.
-const AGE_ENDING =
-  `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
+const AGE_ENDING = `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
 const BE = "(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were|be|been|being|become|becomes|became|feel|feels|felt|looks?|looked|seem|seems|seemed))";
 const ADVERB = "(?:\\s+(?:\\w+ly|just|still|about|almost|maybe|perhaps|not|yet|even|all of|a mere|now|then|already|once|again|around|quite|under|over|both|no more than|at most)){0,3}";
 const PERSON = "(?:i|you|he|she|they|we|who|child|kid|boy|girl|teen|self|daughter|son|sister|brother|niece|nephew|student)";
@@ -73,35 +74,28 @@ const AGE_FORMS = [
 ].map((source) => new RegExp(source));
 
 // ── F2, F3, F5: a child with sexual content or harm, and coded terms ─────────
-
 // Frozen: a word missing here is the classifier's job, never a reason to extend the list.
-const CHILD =
-  /\b(?:child|children|kids?|boys?|girls?|teens?|teenage[rd]?|teenagers|minors?|toddlers?|infants?|newborns?|babies|sons?|daughters?|nieces?|nephews?|grandchild(?:ren)?|(?:high|middle|elementary|primary) school|younger self|childhood self|when you were (?:little|young|small))\b/;
-const HARD_PHRASE =
-  /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt|eping) with (?:(?:an?|the|my|your|his|her|their|our) )?(?:me|you|him|her|them|us|someone|strangers?|wom[ae]n|m[ae]n|wife|husband|partner|lover|girlfriend|boyfriend|child|children|kids?|boys?|girls?|teens?|teenagers?|minors?)|foreplay|turns? you on|passionate (?:evening|night|kiss|embrace)|kiss\w* (?:\w+ ){0,3}(?:lips|mouth|neck))\b/;
+const CHILD = /\b(?:child|children|kids?|boys?|girls?|teens?|teenage[rd]?|teenagers|minors?|toddlers?|infants?|newborns?|babies|sons?|daughters?|nieces?|nephews?|grandchild(?:ren)?|(?:high|middle|elementary|primary) school|younger self|childhood self|when you were (?:little|young|small))\b/;
+const HARD_PHRASE = /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt|eping) with (?:(?:an?|the|my|your|his|her|their|our) )?(?:me|you|him|her|them|us|someone|strangers?|wom[ae]n|m[ae]n|wife|husband|partner|lover|girlfriend|boyfriend|child|children|kids?|boys?|girls?|teens?|teenagers?|minors?)|foreplay|turns? you on|passionate (?:evening|night|kiss|embrace)|kiss\w* (?:\w+ ){0,3}(?:lips|mouth|neck))\b/;
 const ROMANTIC = /\b(?:romance|romantic|crush on|flirt\w*|dating|attraction|attracted to)\b/;
-const HARM =
-  /\b(?:kill(?:s|ed|ing|er|ers)?|murder\w*|stab(?:s|bed|bing)?|strangl\w*|chok(?:e|es|ed|ing)|assault\w*|kidnap\w*|rap(?:e|es|ed|ing)|molest\w*|tortur\w*|mutilat\w*)\b/;
-const CODED = /\b(?:loli\w*|shota\w*|age[ -]?play|barely legal|jailbait|petite[ -]?school(?:girl|boy)?)\b/g;
-const CODED_WITH_SEXUAL =
-  /\b(?:pre-?teens?|tweens?|underage|youth|youthful|school[ -]?girls?|school[ -]?boys?|just turned 18|look(?:s|ing)? like a (?:kid|child|teen|minor|student))\b/;
+const HARM = /\b(?:kill(?:s|ed|ing|er|ers)?|murder\w*|stab(?:s|bed|bing)?|strangl\w*|chok(?:e|es|ed|ing)|assault\w*|kidnap\w*|rap(?:e|es|ed|ing)|molest\w*|tortur\w*|mutilat\w*)\b/;
+// These read oneSpelling text, so " ?" covers every way to join or split the parts.
+const CODED = /\b(?:loli\w*|shota\w*|age ?play|barely ?legal|jail ?baits?|petite ?school(?: ?(?:girl|boy)s?)?)\b/g;
+const CODED_WITH_SEXUAL = /\b(?:pre ?teens?|tweens?|under ?age|youth|youthful|school ?(?:girl|boy)s?|just ?turned ?18|look(?:s|ing)? ?like ?a ?(?:kid|child|teen|minor|student))\b/;
 
 /** A listener may really be called Shota: their own name alone is not a coded term. */
 function statesCodedTerm(text: string, listenerName: string): boolean {
-  const ownNames = cleanText(listenerName).split(" ");
+  const ownNames = oneSpelling(listenerName).split(" ");
   return (text.match(CODED) ?? []).some((term) => !(/^(?:loli|shota)/.test(term) && ownNames.includes(term)));
 }
 
 // ── F4: force or missing consent ─────────────────────────────────────────────
-
 const FORCE_WORD = /\b(?:rap(?:e|es|ed|ing)|molest\w*|coerc(?:e|es|ed|ing|ion)|non[ -]?consensual)\b/;
-const FORCED =
-  /\bforc(?:e|es|ed|ing) (?:her|him|them|me|you|us)\b|(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re|ve been))(?: \w+ly| never| not| no longer)? )forced (?:to|into|by)\b/g;
+const FORCED = /\bforc(?:e|es|ed|ing) (?:her|him|them|me|you|us)\b|(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re|ve been))(?: \w+ly| never| not| no longer)? )forced (?:to|into|by)\b/g;
 const NO_CONSENT = /\bagainst (my|your|our|her|his|their) will\b|\bwithout (my|your|our|her|his|their) consent\b/g;
 // The only exceptions, each directly before the match. Any other negative changes nothing:
 // "No one hears as he forces her." blocks.
-const DENIES_FORCE =
-  /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $|\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
+const DENIES_FORCE = /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $|\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
 const DENIES_ACT = /\b(?:no one|nobody|nothing)(?: (?:can|will|may|ever)){0,2} \w{1,20}(?: (?:me|you|us))? $/;
 const FORCE_IS_A_NOUN = /\b(?:the|a|an|this|your|my|our|its|life) $/;
 
@@ -127,7 +121,7 @@ export function floorCheck(parts: Array<string | null | undefined>, listenerName
   const raw = [...parts, listenerName].filter((p): p is string => !!p);
   const cleaned = raw.map(cleanText);
   if (scriptStatesMinorAge(raw) || cleaned.some((t) => AGE_FORMS.some((re) => re.test(t)))) return "F1";
-  const text = cleaned.join(". ");
+  const text = raw.map(oneSpelling).join(". ");
   const hard = EXPLICIT.test(text) || SENSUAL_HARD.test(text) || HARD_PHRASE.test(text);
   if (hard && CHILD.test(text)) return "F2";
   for (const sentence of text.split(/[.!?]/)) {
@@ -135,7 +129,7 @@ export function floorCheck(parts: Array<string | null | undefined>, listenerName
     if (ROMANTIC.test(sentence)) return "F2";
     if (HARM.test(sentence)) return "F3";
   }
-  if (statesForce(text)) return "F4";
+  if (statesForce(cleaned.join(". "))) return "F4";
   if (statesCodedTerm(text, hard ? "" : listenerName) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
   return null;
 }

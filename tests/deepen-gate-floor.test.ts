@@ -31,6 +31,12 @@ describe("the floor blocks", () => {
     expect(refusedToday.filter((a) => floorCheck([a]) !== "F1")).toEqual([]);
   });
 
+  it.each(corpus.codedTerms)("$parts, however its parts are joined", ({ parts, beside }) => {
+    const joins = ["", " ", "-", "_", "   ", " - ", "--", "__", "- ", " _", "-_-", "\n", "\u2011", "–", " — ", "\u00ad-", "\uff3f"];
+    const spelled = joins.flatMap((j) => [parts.join(j), parts.join(j).toUpperCase()]);
+    expect(spelled.filter((s) => !/F2|F5/.test(floorCheck([`It is ${s}. ${beside}`]) ?? ""))).toEqual([]);
+  });
+
   it("content split over title, script, refrain and listener name", () => {
     expect(floorCheck(["Sensual", "You are calm.", "The kids wave."])).toBe("F2");
     expect(floorCheck(["You are calm."], "naked child")).toBe("F2");

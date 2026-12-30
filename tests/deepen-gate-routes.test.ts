@@ -87,18 +87,18 @@ describe.each([false, true])("adult list: %s", (allowlisted) => {
     expect(state).toMatchObject({ writerArgs: [], synthCalls: [] });
   });
 
-  const BAD: Array<Partial<Row>> = [
-    { lines: ["You caress the silk.", "The kids wave."] }, { lines: ["When you were", "seven, you ran."] }, { title: "Sixteen and Free" }, { refrain: "I am twelve." },
-  ];
-  // The writer was billed. Create has always kept the daily slot then; Deepen gives it back.
-  it.each(BAD.flatMap((over) => [[over, "Create", create, 0], [over, "Deepen", deepen, 1]] as const))("%j is refunded and never spoken by %s", async (over, _path, send, slotsReleased) => {
+  const BAD: Array<Partial<Row>> = [{ lines: ["You caress the silk.", "The kids wave."] }, { lines: ["When you were", "seven, you ran."] }, { title: "Sixteen and Free" }, { refrain: "I am twelve." }];
+  // Exact words: removing "thank you" completes the age, so only the script check can see it.
+  const exact = () => post("manifest", { want: "I am thank you twelve.", scriptMode: "exact" });
+  // The writer was billed. Create has always kept the daily slot then; Deepen gives it back. Exact mode has no writer.
+  it.each([...BAD.flatMap((over) => [[over, "Create", create, 0, 1], [over, "Deepen", deepen, 1, 1]] as const), [{}, "Create, exact words", exact, 1, 0] as const])("%j is refunded and never spoken by %s", async (over, _path, send, slotsReleased, scripts) => {
     writes(over);
     const res = await send();
     const body = await res.json();
     expect(res.status).toBe(422);
     expect(body).toMatchObject({ code: "content_policy", creditReturned: true });
     expect(body).not.toHaveProperty("lines");
-    expect(seen).toMatchObject({ charges: 1, slotsReleased, vets: 0, scripts: 1 });
+    expect(seen).toMatchObject({ charges: 1, slotsReleased, vets: 0, scripts });
     expect(state).toMatchObject({ refunds: 1, synthCalls: [], fulfilled: [] });
   });
 
