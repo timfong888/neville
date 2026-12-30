@@ -57,20 +57,20 @@ const AGE_FORMS = [
   `\\b(?:\\d+|an?|few|several|half|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|dozen)(?: and a half)?[ -]*${UNIT}[ -]*olds?\\b`,
   `\\b${UNIT} of age\\b|\\ba year(?: and a half)?[ -]olds?\\b`,
   // "at the age of nine", "aged 12", "ages 9 to 12"
-  `\\bage[ds]?(?:\\s+(?:of|is|was))?:?${GAP}\\s*${N_WITH_0_1}${AFTER_N}`,
+  `\\bage[ds]?(?:\\s+(?:of|is|was))?:?${FILL}\\s*${N_WITH_0_1}${AFTER_N}`,
   `\\b(?:first|1st|${ORDINAL}) birthday\\b`,
   // "in your twelfth year", not "in your second year of business"
   `\\b(?:my|your|her|his|their|our) ${ORDINAL} year\\b(?! (?:of(?! life)|as|at|in|with|on)\\b)`,
   // "You are only seven.", "She's been twelve since May.", "Anna will probably be ten.", "He turned one."
-  `${CUE}${GAP}\\s+${N}${AFTER_N}(?!\\s+${NOT_AN_AGE}\\b)`,
-  `\\bturn(?:s|ed|ing)?${GAP}\\s+(?:0|zero|one)${AFTER_N}${AGE_ENDING}`,
+  `${CUE}${FILL}\\s+${N}${AFTER_N}${AGE_NEXT}`,
+  `\\bturn(?:s|ed|ing)?${FILL}\\s+(?:0|zero|one)${AFTER_N}${AGE_ENDING}`,
   `\\b(?:only|just|barely|merely|hardly|scarcely)\\s+${N}${AFTER_N}${AGE_ENDING}`,
   // "At nine you were free.", "You learned to swim at six." Not "After two weeks you felt lighter."
-  `\\b(?:at|by|since|until|before|after)${GAP}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
+  `\\b(?:at|by|since|until|before|after)${FILL}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
   `\\b(?:i|you|he|she|they|we)\\s+${PAST}\\b[^.!?,;:]{0,40}\\bat\\s+(?:only |just )?${N}${AFTER_N}(?=\\s*(?:$|[.!?]))`,
   // "a girl of nine", "The child, only six, laughs." A number before the child word is a count: "your two children".
-  `\\b(?:child|kid|boy|girl)\\s+of${GAP}\\s+${N}${AFTER_N}`,
-  `\\b(?:child|kid|boy|girl|daughter|son|sister|brother|self),${GAP}\\s*${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|who\\b))`,
+  `\\b(?:child|kid|boy|girl)\\s+of${FILL}\\s+${N}${AFTER_N}`,
+  `\\b(?:child|kid|boy|girl|daughter|son|sister|brother|self),${FILL}\\s*${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|who\\b))`,
   // "Sixteen and free", not "mile fifteen"
   `${BEFORE_N}(?<!\\b${NUMBERED_THING} )(?<!\\d )(?:1[3-7]|${TEEN_WORDS})${AFTER_N}${AGE_ENDING}`,
 ].map((source) => new RegExp(source));
