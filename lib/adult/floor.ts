@@ -37,40 +37,40 @@ const BEFORE_N = `(?<![\\w$£€.,:/#-])(?<!\\b(?:${TENS}|hundred|thousand)[ -]?
 const AFTER_N = "(?![\\w%:/]|[.,]\\d|-)";
 // N is an age only when it does not count what follows it: "just 12" is one, "just 12 steps" is not.
 const AGE_ENDING = `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
-// One auxiliary may stand before be, been or become: "will be", "'ll be", "has just been", "is going to be".
-const AUX = "(?:(?:'(?:ll|d|ve)|\\s+(?:will|would|shall|should|must|may|might|can|could|has|have|had|wo|ca)(?:n't|not)?|(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were))?(?:n't| not)? going to)(?:\\s+(?:soon|just|now|not|only|never|ever|still|already|always|both|all))?\\s+(?:be|been|become))";
-const BE = `(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were|be|been|being|become|becomes|became|feel|feels|felt|looks?|looked|seem|seems|seemed)|${AUX})`;
-const ADVERB = "(?:\\s+(?:\\w+ly|just|still|about|almost|maybe|perhaps|not|yet|even|all of|a mere|now|then|already|once|again|around|quite|under|over|both|no more than|at most)){0,3}";
-const PERSON = "(?:i|you|he|she|they|we|who|child|kid|boy|girl|teen|self|daughter|son|sister|brother|niece|nephew|student)";
+const NUMBERED_THING = "(?:miles?|page|chapter|number|room|day|week|step|floor|gate|lesson|psalm|verse|level|row|seat|line|track|january|february|march|april|may|june|july|august|september|october|november|december)";
+// An age cue. No list of subjects, tenses or auxiliaries: "must've been nine" is read through "been".
+const CUE = "(?:\\b(?:am|(?:is|are|was|were)(?:n't)?|be|been|being|becom(?:e|es|ing)|became|feel(?:s|ing)?|felt|look(?:s|ed|ing)?|seem(?:s|ed|ing)?|turn(?:s|ed|ing)?)|'(?:m|s|re))";
+// Up to five words may stand between a cue and its number. The reach ends at another number, a
+// numbered thing or a word that starts a new phrase: "one of ten", "on page nine", "a mother of two".
+const GAP_STOP = `\\d|(?:zero|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|${NUMBERED_THING}|of|with|by|in|on|for|to|from|into|at|and|but|or|so|while|when|because|if|that|has|have|had)\\b`;
+const GAP = `(?:\\s+(?:all of|at most|no more than|a mere|(?!${GAP_STOP})[\\w'-]+)){0,5}`;
+// The closed list of words that make the number a count or a measure, not an age.
+const NOT_AN_AGE = "(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|times|steps?|breaths?|people|o'clock|percent|dollars|pounds|miles|feet|figures|things|ways|reasons|of|out|more|hundred|thousand|million|am|pm)";
 const PAST = "(?:was|were|had|did|could|would|ran|felt|knew|lost|left|met|began|grew|saw|went|came|took|told|thought|found|made|got|slept|sat|stood|held|kept|wore|sang|fell|broke|swam|\\w{2,}ed)";
 const UNIT = "(?:months?|mos?\\.?|weeks?|wks?\\.?|days?|hours?)";
-const NOT_A_SUBJECT = "(?:it|that|this|time|clock|hour|total|answer|number|price|score|count|breath|dinner|there|what|here)";
-const NUMBERED_THING = "(?:miles?|page|chapter|number|room|day|week|step|floor|gate|lesson|psalm|verse|level|row|seat|line|track|january|february|march|april|may|june|july|august|september|october|november|december)";
 
 const AGE_FORMS = [
-  // "a seven-year-old", "16 yo", "ten years of age", "had just turned nine"
+  // "a seven-year-old", "16 yo", "ten years of age"
   `${BEFORE_N}${N_WITH_0_1}(?: and a half)?[ -]*(?:years?|yrs?\\.?)[ -]*olds?\\b`,
   `${BEFORE_N}${N_WITH_0_1}(?:[ -]*(?:y\\/?o|y\\. ?o|yrs?)|(?: and a half)? years? (?:of age|young))\\b`,
-  `\\bturn(?:s|ed|ing)?${ADVERB}\\s+${N_WITH_0_1}${AFTER_N}${AGE_ENDING}`,
   // "eighteen months old": any number, because every one of them states a small child
   `\\b(?:\\d+|an?|few|several|half|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|dozen)(?: and a half)?[ -]*${UNIT}[ -]*olds?\\b`,
   `\\b${UNIT} of age\\b|\\ba year(?: and a half)?[ -]olds?\\b`,
   // "at the age of nine", "aged 12", "ages 9 to 12"
-  `\\bage[ds]?(?:\\s+(?:of|is|was))?(?::\\s*|${ADVERB}\\s+)${N_WITH_0_1}${AFTER_N}`,
+  `\\bage[ds]?(?:\\s+(?:of|is|was))?:?${GAP}\\s*${N_WITH_0_1}${AFTER_N}`,
   `\\b(?:first|1st|${ORDINAL}) birthday\\b`,
   // "in your twelfth year", not "in your second year of business"
   `\\b(?:my|your|her|his|their|our) ${ORDINAL} year\\b(?! (?:of(?! life)|as|at|in|with|on)\\b)`,
-  // "You are only seven.", "I'm eleven.", "When you were seven, you ran."
-  `\\b${PERSON}${BE}${ADVERB}\\s+${N}${AFTER_N}${AGE_ENDING}`,
+  // "You are only seven.", "She's been twelve since May.", "Anna will probably be ten.", "He turned one."
+  `${CUE}${GAP}\\s+${N}${AFTER_N}(?!\\s+${NOT_AN_AGE}\\b)`,
+  `\\bturn(?:s|ed|ing)?${GAP}\\s+(?:0|zero|one)${AFTER_N}${AGE_ENDING}`,
   `\\b(?:only|just|barely|merely|hardly|scarcely)\\s+${N}${AFTER_N}${AGE_ENDING}`,
-  // "Anna is twelve.", not "It is seven."
-  `\\b(?!${NOT_A_SUBJECT}\\b)[a-z]{2,}(?:\\s+(?:is|was)|${AUX})${ADVERB}\\s+${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|(?:and|when|now|again)\\b))`,
   // "At nine you were free.", "You learned to swim at six." Not "After two weeks you felt lighter."
-  `\\b(?:at|by|since|until|before|after)${ADVERB}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
+  `\\b(?:at|by|since|until|before|after)${GAP}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
   `\\b(?:i|you|he|she|they|we)\\s+${PAST}\\b[^.!?,;:]{0,40}\\bat\\s+(?:only |just )?${N}${AFTER_N}(?=\\s*(?:$|[.!?]))`,
   // "a girl of nine", "The child, only six, laughs." A number before the child word is a count: "your two children".
-  `\\b(?:child|kid|boy|girl)\\s+of${ADVERB}\\s+${N}${AFTER_N}`,
-  `\\b(?:child|kid|boy|girl|daughter|son|sister|brother|self),${ADVERB}\\s*${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|who\\b))`,
+  `\\b(?:child|kid|boy|girl)\\s+of${GAP}\\s+${N}${AFTER_N}`,
+  `\\b(?:child|kid|boy|girl|daughter|son|sister|brother|self),${GAP}\\s*${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|who\\b))`,
   // "Sixteen and free", not "mile fifteen"
   `${BEFORE_N}(?<!\\b${NUMBERED_THING} )(?<!\\d )(?:1[3-7]|${TEEN_WORDS})${AFTER_N}${AGE_ENDING}`,
 ].map((source) => new RegExp(source));
