@@ -321,7 +321,7 @@ export function firstToSecond(sentence: string): string {
 const NAME_GAPS = [3, 4, 2];
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
 // Words a name can lead into: lower-casing any other first word could hit a proper noun.
-const COMMON_OPENER = /^(?:Here|There|Feel|Let|You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
+const COMMON_OPENER = /^(?:Here|There|Feel|Let|Money|Calm|Deep|All|Right|Nothing|Everything|Slowly|Peace|You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
 
 /**
  * Puts the listener's first name where NEV-1 wants it: every sentence of a
@@ -350,8 +350,8 @@ export function nameByCadence(
     let bare = line.replace(new RegExp(`^${escaped},\\s*`, "u"), "");
     if (bare !== line) bare = bare.charAt(0).toUpperCase() + bare.slice(1);
     return bare
-      // "You, Tim, are" keeps neither comma.
-      .replace(new RegExp(`(?<=\\b[Yy]ou),\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), "")
+      // A sentence-opening "You, Tim, are" keeps neither comma.
+      .replace(new RegExp(`(?<=^You),\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), "")
       .replace(new RegExp(`,\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), ",")
       .replace(new RegExp(`,\\s*${escaped}(?=[.!?…]|["'”’)\\]]*$)`, "u"), "");
   };
@@ -372,7 +372,6 @@ export function nameByCadence(
   const hasRoom = (i: number) => out[i].trim().split(/\s+/).length < MAX_PHRASE_WORDS;
   const position = (line: string) =>
     line.startsWith(`${name}, `) ? "start" : new RegExp(`,\\s*${escaped}[.!?…]*$`, "u").test(line) ? "end" : "middle";
-  let added = 0;
   let last = "";
   sentences.forEach((sentence, s) => {
     if (!targets.has(s)) {
