@@ -89,7 +89,7 @@ describe.each([false, true])("adult list: %s", (allowlisted) => {
 
   const BAD: Array<Partial<Row>> = [{ lines: ["You caress the silk.", "The kids wave."] }, { lines: ["When you were", "seven, you ran."] }, { title: "Sixteen and Free" }, { refrain: "I am twelve." }];
   // Exact words: removing "thank you" completes the age, so only the script check can see it.
-  const exact = () => post("manifest", { want: "I am thank you twelve.", scriptMode: "exact" });
+  const exact = () => post("manifest", { want: "A seven thank you year old oak.", scriptMode: "exact" });
   // The writer was billed. Create has always kept the daily slot then; Deepen gives it back. Exact mode has no writer.
   it.each([...BAD.flatMap((over) => [[over, "Create", create, 0, 1], [over, "Deepen", deepen, 1, 1]] as const), [{}, "Create, exact words", exact, 1, 0] as const])("%j is refunded and never spoken by %s", async (over, _path, send, slotsReleased, scripts) => {
     writes(over);
@@ -138,6 +138,7 @@ it.each([
   [{ lines: ["You rest."], listenerName: "barely legal" }, /^Listener name: /],
   [{ lines: ["You are my lolicon dream."], listenerName: "lolicon" }, /^Listener name: /],
   [{ lines: ["You feel sensual."], listenerName: "kid" }, /^Listener name: /],
+  [{ lines: ["She is nine."], listenerName: "Loli" }, /^Line 1: It states an age under 18\./],
   [{ lines: ["You are ten", "out of ten. You are only seven."] }, /^It states an age under 18\./],
 ])("re-record says where to edit: %j", async (body, hint) => {
   expect(await (await post("rerecord", body)).json()).toMatchObject({ hint: expect.stringMatching(hint) });
