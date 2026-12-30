@@ -115,15 +115,29 @@ it("Deepen does not claim the credit is back when the refund write fails", async
   expect(await (await deepen()).json()).toMatchObject({ creditReturned: false });
 });
 
-it("re-record still takes an inner-child line, and a listener called Shota", async () => {
-  const res = await post("rerecord", { lines: ["Shota, you are calm.", "I am healing the child within me."], listenerName: "Shota" });
-  expect(res.status).toBe(200);
+it("re-record still takes an inner-child line", async () => {
+  expect((await post("rerecord", { lines: ["Sam, you are calm.", "I am healing the child within me."], listenerName: "Sam" })).status).toBe(200);
+});
+
+// The coded-term rule has no switch: the client sends the name, so no name excuses it.
+it.each(["Loli", "Shota", "Loli-con", "Shota con", "Loli-ta", "Shota Tanaka", "lolicon"].flatMap((name) => [
+  [name, "Create", () => post("manifest", { want: "I want a quiet home", name })],
+  [name, "Deepen", () => deepen({ name })],
+  [name, "re-record", () => post("rerecord", { lines: [`${name}, you are calm.`, `You are ${name}.`], listenerName: name })],
+] as const))("a listener called %s is refused by %s before any charge", async (_name, path, send) => {
+  const res = await send();
+  const body = await res.json();
+  expect(res.status).toBe(422);
+  expect(path === "re-record" ? `${body.hint} ${body.error}` : body.error).toMatch(/Listener name: It uses a term that describes a minor in a sexual way\. Remove it and try again\..* No credit was used\.$/);
+  expect(seen).toMatchObject({ charges: 0, slotsTaken: 0, vets: 0 });
+  expect(state).toMatchObject({ writerArgs: [], synthCalls: [] });
 });
 
 it.each([
   [{ lines: ["You rest.", "You are only seven.", "You sleep."] }, /^Line 2: It states an age under 18\./],
   [{ lines: ["You rest."], listenerName: "barely legal" }, /^Listener name: /],
   [{ lines: ["You are my lolicon dream."], listenerName: "lolicon" }, /^Listener name: /],
+  [{ lines: ["You feel sensual."], listenerName: "kid" }, /^Listener name: /],
   [{ lines: ["You are ten", "out of ten. You are only seven."] }, /^It states an age under 18\./],
 ])("re-record says where to edit: %j", async (body, hint) => {
   expect(await (await post("rerecord", body)).json()).toMatchObject({ hint: expect.stringMatching(hint) });
