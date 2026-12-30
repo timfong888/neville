@@ -24,6 +24,7 @@ import { audio } from "../../src/seams/audio";
 import { library } from "../../src/seams/library";
 import { kv } from "../../src/seams/kv";
 import { nowPlaying, playAll, useNowPlaying } from "../../src/player/nowPlayingStore";
+import { selectHome, useHomeSelection } from "../../src/player/homeSelection";
 import { makeReplanWatcher, type ReplanWatcher } from "../../src/player/replanWatcher";
 import { selectHomeJob } from "../../src/player/homePlayback";
 import { applyOrder, readOrder, reorder, writeOrder } from "../../src/player/playlistOrder";
@@ -245,12 +246,12 @@ export default function HomeScreen() {
   const pending = usePendingSaves();
 
   // ── hero follows playback ──────────────────────────────────────────────────
-  const lastPlayedIdRef = useRef("");
+  const selectedId = useHomeSelection();
   useEffect(() => {
-    if (np.itemId) lastPlayedIdRef.current = np.itemId;
+    if (np.itemId) selectHome(np.itemId);
   }, [np.itemId]);
 
-  const heroId = np.itemId || lastPlayedIdRef.current;
+  const heroId = np.itemId || selectedId;
   const hero: Manifestation | null = useMemo(() => {
     if (heroId) {
       const found = lib.manifestations.find((m) => m.id === heroId && m.hasAudio);
