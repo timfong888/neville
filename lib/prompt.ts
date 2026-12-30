@@ -317,53 +317,87 @@ export function firstToSecond(sentence: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** Gaps between named sentences: three on average, so the name never falls on a beat (NEV-1). */
+const NAME_GAPS = [3, 4, 2];
+const SENTENCE_END = /[.!?…]["'”’)\]]*$/u;
+// Words a name can lead into: lower-casing any other first word could hit a proper noun.
+const COMMON_OPENER = /^(?:Here|There|Feel|Let|Money|Calm|Deep|All|Right|Nothing|Everything|Slowly|Peace|You|Your|The|A|An|This|That|It|Each|Every|And|But|So|Now|With|In|On|As|When|Today|Tonight|Warm|Soft)\b/;
+
 /**
- * Adds the listener's first name to about 2 lines in 5 (at least one line),
- * never on neighbouring lines, alternating between the end and the start of a
- * line. Lines that already say the name count towards the target.
+ * Puts the listener's first name where NEV-1 wants it: every sentence of a
+ * script of five or fewer, else sentence 1 and then about every third one.
+ * A sentence may wrap over several lines; `ends` says which lines close one.
  *
- * A name normally goes only on lines with room under the 9-word phrase
- * contract. If no line has room, one full line takes it (10 words), so that a
- * short script still says the name. See `segmentLines`, which keeps that line
- * whole.
+ * `trim` also takes the name, where it plainly addresses the listener, out of
+ * the other sentences, and moves one that sits where the last one did. Use it
+ * on model text only, never on the listener's words.
  *
- * @param _nameMin - accepted but ignored; kept for call-site compatibility.
+ * A name goes on a line with room under the 9-word phrase contract when the
+ * sentence has one, else makes a 10-word line. See `segmentLines`, which keeps
+ * that line whole.
  */
-export function addNameToExactLines(lines: string[], name: string, _nameMin?: number): string[] {
+export function nameByCadence(
+  lines: string[],
+  name: string,
+  { trim = false, ends = lines.map((line) => SENTENCE_END.test(line)) } = {},
+): string[] {
   if (!name || lines.length === 0) return lines;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const occurrences = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, "giu");
   // A lower-case match of a capitalised name is an ordinary word ("hope" for Hope).
-  const said = lines.map((line) => (line.match(occurrences) ?? []).some((m) => m === name || /^\p{Lu}/u.test(m)));
-  const saidCount = said.filter(Boolean).length;
-  const wanted = Math.max(1, Math.round(lines.length * 0.4)) - saidCount;
-  if (wanted <= 0) return lines;
-
-  // Lines of at most `maxWords` words that can take the name with no two neighbours named.
-  const roomFor = (maxWords: number) => {
-    const room: number[] = [];
-    lines.forEach((line, i) => {
-      if (said[i - 1] || said[i] || said[i + 1] || room.at(-1) === i - 1) return;
-      if (line.split(/\s+/).filter(Boolean).length <= maxWords) room.push(i);
-    });
-    return room;
+  const says = (line: string) => (line.match(occurrences) ?? []).some((m) => m === name || /^\p{Lu}/u.test(m));
+  const unaddressed = (line: string) => {
+    let bare = line.replace(new RegExp(`^${escaped},\\s*`, "u"), "");
+    if (bare !== line) bare = bare.charAt(0).toUpperCase() + bare.slice(1);
+    return bare
+      // A sentence-opening "You, Tim, are" keeps neither comma.
+      .replace(new RegExp(`(?<=^You),\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), "")
+      .replace(new RegExp(`,\\s*${escaped},(?!\\s*(?:and|or)\\b)`, "u"), ",")
+      .replace(new RegExp(`,\\s*${escaped}(?=[.!?…]|["'”’)\\]]*$)`, "u"), "");
   };
-  let room = roomFor(MAX_PHRASE_WORDS - 1);
-  let count = Math.min(wanted, room.length);
-  if (count === 0 && saidCount === 0) {
-    room = roomFor(MAX_PHRASE_WORDS);
-    count = Math.min(1, room.length);
-  }
 
-  // Spread the names evenly; the hash decides whether the first goes at the end or the start.
-  const chosen = Array.from({ length: count }, (_, k) => room[Math.floor(((k + 0.5) * room.length) / count)]);
-  const seed = spread(lines.join(""));
+  const sentences: number[][] = [];
+  let open: number[] = [];
+  lines.forEach((_, i) => {
+    open.push(i);
+    if (ends[i] || i === lines.length - 1) {
+      sentences.push(open);
+      open = [];
+    }
+  });
+  const targets = new Set<number>();
+  for (let s = 0, k = 0; s < sentences.length; s += sentences.length <= 5 ? 1 : NAME_GAPS[k++ % NAME_GAPS.length]) targets.add(s);
+
   const out = [...lines];
-  chosen.forEach((i, k) => {
-    const line = lines[i];
-    out[i] = (seed + k) % 2 === 0
-      ? `${line.replace(/[.!?,;:]+$/, "")}, ${name}.`
-      : `${name}, ${line.charAt(0).toLowerCase() + line.slice(1)}`;
+  const hasRoom = (i: number) => out[i].trim().split(/\s+/).length < MAX_PHRASE_WORDS;
+  const position = (line: string) =>
+    line.startsWith(`${name}, `) ? "start" : new RegExp(`,\\s*${escaped}[.!?…]*$`, "u").test(line) ? "end" : "middle";
+  let last = "";
+  sentences.forEach((sentence, s) => {
+    if (!targets.has(s)) {
+      if (trim) for (const i of sentence) out[i] = unaddressed(out[i]);
+      return;
+    }
+    const named = sentence.find((i) => says(out[i]));
+    if (named !== undefined) {
+      const at = position(out[named]);
+      // Sentence 1 keeps the model's choice; later, two in the same place are moved apart.
+      if (!trim || at !== last || says(unaddressed(out[named]))) {
+        last = at;
+        return;
+      }
+      out[named] = unaddressed(out[named]);
+    }
+    const first = sentence[0];
+    const final = sentence[sentence.length - 1];
+    const canOpen = COMMON_OPENER.test(out[first]) || /^I\b/.test(out[first]);
+    let place = canOpen && last === "end" ? "start" : "end";
+    if (place === "start" && !hasRoom(first) && hasRoom(final)) place = "end";
+    else if (place === "end" && !hasRoom(final) && canOpen && hasRoom(first)) place = "start";
+    out[place === "end" ? final : first] = place === "end"
+      ? out[final].replace(/[,;:]?([.!?…]*["'”’)\]]*)$/u, (_, tail: string) => `, ${name}${tail || "."}`)
+      : `${name}, ${out[first].replace(COMMON_OPENER, (word) => word.toLowerCase())}`;
+    last = place;
   });
   return out;
 }
@@ -403,7 +437,7 @@ export function pronounTransform(lines: string[]): string[] {
 /**
  * Splits the wish into the person's own sentences for exact mode (#229).
  * First-person pronouns become second-person, and a given name is added by
- * `addNameToExactLines`. The refrain is the longest transformed sentence
+ * `nameByCadence`. The refrain is the longest transformed sentence
  * (without the name, so it loops cleanly).
  */
 export function exactLines(want: string, name?: string): { lines: string[]; refrain: string } {
@@ -421,7 +455,13 @@ export function exactLines(want: string, name?: string): { lines: string[]; refr
   // Apply present-tense rewrite then second-person transform per #282/#255.
   const transformed = toUse.map((s) => firstToSecond(rewriteWant(s)));
 
-  const lines = addNameToExactLines(formatScriptLines(transformed.join("\n")), name ?? "");
+  // Typed text often has no full stops, so sentence ends come from the sentences, not the punctuation.
+  const wrapped = formatScriptLines(transformed.join("\n"));
+  const solid = (text: string) => text.replace(/\s+/g, "").length;
+  let total = 0;
+  const closes = new Set(formatScriptLines(transformed.join("\n"), { sentencesOnly: true }).map((s) => (total += solid(s))));
+  let done = 0;
+  const lines = nameByCadence(wrapped, name ?? "", { ends: wrapped.map((line) => closes.has((done += solid(line)))) });
 
   // The refrain uses the unwrapped sentence so it loops cleanly.
   let refrain = transformed[0] ?? raw;

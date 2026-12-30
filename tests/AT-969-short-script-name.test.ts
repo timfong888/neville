@@ -28,13 +28,6 @@ describe("#969: exact-words scripts use the first name", () => {
     expect(segmentLines(lines, 0, undefined, "Tim")).toHaveLength(segmentLines(exactLines(wish).lines).length);
   });
 
-  it.each([[5, 2], [10, 4]])("AC2: %i lines name about 2 in 5, never on neighbours", (total, expected) => {
-    const wish = Array.from({ length: total }, (_, i) => `I am ready for day ${i}.`).join(" ");
-    const { lines } = exactLines(wish, "Tim");
-    expect(named(lines)).toHaveLength(expected);
-    expect(lines.some((l, i) => i > 0 && /\bTim\b/.test(l) && /\bTim\b/.test(lines[i - 1]))).toBe(false);
-  });
-
   it("AC3: the name is not always at the start", () => {
     for (let n = 0; n < 10; n++) {
       const wish = Array.from({ length: 5 }, (_, i) => `I am ready for task ${n}${i}.`).join(" ");
@@ -45,7 +38,7 @@ describe("#969: exact-words scripts use the first name", () => {
   });
 
   it("AC4: a name already in the user's words is not added again", () => {
-    expect(count(exactLines("Tim, I am calm. I am strong.", "Tim").lines)).toBe(1);
+    expect(exactLines("Tim, I am calm.", "Tim").lines).toEqual(["Tim, you are calm."]);
     expect(exactLines("I am José and I am calm.", "José").lines.join(" ").match(/José/g)).toHaveLength(1);
   });
 

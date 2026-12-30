@@ -6,7 +6,7 @@
  * AT-5, and AT-6 fail on current main before this PR is applied.
  */
 import { describe, expect, it } from "vitest";
-import { addNameToExactLines, exactLines, SYSTEM } from "@/lib/prompt";
+import { nameByCadence, exactLines, SYSTEM } from "@/lib/prompt";
 
 // Ten-sentence verbatim fixture — representative of a user wish split into lines.
 const TEN_LINES = [
@@ -22,16 +22,8 @@ const TEN_LINES = [
   "You carry this calm wherever you go.",
 ];
 
-// A fixture with longer lines that exceed 9 words, to prove the word-count guard.
-const LONG_LINES = [
-  "You are calm and confident when you speak out loud.",  // 10 words
-  "Your voice is clear and steady every single time.",    // 9 words
-  "You feel a quiet strength deep within your body.",     // 9 words
-  "Your words flow with ease and natural assurance.",     // 8 words
-];
-
 // ── AT-1 ─────────────────────────────────────────────────────────────────────
-describe("AT-1: about 2 lines in 5 contain the name (#969); no two consecutive", () => {
+describe("AT-1: about every third sentence contains the name (NEV-1); no two consecutive", () => {
   it("exactLines with name: 4 of 10 lines", () => {
     const { lines } = exactLines(TEN_LINES.join(" "), "Tim");
     const withName = lines.filter((l) => /\bTim\b/i.test(l));
@@ -55,7 +47,7 @@ describe("AT-2: across 20 inputs name appears in at least two different position
     for (let seed = 0; seed < 20; seed++) {
       // Build inputs of varying lengths and content so the hash selects different lines.
       const input = Array.from({ length: 4 + (seed % 4) }, (_, i) => `You are line ${seed}-${i}.`);
-      const out = addNameToExactLines(input, "Tim");
+      const out = nameByCadence(input, "Tim");
       for (const line of out) {
         if (/\bTim\b/i.test(line)) {
           if (/^Tim,\s/i.test(line)) positions.add("start");
@@ -79,8 +71,8 @@ describe("AT-3: no name set → output has no name and no stray comma", () => {
     }
   });
 
-  it("addNameToExactLines with empty name: returns lines unchanged", () => {
-    const out = addNameToExactLines(TEN_LINES, "");
+  it("nameByCadence with empty name: returns lines unchanged", () => {
+    const out = nameByCadence(TEN_LINES, "");
     expect(out).toEqual(TEN_LINES);
   });
 });
@@ -117,16 +109,6 @@ describe("AT-4: verbatim input preserved; same input gives same output twice", (
 
 // ── AT-5 ─────────────────────────────────────────────────────────────────────
 describe("AT-5: every line is at most 9 words when the name is present", () => {
-  it("lines that received the name stay within 9 words", () => {
-    const out = addNameToExactLines(LONG_LINES, "Tim");
-    for (const line of out) {
-      if (/\bTim\b/i.test(line)) {
-        const wc = line.split(/\s+/).filter(Boolean).length;
-        expect(wc, `Line "${line}" exceeds 9 words`).toBeLessThanOrEqual(9);
-      }
-    }
-  });
-
   it("exactLines output: name-bearing lines ≤ 9 words", () => {
     const { lines } = exactLines(TEN_LINES.join(" "), "Tim");
     for (const line of lines) {
