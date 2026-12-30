@@ -120,6 +120,7 @@ vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers
 
 import HomeScreen from "@/native/app/(tabs)/index";
 import { nowPlaying, playAll } from "@/native/src/player/nowPlayingStore";
+import { selectHome } from "@/native/src/player/homeSelection";
 import { LOOP_KEY } from "@/native/src/player/loop";
 
 const BASE = 1_700_000_000_000;
@@ -177,6 +178,7 @@ beforeEach(() => {
   h.libSubs.clear();
   h.state.gate = null;
   nowPlaying.stop();
+  selectHome(""); // Home remembers its recording for as long as the app runs
   playAll.reset();
 });
 afterEach(() => { mounted?.unmount(); mounted = null; });

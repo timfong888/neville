@@ -121,6 +121,7 @@ vi.mock("@/native/src/ui/CurrentLinePanel", async () => (await import("./helpers
 import HomeScreen from "@/native/app/(tabs)/index";
 import LibraryRedirect from "@/native/app/(tabs)/library/index";
 import { nowPlaying } from "@/native/src/player/nowPlayingStore";
+import { selectHome } from "@/native/src/player/homeSelection";
 import { LOOP_KEY } from "@/native/src/player/loop";
 import { kv } from "@/native/src/seams/kv";
 import { makeSessionStore, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "@/native/src/player/sessionStore";
@@ -175,6 +176,7 @@ beforeEach(() => {
   focus.home = true;
   for (const k of Object.keys(h.durations)) delete h.durations[k];
   nowPlaying.stop();
+  selectHome(""); // Home remembers its recording for as long as the app runs
 });
 
 let mounted: ReactTestRenderer | null = null;
