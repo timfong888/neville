@@ -3,10 +3,10 @@
 // Tim (2026-11-30): "I cannot go to profile or settings or list from here.
 // Is there a reason to not have a persistent nav bar on every screen?"
 //
-// Root cause: create/script, voice, and recording lived at native/app/create/,
+// Root cause: create/script and recording lived at native/app/create/,
 // outside the (tabs) group. A screen pushed on the root Stack covers the tab bar.
 //
-// Fix: all three files live in native/app/(tabs)/create/, in a stack inside the Create
+// Fix: the files live in native/app/(tabs)/create/, in a stack inside the Create
 // tab (create/_layout.tsx), so the tab bar shows on every Create screen and Back works.
 // History: #352 registered them as hidden tabs (href: null). The tabs navigator redirects
 // a focused hidden tab to the first visible tab, so Create did nothing (#435).
@@ -21,13 +21,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "..");
 
 describe("AT-348: Create steps inside the tabs layout", () => {
-  // AT-1 ── all three create screens live inside (tabs) (fails on main)
+  // AT-1 ── the create screens live inside (tabs) (fails on main)
   it("AT-1: create/script lives inside (tabs) so the tab bar is rendered", () => {
     expect(existsSync(resolve(root, "native/app/(tabs)/create/script.tsx"))).toBe(true);
-  });
-
-  it("AT-1: create/voice lives inside (tabs) so the tab bar is rendered", () => {
-    expect(existsSync(resolve(root, "native/app/(tabs)/create/voice.tsx"))).toBe(true);
   });
 
   it("AT-1: create/recording lives inside (tabs) so the tab bar is rendered", () => {
@@ -39,16 +35,12 @@ describe("AT-348: Create steps inside the tabs layout", () => {
     expect(existsSync(resolve(root, "native/app/create/script.tsx"))).toBe(false);
   });
 
-  it("AT-2: create/voice is removed from the root app/create/ folder", () => {
-    expect(existsSync(resolve(root, "native/app/create/voice.tsx"))).toBe(false);
-  });
-
   it("AT-2: create/recording is removed from the root app/create/ folder", () => {
     expect(existsSync(resolve(root, "native/app/create/recording.tsx"))).toBe(false);
   });
 
-  // AT-3 ── the Create tab's stack registers the three steps with a header (back arrow)
-  for (const step of ["script", "voice", "recording"]) {
+  // AT-3 ── the Create tab's stack registers the steps with a header (back arrow)
+  for (const step of ["script", "recording"]) {
     it(`AT-3: create/_layout registers ${step} on the Create stack`, () => {
       const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");
       expect(layout).toContain("<Stack");

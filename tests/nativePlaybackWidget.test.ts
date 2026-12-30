@@ -4,7 +4,7 @@ import { isActive, makeNowPlaying } from "@/native/src/player/nowPlaying";
 import type { NowPlayingState } from "@/native/src/player/nowPlaying";
 
 // Routes where the LARGE widget lives — small bar must be absent on these screens.
-const LARGE_SCREENS = ["/library", "/player/", "/library/", "/create/recording"];
+const LARGE_SCREENS = ["/library", "/library/", "/create/recording"];
 
 function hasLargeWidget(route: string): boolean {
   return LARGE_SCREENS.some(r => route === r || (r.endsWith("/") && route.startsWith(r)));
@@ -33,27 +33,26 @@ describe("playback widget routing", () => {
     expect(hasLargeWidget("/library")).toBe(true);
   });
 
-  it("player, library detail, and create/recording have large widget", () => {
-    expect(hasLargeWidget("/player/m1")).toBe(true);
+  it("library detail and create/recording have large widget", () => {
     expect(hasLargeWidget("/library/m1")).toBe(true);
     expect(hasLargeWidget("/create/recording")).toBe(true);
   });
 
   it("small-bar screens do not have the large widget", () => {
-    for (const r of ["/create", "/create/voice", "/create/script", "/settings", "/account"]) {
+    for (const r of ["/create", "/create/script", "/settings", "/account"]) {
       expect(hasLargeWidget(r)).toBe(false);
     }
   });
 
   it("exactly one control per route while playing: small-bar pages show bar, no large widget", () => {
     const playing = np({ status: "playing" });
-    for (const r of ["/create", "/settings", "/account", "/create/voice", "/create/script"]) {
+    for (const r of ["/create", "/settings", "/account", "/create/script"]) {
       expect(isActive(playing) && !hasLargeWidget(r)).toBe(true);
     }
   });
 
   it("exactly one control per route while playing: large-widget pages skip the small bar", () => {
-    for (const r of ["/library", "/player/m1", "/library/m1", "/create/recording"]) {
+    for (const r of ["/library", "/library/m1", "/create/recording"]) {
       expect(hasLargeWidget(r)).toBe(true);
     }
   });
@@ -71,7 +70,7 @@ describe("playback widget routing", () => {
     };
     const ctrl = makeNowPlaying(audio);
     await ctrl.play({
-      id: "m1", title: "My wish", route: "/player/m1", empty: "",
+      id: "m1", title: "My wish", route: "/library/m1", empty: "",
       prepare: async () => ({ clips: ["m1.wav"], loop: false, at: () => ({ title: "My wish", position: 1, total: 1 }) }),
     });
     // Both sizes read from the same state.
@@ -79,7 +78,7 @@ describe("playback widget routing", () => {
     expect(isActive(ctrl.state())).toBe(true);
     // small bar: visible
     expect(isActive(ctrl.state()) && !hasLargeWidget("/settings")).toBe(true);
-    // large widget: visible at player route
+    // large widget: visible at the recording route
     expect(hasLargeWidget(ctrl.state().route)).toBe(true);
   });
 });

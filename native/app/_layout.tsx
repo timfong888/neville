@@ -83,7 +83,6 @@ function ThemedStack() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="spike" options={{ title: "Audio spike" }} />
       </Stack>
       <OnboardingSheet visible={onboardingOpen} onClose={closeOnboarding} />

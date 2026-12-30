@@ -69,7 +69,7 @@ describe("lineForProgress", () => {
 });
 
 // Regression guard: displayed line must change only when the active line index changes,
-// not on every progress tick. Models the lastLineRef pattern in native/app/player/[id].tsx.
+// not on every progress tick. Models the lastLineRef pattern.
 describe("line display — no churn from progress ticks", () => {
   const LINES_REG = ["First line.", "Second line.", "Third line.", "Fourth line."];
   const starts = lineStarts(LINES_REG);

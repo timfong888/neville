@@ -4,7 +4,7 @@
 //        starts audio. No network call is on the play path; this test passes on main
 //        and serves as a regression guard. Evidence: library.get, audioUri, audio.keep,
 //        audio.duration, audio.save and audio.open all use local files or in-memory
-//        state — grep of native/src/player/ and native/app/(tabs)/player/ finds no
+//        state — grep of native/src/player/ finds no
 //        fetch or api call.
 // AT-2: When the audio file is missing (hasAudio false OR audioUri returns null),
 //        the play guard returns early and nowPlaying stays idle — no hang.
@@ -162,14 +162,6 @@ describe("AT-2: missing audio file — no hang, no play attempt", () => {
     const src = readFileSync(filePath, "utf8");
     // Guard must NOT include recordedAt: pre-N761 items have hasAudio:false but recordedAt absent.
     expect(src).not.toMatch(/!m\.hasAudio && m\.recordedAt/);
-  });
-
-  it("player screen is a redirect shim — hasAudio handling lives in the library screen", () => {
-    const filePath = join(__dirname, "..", "native/app/player/[id].tsx");
-    expect(existsSync(filePath), `source file not found: ${filePath}`).toBe(true);
-    const src = readFileSync(filePath, "utf8");
-    const code = src.split("\n").filter(l => !l.trimStart().startsWith("//")).join("\n");
-    expect(code).toMatch(/<Redirect[^>]*href=.*\/library\//);
   });
 });
 
