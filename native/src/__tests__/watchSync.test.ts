@@ -107,7 +107,6 @@ describe("watch playback settings", () => {
     mockKvSet.mockResolvedValue(false);
     try {
       await makeLoopStore(kv).write("one");
-      await makeSessionStore(kv).writeMode("time");
       await makeSessionStore(kv).writeTarget(10);
       await writeOrder(kv, ["r1"]);
       expect(changed).not.toHaveBeenCalled();
@@ -123,14 +122,21 @@ describe("watch playback settings", () => {
     const off = subscribeWatchSettings(changed);
     try {
       await makeLoopStore(kv).write("all");
-      await makeSessionStore(kv).writeMode("time");
       await makeSessionStore(kv).writeTarget(15);
       await writeOrder(kv, ["r1"]);
       await makeMusicStore(kv).write({ choice: "rise" });
-      expect(changed).toHaveBeenCalledTimes(5);
+      expect(changed).toHaveBeenCalledTimes(4);
     } finally {
       off();
     }
+  });
+
+  it("does not send a session length stored by an older build, so the watch loops too (#916)", async () => {
+    mockKvGet.mockImplementation(async (k: string) =>
+      k === "nvn_session_mode" ? "time" : k === "nvn_session_target" ? "5" : null);
+    await syncToWatch();
+    const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
+    expect(settings).toMatchObject({ loop: "all", sessionMode: "until-stopped" });
   });
 
   it("sends every phone option and queues its asset even when music is off", async () => {
@@ -207,7 +213,7 @@ describe("watch playback settings", () => {
     await syncToWatch();
     const settings = JSON.parse(mockSendUserInfo.mock.calls.find(([v]) => v.watchSettings)[0].watchSettings);
     expect(settings).toMatchObject({
-      loop: "one", sessionMode: "loops", sessionTarget: 4,
+      loop: "one", sessionMode: "until-stopped", sessionTarget: 4,
       musicFile: "watch-music-rise.mp3", musicGain: expect.any(Number), playlist: ["r1.m4a", "r2.m4a"],
     });
   });

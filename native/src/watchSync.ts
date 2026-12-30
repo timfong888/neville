@@ -11,7 +11,7 @@ import { DUCK_GAIN, MUSIC_TRACKS, musicGain } from "@/lib/music";
 import { homeLoop, LOOP_KEY } from "./player/loop";
 import { parseMusic } from "./player/music";
 import { applyOrder, readOrder } from "./player/playlistOrder";
-import { parseSessionMode, parseSessionTarget, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "./player/sessionStore";
+import { DEFAULT_SESSION_MODE, parseSessionTarget, SESSION_TARGET_KEY } from "./player/sessionStore";
 import { subscribeWatchSettings } from "./player/watchSettingsEvents";
 import { watchMusicFile } from "./player/watchMusicFile";
 import { MUSIC_ENABLED, musicStore } from "./player/musicStore";
@@ -85,11 +85,12 @@ export async function syncToWatch(force = false): Promise<SyncOutcome> {
     const all = allForWatch(lib);
     const currentIds = new Set(all.map((m) => m.id));
 
-    const [order, loop, modeValue, targetValue, music] = await Promise.all([
-      readOrder(kv), kv.get(LOOP_KEY), kv.get(SESSION_MODE_KEY), kv.get(SESSION_TARGET_KEY),
+    const [order, loop, targetValue, music] = await Promise.all([
+      readOrder(kv), kv.get(LOOP_KEY), kv.get(SESSION_TARGET_KEY),
       musicStore.read(),
     ]);
-    const mode = parseSessionMode(modeValue);
+    // As on the phone, a session length stored by an older build is not sent (#916).
+    const mode = DEFAULT_SESSION_MODE;
     const choice = music.choice;
     const musicFile = choice === "none" ? null : `watch-music-${choice}.mp3`;
     const musicOptions = MUSIC_ENABLED ? [

@@ -14,12 +14,7 @@ import {
 export type { SessionMode };
 export { SESSION_MODES, TIME_OPTIONS, MAX_LOOPS, DEFAULT_LOOPS, DEFAULT_TIME, DEFAULT_SESSION_MODE };
 
-export const SESSION_MODE_KEY = "nvn_session_mode";
 export const SESSION_TARGET_KEY = "nvn_session_target";
-
-export function parseSessionMode(v: string | null | undefined): SessionMode {
-  return SESSION_MODES.find((m) => m === v) ?? DEFAULT_SESSION_MODE;
-}
 
 export function parseSessionTarget(v: string | null | undefined, mode: SessionMode): number {
   const n = Number(v ?? "");
@@ -30,16 +25,13 @@ export function parseSessionTarget(v: string | null | undefined, mode: SessionMo
 
 export function makeSessionStore(kv: KV) {
   return {
+    /** No screen sets a session length since #914 and #915. One stored by an older build would end
+     *  playback at its limit whatever the loop control shows, so it is not read (#916). */
     async readMode(): Promise<SessionMode> {
-      return parseSessionMode(await kv.get(SESSION_MODE_KEY));
+      return DEFAULT_SESSION_MODE;
     },
     async readTarget(mode: SessionMode): Promise<number> {
       return parseSessionTarget(await kv.get(SESSION_TARGET_KEY), mode);
-    },
-    async writeMode(mode: SessionMode): Promise<boolean> {
-      const saved = await kv.set(SESSION_MODE_KEY, mode);
-      if (saved) watchSettingsChanged();
-      return saved;
     },
     async writeTarget(target: number): Promise<boolean> {
       const saved = await kv.set(SESSION_TARGET_KEY, String(target));

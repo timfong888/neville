@@ -124,7 +124,6 @@ import { nowPlaying } from "@/native/src/player/nowPlayingStore";
 import { selectHome } from "@/native/src/player/homeSelection";
 import { LOOP_KEY } from "@/native/src/player/loop";
 import { kv } from "@/native/src/seams/kv";
-import { makeSessionStore, SESSION_MODE_KEY, SESSION_TARGET_KEY } from "@/native/src/player/sessionStore";
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
 const BASE = 1_700_000_000_000;
@@ -319,51 +318,6 @@ describe("#897 Home Play honors the displayed repeat mode after returning to Hom
   });
 });
 
-it.each([
-  { repeat: "all", final: false },
-  { repeat: "all", final: true },
-  { repeat: "one", final: false },
-])("resumes $repeat after recording details saves Until stopped (final recording: $final)", async ({ repeat, final }) => {
-  seedLibrary();
-  h.kv.set(LOOP_KEY, repeat);
-  h.kv.set(SESSION_MODE_KEY, "loops");
-  h.kv.set(SESSION_TARGET_KEY, "2");
-  const home = mounted = await mountHome();
-  await press(home, "Play");
-  const bounded = lastOpen();
-  expect(bounded.o.loop).toBe(false);
-  const index = final ? bounded.srcs.length - 1 : 0;
-  await act(async () => bounded.o.onState({ playing: true, index, ended: false, progress: 0.5 }));
-  await press(home, "Pause");
-
-  const setHomeFocus = async (focused: boolean) => {
-    focus.home = focused;
-    await act(async () => home.update(React.createElement(HomeScreen)));
-  };
-  await setHomeFocus(false);
-  // Recording details' Session tab saves through this same store, without starting playback.
-  await makeSessionStore(kv).writeMode("until-stopped");
-  await setHomeFocus(true);
-  await settle();
-  await press(home, "Resume");
-
-  expect(nowPlaying.state()).toMatchObject({ status: "playing", itemId: final ? "c" : "a", progress: 0.5, loop: false });
-  expect(lastOpen()).toBe(bounded);
-  if (final) {
-    await act(async () => bounded.o.onState({ playing: false, index, ended: true }));
-  } else {
-    await act(async () => bounded.o.onState({ playing: true, index: 1, ended: false }));
-    expect(lastOpen()).toBe(bounded);
-    await act(async () => bounded.o.onState({ playing: true, index: 2, ended: false }));
-  }
-  await settle();
-  const infinite = lastOpen();
-  expect(infinite.o.loop).toBe(true);
-  expect(await finishPass(infinite)).toEqual(repeat === "one" ? ["a", "a"] :
-    final ? ["a", "b", "c", "a"] : ["b", "c", "a", "b"]);
-});
-
-// ── Home Next / Previous ─────────────────────────────────────────────────────
 describe("#767 Home Next and Previous play the full list", () => {
   it("Next: full queue starting at the recording after the hero", async () => {
     seedLibrary();
@@ -427,35 +381,3 @@ describe("#767 Library Play all plays the full list", () => {
 });
 
 // ── Session modes: loops and fixed time ──────────────────────────────────────
-describe("#767 session modes play the full list", () => {
-  it("loops ×2: every recording in each pass, total 6, loop: false", async () => {
-    seedLibrary();
-    h.kv.set(SESSION_MODE_KEY, "loops");
-    h.kv.set(SESSION_TARGET_KEY, "2");
-    mounted = await mountHome();
-    await press(mounted, "Play");
-
-    const s = lastOpen();
-    const recs = recordingsIn(s.srcs);
-    expect(recs).toEqual(["uri-a", "uri-b", "uri-c", "uri-a", "uri-b", "uri-c"]);
-    expect(s.o.loop).toBe(false);
-    expect(nowPlaying.state()).toMatchObject({ status: "playing", id: "all", position: 1, total: 6 });
-  });
-
-  it("time 10 min with 60 s recordings: every recording, repeated while under the limit, loop: false", async () => {
-    seedLibrary();
-    h.durations["uri-a"] = 60; h.durations["uri-b"] = 60; h.durations["uri-c"] = 60;
-    h.kv.set(SESSION_MODE_KEY, "time");
-    h.kv.set(SESSION_TARGET_KEY, "10");
-    mounted = await mountHome();
-    await press(mounted, "Play");
-
-    const s = lastOpen();
-    const recs = recordingsIn(s.srcs);
-    // 60 s + 4 s gap per step: 9 recordings end at 572 s < 600 s; a 10th would end at 636 s.
-    expect(recs).toHaveLength(9);
-    expect(distinct(recs)).toEqual(ALL_URIS);
-    expect(s.o.loop).toBe(false);
-    expect(nowPlaying.state()).toMatchObject({ status: "playing", id: "all", total: 9 });
-  });
-});
