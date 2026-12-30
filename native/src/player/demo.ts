@@ -4,7 +4,7 @@ import { audio } from "../seams/audio";
 
 export const DEMO_ID = "demo";
 
-/** A built-in item (`/player/demo`). It tests the lock screen while the library is empty. */
+/** A built-in item. It tests the lock screen while the library is empty. */
 export const demoItem: Manifestation = {
   id: DEMO_ID,
   title: "Player test tone",

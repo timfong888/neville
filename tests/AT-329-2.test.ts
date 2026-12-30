@@ -11,8 +11,7 @@ import { describe, expect, it } from "vitest";
 import { planSession } from "@/lib/session/planSession";
 
 // ─── AT-2: Session-length plan is computed inline ────────────────────────────
-// The play() function in library/[id].tsx uses planSession — the same as
-// player/[id].tsx — but no router.push to /player ever fires.
+// The play() function in library/[id].tsx uses planSession, but no router.push to /player ever fires.
 
 describe("AT-2: planSession for a single-item session", () => {
   const loopDur = 60; // 60 s per loop

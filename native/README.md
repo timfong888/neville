@@ -22,7 +22,6 @@ npm run export:ios
 | `/create` | Create (tab) | `app/(tabs)/create.tsx` |
 | `/library` | Library list (tab) | `app/(tabs)/library.tsx` |
 | `/library/[id]` | Library detail | `app/library/[id].tsx` |
-| `/player/[id]` | Player, by Library item id | `app/player/[id].tsx` |
 | `/settings` | Settings (tab) | `app/(tabs)/settings.tsx` |
 | `/account` | Account (tab) | `app/(tabs)/account.tsx` |
 

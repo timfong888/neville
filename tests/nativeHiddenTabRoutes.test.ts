@@ -69,11 +69,21 @@ describe("no screen a user opens is a hidden tab (#435, #516)", () => {
 
   it("the routes the app navigates to all exist under a stack", () => {
     const all = routes(tabsDir);
-    for (const r of ["create/script", "create/voice", "create/recording", "library/[id]"]) expect(all).toContain(r);
+    for (const r of ["create/script", "create/recording", "library/[id]"]) expect(all).toContain(r);
+  });
+});
+
+const appDir = join(root, "native/app");
+const layoutSource = (file: string) => readFileSync(join(appDir, file), "utf8");
+
+describe("Record returns Home: the routes no screen opens are gone (#952)", () => {
+  it("AT-952-4a: the app has no player route", () => {
+    expect(readdirSync(appDir, { recursive: true }).filter((f) => String(f).startsWith("player"))).toEqual([]);
+    expect(layoutSource("_layout.tsx")).not.toContain('name="player');
   });
 
-  it("the /player/:id shim is on the root stack, not a hidden tab", () => {
-    expect(existsSync(join(root, "native/app/player/[id].tsx"))).toBe(true);
-    expect(existsSync(join(tabsDir, "player/[id].tsx"))).toBe(false);
+  it("AT-952-4b: Create does not have a voice step", () => {
+    expect(routes(tabsDir)).not.toContain("create/voice");
+    expect(layoutSource("(tabs)/create/_layout.tsx")).not.toContain('name="voice"');
   });
 });

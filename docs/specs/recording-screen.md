@@ -17,7 +17,7 @@ Merging `native/app/library/[id].tsx` (recording detail) and `native/app/player/
 ### Removed routes
 | Route | File | Disposition |
 |---|---|---|
-| `/player/[id]` | `native/app/player/[id].tsx` | **Removed.** Functionality merged into `library/[id]`. Deep links to `/player/:id` redirect to `/library/:id`. |
+| `/player/[id]` | `native/app/player/[id].tsx` | **Removed.** Functionality merged into `library/[id]`. An old `/player/:id` link opens the "not found" page (#952). |
 
 ### Modified route
 | Route | File | Change |
@@ -123,7 +123,7 @@ Merging `native/app/library/[id].tsx` (recording detail) and `native/app/player/
 - The pulsing dot carries no semantic meaning and has `aria-hidden="true"`.
 
 ### Deep links
-- Existing `/player/:id` deep links redirect to `/library/:id`. The player route is removed.
+- The player route is removed. An old `/player/:id` link opens the "not found" page (#952).
 - `/library/:id` is the canonical recording URL in both app and web.
 
 ---

@@ -3,9 +3,9 @@
 // AT-4: Reading order and large text noted — VoiceOver order and minimum
 //       size rules are defined in §7 of the spec. These tests verify the
 //       minimum size constants and that the route convention is in place.
-// AT-5: Spec lists what is removed and migrated — /player/:id is redirected
-//       to /library/:id; in-app navigation uses /library/:id; the player
-//       route file is a redirect shim, not the original component.
+// AT-5: Spec lists what is removed and migrated — /player/:id moved
+//       to /library/:id; in-app navigation uses /library/:id. The player
+//       route itself is gone (#952, nativeHiddenTabRoutes).
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -13,30 +13,6 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-
-// ─── AT-5: /player route is a redirect shim ───────────────────────────────────
-
-describe("AT-5: /player/[id] redirects to /library/[id]", () => {
-  const playerFile = join(root, "native/app/player/[id].tsx");
-
-  it("player route file exists (redirect shim)", () => {
-    let content = "";
-    try { content = readFileSync(playerFile, "utf8"); } catch {}
-    expect(content.length).toBeGreaterThan(0);
-  });
-
-  it("player route file contains Redirect to /library", () => {
-    const content = readFileSync(playerFile, "utf8");
-    expect(content).toContain("Redirect");
-    expect(content).toContain("/library/");
-  });
-
-  it("player route file does NOT contain the old Player component (audio loading)", () => {
-    const content = readFileSync(playerFile, "utf8");
-    expect(content).not.toContain("audio.duration");
-    expect(content).not.toContain("nowPlaying.play");
-  });
-});
 
 // ─── AT-5: In-app navigation uses /library ────────────────────────────────────
 
