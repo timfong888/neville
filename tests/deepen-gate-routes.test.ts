@@ -123,6 +123,8 @@ it("re-record still takes an inner-child line, and a listener called Shota", asy
 it.each([
   [{ lines: ["You rest.", "You are only seven.", "You sleep."] }, /^Line 2: It states an age under 18\./],
   [{ lines: ["You rest."], listenerName: "barely legal" }, /^Listener name: /],
+  [{ lines: ["You are my lolicon dream."], listenerName: "lolicon" }, /^Listener name: /],
+  [{ lines: ["You are ten", "out of ten. You are only seven."] }, /^It states an age under 18\./],
 ])("re-record says where to edit: %j", async (body, hint) => {
   expect(await (await post("rerecord", body)).json()).toMatchObject({ hint: expect.stringMatching(hint) });
 });

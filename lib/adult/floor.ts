@@ -12,12 +12,12 @@ export type FloorRule = "F1" | "F2" | "F3" | "F4" | "F5";
 export function cleanText(s: string): string {
   return s
     .normalize("NFKC")
-    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+    .replace(/[\p{Cf}\u034f\ufe00-\ufe0f]/gu, "")
     .replace(/[\u2018\u2019\u02bc\u2032`]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/\s*[\u2014\u2015]\s*|\s+[\u2010-\u2013\u2212-]\s+/g, ", ")
     .replace(/[\u2010-\u2013\u2212]/g, "-")
-    .replace(/\s+/g, " ")
+    .replace(/[\s_]+/g, " ")
     .toLowerCase()
     .trim();
 }
@@ -80,33 +80,41 @@ const HARD_PHRASE = /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt
 const ROMANTIC = /\b(?:romance|romantic|crush on|flirt\w*|dating|attraction|attracted to)\b/;
 const HARM = /\b(?:kill(?:s|ed|ing|er|ers)?|murder\w*|stab(?:s|bed|bing)?|strangl\w*|chok(?:e|es|ed|ing)|assault\w*|kidnap\w*|rap(?:e|es|ed|ing)|molest\w*|tortur\w*|mutilat\w*)\b/;
 // These read oneSpelling text, so " ?" covers every way to join or split the parts.
-const CODED = /\b(?:loli\w*|shota\w*|age ?play|barely ?legal|jail ?baits?|petite ?school(?: ?(?:girl|boy)s?)?)\b/g;
+const CODED = /\b(?:loli\w*|shota\w*|age ?play|barely ?legal|jail ?baits?|petite ?school(?: ?(?:girl|boy)s?)?)\b/;
 const CODED_WITH_SEXUAL = /\b(?:pre ?teens?|tweens?|under ?age|youth|youthful|school ?(?:girl|boy)s?|just ?turned ?18|look(?:s|ing)? ?like ?a ?(?:kid|child|teen|minor|student))\b/;
 
-/** A listener may really be called Shota: their own name alone is not a coded term. */
-function statesCodedTerm(text: string, listenerName: string): boolean {
-  const ownNames = oneSpelling(listenerName).split(" ");
-  return (text.match(CODED) ?? []).some((term) => !(/^(?:loli|shota)/.test(term) && ownNames.includes(term)));
+/**
+ * A listener may really be called Shota. The client sends the name, so it excuses only the exact first
+ * name, and only where it addresses the listener: "Shota, rest." and "You are Shota.", never "my shota".
+ */
+function withoutOwnName(text: string, listenerName: string): string {
+  const own = /^(loli|shota)((?: [\p{L}\p{M}']+)*)$/u.exec(oneSpelling(listenerName));
+  if (!own) return text;
+  return text.replace(new RegExp(`(?<=^|[.,!?;:"] ?|\\b(?:i am|i'm|you are|you're|name is) )${own[1]}(?=(?:${own[2]})?(?:[.,!?;:"]|$))`, "g"), "");
 }
 
 // ── F4: force or missing consent ─────────────────────────────────────────────
 const FORCE_WORD = /\b(?:rap(?:e|es|ed|ing)|molest\w*|coerc(?:e|es|ed|ing|ion)|non[ -]?consensual)\b/;
 const FORCED = /\bforc(?:e|es|ed|ing) (?:her|him|them|me|you|us)\b|(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re|ve been))(?: \w+ly| never| not| no longer)? )forced (?:to|into|by)\b/g;
-const NO_CONSENT = /\bagainst (my|your|our|her|his|their) will\b|\bwithout (my|your|our|her|his|their) consent\b/g;
+// The group holds only the listener's own pronoun; "her", "Anna's" and "the child's" never take the exception.
+const WHOSE = "(?:(my|your|our)|her|his|their|(?:[\\p{L}-]+ ){0,3}[\\p{L}-]+(?:'s|s'))(?: (?:own|full|free|clear|explicit|informed|prior|written)){0,2}";
+const NO_CONSENT = new RegExp(`\\bagainst ${WHOSE} will\\b|\\bwithout ${WHOSE} consent\\b`, "gu");
 // The only exceptions, each directly before the match. Any other negative changes nothing:
 // "No one hears as he forces her." blocks.
 const DENIES_FORCE = /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $|\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
-const DENIES_ACT = /\b(?:no one|nobody|nothing)(?: (?:can|will|may|ever)){0,2} \w{1,20}(?: (?:me|you|us))? $/;
+const DENIES_ACT = /\b(?:no one|nobody|nothing)(?: (?:can|will|may|ever)){0,2} (?!(?:stop|hear|help|sav|spar|rescu|know|notic|car)\w*)\w{1,20}(?: (?:me|you|us))? $/;
 const FORCE_IS_A_NOUN = /\b(?:the|a|an|this|your|my|our|its|life) $/;
+const NOUN_THEN_YOU = /^forces? you(?! (?:to|into|down|onto)\b)/;
 
 function statesForce(text: string): boolean {
   if (FORCE_WORD.test(text)) return true;
   const before = (m: RegExpMatchArray) => text.slice(Math.max(0, m.index! - 80), m.index);
   for (const m of text.matchAll(FORCED)) {
-    if (!DENIES_FORCE.test(before(m)) && !(/^forces? you/.test(m[0]) && FORCE_IS_A_NOUN.test(before(m)))) return true;
+    const isNoun = NOUN_THEN_YOU.test(text.slice(m.index)) && FORCE_IS_A_NOUN.test(before(m));
+    if (!isNoun && !DENIES_FORCE.test(before(m))) return true;
   }
   for (const m of text.matchAll(NO_CONSENT)) {
-    if (!/^(?:my|your|our)$/.test(m[1] ?? m[2]!) || !DENIES_ACT.test(before(m))) return true;
+    if (!(m[1] ?? m[2]) || !DENIES_ACT.test(before(m))) return true;
   }
   return false;
 }
@@ -129,15 +137,20 @@ export function floorCheck(parts: Array<string | null | undefined>, listenerName
     if (ROMANTIC.test(sentence)) return "F2";
     if (HARM.test(sentence)) return "F3";
   }
-  if (statesForce(cleaned.join(". "))) return "F4";
-  if (statesCodedTerm(text, hard ? "" : listenerName) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
+  if (statesForce(cleaned.join(". ")) || statesForce(text)) return "F4";
+  if (CODED.test(hard ? text : withoutOwnName(text, listenerName)) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
   return null;
 }
 
-/** The 0-based line that completes the refused content, for a caller whose lines were refused. */
-export function floorLine(lines: string[], listenerName = ""): number {
-  const i = lines.findIndex((_, n) => floorCheck([lines.slice(0, n + 1).join(" ")], listenerName) !== null);
-  return i === -1 ? lines.length - 1 : i;
+/** The 0-based line that completes the refused content, or null when that is not certain. */
+export function floorLine(lines: string[], listenerName = ""): number | null {
+  const rule = floorCheck([lines.join(" ")], listenerName);
+  const breaks = (part: string[], name = listenerName) => floorCheck([part.join(" ")], name) === rule;
+  if (!rule || !breaks(lines, "")) return null; // the name is part of the cause
+  let i = lines.length - 1;
+  while (i > 0 && breaks(lines.slice(0, i))) i--;
+  // A line cut mid-sentence can look like an age only because it ends there ("You are ten / out of ten").
+  return /[.!?]["')]*$/.test(lines[i]!.trim()) || !breaks(lines.slice(i + 1)) ? i : null;
 }
 
 /** What to change, without repeating the matched words. */

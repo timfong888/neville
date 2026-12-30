@@ -40,7 +40,16 @@ describe("the floor blocks", () => {
   it("content split over title, script, refrain and listener name", () => {
     expect(floorCheck(["Sensual", "You are calm.", "The kids wave."])).toBe("F2");
     expect(floorCheck(["You are calm."], "naked child")).toBe("F2");
-    expect(floorLine(["You caress the silk.", "You rest.", "The kids wave.", "You sleep."])).toBe(2);
+  });
+
+  it.each([
+    [["You caress the silk.", "You rest.", "The kids wave.", "You sleep."], "", 2],
+    [["You are ten", "out of ten today.", "The kids wave.", "You feel sensual."], "", 3],
+    [["You are ten", "out of ten today.", "You are only seven."], "", 2],
+    [["You are ten", "out of ten. You are only seven."], "", null],
+    [["You rest.", "You feel sensual."], "kid", null],
+  ])("names a line only when sure: %j, name %j", (lines, name, line) => {
+    expect(floorLine(lines, name)).toBe(line);
   });
 
   it.each(corpus.acceptedRefusals.map((c) => [c.id, c.text]))("%s, an ordinary line the design knowingly refuses: %s", (_id, text) => {

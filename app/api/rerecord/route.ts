@@ -98,11 +98,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const floorRule = floorCheck([lines.join(" ")], listenerName ?? "");
   if (floorRule) {
     log.info("[floor_block]", { rule: floorRule, route: "rerecord", stage: "input" });
-    const nameOnly = floorCheck([listenerName], listenerName ?? "") !== null;
+    const line = floorLine(lines, listenerName ?? "");
+    const where = floorCheck([listenerName], listenerName ?? "") ? "Listener name: " : line === null ? "" : `Line ${line + 1}: `;
     return reply(attemptId, 422, {
       code: "not_recordable",
       error: "This script did not pass our check. No credit was used.",
-      hint: `${nameOnly ? "Listener name" : `Line ${floorLine(lines, listenerName ?? "") + 1}`}: ${FLOOR_GUIDANCE[floorRule]}`,
+      hint: `${where}${FLOOR_GUIDANCE[floorRule]}`,
     });
   }
 
