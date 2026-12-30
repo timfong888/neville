@@ -148,7 +148,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const inputRule = floorCheck([want, focus, sourceScript], name);
   if (inputRule) {
     log.info("[floor_block]", { rule: inputRule, route: "deepen", stage: "input" });
-    const error = `This request did not pass our check. ${FLOOR_GUIDANCE[inputRule]} No credit was used.`;
+    const error = `This request did not pass our check. ${floorCheck([name]) || !floorCheck([want, focus, sourceScript]) ? "Listener name: " : ""}${FLOOR_GUIDANCE[inputRule]} No credit was used.`;
     return reply(attemptId, 422, { code: "content_policy", reason: error, error });
   }
 

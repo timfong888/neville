@@ -299,7 +299,7 @@ Contract for Deepen. Prices, credit amounts and slot rules do not change. Input 
 - **The refused text is not returned or logged.** Logs hold the rule ID or field name, the model and the attempt ID.
 - **No automatic rewrite.** It would add a paid writer call. Add one only if live refusals stay above 2% of Deepens.
 - **Re-record:** the fixed check refuses before the charge and names the line. The classifier runs after the charge, so nobody can run up unpaid model calls. A block or no answer refunds the credit, with the same slot rules as above. The edited script stays in the editor and the old recording is untouched.
-- **Create:** the same rows apply to the finished script. An input refusal by F1 to F5 comes before the charge; `adultGate` keeps its place after it.
+- **Create:** the same rows apply to the finished script, except the daily slot: when a billed writer's script fails the fixed check, Create keeps the slot, as it does today for a stated age, and releases it only for an exact-words script, which has no writer. An input refusal by F1 to F5 comes before the charge; `adultGate` keeps its place after it.
 
 ## 5. Test plan
 

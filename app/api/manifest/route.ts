@@ -118,7 +118,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const wishRule = floorCheck([want], name);
   if (wishRule) {
     log.info("[floor_block]", { rule: wishRule, route: "manifest", stage: "input" });
-    const error = `This wish did not pass our check. ${FLOOR_GUIDANCE[wishRule]} No credit was used.`;
+    const error = `This wish did not pass our check. ${floorCheck([name]) || !floorCheck([want]) ? "Listener name: " : ""}${FLOOR_GUIDANCE[wishRule]} No credit was used.`;
     return reply(attemptId, 422, { code: "content_policy", reason: error, error });
   }
 

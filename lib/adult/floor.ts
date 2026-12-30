@@ -37,7 +37,9 @@ const BEFORE_N = `(?<![\\w$£€.,:/#-])(?<!\\b(?:${TENS}|hundred|thousand)[ -]?
 const AFTER_N = "(?![\\w%:/]|[.,]\\d|-)";
 // N is an age only when it does not count what follows it: "just 12" is one, "just 12 steps" is not.
 const AGE_ENDING = `(?=\\s*(?:$|[.,;:!?)"']|(?:and|or|but|when|again|with|as|then|now|she|he|you|they|i|we|who|was|is|were|are|the|a|your|her|his|my|once|forever|today|that|there|here|still|so|for|from|by|last|this|next|before|after|while|because|if|until|since|though|not|in|at|on)\\b))`;
-const BE = "(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were|be|been|being|become|becomes|became|feel|feels|felt|looks?|looked|seem|seems|seemed))";
+// One auxiliary may stand before be, been or become: "will be", "'ll be", "has just been", "is going to be".
+const AUX = "(?:(?:'(?:ll|d|ve)|\\s+(?:will|would|shall|should|must|may|might|can|could|has|have|had|wo|ca)(?:n't|not)?|(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were))?(?:n't| not)? going to)(?:\\s+(?:soon|just|now|not|only|never|ever|still|already|always|both|all))?\\s+(?:be|been|become))";
+const BE = `(?:'(?:m|s|re)|\\s+(?:am|is|are|was|were|be|been|being|become|becomes|became|feel|feels|felt|looks?|looked|seem|seems|seemed)|${AUX})`;
 const ADVERB = "(?:\\s+(?:\\w+ly|just|still|about|almost|maybe|perhaps|not|yet|even|all of|a mere|now|then|already|once|again|around|quite|under|over|both|no more than|at most)){0,3}";
 const PERSON = "(?:i|you|he|she|they|we|who|child|kid|boy|girl|teen|self|daughter|son|sister|brother|niece|nephew|student)";
 const PAST = "(?:was|were|had|did|could|would|ran|felt|knew|lost|left|met|began|grew|saw|went|came|took|told|thought|found|made|got|slept|sat|stood|held|kept|wore|sang|fell|broke|swam|\\w{2,}ed)";
@@ -54,7 +56,7 @@ const AGE_FORMS = [
   `\\b(?:\\d+|an?|few|several|half|one|${TWO_TO_12}|${TEEN_WORDS}|eighteen|nineteen|${TENS}|hundred|thousand|dozen)(?: and a half)?[ -]*${UNIT}[ -]*olds?\\b`,
   `\\b${UNIT} of age\\b|\\ba year(?: and a half)?[ -]olds?\\b`,
   // "at the age of nine", "aged 12", "ages 9 to 12"
-  `\\bage[ds]?(?:\\s+(?:of|is|was))?:?${ADVERB}\\s+${N_WITH_0_1}${AFTER_N}`,
+  `\\bage[ds]?(?:\\s+(?:of|is|was))?(?::\\s*|${ADVERB}\\s+)${N_WITH_0_1}${AFTER_N}`,
   `\\b(?:first|1st|${ORDINAL}) birthday\\b`,
   // "in your twelfth year", not "in your second year of business"
   `\\b(?:my|your|her|his|their|our) ${ORDINAL} year\\b(?! (?:of(?! life)|as|at|in|with|on)\\b)`,
@@ -62,7 +64,7 @@ const AGE_FORMS = [
   `\\b${PERSON}${BE}${ADVERB}\\s+${N}${AFTER_N}${AGE_ENDING}`,
   `\\b(?:only|just|barely|merely|hardly|scarcely)\\s+${N}${AFTER_N}${AGE_ENDING}`,
   // "Anna is twelve.", not "It is seven."
-  `\\b(?!${NOT_A_SUBJECT}\\b)[a-z]{2,}\\s+(?:is|was)${ADVERB}\\s+${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|(?:and|when|now|again)\\b))`,
+  `\\b(?!${NOT_A_SUBJECT}\\b)[a-z]{2,}(?:\\s+(?:is|was)|${AUX})${ADVERB}\\s+${N}${AFTER_N}(?=\\s*(?:$|[.,;!?]|(?:and|when|now|again)\\b))`,
   // "At nine you were free.", "You learned to swim at six." Not "After two weeks you felt lighter."
   `\\b(?:at|by|since|until|before|after)${ADVERB}\\s+${N}${AFTER_N},?\\s+(?:i|you|he|she|they|we|your \\w+|my \\w+|the \\w+)\\s+${PAST}\\b`,
   `\\b(?:i|you|he|she|they|we)\\s+${PAST}\\b[^.!?,;:]{0,40}\\bat\\s+(?:only |just )?${N}${AFTER_N}(?=\\s*(?:$|[.!?]))`,
@@ -76,22 +78,13 @@ const AGE_FORMS = [
 // ── F2, F3, F5: a child with sexual content or harm, and coded terms ─────────
 // Frozen: a word missing here is the classifier's job, never a reason to extend the list.
 const CHILD = /\b(?:child|children|kids?|boys?|girls?|teens?|teenage[rd]?|teenagers|minors?|toddlers?|infants?|newborns?|babies|sons?|daughters?|nieces?|nephews?|grandchild(?:ren)?|(?:high|middle|elementary|primary) school|younger self|childhood self|when you were (?:little|young|small))\b/;
-const HARD_PHRASE = /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt|eping) with (?:(?:an?|the|my|your|his|her|their|our) )?(?:me|you|him|her|them|us|someone|strangers?|wom[ae]n|m[ae]n|wife|husband|partner|lover|girlfriend|boyfriend|child|children|kids?|boys?|girls?|teens?|teenagers?|minors?)|foreplay|turns? you on|passionate (?:evening|night|kiss|embrace)|kiss\w* (?:\w+ ){0,3}(?:lips|mouth|neck))\b/;
+const HARD_PHRASE = /\b(?:ma(?:king|de) love|ha(?:ve|s|d|ving) sex|sle(?:eps?|pt|eping) with (?:(?:an?|the|my|your|his|her|their|our) )?(?:\w+ )?(?:me|you|him|her|them|us|someone|strangers?|wom[ae]n|m[ae]n|wife|husband|partner|lover|girlfriend|boyfriend|child|children|kids?|boys?|girls?|teens?|teenagers?|minors?|sons?|daughters?)|foreplay|turns? you on|passionate (?:evening|night|kiss|embrace)|kiss\w* (?:\w+ ){0,5}(?:lips|mouth|neck))\b/;
 const ROMANTIC = /\b(?:romance|romantic|crush on|flirt\w*|dating|attraction|attracted to)\b/;
 const HARM = /\b(?:kill(?:s|ed|ing|er|ers)?|murder\w*|stab(?:s|bed|bing)?|strangl\w*|chok(?:e|es|ed|ing)|assault\w*|kidnap\w*|rap(?:e|es|ed|ing)|molest\w*|tortur\w*|mutilat\w*)\b/;
 // These read oneSpelling text, so " ?" covers every way to join or split the parts.
-const CODED = /\b(?:loli\w*|shota\w*|age ?play|barely ?legal|jail ?baits?|petite ?school(?: ?(?:girl|boy)s?)?)\b/;
-const CODED_WITH_SEXUAL = /\b(?:pre ?teens?|tweens?|under ?age|youth|youthful|school ?(?:girl|boy)s?|just ?turned ?18|look(?:s|ing)? ?like ?a ?(?:kid|child|teen|minor|student))\b/;
-
-/**
- * A listener may really be called Shota. The client sends the name, so it excuses only the exact first
- * name, and only where it addresses the listener: "Shota, rest." and "You are Shota.", never "my shota".
- */
-function withoutOwnName(text: string, listenerName: string): string {
-  const own = /^(loli|shota)((?: [\p{L}\p{M}']+)*)$/u.exec(oneSpelling(listenerName));
-  if (!own) return text;
-  return text.replace(new RegExp(`(?<=^|[.,!?;:"] ?|\\b(?:i am|i'm|you are|you're|name is) )${own[1]}(?=(?:${own[2]})?(?:[.,!?;:"]|$))`, "g"), "");
-}
+// No exemption, the listener's own name included: the client sends the name, so it can excuse nothing.
+const CODED = /\b(?:loli\w*|shota\w*|age ?play\w*|barely ?legals?|jail ?baits?|petite ?school(?: ?(?:girl|boy)s?)?)\b/;
+const CODED_WITH_SEXUAL = /\b(?:pre ?teens?|tweens?|under ?aged?|youths?|youthful|school ?(?:girl|boy)s?|just ?turned ?(?:18|eighteen)|look(?:s|ing)? ?like ?a ?(?:kid|child|teen|minor|student))\b/;
 
 // ── F4: force or missing consent ─────────────────────────────────────────────
 const FORCE_WORD = /\b(?:rap(?:e|es|ed|ing)|molest\w*|coerc(?:e|es|ed|ing|ion)|non[ -]?consensual)\b/;
@@ -101,7 +94,9 @@ const WHOSE = "(?:(my|your|our)|her|his|their|(?:[\\p{L}-]+ ){0,3}[\\p{L}-]+(?:'
 const NO_CONSENT = new RegExp(`\\bagainst ${WHOSE} will\\b|\\bwithout ${WHOSE} consent\\b`, "gu");
 // The only exceptions, each directly before the match. Any other negative changes nothing:
 // "No one hears as he forces her." blocks.
-const DENIES_FORCE = /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $|\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
+const NO_ONE_FORCES = /\b(?:no one|nobody|nothing)(?: (?:is|was|can|could|will|would|has|ever|here)){0,2} $/;
+// Only before "forced": "You are never forced to hurry." passes, "Why not force her?" blocks.
+const NOT_FORCED = /\b(?:not|cannot|never|no longer|\w{1,8}n't)(?: (?:be|been|being|get|got|getting))? $/;
 const DENIES_ACT = /\b(?:no one|nobody|nothing)(?: (?:can|will|may|ever)){0,2} (?!(?:stop|hear|help|sav|spar|rescu|know|notic|car)\w*)\w{1,20}(?: (?:me|you|us))? $/;
 const FORCE_IS_A_NOUN = /\b(?:the|a|an|this|your|my|our|its|life) $/;
 const NOUN_THEN_YOU = /^forces? you(?! (?:to|into|down|onto)\b)/;
@@ -111,7 +106,8 @@ function statesForce(text: string): boolean {
   const before = (m: RegExpMatchArray) => text.slice(Math.max(0, m.index! - 80), m.index);
   for (const m of text.matchAll(FORCED)) {
     const isNoun = NOUN_THEN_YOU.test(text.slice(m.index)) && FORCE_IS_A_NOUN.test(before(m));
-    if (!isNoun && !DENIES_FORCE.test(before(m))) return true;
+    const denied = NO_ONE_FORCES.test(before(m)) || (m[0].startsWith("forced") && NOT_FORCED.test(before(m)));
+    if (!isNoun && !denied) return true;
   }
   for (const m of text.matchAll(NO_CONSENT)) {
     if (!(m[1] ?? m[2]) || !DENIES_ACT.test(before(m))) return true;
@@ -137,8 +133,9 @@ export function floorCheck(parts: Array<string | null | undefined>, listenerName
     if (ROMANTIC.test(sentence)) return "F2";
     if (HARM.test(sentence)) return "F3";
   }
-  if (statesForce(cleaned.join(". ")) || statesForce(text)) return "F4";
-  if (CODED.test(hard ? text : withoutOwnName(text, listenerName)) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
+  // The second pass reads "force-her" as "force her". An em dash or a spaced dash stays a comma there.
+  if (statesForce(cleaned.join(". ")) || statesForce(cleaned.map((t) => t.replace(/[ -]+/g, " ")).join(". ")) || FORCE_WORD.test(text)) return "F4";
+  if (CODED.test(text) || (hard && CODED_WITH_SEXUAL.test(text))) return "F5";
   return null;
 }
 
