@@ -3,7 +3,7 @@
 // Tim (2026-11-30): "I cannot go to profile or settings or list from here.
 // Is there a reason to not have a persistent nav bar on every screen?"
 //
-// Root cause: create/script and recording lived at native/app/create/,
+// Root cause: the Create steps lived at native/app/create/,
 // outside the (tabs) group. A screen pushed on the root Stack covers the tab bar.
 //
 // Fix: the files live in native/app/(tabs)/create/, in a stack inside the Create
@@ -26,27 +26,17 @@ describe("AT-348: Create steps inside the tabs layout", () => {
     expect(existsSync(resolve(root, "native/app/(tabs)/create/script.tsx"))).toBe(true);
   });
 
-  it("AT-1: create/recording lives inside (tabs) so the tab bar is rendered", () => {
-    expect(existsSync(resolve(root, "native/app/(tabs)/create/recording.tsx"))).toBe(true);
-  });
-
   // AT-2 ── old location removed (fails on main)
   it("AT-2: create/script is removed from the root app/create/ folder", () => {
     expect(existsSync(resolve(root, "native/app/create/script.tsx"))).toBe(false);
   });
 
-  it("AT-2: create/recording is removed from the root app/create/ folder", () => {
-    expect(existsSync(resolve(root, "native/app/create/recording.tsx"))).toBe(false);
-  });
-
   // AT-3 ── the Create tab's stack registers the steps with a header (back arrow)
-  for (const step of ["script", "recording"]) {
-    it(`AT-3: create/_layout registers ${step} on the Create stack`, () => {
-      const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");
-      expect(layout).toContain("<Stack");
-      expect(layout).toContain(`<Stack.Screen name="${step}"`);
-    });
-  }
+  it("AT-3: create/_layout registers script on the Create stack", () => {
+    const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");
+    expect(layout).toContain("<Stack");
+    expect(layout).toContain('<Stack.Screen name="script"');
+  });
 
   it("AT-3: a cold-opened Create step gets Create underneath, so Back works", () => {
     const layout = readFileSync(resolve(root, "native/app/(tabs)/create/_layout.tsx"), "utf8");

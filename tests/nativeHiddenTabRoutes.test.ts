@@ -69,7 +69,7 @@ describe("no screen a user opens is a hidden tab (#435, #516)", () => {
 
   it("the routes the app navigates to all exist under a stack", () => {
     const all = routes(tabsDir);
-    for (const r of ["create/script", "create/recording", "library/[id]"]) expect(all).toContain(r);
+    for (const r of ["create/script", "library/[id]"]) expect(all).toContain(r);
   });
 });
 

@@ -265,9 +265,6 @@ describe("the Create step tells the person why playback paused", () => {
     expect(explain).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
-  it("the screen shows the player's warning", () => {
-    expect(readFileSync("native/app/(tabs)/create/recording.tsx", "utf8")).toMatch(/onWarn: setToast/);
-  });
 });
 
 describe("the timer-only fallback", () => {

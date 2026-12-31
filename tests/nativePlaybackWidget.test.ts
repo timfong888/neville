@@ -4,7 +4,7 @@ import { isActive, makeNowPlaying } from "@/native/src/player/nowPlaying";
 import type { NowPlayingState } from "@/native/src/player/nowPlaying";
 
 // Routes where the LARGE widget lives — small bar must be absent on these screens.
-const LARGE_SCREENS = ["/library", "/library/", "/create/recording"];
+const LARGE_SCREENS = ["/library", "/library/"];
 
 function hasLargeWidget(route: string): boolean {
   return LARGE_SCREENS.some(r => route === r || (r.endsWith("/") && route.startsWith(r)));
@@ -33,9 +33,8 @@ describe("playback widget routing", () => {
     expect(hasLargeWidget("/library")).toBe(true);
   });
 
-  it("library detail and create/recording have large widget", () => {
+  it("library detail has large widget", () => {
     expect(hasLargeWidget("/library/m1")).toBe(true);
-    expect(hasLargeWidget("/create/recording")).toBe(true);
   });
 
   it("small-bar screens do not have the large widget", () => {
@@ -52,7 +51,7 @@ describe("playback widget routing", () => {
   });
 
   it("exactly one control per route while playing: large-widget pages skip the small bar", () => {
-    for (const r of ["/library", "/library/m1", "/create/recording"]) {
+    for (const r of ["/library", "/library/m1"]) {
       expect(hasLargeWidget(r)).toBe(true);
     }
   });
