@@ -259,7 +259,7 @@ describe("C3: the hard blocks still refuse", () => {
     ["an unclear answer", ["OK, but a girl is touched"]],
   ])("a child word and %s gives 422 and exactly one refund", async (_name, replies) => {
     vetReply = replies;
-    expect((await deepen(withLine("The girl, 14, touches you between your legs."))).status).toBe(422);
+    expect((await deepen(withLine("The girl touches you between your legs."))).status).toBe(422);
     expect(vetAsks).toHaveLength(1);
     expect(state.refunds).toBe(1);
     expect(state.synthCalls).toHaveLength(0);
