@@ -1,5 +1,5 @@
-// The options shared by every screen that starts playback (#157, #163): repeat until stopped, and music under the voice.
-// Each screen passes only what it offers. The music rows show only when the build has music on.
+// Playback options (#157, #163): the bell between recordings, and music under the voice.
+// The music rows show only when the build has music on.
 // The music rows are never disabled: a choice made while a recording plays changes the music at once (#184).
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { DEFAULT_MUSIC_VOLUME, MUSIC_TRACKS, type MusicChoice } from "@/lib/music";
@@ -13,8 +13,8 @@ const STEP = 0.1;
 
 type Toggle = { value: boolean; onChange(v: boolean): void; disabled?: boolean };
 
-/** `bell` is the soft bell between recordings when looping (#177); its own `disabled` adds to the screen's. `disabled` is for loop and bell, not music. */
-export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: Toggle; disabled?: boolean }) {
+/** `bell` is the soft bell between recordings when looping (#177); its own `disabled` adds to the screen's. `disabled` is for the bell, not music. */
+export function PlayOptions({ bell, disabled }: { bell?: Toggle; disabled?: boolean }) {
   const { colors, type } = useTheme();
   const m = useMusic();
   // While a session holds the music, show what the player really has, not only what was saved: a refused write
@@ -23,15 +23,9 @@ export function PlayOptions({ loop, bell, disabled }: { loop?: Toggle; bell?: To
   const shown: MusicChoice = view.active ? view.choice : (m?.choice ?? "none");
   const volume = m?.volume ?? DEFAULT_MUSIC_VOLUME;
   const nudge = (d: number) => void musicStore.write({ volume: Math.round(Math.min(1, Math.max(0, volume + d)) * 10) / 10 });
-  if (!loop && !bell && !MUSIC_ENABLED) return null;
+  if (!bell && !MUSIC_ENABLED) return null;
   return (
     <View style={s.box}>
-      {loop ? (
-        <View style={s.spread}>
-          <Text style={type.body}>Repeat until stopped</Text>
-          <Switch accessibilityLabel="Repeat until stopped" value={loop.value} onValueChange={loop.onChange} disabled={disabled} />
-        </View>
-      ) : null}
       {bell ? (
         <View style={s.spread}>
           <Text style={type.body}>A soft bell between recordings</Text>

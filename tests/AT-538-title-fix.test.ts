@@ -53,28 +53,17 @@ describe("AT-538-2: writer.ts standard path preserves titleParts.title", () => {
 describe("AT-538-4: save() race condition uses attemptId not object identity", () => {
   it("save() uses attemptId for identity check, not object reference (===)", () => {
     const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
-    // Must use attemptId to survive renameRecording creating a new state.made object.
+    // Must use attemptId to survive updateMade creating a new state.made object.
     expect(src).toContain("currentMade.attemptId === made.attemptId");
     // Must NOT use the old object-reference check that breaks on rename.
     expect(src).not.toContain("state.made === made");
   });
 
-  it("save() sets savedId inside the attemptId guard so rename-during-save is covered", () => {
+  it("save() sets savedId inside the attemptId guard", () => {
     const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
-    // The savedId set and the title reconciliation must both be inside the attemptId guard.
     const guardIdx = src.indexOf("currentMade.attemptId === made.attemptId");
     const savedIdIdx = src.indexOf('set({ savedId: id })');
     expect(guardIdx).toBeGreaterThan(-1);
     expect(savedIdIdx).toBeGreaterThan(guardIdx);
-  });
-
-  it("title patch writes currentMade.title (pre-await snapshot), never live state.made.title", () => {
-    const src = readFileSync(join(root, "native/src/create/session.ts"), "utf8");
-    // The title written to the library entry must come from the pre-await snapshot (currentMade).
-    // If it read state.made.title after the async library.get call, a new variation completing
-    // during that await could have its title overwritten into the previous recording's library entry.
-    expect(src).toContain("persistTitle(id, currentMade.title)");
-    expect(src).not.toContain("title: state.made.title");
-    expect(src).not.toContain("title: state.made?.title");
   });
 });

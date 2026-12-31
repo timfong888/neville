@@ -36,10 +36,6 @@ vi.mock("@/native/src/seams/library", () => ({
   library: {
     save: mocks.save,
     get: async (id: string) => device.library.get(id)?.item ?? null,
-    rename: async (id: string, title: string) => {
-      const held = device.library.get(id);
-      if (held) held.item = { ...held.item, title };
-    },
   },
 }));
 vi.mock("@/native/src/seams/pendingStore", () => ({
@@ -137,18 +133,11 @@ describe("AT-952-1d: a second recording after a failed save is kept, not dropped
   });
 });
 
-describe("AT-952-1e: the old Recording screen still saves once", () => {
-  it("a failed save() rejects with its reason and claims nothing", async () => {
+describe("AT-952-1e: a failed save", () => {
+  it("save() rejects with its reason and claims nothing", async () => {
     device.refuse = "disk full";
     expect(await save()).toEqual({ error: "disk full" });
     expect(session.getCreateState().savedId).toBe("");
-  });
-
-  it("save, re-record, save again: the Library holds one, the new audio", async () => {
-    const first = await save();
-    await rerecord();
-    expect(await save()).toEqual(first);
-    expect(heldAudio()).toEqual([SECOND]);
   });
 });
 
@@ -176,17 +165,6 @@ describe("AT-952-5c: retrying saves one recording, not two", () => {
     await save();
     await recovery.replayPendingSaves();
     expect(heldAudio()).toEqual([FIRST]);
-  });
-
-  it("a new title reaches the Library when the banner saved the recording first", async () => {
-    device.refuse = "disk full";
-    await save();
-    device.refuse = "";
-    await recovery.replayPendingSaves();
-    await session.renameRecording("Evening calm");
-    const { id } = await save();
-    expect(device.library.get(id!)?.item.title).toBe("Evening calm");
-    expect(device.library.size).toBe(1);
   });
 });
 
