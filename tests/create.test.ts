@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, type Recording, type WishRequest, readTitle } from "@/lib/api/client";
-import { freeBanner, freeLeft, LIBRARY_TAB_ROUTE, LIBRARY_WEB_ROUTE, lineAt, makeManifestation, nextVariant, parseCount, NO_PICK, pickOnCreate, playlistLabel, seeSettingsVoice, toManifestation, voiceFor, wishRequest } from "@/lib/create";
+import { freeBanner, freeLeft, LIBRARY_WEB_ROUTE, lineAt, makeManifestation, nextVariant, parseCount, NO_PICK, pickOnCreate, playlistLabel, seeSettingsVoice, toManifestation, voiceFor, wishRequest } from "@/lib/create";
 import { parseDraft } from "@/lib/draftStore";
 import { DEFAULT_VOICE_ID, ENABLED_VOICES, resolveVoice } from "@/lib/voices";
 
@@ -175,9 +175,6 @@ describe("the Create flow (#120)", () => {
     expect(seeSettingsVoice(picked, a).voiceId).toBe(b);
     // A different Settings voice replaces the pick.
     expect(seeSettingsVoice(picked, c)).toEqual({ picked: null, settingsVoice: c, voiceId: c });
-    // "Make this my default" is our own Settings write, so the pick stays.
-    const made = pickOnCreate(start, b, start.voiceId, true);
-    expect(seeSettingsVoice(made, b)).toEqual({ picked: b, settingsVoice: b, voiceId: b });
     // A pick made before Settings was ever read is kept by the first reading.
     expect(seeSettingsVoice(pickOnCreate(NO_PICK, b, a), a).voiceId).toBe(b);
     // A voice that may not be recorded is not picked.
@@ -235,9 +232,6 @@ describe("playlist button (#241)", () => {
   });
   it("shows 'Save and open playlist' when not yet saved", () => {
     expect(playlistLabel("")).toBe("Save and open playlist");
-  });
-  it("native route targets the library tab", () => {
-    expect(LIBRARY_TAB_ROUTE).toBe("/(tabs)/library");
   });
   it("web route targets the library page", () => {
     expect(LIBRARY_WEB_ROUTE).toBe("/library");

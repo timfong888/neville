@@ -120,12 +120,10 @@ export function edit(p: { want?: string }): void {
   write(DRAFT_STORAGE_KEY, state.want ? JSON.stringify({ want: state.want }) : null);
 }
 
-/** Picks the voice for the next recording here on Create. `asDefault` also makes it the Settings choice. */
-export async function pickVoice(id: string, asDefault = false): Promise<boolean> {
-  const next = pickOnCreate({ picked: state.picked, settingsVoice }, id, state.voiceId, asDefault);
-  settingsVoice = next.settingsVoice;
+/** Picks the voice for the next recording here on Create — does not change the Settings default. */
+export function pickVoice(id: string): void {
+  const next = pickOnCreate({ picked: state.picked, settingsVoice }, id, state.voiceId);
   set({ picked: next.picked, ...voice(next.voiceId) });
-  return asDefault ? settings.write({ voiceId: next.voiceId }) : true;
 }
 
 /** Clears the paywall error state (e.g. when the user dismisses the sheet). */
@@ -417,11 +415,11 @@ export function reset(): void {
 }
 
 /**
- * Replaces the recording in `made` after a re-record on the Review screen.
- * Also updates the saved library item when `savedId` is set. Timing belongs to the
- * audio, so it is replaced with the new one's, or cleared when there is none.
+ * Replaces the recording in `made` after a re-record on the Review screen, before it is saved:
+ * the Library is written only by `save`. Timing belongs to the audio, so it is replaced with the
+ * new one's, or cleared when there is none.
  */
-export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[], requestedVoiceId?: string, voiceRoute?: "adult"): Promise<void> {
+export function updateMade(audio: ArrayBuffer, mime: string, voiceId: string, lines: string[], starts?: number[], lineEnds?: number[], requestedVoiceId?: string, voiceRoute?: "adult"): void {
   const made = state.made;
   if (!made) return;
   const used = describeVoice(voiceId);
@@ -444,40 +442,14 @@ export async function updateMade(audio: ArrayBuffer, mime: string, voiceId: stri
     cadenceStep: state.cadenceStep,
   };
   set({ made: updated });
-  if (state.savedId) {
-    const existing = await library.get(state.savedId);
-    if (existing) {
-      await library.save(
-        { ...existing, lines, voiceId: used.id, voiceName: used.name, hasAudio: true, updatedAt: Date.now(), recordedAt: Date.now(), hasUnrecordedEdit: false, lineStarts: starts, lineEnds },
-        { bytes: new Uint8Array(audio), mime },
-      );
-    }
-  }
-}
-
-// Serialize title writes so a slower earlier rename cannot overwrite a later one.
-let titleWrites: Promise<void> = Promise.resolve();
-function persistTitle(id: string, title: string): Promise<void> {
-  const write = titleWrites.then(() => library.rename(id, title));
-  titleWrites = write.catch(() => undefined);
-  return write;
-}
-
-/** Updates the title of the in-memory recording and the saved library item when savedId is set. */
-export async function renameRecording(title: string): Promise<void> {
-  const made = state.made;
-  if (!made) return;
-  const id = state.savedId;
-  if (id) await persistTitle(id, title);
-  if (state.made && state.made.attemptId === made.attemptId) set({ made: { ...state.made, title } });
 }
 
 /**
- * The Library id of each piece of audio, and its title when first saved. saveRecovery never writes
- * over an id the Library already holds, so a second recording under the first one's id would be lost.
- * Keyed by the audio itself: a rename or an undone re-record keeps the id, new audio gets its own.
+ * The Library id of each piece of audio. saveRecovery never writes over an id the Library already
+ * holds, so a second recording under the first one's id would be lost.
+ * Keyed by the audio itself: a retry keeps the id, new audio gets its own.
  */
-const takes = new WeakMap<ArrayBuffer, { id: string; title: string }>();
+const takes = new WeakMap<ArrayBuffer, string>();
 
 /**
  * Keeps the result in the Library on this device and gives its id. Rejects with a message to show;
@@ -488,26 +460,18 @@ export async function save(): Promise<string> {
   if (!made) throw new Error("Nothing to save.");
   if (state.savedId) return state.savedId;
   const audio = made.recording?.audio;
-  const take = (audio && takes.get(audio)) ?? { id: newId(), title: made.title };
-  const { id } = take;
+  const id = (audio && takes.get(audio)) ?? newId();
   const variation = toManifestation(made, asked, id);
   if (made.recording && audio) {
-    takes.set(audio, take);
+    takes.set(audio, id);
     const saved = await keepAndSave({ variation, bytes: new Uint8Array(audio), mime: made.recording.mime });
     if (!saved.ok) throw new Error(saved.reason);
   } else {
     await library.save(variation, null);
   }
   // A new variation has a different attemptId — don't claim savedId for a recording the user moved on from.
-  // A rename preserves attemptId, so the check survives a title change.
   const currentMade = state.made;
-  if (currentMade != null && currentMade.attemptId === made.attemptId) {
-    // Audio re-recorded while the save ran is not in the Library yet, so it must not read as saved.
-    if (currentMade.recording?.audio === audio) set({ savedId: id });
-    // Renamed during the save, or after a failed one that was retried elsewhere: the saved title is stale.
-    if (currentMade.title !== take.title) {
-      await persistTitle(id, currentMade.title);
-    }
-  }
+  // Audio re-recorded while the save ran is not in the Library yet, so it must not read as saved.
+  if (currentMade != null && currentMade.attemptId === made.attemptId && currentMade.recording?.audio === audio) set({ savedId: id });
   return id;
 }

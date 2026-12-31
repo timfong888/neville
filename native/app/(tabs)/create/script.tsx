@@ -1,6 +1,6 @@
 import { deliveryCapabilities } from "@/lib/voice/deliveryCapabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { AccessibilityInfo, Text, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
@@ -190,13 +190,15 @@ export default function ReviewScript() {
   const retrySave = !!unsaved && unsaved.audio === recording?.audio && !scriptDiffers &&
     unsaved.voiceId === c.voiceId && unsaved.tone === c.tone &&
     unsaved.speedStep === c.speedStep && unsaved.cadenceStep === c.cadenceStep;
-  const rrMessage = retrySave && !saving ? SAVE_FAILED : rrStatus?.message ?? "";
+  // The save-failed message has no code of its own: a later failed re-record's code must not show under it.
+  const rrShown = retrySave && !saving ? { message: SAVE_FAILED, refused: false, supportCode: undefined, attemptId: undefined } : rrStatus;
+  const rrMessage = rrShown?.message ?? "";
 
   // Fix #301: derive a single status from the current state.
   const status = deriveReviewStatus({
     rrMessage,
-    rrCode: rrStatus?.supportCode ?? rrStatus?.attemptId,
-    rrRefused: rrStatus?.refused ?? false,
+    rrCode: rrShown?.supportCode ?? rrShown?.attemptId,
+    rrRefused: rrShown?.refused ?? false,
     scriptDiffers,
     over,
   });
@@ -212,7 +214,8 @@ export default function ReviewScript() {
     if (recordEdits && (!lines.length || over > 0)) return;
     rrLock.current = true;
     // Before the save: a Library change restarts a playlist that is still playing.
-    nowPlaying.stop();
+    // A player that cannot stop must not stop the recording being saved.
+    try { nowPlaying.stop(); } catch (e) { console.warn("ReviewScript: could not stop playback", e); }
     setRrStatus(null);
     let audio = recording?.audio;
     try {
@@ -222,6 +225,8 @@ export default function ReviewScript() {
         if (!audio) return;
       }
       setBusy("saving");
+      // iOS has no live regions; Android and the web announce the region around the button.
+      AccessibilityInfo.announceForAccessibility?.("Saving…");
       await save().catch(() => setUnsaved({ audio, voiceId: c.voiceId, tone: c.tone, speedStep: c.speedStep, cadenceStep: c.cadenceStep }));
     } finally {
       rrLock.current = false;
@@ -236,7 +241,7 @@ export default function ReviewScript() {
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
-      await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
+      updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       return r.audio;
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
@@ -265,11 +270,14 @@ export default function ReviewScript() {
       title="Review your script"
       footer={
         <>
-          <Button
-            label={saving ? "Saving…" : retrySave ? "Try saving again" : "Record"}
-            onPress={() => void recordThis(needsRerecord && !retrySave)}
-            disabled={saving || over > 0 || !editScript.trim()}
-          />
+          <View accessibilityLiveRegion="polite">
+            <Button
+              label={saving ? "Saving…" : retrySave ? "Try saving again" : "Record"}
+              onPress={() => void recordThis(needsRerecord && !retrySave)}
+              disabled={saving || over > 0 || !editScript.trim()}
+              busy={saving}
+            />
+          </View>
           {canRetryVoice && !retrySave ? (
             <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} disabled={saving} />
           ) : null}

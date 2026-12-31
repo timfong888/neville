@@ -79,7 +79,7 @@ describe("AT-346 create: on-screen pick is used even when settings voice changed
   };
 
   let load: () => Promise<void>;
-  let pickVoice: (id: string, asDefault?: boolean) => Promise<boolean>;
+  let pickVoice: (id: string) => void;
   let edit: (p: { want?: string }) => void;
   let create: () => boolean;
 

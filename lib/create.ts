@@ -74,13 +74,10 @@ export function seeSettingsVoice(p: VoicePick, settingsVoiceId: string): VoicePi
   return { picked, settingsVoice: settingsVoiceId, voiceId: voiceFor(picked, settingsVoiceId) };
 }
 
-/**
- * A voice picked on Create. `asDefault` means the caller also saves it to Settings, so it is
- * recorded as the Settings voice here and that write does not clear the pick.
- */
-export function pickOnCreate(p: VoicePick, id: string, current: string, asDefault = false): VoicePick & { voiceId: string } {
+/** A voice picked on Create. The Settings voice it last saw is unchanged. */
+export function pickOnCreate(p: VoicePick, id: string, current: string): VoicePick & { voiceId: string } {
   const voiceId = voiceFor(id, current);
-  return { picked: voiceId, settingsVoice: asDefault ? voiceId : p.settingsVoice, voiceId };
+  return { picked: voiceId, settingsVoice: p.settingsVoice, voiceId };
 }
 
 /** The wish as typed, and the choices from Settings. */
@@ -269,9 +266,6 @@ export function resolveLineStarts(stored: number[] | undefined, lines: string[])
 /** Label for the "go to playlist" button on the recording screen. */
 export const playlistLabel = (savedId: string): string =>
   savedId ? "My playlist" : "Save and open playlist";
-
-/** The Library tab route in the native app. */
-export const LIBRARY_TAB_ROUTE = "/(tabs)/library" as const;
 
 /** The Library route on the web. */
 export const LIBRARY_WEB_ROUTE = "/library" as const;

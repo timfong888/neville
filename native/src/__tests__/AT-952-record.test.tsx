@@ -1,19 +1,22 @@
 // AT-952 (NEV-78 B2): Record saves the recording once, then opens Home on it, paused.
 // Plan: docs/design/record-returns-home.md, sections 3 and 6. The session and the save recovery are real.
 import React from "react";
+import { AccessibilityInfo } from "react-native";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react-native";
 
 const mockEvents: string[] = [];
 let mockFocused = true;
 let mockStatus = "idle";
 let mockPrevented = false;
+let mockStopFails = false;
 jest.mock("expo-router", () => ({
   Redirect: () => null,
   Stack: { Screen: () => null },
   useIsFocused: () => mockFocused,
   usePreventRemove: (on: boolean) => { mockPrevented = on; },
   useRouter: () => ({
-    dismissTo: (to: string) => mockEvents.push(`dismissTo ${to}`),
+    // As the native stack does, a screen that is locked refuses to be removed.
+    dismissTo: (to: string) => mockEvents.push(mockPrevented ? `refused dismissTo ${to}` : `dismissTo ${to}`),
     navigate: (to: string) => mockEvents.push(`navigate ${to}`),
     push: (to: string) => mockEvents.push(`push ${to}`),
   }),
@@ -21,7 +24,11 @@ jest.mock("expo-router", () => ({
 jest.mock("../player/nowPlayingStore", () => ({
   nowPlaying: {
     state: () => ({ status: mockStatus }),
-    stop: () => { mockStatus = "idle"; mockEvents.push("stop"); },
+    stop: () => {
+      if (mockStopFails) throw new Error("no player");
+      mockStatus = "idle";
+      mockEvents.push("stop");
+    },
     play: () => mockEvents.push("play"),
   },
   useNowPlaying: () => ({ status: mockStatus }),
@@ -68,7 +75,10 @@ jest.mock("../creditsStore", () => ({ fetchCredits: async () => null, settleCred
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
 jest.mock("../reference", () => ({ referenceText: () => "" }));
-jest.mock("../ui/CopyCode", () => ({ CopyCode: () => null }));
+jest.mock("../ui/CopyCode", () => {
+  const { Text } = require("react-native");
+  return { CopyCode: ({ code }: { code: string }) => <Text>Copy code {code}</Text> };
+});
 jest.mock("../ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
@@ -115,6 +125,7 @@ beforeEach(() => {
   mockFocused = true;
   mockStatus = "idle";
   mockRefuse = false;
+  mockStopFails = false;
   mockGate = null;
   mockLibrary.clear();
   mockSave.mockClear();
@@ -281,6 +292,64 @@ it("AT-952-5b: an edit brings Record back, and undoing it brings the free retry 
   await tap();
   expect(sent("rerecord")).toBe(2);
   expect(mockEvents.slice(-3)).toEqual(landed());
+});
+
+// In the app React can render between the save marking itself done and the screen unlocking.
+it("AT-952-1f: Home is not opened until the screen has unlocked", async () => {
+  await review();
+  const { promise, resolve: unlock } = Promise.withResolvers<void>();
+  const save = session.save;
+  const held = jest.spyOn(session, "save").mockImplementation(async () => {
+    const id = await save();
+    await promise;
+    return id;
+  });
+  await tap();
+  expect(session.getCreateState().savedId).not.toBe("");
+  expect(mockEvents).toEqual(["stop"]);
+
+  await act(async () => unlock());
+  expect(mockEvents).toEqual(["stop", ...landed()]);
+  held.mockRestore();
+});
+
+it("a failed re-record's support code is not shown under the save-failed message", async () => {
+  await review();
+  // The tone outlives `reset`, so an earlier case may have left either one.
+  const tone = session.getCreateState().tone;
+  mockRefuse = true;
+  await tap();
+
+  await act(async () => session.pickTone(tone === "sleep" ? "calm" : "sleep"));
+  mockApi.mockRejectedValueOnce(new ApiError("No.", 502, "voice_failed", undefined, { supportCode: "abcd1234" }));
+  await tap();
+  expect(screen.getByText(/Copy code/)).toBeTruthy();
+
+  await act(async () => session.pickTone(tone));
+  expect(screen.getByText(FAILED)).toBeTruthy();
+  expect(screen.queryByText(/Copy code/)).toBeNull();
+});
+
+it("Saving is announced, and the button reads as busy", async () => {
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+  await review();
+  const { promise, resolve: open } = Promise.withResolvers<void>();
+  mockGate = promise;
+  await tap();
+  expect(announce).toHaveBeenCalledWith("Saving…");
+  expect(button("Saving…")).toBeBusy();
+  open();
+  await settle();
+  announce.mockRestore();
+});
+
+it("Record still saves when stopping playback throws", async () => {
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  await review();
+  mockStopFails = true;
+  await tap();
+  expect(held()).toEqual([FIRST]);
+  warn.mockRestore();
 });
 
 it("AT-952-6: a failed save and its retry send no refund or credit request", async () => {

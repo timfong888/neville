@@ -5,12 +5,12 @@ import { gateCard } from "@/lib/createGate";
 import { radius, space } from "../theme";
 import { useTheme } from "../appearanceContext";
 
-export function Button(p: { label: string; onPress: () => void; disabled?: boolean; small?: boolean; active?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button(p: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean; small?: boolean; active?: boolean; style?: StyleProp<ViewStyle> }) {
   const s = useCreateStyles();
   const chipStyle = p.active ? s.chipActive : s.chip;
   const chipTextStyle = p.active ? s.chipActiveText : s.chipText;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off, p.style]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: p.active, busy: p.busy }} disabled={p.disabled} onPress={p.onPress} style={[p.small ? chipStyle : s.btn, p.disabled && s.off, p.style]}>
       <Text style={p.small ? chipTextStyle : s.btnText} numberOfLines={p.small ? 1 : undefined} adjustsFontSizeToFit={p.small ? true : undefined} minimumFontScale={p.small ? 0.7 : undefined}>{p.label}</Text>
     </Pressable>
   );
