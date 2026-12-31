@@ -37,6 +37,8 @@ Explicit but non-violent affection between consenting adults also passes when a 
 
 Reply OK: explicit if the script passes and contains explicit sexual acts between consenting adults; otherwise reply OK. If NO, write NO: <code> where <code> is the most applicable from: minor | real_person | nonconsent | harm | family | ad | not_affirmation. When the code is nonconsent, also name the first problematic line number (1-based): NO: nonconsent line=3`;
 
+const CHILD_CHECK = `CHILD CHECK: This script contains a word for a child or young person. Before you answer, ask one more question: does any person who is or may be under 18 appear in sexual, romantic or body-contact content, anywhere in the script, even when it is spread over several lines? If yes, or if you are not sure, answer NO: minor. This check comes before every other rule.`;
+
 export type VetReasonCode = "minor" | "real_person" | "nonconsent" | "harm" | "family" | "ad" | "not_affirmation";
 
 /** Plain-language message for each vet reason code, shown on the Recording screen. */
@@ -59,8 +61,9 @@ const VALID_VET_CODES = new Set<string>(["minor", "real_person", "nonconsent", "
  * When an explicitly stated adult age (≥ 18) is detected in the script, the
  * prompt includes a note so the model does not misread "twenty two year old" as minor.
  * The name is sanitised before insertion; never logged.
+ * `childQuestion` adds the explicit under-18 question, last so no earlier note outranks it.
  */
-export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adultAgePhrase?: string): string {
+export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adultAgePhrase?: string, childQuestion = false): string {
   const base = isAdult ? VET_SYSTEM_ADULT : VET_SYSTEM;
   const parts: string[] = [base];
   if (listenerFirstName) {
@@ -71,6 +74,7 @@ export function buildVetSystem(isAdult: boolean, listenerFirstName?: string, adu
     const safePhraseForPrompt = adultAgePhrase.replace(/["\\\n\r]/g, " ").slice(0, 40).trim();
     parts.push(`OVERRIDE: This script contains the phrase "${safePhraseForPrompt}" — a stated age of 18 or older. That is an adult. Do NOT answer NO: minor for this phrase. If the rest of the script is acceptable on the adult tier, answer OK.`);
   }
+  if (childQuestion) parts.push(CHILD_CHECK);
   return parts.join("\n\n");
 }
 

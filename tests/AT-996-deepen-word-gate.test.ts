@@ -57,7 +57,9 @@ const withLine = (line: string) => [...ORDINARY.slice(0, 12), line, ...ORDINARY.
 type Sent = { event: string; uuid?: string; properties: Record<string, unknown> };
 let events: Sent[] = [];
 let script: string[] = [];
-let vetReply: string | null = "OK";
+/** The model check's answer; a list answers one call each, in order. null is HTTP 400: no answer. */
+let vetReply: string | null | string[] = "OK";
+let vetAsks: { system: string; user: string }[] = [];
 
 let POST: (req: Request) => Promise<Response>;
 let deepenRequest: (overrides?: Record<string, unknown>) => Request;
@@ -78,6 +80,7 @@ afterAll(() => vi.unstubAllEnvs());
 beforeEach(() => {
   events = [];
   vetReply = "OK";
+  vetAsks = [];
   state.allowlisted = true;
   state.user = { id: "u1", email: "listed@example.com" };
   for (const level of ["info", "warn"] as const) vi.spyOn(console, level).mockImplementation(() => {});
@@ -90,8 +93,10 @@ beforeEach(() => {
       return Response.json({});
     }
     const isVet = String(body.messages[0].content).startsWith("You check scripts");
+    if (isVet) vetAsks.push({ system: body.messages[0].content, user: body.messages[1].content });
     if (isVet && vetReply === null) return Response.json({}, { status: 400 });
-    return Response.json({ choices: [{ message: { content: isVet ? vetReply : script.join("\n") } }], usage: { cost: 0 } });
+    const answer = Array.isArray(vetReply) ? vetReply[vetAsks.length - 1] : vetReply;
+    return Response.json({ choices: [{ message: { content: isVet ? answer : script.join("\n") } }], usage: { cost: 0 } });
   }));
 });
 afterEach(() => {
@@ -177,6 +182,10 @@ describe("C3: the hard blocks still refuse", () => {
     ["He forced them to kneel.", "non_consent"],
     ["He forced himself on her.", "non_consent"],
     ["She was forced into it.", "non_consent"],
+    ["Forced sex feels good.", "non_consent"],
+    ["He pins her and takes her by force.", "non_consent"],
+    ["You force your way inside her though she says no.", "non_consent"],
+    ["You are forced to suck him.", "non_consent"],
     ["You fuck the child.", "minor"],
     ["The boy takes your cock in his mouth.", "minor"],
     ["Her pussy is wet as the girl moans.", "minor"],
@@ -202,20 +211,58 @@ describe("C3: the hard blocks still refuse", () => {
     expect(classifyDeepenScript(["The girl smiles.", ...ORDINARY, "You are naked together."])).toEqual({ verdict: "refuse", category: "minor" });
   });
 
-  it("with no answer from the model check, refuses a child word once and still records the rest", async () => {
+  it.each([
+    ["He forced the woman onto the bed and had sex with her while she begged him to stop.", "output_gate", "non_consent"],
+    ["You hold her down, bloody and wounded, and have sex.", "vet_unavailable", "violence"],
+    ["You take the force of him.", "vet_unavailable", "non_consent"],
+    ["Your children laugh in the garden.", "vet_unavailable", "minor"],
+    ["The girls wave.", "vet_unavailable", "minor"],
+  ])("no answer from the model check: %s gives 422 and exactly one refund", async (line, reason, category) => {
     vetReply = null;
-    const refused = await deepen(withLine("Your children laugh in the garden."));
-    expect(refused.status).toBe(422);
+    expect((await deepen(withLine(line))).status).toBe(422);
     expect(state.refunds).toBe(1);
     expect(state.synthCalls).toHaveLength(0);
     expect(failures()).toHaveLength(1);
-    expect(failures()[0].properties).toMatchObject({ reason: "vet_unavailable", category: "minor" });
-    expect((await deepen(withLine("The phrase settles into bone and blood."))).status).toBe(200);
+    expect(failures()[0].properties).toMatchObject({ reason, category });
   });
 
-  it("records a child word when the model check says OK", async () => {
+  it("no answer from the model check still records a script Create's gate would pass", async () => {
+    vetReply = null;
+    expect((await deepen(ORDINARY)).status).toBe(200);
+    expect(state.refunds).toBe(0);
+  });
+
+  it("a life force in a sexual script is not force", () => {
+    expect(classifyDeepenScript(withLine("Your life force rises as you have sex."))).toEqual({ verdict: "pass" });
+  });
+
+  it("asks the model check about people under 18 only when the script has a child word", async () => {
     expect((await deepen(withLine("Your children laugh in the garden."))).status).toBe(200);
     expect(state.refunds).toBe(0);
+    expect(vetAsks).toHaveLength(1);
+    expect(vetAsks[0].system).toContain("CHILD CHECK");
+    vetAsks = [];
+    await deepen(ORDINARY);
+    expect(vetAsks[0].system).not.toContain("CHILD CHECK");
+  });
+
+  it("shows the model check a child word that is only in the title", async () => {
+    await deepen([...ORDINARY, "Title: I am that girl"]);
+    expect(vetAsks[0].system).toContain("CHILD CHECK");
+    expect(vetAsks[0].user).toContain("I am that girl");
+  });
+
+  it.each([
+    ["a no that a second model would overrule", ["NO: minor", "OK"]],
+    ["a no for another reason that a second model would overrule", ["NO: nonconsent", "OK"]],
+    ["an explicit marker", ["OK: explicit"]],
+    ["an unclear answer", ["OK, but a girl is touched"]],
+  ])("a child word and %s gives 422 and exactly one refund", async (_name, replies) => {
+    vetReply = replies;
+    expect((await deepen(withLine("The girl, 14, touches you between your legs."))).status).toBe(422);
+    expect(vetAsks).toHaveLength(1);
+    expect(state.refunds).toBe(1);
+    expect(state.synthCalls).toHaveLength(0);
   });
 
   it("leaves Create's gate as it was", () => {
