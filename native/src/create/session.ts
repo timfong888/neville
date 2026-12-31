@@ -417,7 +417,7 @@ export function reset(): void {
 }
 
 /**
- * Replaces the recording in `made` after a re-record on the recording screen.
+ * Replaces the recording in `made` after a re-record on the Review screen.
  * Also updates the saved library item when `savedId` is set. Timing belongs to the
  * audio, so it is replaced with the new one's, or cleared when there is none.
  */
