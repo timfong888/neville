@@ -32,7 +32,6 @@ Merging `native/app/library/[id].tsx` (recording detail) and `native/app/player/
 |---|---|---|
 | `PlayOptions` | `native/src/ui/PlayOptions.tsx` | Moved from Player into Sound accordion section |
 | `PhraseBox` | `native/src/ui/PhraseBox.tsx` | Stays; shown when playing, hidden when idle |
-| `NowPlayingBar` | `native/src/ui/NowPlayingBar.tsx` | Already returns null (#262). No change. |
 | `VoiceSection` | `native/src/ui/VoiceSection.tsx` | Moved into Voice accordion section |
 | Player session store | `native/src/player/sessionStore.ts` | Shared between both; no structural change |
 
