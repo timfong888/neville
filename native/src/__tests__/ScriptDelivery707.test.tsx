@@ -48,11 +48,12 @@ jest.mock("../create/session", () => ({
   pickSpeed: jest.fn(),
   pickCadence: jest.fn(),
   updateMade: jest.fn(),
+  save: jest.fn(() => Promise.resolve("saved")),
   useCreate: () => mockCreateState,
 }));
 
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
-jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
+jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { stop: jest.fn() }, useNowPlaying: () => null }));
 jest.mock("../create/ui", () => {
   const mockReact = require("react");
   const { Pressable, Text: T } = require("react-native");

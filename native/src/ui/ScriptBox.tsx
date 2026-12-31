@@ -12,7 +12,7 @@ export function ScriptBox({ value, onChangeText, onClear, style, ...input }: Tex
     <View>
       {/* The right padding keeps typed text out from under the x. */}
       <TextInput {...input} ref={ref} value={value} onChangeText={onChangeText} style={[style, { paddingRight: TAP }]} />
-      {value ? (
+      {value && input.editable !== false ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear script"

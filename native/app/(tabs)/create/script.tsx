@@ -4,10 +4,11 @@ import { Text, View } from "react-native";
 import { Redirect, Stack, usePreventRemove, useRouter } from "expo-router";
 import { canCreate, isSignedIn } from "@/lib/createGate";
 import { useAccount } from "../../../src/accountStore";
-import { clearPaywallError, edit, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, useCreate, updateMade } from "../../../src/create/session";
+import { clearPaywallError, edit, leave, newVariation, pickCadence, pickSpeed, pickTone, pickVoice, save, useCreate, updateMade } from "../../../src/create/session";
+import { LandOnHome } from "../../../src/create/LandOnHome";
 import { DeliverySection } from "../../../src/ui/DeliverySection";
 import { isActive } from "../../../src/player/nowPlaying";
-import { useNowPlaying } from "../../../src/player/nowPlayingStore";
+import { nowPlaying, useNowPlaying } from "../../../src/player/nowPlayingStore";
 import { Button, Gate, useCreateStyles } from "../../../src/create/ui";
 import { PlaybackBar } from "../../../src/ui/PlaybackBar";
 import { WaitingPhrases } from "../../../src/create/WaitingPhrases";
@@ -34,6 +35,8 @@ import { referenceText } from "../../../src/reference";
 
 type RrStatus = ({ message: string; refused: boolean } & FailureRef) | null;
 
+const SAVE_FAILED = "Could not save your recording. Try saving again. This does not use another recording.";
+
 // Create, step 2: review the generated script before recording. Edits are recorded exactly.
 export default function ReviewScript() {
   const { colors } = useTheme();
@@ -47,10 +50,12 @@ export default function ReviewScript() {
   // Fix #298: initialize from c.made if already set, "" if the screen was pushed before
   // generate() completed (non-paywall path). The useEffect below syncs when c.made populates.
   const [editScript, setEditScript] = useState(() => editScriptFromMade(c.made));
-  const [rerecording, setRerecording] = useState(false);
+  const [busy, setBusy] = useState<"recording" | "saving" | null>(null);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
+  /** The audio whose save failed, and the choices on screen when it did. */
+  const [unsaved, setUnsaved] = useState<Pick<typeof c, "voiceId" | "tone" | "speedStep" | "cadenceStep"> & { audio?: ArrayBuffer } | null>(null);
 
   // Fix #298: sync editScript whenever c.made changes (null→populated or new variation).
   useEffect(() => {
@@ -70,15 +75,18 @@ export default function ReviewScript() {
   useEffect(() => () => { leave(); }, []);
 
   // While a creation or re-record is in flight the server may already have charged the recording,
-  // and a pop would drop its answer (above). So the screen cannot be left until the request ends.
+  // and a pop would drop its answer (above). So the screen cannot be left until the request ends,
+  // nor while the recording is being saved.
   // Expo's Stack is a native stack, so the removal is refused with React Navigation's usePreventRemove
   // (re-exported by expo-router), which Native Stack honours for the back arrow, the swipe, a
   // hardware back and a pop from anywhere (the Create tab pops its stack). The header and gesture
   // options below hide the exits as well. The failure and paywall states that follow are left as before.
   const noop = useCallback(() => {
-    if (__DEV__) console.warn("ReviewScript: navigation blocked while creation is in flight");
+    if (__DEV__) console.warn("ReviewScript: navigation blocked while creating or saving");
   }, []);
-  usePreventRemove(c.making || rerecording, noop);
+  usePreventRemove(c.making || busy !== null, noop);
+
+  if (c.savedId && !busy) return <LandOnHome id={c.savedId} />;
 
   if (c.making || (c.made && !c.made.recording)) {
     const failure = c.making ? null : c.made;
@@ -176,10 +184,17 @@ export default function ReviewScript() {
   const canRetryVoice = voiceChanged && c.voiceId === recording.requestedVoiceId && !scriptDiffers && !deliveryDiffers;
   const needsRerecord = scriptDiffers || deliveryDiffers || (voiceChanged && !canRetryVoice);
   const over = charOverage(editScript);
+  const saving = busy === "saving";
+  // Compared with the failed save, not with `needsRerecord`: that stays true when the server replaced the
+  // requested voice, so a retry through it would pay for the same recording twice.
+  const retrySave = !!unsaved && unsaved.audio === recording?.audio && !scriptDiffers &&
+    unsaved.voiceId === c.voiceId && unsaved.tone === c.tone &&
+    unsaved.speedStep === c.speedStep && unsaved.cadenceStep === c.cadenceStep;
+  const rrMessage = retrySave && !saving ? SAVE_FAILED : rrStatus?.message ?? "";
 
   // Fix #301: derive a single status from the current state.
   const status = deriveReviewStatus({
-    rrMessage: rrStatus?.message ?? "",
+    rrMessage,
     rrCode: rrStatus?.supportCode ?? rrStatus?.attemptId,
     rrRefused: rrStatus?.refused ?? false,
     scriptDiffers,
@@ -187,28 +202,42 @@ export default function ReviewScript() {
   });
 
   // Fix #301: top note shown only when it describes the current content of the box.
-  const topNote = showTopNote(c.made.note, rrStatus?.message ?? "", scriptDiffers)
+  const topNote = showTopNote(c.made.note, rrMessage, scriptDiffers)
     ? c.made.note
     : null;
 
   const recordThis = async (recordEdits: boolean) => {
     if (rrLock.current) return;
-    if (!recordEdits) {
-      router.push("/create/recording");
-      return;
-    }
     const lines = linesFromText(editScript);
-    if (!lines.length || over > 0) return;
+    if (recordEdits && (!lines.length || over > 0)) return;
     rrLock.current = true;
-    setRerecording(true);
+    // Before the save: a Library change restarts a playlist that is still playing.
+    nowPlaying.stop();
     setRrStatus(null);
+    let audio = recording?.audio;
+    try {
+      if (recordEdits) {
+        setBusy("recording");
+        audio = await rerecord(lines);
+        if (!audio) return;
+      }
+      setBusy("saving");
+      await save().catch(() => setUnsaved({ audio, voiceId: c.voiceId, tone: c.tone, speedStep: c.speedStep, cadenceStep: c.cadenceStep }));
+    } finally {
+      rrLock.current = false;
+      setBusy(null);
+    }
+  };
+
+  /** One paid request. Gives the new audio, or nothing with the failure on screen. */
+  const rerecord = async (lines: string[]): Promise<ArrayBuffer | undefined> => {
     // This re-record's own attempt id, sent with the request: a failure with no answer (network, timeout)
     // is still copied under the id of this attempt, not the generation's.
     const attemptId = newAttemptId();
     try {
       const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
       await updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
-      router.push("/create/recording");
+      return r.audio;
     } catch (e) {
       const apiCode = e instanceof ApiError ? e.code : undefined;
       setRrStatus({
@@ -216,15 +245,12 @@ export default function ReviewScript() {
         ...failureRef(e, { attemptId }),
         refused: apiCode === "not_recordable",
       });
-    } finally {
-      rrLock.current = false;
-      setRerecording(false);
     }
   };
 
   const toCreate = () => { leave(); router.dismissTo("/create"); };
 
-  if (rerecording) {
+  if (busy === "recording") {
     return (
       <Screen title="Recording your edits…">
         <Stack.Screen options={{ title: "Re-recording…", gestureEnabled: false, headerBackVisible: false }} />
@@ -239,18 +265,22 @@ export default function ReviewScript() {
       title="Review your script"
       footer={
         <>
-          <Button label="Record" onPress={() => void recordThis(needsRerecord)} disabled={over > 0 || !editScript.trim()} />
-          {canRetryVoice ? (
-            <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} />
+          <Button
+            label={saving ? "Saving…" : retrySave ? "Try saving again" : "Record"}
+            onPress={() => void recordThis(needsRerecord && !retrySave)}
+            disabled={saving || over > 0 || !editScript.trim()}
+          />
+          {canRetryVoice && !retrySave ? (
+            <Button small label="Re-record with selected voice" onPress={() => void recordThis(true)} disabled={saving} />
           ) : null}
           <View style={{ alignItems: "center" }}>
-            <Button small label="Cancel" onPress={toCreate} />
+            <Button small label="Cancel" onPress={toCreate} disabled={saving} />
           </View>
           {isActive(np) ? <PlaybackBar np={np} /> : null}
         </>
       }
     >
-      <Stack.Screen options={{ title: "Review your script", gestureEnabled: true, headerBackVisible: true }} />
+      <Stack.Screen options={{ title: "Review your script", gestureEnabled: !saving, headerBackVisible: !saving }} />
       {/* Fix #301: top note only when it truthfully describes the box contents. */}
       {topNote ? <Text style={s.muted}>{topNote}</Text> : null}
       {/* #315: show support code with Copy when the initial generation was refused at the gate. */}
@@ -264,6 +294,7 @@ export default function ReviewScript() {
       <Text style={[s.muted, { fontSize: 12 }]}>✏ Tap to edit any word.</Text>
       <ScriptBox
         accessibilityLabel="Script"
+        editable={!saving}
         value={editScript}
         onChangeText={(t) => { setEditScript(t); setRrStatus(null); }}
         onClear={() => { edit({ want: "" }); toCreate(); }}
@@ -298,6 +329,7 @@ export default function ReviewScript() {
         toneId={c.tone}
         speedStep={c.speedStep}
         cadenceStep={c.cadenceStep}
+        disabled={saving}
         chips
         onPickVoice={(id) => void pickVoice(id)}
         onPickTone={(id) => void pickTone(id)}

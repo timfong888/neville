@@ -40,7 +40,7 @@ jest.mock("../create/session", () => ({
 jest.mock("@/lib/createGate", () => ({ canCreate: () => true, isSignedIn: () => true, gateCard: () => null }));
 jest.mock("../accountStore", () => ({ useAccount: () => ({}) }));
 jest.mock("../player/nowPlaying", () => ({ isActive: () => false }));
-jest.mock("../player/nowPlayingStore", () => ({ useNowPlaying: () => null }));
+jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { stop: jest.fn() }, useNowPlaying: () => null }));
 jest.mock("../ui/PlaybackBar", () => ({ PlaybackBar: () => null }));
 jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
