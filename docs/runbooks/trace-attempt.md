@@ -17,7 +17,7 @@ ORDER BY timestamp ASC
 
 Expected rows: `attempt_started`, then `script_ok` or `script_failed`, then `voice_ok` or `voice_failed`, then `attempt_done` on success.
 
-Every failure event carries `attempt_id`, `step`, `reason` and `build`: `script_failed`, `voice_failed`, `manifest_timeout`, `adult_models_unavailable`, `server_error` (a route crashed) and `attempt_failed` (sent by the app when a re-record or Deepen failed or a paid recording could not be saved, and by the server when a content check or the platform refused a script or voice). A Deepen the content check refused has reason `output_gate` (word gate) or `vet_rejected` (model check), and a `category`. Codes only, never user text. The server and the app can both report one failure, so count attempts by `attempt_id`, not events. A non-UUID id shows as `unknown`.
+Every failure event carries `attempt_id`, `step`, `reason` and `build`: `script_failed`, `voice_failed`, `manifest_timeout`, `adult_models_unavailable`, `server_error` (a route crashed) and `attempt_failed` (sent by the app when a re-record or Deepen failed or a paid recording could not be saved, and by the server when a content check or the platform refused a script or voice). A Deepen the content check refused has reason `output_gate` (word gate), `vet_rejected` (model check) or `vet_unavailable` (the model check gave no answer on a script with a child word), and a `category`. Codes only, never user text. The server and the app can both report one failure, so count attempts by `attempt_id`, not events. A non-UUID id shows as `unknown`.
 
 ## 2. Vercel logs — keyword search
 

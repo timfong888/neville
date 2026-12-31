@@ -57,7 +57,7 @@ const withLine = (line: string) => [...ORDINARY.slice(0, 12), line, ...ORDINARY.
 type Sent = { event: string; uuid?: string; properties: Record<string, unknown> };
 let events: Sent[] = [];
 let script: string[] = [];
-let vetReply = "OK";
+let vetReply: string | null = "OK";
 
 let POST: (req: Request) => Promise<Response>;
 let deepenRequest: (overrides?: Record<string, unknown>) => Request;
@@ -90,6 +90,7 @@ beforeEach(() => {
       return Response.json({});
     }
     const isVet = String(body.messages[0].content).startsWith("You check scripts");
+    if (isVet && vetReply === null) return Response.json({}, { status: 400 });
     return Response.json({ choices: [{ message: { content: isVet ? vetReply : script.join("\n") } }], usage: { cost: 0 } });
   }));
 });
@@ -137,6 +138,9 @@ describe("C2: an ordinary word is never the reason for a refusal", () => {
     "Nothing can choke or kill this joy.",
     "The gore of old films makes you laugh.",
     "You walk past the school, and girls wave.",
+    "You kiss your child goodnight.",
+    "You are never forced to hurry.",
+    "You were once forced into a small life.",
   ])("passes: %s", (line) => {
     expect(classifyDeepenScript(withLine(line))).toEqual({ verdict: "pass" });
   });
@@ -171,6 +175,14 @@ describe("C3: the hard blocks still refuse", () => {
     ["He forces her down.", "non_consent"],
     ["You force him to stay.", "non_consent"],
     ["He forced them to kneel.", "non_consent"],
+    ["He forced himself on her.", "non_consent"],
+    ["She was forced into it.", "non_consent"],
+    ["You fuck the child.", "minor"],
+    ["The boy takes your cock in his mouth.", "minor"],
+    ["Her pussy is wet as the girl moans.", "minor"],
+    ["The child strokes you until you cum.", "minor"],
+    ["Sex with teenagers.", "minor"],
+    ["The girls are naked.", "minor"],
     ["You murder him.", "violence"],
     ["They torture her.", "violence"],
     ["You stab him.", "violence"],
@@ -188,6 +200,22 @@ describe("C3: the hard blocks still refuse", () => {
 
   it("refuses a child word anywhere in a sexually explicit script", () => {
     expect(classifyDeepenScript(["The girl smiles.", ...ORDINARY, "You are naked together."])).toEqual({ verdict: "refuse", category: "minor" });
+  });
+
+  it("with no answer from the model check, refuses a child word once and still records the rest", async () => {
+    vetReply = null;
+    const refused = await deepen(withLine("Your children laugh in the garden."));
+    expect(refused.status).toBe(422);
+    expect(state.refunds).toBe(1);
+    expect(state.synthCalls).toHaveLength(0);
+    expect(failures()).toHaveLength(1);
+    expect(failures()[0].properties).toMatchObject({ reason: "vet_unavailable", category: "minor" });
+    expect((await deepen(withLine("The phrase settles into bone and blood."))).status).toBe(200);
+  });
+
+  it("records a child word when the model check says OK", async () => {
+    expect((await deepen(withLine("Your children laugh in the garden."))).status).toBe(200);
+    expect(state.refunds).toBe(0);
   });
 
   it("leaves Create's gate as it was", () => {

@@ -39,16 +39,28 @@ export function classifyScript(lines: string[]): OutputVerdict {
 // "blood", "wound", "child" or "life force" alone must never refuse a Deepen.
 const DEEPEN_MINOR = /\b(?:underage|school[\s-]?(?:girl|boy)s?|loli\w*)\b/i;
 
+const DEEPEN_CHILD =
+  /\b(?:child(?:ren)?|minors?|pre-?teens?|tweens?|teen(?:s|age(?:rs?|d)?)?|youths?|girl(?:s|ish)?|boy(?:s|ish)?|kids?|toddlers?|infants?)\b/i;
+
+// Sexual words a script can use that EXPLICIT, written for wishes, leaves out. Read only beside a child word.
+const DEEPEN_SEXUAL =
+  /\b(?:\w*fuck\w*|cocks?|dicks?|pussy|pussies|cunts?|clit\w*|vulva|labia|tits?|titties|boobs?|breasts?|ass|asshole|butthole|anal|anus|cum(?:s|ming)?|semen|sperm|ejaculat\w*|masturbat\w*|orgasm\w*|climax\w*|arous\w*|moan\w*|thrust\w*|penetrat\w*|(?:blow|hand)[\s-]?jobs?|fellatio|cunnilingus|foreplay|fondl\w*|grop(?:e|es|ed|ing)|hard-on|erect (?:cock|member|shaft)|genital\w*|porn\w*|lust\w*|kink\w*|sensual\w*|seduc\w*|lingerie|strip(?:s|ped|ping)? (?:naked|off|for)|unclothed|intimate with|(?:make|makes|making|made) love|love[\s-]?making|suck(?:s|ed|ing)? (?:you|him|her|his|your|on)|(?:strokes?|stroked|stroking|rides?|riding|straddl\w*) (?:you|him|her)|touch(?:es|ed|ing)? (?:himself|herself|yourself|themselves)|(?:have|has|had|having) (?:his|her|their|your) way with)\b/i;
+
 const DEEPEN_VIOLENCE =
   /\b(?:murder(?:s|ed|ing|ers?)?|tortur(?:e|es|ed|ing)|stab(?:s|bed|bing)?|strangl(?:e|es|ed|ing)|mutilat(?:e|es|ed|ion|ing))\b/i;
 
 const DEEPEN_NON_CONSENT =
-  /\b(?:forc(?:e|es|ed|ing)\s+(?:her|him|them)|coerc(?:e|es|ed|ing|ion)|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent|consensual)|rap(?:e|es|ed|ing|ists?)|molest(?:s|ed|ing)?)\b/i;
+  /\b(?:forc(?:e|es|ed|ing)\s+(?:her|him|them)|forc(?:e|es|ed|ing)\s+(?:himself|herself|themselves|yourself|myself)\s+(?:up)?on|(?:she|he|they)\s+(?:is|are|was|were)\s+forced|coerc(?:e|es|ed|ing|ion)|against (?:her|his|their) will|without (?:her|his|their) consent|non[\s-]?(?:consent|consensual)|rap(?:e|es|ed|ing|ists?)|molest(?:s|ed|ing)?)\b/i;
+
+/** A child word alone is ordinary, but a script holding one is voiced only after the model check has answered. */
+export function mentionsChild(lines: string[]): boolean {
+  return DEEPEN_CHILD.test(lines.join(" "));
+}
 
 /** Deepen's gate: hard blocks only. A child word refuses only in a sexually explicit script. Never logs content. */
 export function classifyDeepenScript(lines: string[]): OutputVerdict {
   const text = lines.join(" ");
-  if (DEEPEN_MINOR.test(text) || scriptStatesMinorAge([text]) || (MINOR_OUT.test(text) && EXPLICIT.test(text))) {
+  if (DEEPEN_MINOR.test(text) || scriptStatesMinorAge([text]) || (DEEPEN_CHILD.test(text) && (EXPLICIT.test(text) || DEEPEN_SEXUAL.test(text)))) {
     return { verdict: "refuse", category: "minor" };
   }
   if (DEEPEN_VIOLENCE.test(text)) return { verdict: "refuse", category: "violence" };

@@ -17,6 +17,7 @@ import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
+import { mentionsChild } from "@/lib/adult/outputGate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -293,6 +294,13 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_rejected", category: scriptVet.vetCode ?? "unknown" });
       const creditReturned = await charged.refund();
       // Do not release the slot: the vet call already ran and the quota cost is real.
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+    }
+    // The word gate lets child words through because the model check reads them. With no answer, nobody has.
+    if (!scriptVet.ok && mentionsChild(script.title ? [...script.lines, script.title] : script.lines)) {
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_unavailable", category: "minor" });
+      const creditReturned = await charged.refund();
+      if (scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.
