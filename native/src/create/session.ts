@@ -461,7 +461,8 @@ export async function save(): Promise<string> {
   if (state.savedId) return state.savedId;
   const audio = made.recording?.audio;
   const id = (audio && takes.get(audio)) ?? newId();
-  const variation = toManifestation(made, asked, id);
+  // Review saves without a re-record when a new tone cannot change the audio, so `made.tone` may be the old one.
+  const variation = toManifestation({ ...made, tone: state.tone }, asked, id);
   if (made.recording && audio) {
     takes.set(audio, id);
     const saved = await keepAndSave({ variation, bytes: new Uint8Array(audio), mime: made.recording.mime });
