@@ -82,8 +82,19 @@ describe("Record returns Home: the routes no screen opens are gone (#952)", () =
     expect(layoutSource("_layout.tsx")).not.toContain('name="player');
   });
 
-  it("AT-952-4b: Create does not have a voice step", () => {
-    expect(routes(tabsDir)).not.toContain("create/voice");
-    expect(layoutSource("(tabs)/create/_layout.tsx")).not.toContain('name="voice"');
+  it("AT-952-4b: Create has only its index and script steps", () => {
+    expect(routes(tabsDir).filter((r) => r.startsWith("create/")).sort()).toEqual(["create/index", "create/script"]);
+    const registered = [...layoutSource("(tabs)/create/_layout.tsx").matchAll(/<Stack\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]);
+    expect(registered).toEqual(["index", "script"]);
+  });
+
+  it("AT-952-4d: no app code links or navigates to /create/recording", () => {
+    const files = ["native/app", "native/src", "native/targets", "native/modules", "app", "lib"]
+      .map((d) => join(root, d))
+      .filter((d) => existsSync(d))
+      .flatMap((d) => readdirSync(d, { recursive: true }).map((f) => join(d, String(f))))
+      .filter((f) => /\.(tsx?|swift|json)$/.test(f) && !/__tests__|node_modules/.test(f) && statSync(f).isFile());
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((f) => /create\/recording\b/.test(readFileSync(f, "utf8")))).toEqual([]);
   });
 });
