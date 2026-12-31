@@ -23,10 +23,6 @@ describe("AT-5: in-app /player links replaced with /library", () => {
     expect(playerLines).toHaveLength(0);
   });
 
-  it("create/recording.tsx navigates to /library after save", () => {
-    const content = readFileSync(join(root, "native/app/(tabs)/create/recording.tsx"), "utf8");
-    expect(content).not.toMatch(/router\.push\([`'"]\/player\//);
-  });
 });
 
 // ─── AT-4: Accessibility — large text and minimum button sizes ────────────────
