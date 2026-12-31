@@ -65,8 +65,7 @@ describe("the file names", () => {
 describe("the Library loop's gap clip (acceptance 1 and 2)", () => {
   const items = [{ id: "a", src: "a.wav", title: "A" }, { id: "b", src: "b.wav", title: "B" }];
   const build = async (bell: boolean) => {
-    h.saved.length = 0;
-    const saved: typeof h.saved = [];
+    const saved: Array<{ name: string; bytes: Uint8Array }> = [];
     const pa = makePlayAll({
       save: async (name, bytes) => (saved.push({ name, bytes }), `file:${name}`),
       load: async () => items,
