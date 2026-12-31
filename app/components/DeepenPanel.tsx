@@ -42,6 +42,7 @@ export function DeepenPanel({
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [gone, setGone] = useState(false); // delivered and no longer kept: only Cancel leads on
   const [pendingState, setPendingState] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
@@ -119,6 +120,7 @@ export function DeepenPanel({
           setPendingState(true);
         }
         if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
+          setGone(j.code === "attempt_fulfilled_no_replay");
           setError(j.code === "attempt_already_used"
             ? "We already received this request, but could not confirm it finished. It can take up to 5 minutes. Wait, then tap Try again. That will not use another recording."
             : "This recording was already delivered. Check your library first. If it is not there, tap Cancel and create a new one; that will use another recording.");
@@ -262,18 +264,20 @@ export function DeepenPanel({
       {error && (
         <div className="deepen-error" ref={errorRef} role="alert">
           <p className="small">{error}</p>
-          <button className="btn sm" onClick={() => void submit()} disabled={loading}>
-            Try again
-          </button>
+          {!gone && (
+            <button className="btn sm" onClick={() => void submit()} disabled={loading}>
+              Try again
+            </button>
+          )}
         </div>
       )}
       <div className="controls">
-        <button className="btn primary" onClick={() => void submit()} disabled={loading}>
+        <button className="btn primary" onClick={() => void submit()} disabled={loading || gone}>
           {loading ? "Creating…" : "Create"}
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setGone(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel

@@ -267,7 +267,6 @@ describe("NEV-99: a retry never drops the id of an attempt that may be paid for"
 
   it.each([
     ["still running", running],
-    ["already delivered", () => Response.json({ code: "attempt_fulfilled_no_replay", error: "Delivered." }, { status: 409 })],
     ["replay unavailable", () => Response.json({ code: "replay_unavailable", error: "Not now." }, { status: 503 })],
     ["a refund that failed", () => Response.json({ code: "voice_failed", error: "No voice.", creditReturned: false }, { status: 502 })],
     ["a platform error page", () => new Response("<html>", { status: 504 })],
@@ -282,6 +281,20 @@ describe("NEV-99: a retry never drops the id of an attempt that may be paid for"
     expect(root.root.findAll((n) => n.type === "input")[0].props.disabled).toBe(false);
     await create_(root);
     expect(idOf(2)).not.toBe(idOf(0));
+  });
+
+  it("once the recording was delivered and is gone, only Cancel leads on, to a new id", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ code: "attempt_fulfilled_no_replay", error: "Delivered." }, { status: 409 }));
+    const { root } = await render(fakeStore("account").store);
+    await create_(root);
+    expect(text(root)).toContain("tap Cancel");
+    expect(button(root, "Try again")).toBeUndefined();
+    expect(button(root, "Create").props.disabled).toBe(true);
+    await act(async () => { button(root, "Cancel").props.onClick(); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    expect(button(root, "Create").props.disabled).toBe(false);
+    await create_(root);
+    expect(idOf(1)).not.toBe(idOf(0));
   });
 
   it.each([

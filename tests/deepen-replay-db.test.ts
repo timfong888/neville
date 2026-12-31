@@ -20,7 +20,7 @@ const writeScript = vi.fn();
 const speak = vi.fn();
 const blobs = new Map<string, Blob>();
 let storeDown: false | "error" | "hang" = false;
-let readDown = false;
+let readDown: false | "error" | "missing" = false;
 const alice = { id: "alice", name: "Alice", email: "alice@x.test", image: null, emailVerified: true };
 const bob = { ...alice, id: "bob", name: "Bob", email: "bob@x.test" };
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -53,6 +53,7 @@ vi.mock("@/lib/server/accounts", () => ({
     blobs.set(key, file);
   },
   readAudio: async (key: string) => {
+    if (readDown === "missing") return null;
     if (readDown) throw new Error("blob down");
     return blobs.get(key)?.stream() ?? null;
   },
@@ -406,10 +407,10 @@ describe("NEV-99: Try again returns a paid recording small enough to be sent inl
     }
   });
 
-  it("answers 503 while the copy cannot be read, then sends it on the next try", async () => {
+  it.each(["error", "missing"] as const)("answers 503 while the copy cannot be read (%s), then sends it on the next try", async (how) => {
     audioBytes = 8;
     await deepen("s-7");
-    readDown = true;
+    readDown = how;
     const down = await deepen("s-7");
     expect(down.status).toBe(503);
     expect(await down.json()).toMatchObject({ code: "replay_unavailable" });

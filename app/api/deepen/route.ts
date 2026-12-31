@@ -98,8 +98,10 @@ async function replayCopy(attemptId: string, stored: StoredReply, key: string): 
   try {
     if (!(await isPendingUpload(getPool() as unknown as Db, key))) return null;
     const stream = await readAudio(key);
+    // Still on record, so "not found" is not final either: only the sweep, which removes the record, ends the replay.
+    if (!stream) throw new Error("copy not found");
     // Read whole before answering, so a failure part-way is this 503 and not a cut-off recording.
-    return stream && new NextResponse(await new Response(stream).arrayBuffer(), { headers: stored.headers });
+    return new NextResponse(await new Response(stream).arrayBuffer(), { headers: stored.headers });
   } catch (e) {
     console.warn("[deepen_replay_fail]", e instanceof Error ? e.message : e);
     return reply(attemptId, 503, { code: "replay_unavailable", error: "Your recording is made and paid for, but it could not be fetched just now. Tap Try again in a minute. It will not use another recording." });
