@@ -30,6 +30,8 @@ vi.mock("@/lib/server/db", () => ({
   getPool: () => ({ query: (q: string, p?: unknown[]) => pg.query(q, p) }),
   withTx: <T>(fn: (d: unknown) => Promise<T>) => pg.transaction((t) => fn({ query: (q: string, p?: unknown[]) => t.query(q, p) })),
 }));
+const delBlob = vi.fn();
+vi.mock("@vercel/blob", () => ({ del: (keys: string[]) => delBlob(keys) }));
 vi.mock("@/lib/server/accounts", () => ({
   MAX_STORED_AUDIO_BYTES: 50_000_000,
   accountsEnabled: () => true,
@@ -111,6 +113,7 @@ beforeEach(async () => {
   readDown = false;
   blobs.clear();
   speak.mockReset();
+  delBlob.mockReset();
   takeSlot.mockReset().mockResolvedValue({ refusal: null, release: async () => undefined });
   writeScript.mockReset().mockResolvedValue({
     ok: true,
@@ -423,6 +426,44 @@ describe("NEV-99: Try again returns a paid recording small enough to be sent inl
     expect((await deepen("s-8")).status).toBe(409);
     expect(await ledger()).toEqual([...spentOnce, { reason: "refund", delta: 1 }]);
     expect(blobs.size).toBe(0);
+  });
+
+  it("the sweep clears the script text with the copy, and keeps both when the store cannot delete", async () => {
+    audioBytes = 8;
+    await deepen("s-10");
+    const { sweepStaleAudio } = await vi.importActual<typeof import("@/lib/server/accounts")>("@/lib/server/accounts");
+    const meta = async () => (await pg.query<{ response_meta: unknown }>(`select response_meta from credit_ledger where once_key = 'attempt:s-10'`)).rows[0].response_meta;
+    expect(await sweepStaleAudio()).toBe(0); // too fresh to sweep
+    expect(JSON.stringify(await meta())).toContain("You wake before the light.");
+    await pg.query(`update blob_tombstone set created_at = now() - interval '11 minutes'`);
+    delBlob.mockRejectedValueOnce(new Error("blob down"));
+    await sweepStaleAudio();
+    expect((await deepen("s-10")).status).toBe(200);
+    await sweepStaleAudio();
+    expect(await meta()).toBeNull();
+    expect((await pg.query(`select 1 from blob_tombstone`)).rows).toEqual([]);
+    expect((await deepen("s-10")).status).toBe(409);
+    expect(await ledger()).toEqual(spentOnce);
+  });
+
+  it("deleting the account hands over its copies for removal, and only its own", async () => {
+    audioBytes = 8;
+    await deepen("s-11");
+    const mine = [...blobs.keys()];
+    user = { ...bob };
+    await deepen("s-11");
+    const { deleteAccount } = await import("@/lib/server/libraryDb");
+    expect(await deleteAccount({ query: (q: string, p?: unknown[]) => pg.query(q, p) } as never, "alice")).toEqual(mine);
+  });
+
+  it("the sweep and account deletion still work before migration 006", async () => {
+    await pg.query(`alter table credit_ledger drop column response_meta`);
+    await pg.query(`insert into blob_tombstone (key, kind, created_at) values ('deepen/x.wav', 'upload', now() - interval '1 hour')`);
+    const { sweepStaleAudio } = await vi.importActual<typeof import("@/lib/server/accounts")>("@/lib/server/accounts");
+    await sweepStaleAudio();
+    expect((await pg.query(`select 1 from blob_tombstone`)).rows).toEqual([]);
+    const { deleteAccount } = await import("@/lib/server/libraryDb");
+    expect(await deleteAccount({ query: (q: string, p?: unknown[]) => pg.query(q, p) } as never, "alice")).toEqual([]);
   });
 
   it("keeps the copy out of the account's pending uploads, so it cannot block saving the recording", async () => {

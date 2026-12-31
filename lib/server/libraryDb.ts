@@ -397,7 +397,10 @@ export async function deleteAccount(db: Db, userId: string): Promise<string[]> {
     `select r.audio_key from rendition r
        join manifestation m on m.id = r.manifestation_id
        join profile p on p.id = m.profile_id
-      where p.user_id = $1 and r.audio_key is not null`,
+      where p.user_id = $1 and r.audio_key is not null
+     union
+     select to_jsonb(l)->'response_meta'->'body'->>'copyKey' from credit_ledger l
+      where l.user_id = $1 and to_jsonb(l)->'response_meta'->'body' ? 'copyKey'`, // to_jsonb: the column may not exist yet (006)
     [userId],
   );
   await db.query(`delete from "user" where id = $1`, [userId]);

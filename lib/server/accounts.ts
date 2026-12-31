@@ -11,6 +11,7 @@ import { appleAudience, appleNonceProblem } from "@/lib/appleSignIn";
 import { googleConfigured, missingAccountVars, providersFor } from "@/lib/server/providers";
 import { tryAppleClientSecret } from "@/lib/server/appleSecret";
 import type { AppleClient, AppleLink } from "@/lib/server/appleRevoke";
+import { clearCopyMeta } from "@/lib/server/creditsDb";
 import { getPool, withTx } from "@/lib/server/db";
 import { sniffAudio } from "@/lib/server/audioSniff";
 import { randomUUID } from "node:crypto";
@@ -259,6 +260,7 @@ export async function purgeAudio(keys: string[]): Promise<number> {
     if (!batch.length) return;
     try {
       await del(batch);
+      await clearCopyMeta(getPool() as unknown as Db, batch);
       await getPool().query(`delete from blob_tombstone where key = any($1::text[])`, [batch]);
     } catch (e) {
       pending += batch.length;

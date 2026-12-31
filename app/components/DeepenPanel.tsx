@@ -43,13 +43,13 @@ export function DeepenPanel({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pendingState, setPendingState] = useState(false);
-  const [dupeUsed, setDupeUsed] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
   // If the API call succeeds but saveManifestation fails, cache the result here
   // so retry reuses the audio instead of making a new generation (and charge).
   const pendingRef = useRef<{ variation: Manifestation; audio: Blob | StoredAudio } | null>(null);
   // Stable per-submission attempt ID so the server dedup guard applies to retries.
-  // Generated lazily on first submit; cleared on success or cancel.
+  // Generated lazily on first submit; cleared on success, cancel or a confirmed refund. Nothing else clears it:
+  // reusing the id of an attempt that was never charged is harmless, and dropping a charged one pays twice (NEV-99).
   const attemptIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -110,16 +110,23 @@ export function DeepenPanel({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as { error?: string; supportCode?: string; code?: string; creditReturned?: boolean } | null;
+        const refunded = j?.creditReturned === true || j?.code === "attempt_refunded";
+        if (refunded) {
+          attemptIdRef.current = null;
+          setPendingState(false);
+        } else if (res.status >= 500 || res.status === 409) {
+          // It may be paid for, and only the same inputs get it back: hold the form as it was sent.
+          setPendingState(true);
+        }
         if (j?.code === "attempt_already_used" || j?.code === "attempt_fulfilled_no_replay") {
-          setDupeUsed(true);
-          setError("We already received this request, but could not confirm it finished. Check your library first. If it is not there, try again; that may use another recording.");
+          setError(j.code === "attempt_already_used"
+            ? "We already received this request, but could not confirm it finished. It can take up to 5 minutes. Wait, then tap Try again. That will not use another recording."
+            : "This recording was already delivered. Check your library first. If it is not there, tap Cancel and create a new one; that will use another recording.");
           setMsg("");
           return;
         }
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
-        // Mint a fresh attempt ID for the next user-started action, unless this one's paid recording is still waiting.
-        if (j?.code !== "replay_unavailable") attemptIdRef.current = null;
         const refund = j?.creditReturned === true && !/(?:No credit was used|Your recording balance was restored)\.$/.test(reason)
           ? " Your recording balance was restored." : "";
         setError(`${reason}${refund}${code}`);
@@ -185,6 +192,7 @@ export function DeepenPanel({
       setMsg("");
       onDone?.(variation.id);
     } catch (e) {
+      setPendingState(true); // the request may have reached the server
       setError(pendingRef.current ? saveFailure(e, store.kind) : "Could not create the variation. Please try again.");
       setMsg("");
     } finally {
@@ -254,15 +262,9 @@ export function DeepenPanel({
       {error && (
         <div className="deepen-error" ref={errorRef} role="alert">
           <p className="small">{error}</p>
-          {dupeUsed ? (
-            <button className="btn sm" onClick={() => { setDupeUsed(false); attemptIdRef.current = null; void submit(); }} disabled={loading}>
-              Try again anyway
-            </button>
-          ) : (
-            <button className="btn sm" onClick={() => void submit()} disabled={loading}>
-              Try again
-            </button>
-          )}
+          <button className="btn sm" onClick={() => void submit()} disabled={loading}>
+            Try again
+          </button>
         </div>
       )}
       <div className="controls">
@@ -271,7 +273,7 @@ export function DeepenPanel({
         </button>
         <button
           className="btn sm ghost"
-          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setDupeUsed(false); setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
+          onClick={() => { pendingRef.current = null; attemptIdRef.current = null; setPendingState(false); setOpen(false); setMsg(""); setError(""); }}
           disabled={loading}
         >
           Cancel
