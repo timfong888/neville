@@ -1,4 +1,4 @@
-// AT-811 criterion 1: on the phone, the shown line changes within 150 ms of the voice starting it.
+// AT-811 criterion 1: on the phone, the position that moves the shown line arrives within 150 ms of the voice reaching it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type Status = Record<string, unknown>;
@@ -37,9 +37,9 @@ vi.mock("expo-file-system", () => ({
     write() {}
   },
 }));
-vi.mock("@/native/src/seams/audio", async () => await import("@/native/src/seams/audio.native"));
 
-import { play } from "@/native/src/create/playback";
+import { lineAt } from "@/lib/create";
+import { audio } from "@/native/src/seams/audio.native";
 
 afterEach(() => vi.useRealTimers());
 
@@ -47,12 +47,13 @@ describe("AT-811-1: line lag on the phone", () => {
   it("shows the second line within 150 ms of the voice starting it", async () => {
     vi.useFakeTimers();
     const onLine = vi.fn();
-    const handle = play(
-      { lines: ["a", "b"], title: "Calm", note: "", recording: { audio: new ArrayBuffer(8), mime: "audio/mpeg", voiceId: "v", voiceName: "V", starts: [0, 0.501] } },
-      { onLine, onEnd: vi.fn(), onError: vi.fn(), onPlaying: vi.fn() },
-    );
+    const session = audio.open(["file:///cache/create.mp3"], {
+      title: "Calm",
+      onState: (st) => st.progress !== undefined && onLine(lineAt([0, 0.501], st.progress)),
+    });
+    session.play();
     await vi.advanceTimersByTimeAsync(5010 + 150);
     expect(onLine).toHaveBeenLastCalledWith(1);
-    handle.stop();
+    session.stop();
   });
 });

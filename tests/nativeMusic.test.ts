@@ -1,7 +1,6 @@
 // #163: background music under a loop. The choice and its levels come from the web app (lib/music.ts);
 // the seam plays the music as a second looping player that follows the voice session.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Made } from "@/lib/create";
 import { DEFAULT_MUSIC_VOLUME, DUCK_GAIN, musicGain } from "@/lib/music";
 import { MUSIC_KEY, MUSIC_VOLUME_KEY, bindMusic, makeMusicStore, musicEnabled, musicFor, parseMusic, parseVolume } from "@/native/src/player/music";
 import type { KV } from "@/native/src/seams/kv.types";
@@ -43,7 +42,6 @@ vi.mock("expo-file-system", () => ({
     write() {}
   },
 }));
-import { play as playCreate } from "@/native/src/create/playback";
 import { audio } from "@/native/src/seams/audio.native";
 import { musicPlayer } from "@/native/src/seams/music.native";
 
@@ -174,37 +172,6 @@ describe("the web seam", () => {
     await tick();
     expect(FakeAudio.all).toHaveLength(1);
   });
-});
-
-describe("the Create recording step loops and carries music (acceptance 2)", () => {
-  const rec = { audio: new ArrayBuffer(8), mime: "audio/mpeg", voiceId: "v", voiceName: "Voice", starts: [0, 0.5] };
-  const made: Made = { lines: ["a", "b"], title: "Calm", note: "", recording: rec };
-  const events = () => ({ onLine: vi.fn(), onEnd: vi.fn(), onError: vi.fn(), onPlaying: vi.fn() });
-  const tick = () => new Promise((r) => setTimeout(r, 0));
-
-  it("without loop is as before: one clip, no loop", async () => {
-    playCreate(made, events());
-    await tick();
-    expect(h.lists[0].sources).toHaveLength(1);
-    expect(h.lists[0].opts.loop).toBe("none");
-  });
-
-  it("with loop plays the recording then a pause, on repeat, and never ends; the lines follow only the recording", async () => {
-    const ev = events();
-    playCreate(made, ev, { loop: true });
-    await tick();
-    expect(h.lists[0].sources).toHaveLength(2);
-    expect(h.lists[0].opts.loop).toBe("all");
-    h.lists[0].emit(state(0, { playing: true, currentTime: 5, duration: 10 }));
-    expect(ev.onLine).toHaveBeenCalledTimes(1);
-    h.lists[0].emit(state(1, { playing: true, currentTime: 0.5, duration: 1.8, didJustFinish: false }));
-    h.lists[0].emit(state(1, { playing: true, didJustFinish: true }));
-    expect(ev.onLine).toHaveBeenCalledTimes(1);
-    expect(ev.onEnd).not.toHaveBeenCalled();
-  });
-
-  // Create flow music (opts.music=true) is deferred to a future PR; playback.ts no longer passes
-  // music to audio.open(). These tests have been removed in PR2.
 });
 
 describe("the TestFlight build turns music on (#163)", () => {

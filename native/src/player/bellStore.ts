@@ -1,4 +1,4 @@
-// The stored bell choice for looping several recordings (#177), shared by the Library and the Create recording page.
+// The stored bell choice for looping several recordings (#177).
 import { useEffect, useState } from "react";
 import { kv } from "../seams/kv";
 import { DEFAULT_BELL, makeBellStore } from "./loop";
