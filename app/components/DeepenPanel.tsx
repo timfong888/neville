@@ -118,8 +118,8 @@ export function DeepenPanel({
         }
         const reason = j?.error ?? "Could not create the variation.";
         const code = j?.supportCode ? ` (${j.supportCode})` : "";
-        // Mint a fresh attempt ID for the next user-started action.
-        attemptIdRef.current = null;
+        // Mint a fresh attempt ID for the next user-started action, unless this one's paid recording is still waiting.
+        if (j?.code !== "replay_unavailable") attemptIdRef.current = null;
         const refund = j?.creditReturned === true && !/(?:No credit was used|Your recording balance was restored)\.$/.test(reason)
           ? " Your recording balance was restored." : "";
         setError(`${reason}${refund}${code}`);

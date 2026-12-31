@@ -2,6 +2,7 @@
 // The route runs against the real paywall, ledger and tombstone code on PGlite; only the outside
 // world (OpenRouter, the voice, Blob storage, the daily caps) is stubbed.
 import { PGlite } from "@electric-sql/pglite";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain .mjs script, no type declarations
@@ -16,6 +17,10 @@ let voiceOk = true;
 let audioBytes = MAX_AUDIO_BYTES + 1;
 const takeSlot = vi.fn();
 const writeScript = vi.fn();
+const speak = vi.fn();
+const blobs = new Map<string, Blob>();
+let storeDown: false | "error" | "hang" = false;
+let readDown = false;
 const alice = { id: "alice", name: "Alice", email: "alice@x.test", image: null, emailVerified: true };
 const bob = { ...alice, id: "bob", name: "Bob", email: "bob@x.test" };
 const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -35,8 +40,20 @@ vi.mock("@/lib/server/accounts", () => ({
     await pg.query(`insert into blob_tombstone (key, kind) values ($1, 'upload') on conflict do nothing`, [key]);
     return key;
   },
-  reserveGuestAudioKey: async () => `deepen/${UUID}.wav`,
-  storeAudio: async () => undefined,
+  reserveGuestAudioKey: async () => {
+    const key = `deepen/${randomUUID()}.wav`;
+    await pg.query(`insert into blob_tombstone (key, kind) values ($1, 'upload')`, [key]);
+    return key;
+  },
+  storeAudio: async (key: string, file: Blob) => {
+    if (storeDown === "hang") return new Promise(() => undefined);
+    if (storeDown) throw new Error("blob down");
+    blobs.set(key, file);
+  },
+  readAudio: async (key: string) => {
+    if (readDown) throw new Error("blob down");
+    return blobs.get(key)?.stream() ?? null;
+  },
   sweepStaleAudio: async () => 0,
 }));
 let unlimitedUser = false;
@@ -51,8 +68,8 @@ vi.mock("@/lib/server/openrouter", () => ({ apiKey: () => "k", OPENROUTER: "http
 vi.mock("@/lib/server/writer", () => ({ writeVisualizationScript: (o: unknown) => writeScript(o) }));
 vi.mock("@/lib/server/tts", () => ({
   synthesize: async () =>
-    voiceOk
-      ? { ok: true, audio: new ArrayBuffer(audioBytes), mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
+    (speak(), voiceOk)
+      ? { ok: true, audio: new Uint8Array(audioBytes).fill(7).buffer, mime: "audio/wav", requests: 1, ids: [], speedApplied: true, sentChars: 100 }
       : { ok: false, status: 502, message: "voice down" },
 }));
 vi.mock("@/lib/server/ledger", () => ({ record: async () => undefined, estimateSpeech: async () => 0 }));
@@ -90,6 +107,10 @@ beforeEach(async () => {
   voiceOk = true;
   audioBytes = MAX_AUDIO_BYTES + 1;
   unlimitedUser = false;
+  storeDown = false;
+  readDown = false;
+  blobs.clear();
+  speak.mockReset();
   takeSlot.mockReset().mockResolvedValue({ refusal: null, release: async () => undefined });
   writeScript.mockReset().mockResolvedValue({
     ok: true,
@@ -301,5 +322,114 @@ describe("when migration 006 (response_meta column) is absent (fix c – complet
     expect(await again.json()).toMatchObject({ code: "attempt_fulfilled_no_replay" });
     expect(writeScript).toHaveBeenCalledTimes(1); // nothing generated again
     expect(takeSlot).toHaveBeenCalledTimes(1);    // replay intercepted before the daily cap
+  });
+});
+
+describe("NEV-99: Try again returns a paid recording small enough to be sent inline", () => {
+  const ledger = async (id = "alice") =>
+    (await pg.query(`select reason, delta from credit_ledger where user_id = $1 and reason <> 'free' order by id`, [id])).rows;
+  const spentOnce = [{ reason: "spend", delta: -1 }];
+  const bytesOf = async (res: Response) => Buffer.from(await res.arrayBuffer());
+
+  it.each([["paying", 8], ["paying", MAX_AUDIO_BYTES], ["tester", 8]])("sends a %s listener the same %i bytes and headers again, with no second charge or voice call", async (who, size) => {
+    audioBytes = size;
+    unlimitedUser = who === "tester";
+    const first = await deepen("s-1");
+    const sent = await bytesOf(first);
+    const before = await ledger();
+    for (let i = 0; i < 2; i++) {
+      const again = await deepen("s-1");
+      expect(again.status).toBe(200);
+      expect((await bytesOf(again)).equals(sent)).toBe(true);
+      const headers = (r: Response) => Object.fromEntries([...r.headers].filter(([k]) => k !== "x-credits-left"));
+      expect(headers(again)).toEqual(headers(first));
+    }
+    expect(sent.byteLength).toBe(size);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(writeScript).toHaveBeenCalledTimes(1);
+    expect(takeSlot).toHaveBeenCalledTimes(who === "tester" ? 0 : 1);
+    expect(await ledger()).toEqual(before);
+    if (who === "paying") expect(before).toEqual(spentOnce);
+  });
+
+  it("never sends it to another account, or to nobody signed in", async () => {
+    audioBytes = 8;
+    await deepen("s-2");
+    user = null;
+    expect((await deepen("s-2")).status).toBe(401);
+    user = { ...bob };
+    audioBytes = 16;
+    expect((await bytesOf(await deepen("s-2"))).byteLength).toBe(16); // Bob's own recording, on Bob's credit
+    expect(speak).toHaveBeenCalledTimes(2);
+    expect([await ledger(), await ledger("bob")]).toEqual([spentOnce, spentOnce]);
+  });
+
+  it("answers 409 without a charge once the copy was swept, and when the inputs changed", async () => {
+    audioBytes = 8;
+    await deepen("s-3");
+    await pg.query(`delete from blob_tombstone`);
+    await deepen("s-4");
+    for (const again of [await deepen("s-3"), await deepen("s-4", "I am calm")]) {
+      expect(again.status).toBe(409);
+      expect(await again.json()).toMatchObject({ code: "attempt_fulfilled_no_replay", balance: 8 });
+    }
+    expect(speak).toHaveBeenCalledTimes(2);
+  });
+
+  it("still delivers, charged once and not refunded, when the copy cannot be stored", async () => {
+    audioBytes = 8;
+    storeDown = "error";
+    expect((await bytesOf(await deepen("s-5"))).byteLength).toBe(8);
+    expect((await deepen("s-5")).status).toBe(409);
+    expect(await ledger()).toEqual(spentOnce);
+  });
+
+  it("still delivers when the store hangs", async () => {
+    audioBytes = 8;
+    storeDown = "hang";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let res: Response | undefined;
+      const done = deepen("s-6").then((r) => { res = r; });
+      while (!res) {
+        await new Promise((r) => setImmediate(r));
+        if (speak.mock.calls.length) await vi.advanceTimersByTimeAsync(1_000);
+      }
+      await done;
+      expect(res.status).toBe(200);
+      expect(await ledger()).toEqual(spentOnce);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("answers 503 while the copy cannot be read, then sends it on the next try", async () => {
+    audioBytes = 8;
+    await deepen("s-7");
+    readDown = true;
+    const down = await deepen("s-7");
+    expect(down.status).toBe(503);
+    expect(await down.json()).toMatchObject({ code: "replay_unavailable" });
+    readDown = false;
+    expect((await bytesOf(await deepen("s-7"))).byteLength).toBe(8);
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(await ledger()).toEqual(spentOnce);
+  });
+
+  it("refunds a failed voice call once, and a retry neither refunds again nor sends anything", async () => {
+    audioBytes = 8;
+    voiceOk = false;
+    await deepen("s-8");
+    expect((await deepen("s-8")).status).toBe(409);
+    expect(await ledger()).toEqual([...spentOnce, { reason: "refund", delta: 1 }]);
+    expect(blobs.size).toBe(0);
+  });
+
+  it("keeps the copy out of the account's pending uploads, so it cannot block saving the recording", async () => {
+    audioBytes = 8;
+    await deepen("s-9");
+    const { rows } = await pg.query<{ key: string }>(`select key from blob_tombstone`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toMatch(/^deepen\//);
   });
 });

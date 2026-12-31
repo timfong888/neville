@@ -92,6 +92,17 @@ it.each([true, false])("shows the voice refusal, with the no-charge confirmation
   await act(async () => root.unmount());
 });
 
+it.each([["replay_unavailable", true], ["voice_failed", false]])("NEV-99: after %s, Try again keeps the attempt id: %s", async (code, kept) => {
+  fetchMock.mockImplementation(async () => Response.json({ error: "Not now.", code }, { status: 503 }));
+  const { store } = fakeStore("account");
+  const { root } = await render(store);
+  await create_(root);
+  await create_(root, "Try again");
+  const [a, b] = fetchMock.mock.calls.map(([, init]) => (init as RequestInit & { headers: Record<string, string> }).headers["X-Attempt-Id"]);
+  expect(a === b).toBe(kept);
+  await act(async () => root.unmount());
+});
+
 describe("AT-2: in-flight state — spinner, message, and disabled form inputs", () => {
   it("shows 'Writing your new script…', a spinner, and disables inputs while the API call is in flight", async () => {
     fetchMock.mockReturnValueOnce(new Promise<Response>(() => {})); // never resolves

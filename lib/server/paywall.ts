@@ -33,7 +33,7 @@ export type Charged = {
   /** Gives the credit back; safe to call more than once. True once the credit is back (or there was nothing to give back), false if every try failed. */
   refund: () => Promise<boolean>;
   /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
-   * A route whose answer can be sent again (Deepen's stored audio) passes it as `reply`; priorAttempt() replays it. */
+   * A route whose answer can be sent again (Deepen's audio) passes it as `reply`; priorAttempt() replays it. */
   fulfil: (reply?: StoredReply) => Promise<void>;
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };

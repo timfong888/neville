@@ -392,7 +392,7 @@ describe("AT-6: a full account is refused before the credit is final", () => {
 // ── AT-7: audio under the cap is sent inline, as before ──────────────────────
 
 describe("AT-7: audio under the response cap is still sent inline", () => {
-  it("the body is the audio, nothing is stored", async () => {
+  it("the body is the audio; a replay copy is kept outside the account's files and never named to the client (NEV-99)", async () => {
     currentUserResult = { id: "u1", email: "tim@test.com" };
     writeVizResult = SCRIPT;
     speechResult = speechOf(3_000_000);
@@ -400,8 +400,9 @@ describe("AT-7: audio under the response cap is still sent inline", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("audio/wav");
     expect((await res.arrayBuffer()).byteLength).toBe(3_000_000);
-    expect(reserved).toEqual([]);
-    expect(stored).toEqual([]);
+    expect(reserved).toEqual([{ kind: "guest", mime: "audio/wav" }]);
+    expect(stored).toEqual([{ key: `deepen/${UUID}.wav`, bytes: 3_000_000, mime: "audio/wav" }]);
+    expect(JSON.stringify([...res.headers])).not.toContain(UUID);
     expect(fulfilCalls).toBe(1);
   });
 });

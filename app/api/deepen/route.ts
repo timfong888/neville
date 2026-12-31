@@ -28,7 +28,7 @@ import { segmentLines, segmentsToPausedLines, phraseStartsToLineStarts, phraseEn
 import { ALL_VOICES, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, type StoredReply, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { isFilterRelaxed, isUnlimited, paywallEnabled } from "@/lib/credits";
-import { MAX_STORED_AUDIO_BYTES, currentUser, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
+import { MAX_STORED_AUDIO_BYTES, currentUser, readAudio, reserveAudioKey, reserveGuestAudioKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
 import { MAX_FOCUS, MAX_LINE, MAX_LINES, VARIATION_DURATIONS, type VariationDuration, isUuid, normaliseFocus } from "@/lib/library/model";
 import { scriptStatesMinorAge } from "@/lib/rerecord";
 import { alertFailure } from "@/lib/server/alertFailure";
@@ -56,10 +56,54 @@ function storedAnswer(reply: StoredReply): Response {
  * served only while blob_tombstone lists it as a pending upload, so once a library row adopts it, or the sweep
  * removes it after ten minutes, there is nothing to send and the caller gets 409 attempt_fulfilled_no_replay.
  */
-async function replayStored(reply: StoredReply): Promise<Response | null> {
-  const key = reply.body.audioKey;
+async function replayStored(attemptId: string, stored: StoredReply): Promise<Response | null> {
+  if (typeof stored.body.copyKey === "string") return replayCopy(attemptId, stored, stored.body.copyKey);
+  const key = stored.body.audioKey;
   if (typeof key !== "string" || !(await isPendingUpload(getPool() as unknown as Db, key))) return null;
-  return storedAnswer(reply);
+  return storedAnswer(stored);
+}
+
+/** The most time a delivered recording may wait for its replay copy, and what is left for the ledger before the deadline. */
+const COPY_MAX_MS = 10_000;
+const COPY_MARGIN_MS = 2_000;
+
+/**
+ * Keeps a copy of a recording that is sent inline, so a retry of the attempt can send it again (NEV-99). Null when it
+ * could not be kept in time: the caller still has the recording, so this never fails or refunds the Deepen.
+ * The key is outside the account's own prefix, so the copy does not count as one of its pending uploads and block the
+ * save of this same recording. Nothing would then check who fetches it, so the key must never be sent to a client.
+ */
+async function keepCopy(audio: ArrayBuffer, mime: "audio/mpeg" | "audio/wav", deadlineAt: number | undefined): Promise<string | null> {
+  const budget = Math.min(COPY_MAX_MS, (deadlineAt ?? Infinity) - Date.now() - COPY_MARGIN_MS);
+  if (budget <= 0) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), budget); });
+  const store = async () => {
+    const key = await reserveGuestAudioKey(mime);
+    await storeAudio(key, new Blob([audio], { type: mime }), mime);
+    return key;
+  };
+  try {
+    return await Promise.race([store(), late]);
+  } catch (e) {
+    console.warn("[deepen_copy_fail]", e instanceof Error ? e.message : e);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The recording itself again, from its copy. A storage error is not "gone": it must not end in a second charge. */
+async function replayCopy(attemptId: string, stored: StoredReply, key: string): Promise<Response | null> {
+  try {
+    if (!(await isPendingUpload(getPool() as unknown as Db, key))) return null;
+    const stream = await readAudio(key);
+    // Read whole before answering, so a failure part-way is this 503 and not a cut-off recording.
+    return stream && new NextResponse(await new Response(stream).arrayBuffer(), { headers: stored.headers });
+  } catch (e) {
+    console.warn("[deepen_replay_fail]", e instanceof Error ? e.message : e);
+    return reply(attemptId, 503, { code: "replay_unavailable", error: "Your recording is made and paid for, but it could not be fetched just now. Tap Try again in a minute. It will not use another recording." });
+  }
 }
 
 /** A short fingerprint of every generation-affecting input, so a replay is only served when inputs match.
@@ -173,7 +217,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   const prior = await priorAttempt(session, attemptId, async (reply) => {
     // Only replay when the stored recording was made for the same inputs (fix d).
     if (reply.body.inputHash !== undefined && reply.body.inputHash !== digest) return null;
-    return replayStored(reply);
+    return replayStored(attemptId, reply);
   });
   if (prior) return prior;
 
@@ -487,23 +531,29 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     ...(segments.length > 0 && speech.starts?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Starts": JSON.stringify(phraseStartsToLineStarts(speech.starts, segments).filter((_, i) => i % perLine === 0)) } : {}),
     ...(segments.length > 0 && speech.lineEnds?.length === segments.length && segments[segments.length - 1].pauseAfter !== "phrase" ? { "X-Line-Ends": JSON.stringify(phraseEndsToLineEnds(speech.lineEnds, segments).filter((_, i, all) => (i + 1) % perLine === 0 || i === all.length - 1)) } : {}),
   };
+  const replayHeaders = Object.fromEntries(Object.entries(responseHeaders).filter(([k]) => !STALE_ON_REPLAY.has(k)));
   // A stored recording's answer is kept with the spend, so a retry of this attempt gets it again (priorAttempt).
   // It carries every playback header the inline answer does, so a replay keeps the selected voice and its
   // provider. Only the fields that describe the moment of generation are dropped (fix f): the attempt id is
   // re-applied on replay, and the build sha and credit balance would be stale.
   const storedReply: StoredReply | undefined = stored && {
     body: { ...stored, mime: speech.mime, inputHash: digest },
-    headers: {
-      ...Object.fromEntries(Object.entries(responseHeaders).filter(([k]) => !STALE_ON_REPLAY.has(k))),
-      "Content-Type": "application/json",
-    },
+    headers: { ...replayHeaders, "Content-Type": "application/json" },
   };
 
   // Built before the spend is marked delivered: if this throws, reconciliation must still be able to refund it.
   const answer = storedReply
     ? storedAnswer(storedReply)
     : new NextResponse(speech.audio, { headers: { ...responseHeaders, "Content-Type": speech.mime } });
-  if (!state.timedOut) await charged.fulfil(storedReply);
+  // Only an attempt with a spend row can be retried, so nothing is copied for anyone else.
+  const copyKey = !storedReply && charged.left !== null
+    ? await keepCopy(speech.audio, speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav", state.deadlineAt)
+    : null;
+  if (copyKey) waitUntil(sweepStaleAudio().catch(() => 0));
+  const copyReply: StoredReply | undefined = copyKey
+    ? { body: { copyKey, inputHash: digest }, headers: { ...replayHeaders, "Content-Type": speech.mime } }
+    : undefined;
+  if (!state.timedOut) await charged.fulfil(storedReply ?? copyReply);
   await slot?.release();
   const totalElapsedMs = Date.now() - started;
   log.info("[deepen_done]", { duration: durationMinutes, voice: routedVoice.id, voice_route: voiceRoute, lines: script.lines.length, stored: !!stored, bytes: speech.audio.byteLength, elapsedMs: totalElapsedMs });
