@@ -243,6 +243,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
     }
     if (scriptResult.reason === "output_gate") {
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "output_gate", category: scriptResult.category });
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     if (scriptResult.reason === "writer_refused") {
@@ -289,6 +290,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
       // Reason code only; never the line or the matched term.
       log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_rejected", category: scriptVet.vetCode ?? "unknown" });
       const creditReturned = await charged.refund();
       // Do not release the slot: the vet call already ran and the quota cost is real.
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });

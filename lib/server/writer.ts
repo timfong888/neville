@@ -9,7 +9,7 @@ import { neutralScript } from "@/lib/script";
 import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
-import { classifyScript } from "@/lib/adult/outputGate";
+import { type OutputCategory, classifyDeepenScript, classifyScript } from "@/lib/adult/outputGate";
 import { record } from "@/lib/server/ledger";
 import { applyNamePass } from "@/lib/server/namePlacement";
 import { generateIAmTitle } from "@/lib/server/titleWriter";
@@ -535,7 +535,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
-  | { ok: false; reason: string; model?: string; costUsd?: number | null; unfunded?: boolean; tries?: Array<{ model: string; ms: number; outcome: string }> };
+  | { ok: false; reason: string; category?: OutputCategory; model?: string; costUsd?: number | null; unfunded?: boolean; tries?: Array<{ model: string; ms: number; outcome: string }> };
 
 /** Deepen makes one call with nothing behind it: longer than a Create try, and the voice still gets most of the route's 290 s. */
 const DEEPEN_TIMEOUT_MS = 90_000;
@@ -588,10 +588,10 @@ export async function writeVisualizationScript(opts: {
   let priced = false;
   const tries: Array<{ model: string; ms: number; outcome: string }> = [];
 
-  const fail = (extra?: Record<string, unknown>): VisualizationScriptResult => {
-    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, ...extra, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
+  const fail = (category?: OutputCategory): VisualizationScriptResult => {
+    console.warn("[viz_script_fallback]", JSON.stringify({ ...failure, category, model: model ?? null, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null, tries }));
     const reason = ["output_gate", "timeout", "word_budget"].includes(failure.reason) ? failure.reason : publicReason(failure);
-    return { ok: false, reason, ...(model ? { model } : {}), ...(priced ? { costUsd: cost } : {}), ...(failure.status === 402 ? { unfunded: true } : {}), tries };
+    return { ok: false, reason, ...(category ? { category } : {}), ...(model ? { model } : {}), ...(priced ? { costUsd: cost } : {}), ...(failure.status === 402 ? { unfunded: true } : {}), tries };
   };
 
   try {
@@ -668,13 +668,13 @@ export async function writeVisualizationScript(opts: {
         : null;
       let lines = rawLines ? splitPhraseLines(rawLines) : null;
       if (lines && opts.isAdult) {
-        const verdict = classifyScript(lines);
+        const verdict = classifyDeepenScript(lines);
         if (verdict.verdict === "refuse") {
           const ms = Date.now() - tryStart;
           console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
           tries.push({ model, ms, outcome: "output_gate" });
           failure = { reason: "output_gate" };
-          return fail();
+          return fail(verdict.category);
         }
       }
       if (lines) {
@@ -702,13 +702,13 @@ export async function writeVisualizationScript(opts: {
           // These lines can differ from the ones checked above: on the last model the pronoun
           // transform and the thank-you filter have run, and removing a line can join words into
           // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
-          const finalVerdict = classifyScript(titleParts?.title ? [...lines, titleParts.title] : lines);
+          const finalVerdict = classifyDeepenScript(titleParts?.title ? [...lines, titleParts.title] : lines);
           if (finalVerdict.verdict === "refuse") {
             const ms = Date.now() - tryStart;
             console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
             tries.push({ model, ms, outcome: "output_gate_final" });
             failure = { reason: "output_gate" };
-            return fail();
+            return fail(finalVerdict.category);
           }
         }
         const ms = Date.now() - tryStart;

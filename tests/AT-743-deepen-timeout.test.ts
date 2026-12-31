@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 vi.mock("@/lib/adult/outputGate", () => ({
-  classifyScript: () => ({ verdict: "pass" }),
+  classifyDeepenScript: () => ({ verdict: "pass" }),
 }));
 
 // Mock a small word budget so the test replies don't need to be hundreds of words.
