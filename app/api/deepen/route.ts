@@ -17,6 +17,7 @@ import { vetScript } from "@/lib/server/vet";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { adultGate } from "@/lib/adult/gate";
+import { classifyUnvettedScript, mentionsChild } from "@/lib/adult/outputGate";
 import { createVariationRequest } from "@/lib/server/variation";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -243,6 +244,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
     }
     if (scriptResult.reason === "output_gate") {
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "output_gate", category: scriptResult.category });
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     if (scriptResult.reason === "writer_refused") {
@@ -281,7 +283,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   let voiceRoute: "standard" | "adult" = "standard";
   let voiceProvider: string | null = null;
   if (isAdult) {
-    const scriptVet = await vetScript(key, script.lines, true, name || undefined);
+    const titled = script.title ? [...script.lines, script.title] : script.lines;
+    const childQuestion = mentionsChild(titled);
+    const scriptVet = await vetScript(key, childQuestion ? titled : script.lines, true, name || undefined, childQuestion);
     if (scriptVet.ok || scriptVet.reason !== "unavailable") {
       await record({ route: "deepen", kind: "vet", model: scriptVet.model, chars: script.lines.join(" ").length, estUsd: scriptVet.costUsd, attempt_id: attemptId });
     }
@@ -289,8 +293,17 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
       // Reason code only; never the line or the matched term.
       log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_rejected", category: scriptVet.vetCode ?? "unknown" });
       const creditReturned = await charged.refund();
       // Do not release the slot: the vet call already ran and the quota cost is real.
+      return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
+    }
+    // The word gate lets ordinary words through because the model check reads them. With no answer, nobody has.
+    const unvetted = scriptVet.ok ? null : classifyUnvettedScript(titled);
+    if (!scriptVet.ok && unvetted?.verdict === "refuse") {
+      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_unavailable", category: unvetted.category });
+      const creditReturned = await charged.refund();
+      if (scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     // Unanswered (unavailable, empty) is unknown, and unknown is routed as explicit.

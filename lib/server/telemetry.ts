@@ -8,6 +8,8 @@ export type SafeProps = {
   source?: string;
   route?: string;
   reason?: string;
+  /** Which content rule refused a script: a code, never the matched text. */
+  category?: string;
   model?: string | null;
   provider?: string;
   voice?: string;

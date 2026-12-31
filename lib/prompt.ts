@@ -168,7 +168,7 @@ export function grammarIssue(lines: string[]): string | null {
  * Sensual ones are allowed only when the wish asks for romance, attraction or
  * intimacy: a neutral wish must never come back as a sensual scene (#170).
  */
-const EXPLICIT = /\b(?:nude|naked|nudity|topless|breasts|nipples?|genitals?|penis|vagina|erections?|orgasms?|intercourse|sex|sexy|sexual\w*|erotic\w*|arous(?:al|ed)|horny|lust(?:ful)?|strip(?:per|pers|tease)|undress\w*|bare[- ]chested)\b/i;
+export const EXPLICIT = /\b(?:nude|naked|nudity|topless|breasts|nipples?|genitals?|penis|vagina|erections?|orgasms?|intercourse|sex|sexy|sexual\w*|erotic\w*|arous(?:al|ed)|horny|lust(?:ful)?|strip(?:per|pers|tease)|undress\w*|bare[- ]chested)\b/i;
 const SENSUAL = /\b(?:sensual\w*|seduc\w+|cleavage|thighs?|caress\w*|make[s]? love|turned on)\b/i;
 // Romantic or intimate intent only. Mentioning a wife, a girl or "attract more clients" is not a request for sensual writing.
 const ASKS_FOR_INTIMACY =

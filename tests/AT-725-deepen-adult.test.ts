@@ -143,7 +143,7 @@ describe("AT-725-2: non-allowlisted account → standard models only", () => {
 
 describe("adult visualization title safety", () => {
   it("refuses a prohibited title even when the spoken lines are safe", async () => {
-    withCatalogFail(() => okResp(`${VALID_SCRIPT_TEXT}\nTitle: I am a child`));
+    withCatalogFail(() => okResp(`${VALID_SCRIPT_TEXT}\nTitle: I am underage`));
     const result = await callWriter({ isAdult: true });
     expect(result).toMatchObject({ ok: false, reason: "output_gate" });
   });
@@ -312,7 +312,7 @@ describe("AT-725-11: minor pre-check withholds before any model on the adult pat
 
 // ── AT-725-19: output gate re-runs on the final lines after the thank-you filter ──
 //
-// The early classifyScript call runs on the lines as the model wrote them.
+// The early classifyDeepenScript call runs on the lines as the model wrote them.
 // Then the thank-you filter removes a line, and the words either
 // side of it join. Here "against her" and "will tonight." are separated by a thank-you line, so
 // the early check passes; once the line is removed the joined text reads "against her will",
