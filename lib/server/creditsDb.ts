@@ -130,6 +130,13 @@ export async function clearResponseMeta(db: Db, spendId: string): Promise<void> 
   await db.query(`update credit_ledger set response_meta = null where id = $1::bigint`, [spendId]);
 }
 
+/** Clears the stored answers whose replay copies (NEV-99) are gone: they hold the listener's script and can no longer be sent. */
+export async function clearCopyMeta(db: Db, keys: string[]): Promise<void> {
+  const copies = keys.filter((k) => k.startsWith("deepen/"));
+  if (!copies.length || !(await responseMetaReady(db))) return;
+  await db.query(`update credit_ledger set response_meta = null where response_meta->'body'->>'copyKey' = any($1::text[])`, [copies]);
+}
+
 /** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it.
  * `responseMeta`, when given, is kept on the row so a retry of the same attempt can be answered with it (attemptOutcome).
  * Split into two queries so non-Deepen routes (manifest, rerecord) never reference the response_meta column,

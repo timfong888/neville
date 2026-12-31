@@ -198,7 +198,7 @@ describe("AT-3-web: attempt ID is stable across retries of the same submission",
 describe("AT-3b-web: attempt ID is refreshed after a server-error (refunded) response", () => {
   it("after a 422, the next submit sends a different X-Attempt-Id", async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123" }), { status: 422 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "writer_error", error: "Script failed.", supportCode: "abc123", creditReturned: true }), { status: 422 }))
       .mockResolvedValueOnce(storedReply(true));
     const { store } = fakeStore("account");
     const { root } = await render(store);
@@ -246,31 +246,69 @@ describe("P2-web: attempt ID cleared after a pending-save success", () => {
   });
 });
 
-describe("P1-web: 409 attempt_already_used shows library-check message, not 'Try again'", () => {
-  it("shows special message and 'Try again anyway'; Try again anyway sends a fresh attempt ID", async () => {
-    fetchMock
-      .mockResolvedValueOnce(new Response(
-        JSON.stringify({ code: "attempt_already_used", error: "This recording request was already received.", supportCode: "abc123" }),
-        { status: 409 },
-      ))
-      .mockResolvedValueOnce(storedReply(true));
-    const { store } = fakeStore("account");
+const idOf = (n: number) => ((fetchMock.mock.calls[n][1] as RequestInit).headers as Record<string, string>)["X-Attempt-Id"];
+const retryLabel = (root: ReturnType<typeof create>) => (button(root, "Try again anyway") ? "Try again anyway" : "Try again");
+const running = () => Response.json({ code: "attempt_already_used", error: "Already being made." }, { status: 409 });
+
+describe("NEV-99: a retry never drops the id of an attempt that may be paid for", () => {
+  it("after a drop, retrying while the first request still runs keeps one id until the recording arrives", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("Network error")).mockResolvedValueOnce(running()).mockResolvedValueOnce(running()).mockResolvedValueOnce(audioReply());
+    const { store, save } = fakeStore("account");
     const { root } = await render(store);
-
     await create_(root);
-    const t = text(root);
-    expect(t).toContain("We already received this request, but could not confirm it finished");
+    await create_(root, "Try again");
+    // Changed inputs would not match the paid recording, so the form stays as it was sent.
+    expect(root.root.findAll((n) => n.type === "input")[0].props.disabled).toBe(true);
+    await create_(root, retryLabel(root));
+    await create_(root, retryLabel(root));
+    expect([1, 2, 3].map(idOf)).toEqual([idOf(0), idOf(0), idOf(0)]);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["still running", running],
+    ["replay unavailable", () => Response.json({ code: "replay_unavailable", error: "Not now." }, { status: 503 })],
+    ["a refund that failed", () => Response.json({ code: "voice_failed", error: "No voice.", creditReturned: false }, { status: 502 })],
+    ["a platform error page", () => new Response("<html>", { status: 504 })],
+  ])("keeps the id after %s; Cancel starts a new one", async (_name, answer) => {
+    fetchMock.mockImplementation(async () => answer());
+    const { root } = await render(fakeStore("account").store);
+    await create_(root);
+    await create_(root, retryLabel(root));
+    expect(idOf(1)).toBe(idOf(0));
+    await act(async () => { button(root, "Cancel").props.onClick(); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    expect(root.root.findAll((n) => n.type === "input")[0].props.disabled).toBe(false);
+    await create_(root);
+    expect(idOf(2)).not.toBe(idOf(0));
+  });
+
+  it("once the recording was delivered and is gone, only Cancel leads on, to a new id", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ code: "attempt_fulfilled_no_replay", error: "Delivered." }, { status: 409 }));
+    const { root } = await render(fakeStore("account").store);
+    await create_(root);
+    expect(text(root)).toContain("tap Cancel");
     expect(button(root, "Try again")).toBeUndefined();
-    expect(button(root, "Try again anyway")).toBeDefined();
+    expect(button(root, "Create").props.disabled).toBe(true);
+    await act(async () => { button(root, "Cancel").props.onClick(); });
+    await act(async () => { button(root, "Deepen this recording").props.onClick(); });
+    expect(button(root, "Create").props.disabled).toBe(false);
+    await create_(root);
+    expect(idOf(1)).not.toBe(idOf(0));
+  });
 
-    const id1 = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
-    await create_(root, "Try again anyway");
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const id2 = (fetchMock.mock.calls[1][1] as RequestInit).headers as Record<string, string>;
-    expect(id1["X-Attempt-Id"]).toBeTruthy();
-    expect(id2["X-Attempt-Id"]).toBeTruthy();
-    expect(id1["X-Attempt-Id"]).not.toBe(id2["X-Attempt-Id"]);
+  it.each([
+    ["the credit was returned", () => Response.json({ code: "voice_failed", error: "No voice.", creditReturned: true }, { status: 502 })],
+    ["the server says it was refunded", () => Response.json({ code: "attempt_refunded", error: "Refunded." }, { status: 409 })],
+  ])("takes a new id once %s, with the form open for changes", async (_name, answer) => {
+    fetchMock.mockRejectedValueOnce(new Error("Network error")).mockImplementation(async () => answer());
+    const { root } = await render(fakeStore("account").store);
+    await create_(root);
+    await create_(root, "Try again");
+    expect(root.root.findAll((n) => n.type === "input")[0].props.disabled).toBe(false);
+    await create_(root, "Try again");
+    expect(idOf(1)).toBe(idOf(0));
+    expect(idOf(2)).not.toBe(idOf(0));
   });
 });
 

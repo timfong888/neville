@@ -48,6 +48,7 @@ const m = (id: string, title: string): Manifestation => ({
 beforeAll(async () => {
   const pg = new PGlite();
   await pg.exec(readFileSync("db/migrations/001_accounts_and_library.sql", "utf8"));
+  await pg.exec(readFileSync("db/migrations/004_credit_ledger.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/005_variation_parent.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/007_edit_count.sql", "utf8"));
   await pg.exec(readFileSync("db/migrations/008_edit_events.sql", "utf8"));
