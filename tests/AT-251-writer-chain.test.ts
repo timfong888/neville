@@ -118,7 +118,8 @@ function writerLimits(scriptModels: string[]) {
 
 vi.mock("@/config/limits.json", () => ({ default: writerLimits([MODEL_A, MODEL_B]) }));
 
-vi.mock("@/lib/adult/outputGate", () => ({
+vi.mock("@/lib/adult/outputGate", async (original) => ({
+  ...(await original<object>()),
   classifyScript: () => ({ verdict: "pass" }),
 }));
 
