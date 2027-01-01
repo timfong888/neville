@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { type RerecordEvent, type RerecordState, INITIAL_STATE, savedNotRecorded, transition } from "@/lib/rerecordState";
 import { ApiError } from "@/lib/api/client";
-import { failureRef } from "@/lib/failureRef";
+import { failureRef, keepsAttempt } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
 import { newAttemptId } from "@/lib/attemptId";
 import { resolveVoice, describeVoice } from "@/lib/voices";
@@ -21,6 +21,9 @@ import { reportUnanswered } from "./reportFailure";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
+
+/** The failed attempt whose recording the server may still hold, and the request it was for. Try again sends its id (NEV-101). */
+let unresolved: { request: string; attemptId: string; firstSentAt: number } | null = null;
 
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
@@ -64,22 +67,28 @@ export function editSaved(id: string): void {
 /** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Idempotent if already recording (double-tap guard). */
 export async function startRecording(m: Manifestation, chosenVoiceId?: string, originalVoiceId = m.voiceId): Promise<void> {
   const id = m.id;
+  const retrying = session.id === id && session.state.status === "failed";
   const after = dispatch(id, { type: "record_tap" });
   if (after.status !== "recording") return; // guard rejected (double-tap or wrong state)
 
   const voiceId = chosenVoiceId ?? resolveVoice(m.voiceId).id;
 
-  const attemptId = newAttemptId();
+  const pendingEdit = m.hasAudio && m.hasUnrecordedEdit && !isFixedRecordingVoice(originalVoiceId);
+  const options = {
+    originalVoiceId,
+    ...(pendingEdit ? { hasUnrecordedEdit: true as const } : { originalLines: m.hasAudio ? m.lines : undefined }),
+    hadRecording: m.hasAudio,
+    speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}),
+    listenerName: m.firstName || undefined,
+  };
+  // The server returns a kept recording only for the request it was made from, so a changed one is a new attempt.
+  const request = JSON.stringify([id, m.lines, voiceId, options]);
+  const attempt = retrying && unresolved?.request === request ? unresolved : { request, attemptId: newAttemptId(), firstSentAt: Date.now() };
+  unresolved = null;
+  const { attemptId } = attempt;
   let received = false;
   try {
-    const pendingEdit = m.hasAudio && m.hasUnrecordedEdit && !isFixedRecordingVoice(originalVoiceId);
-    const r = await api.rerecord(m.lines, voiceId, {
-      originalVoiceId,
-      ...(pendingEdit ? { hasUnrecordedEdit: true } : { originalLines: m.hasAudio ? m.lines : undefined }),
-      hadRecording: m.hasAudio,
-      speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}),
-      listenerName: m.firstName || undefined, attemptId,
-    });
+    const r = await api.rerecord(m.lines, voiceId, { ...options, attemptId });
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }
@@ -144,6 +153,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     // Before the navigation guard: a failure counts even when the screen has moved on (#587).
     reportUnanswered("rerecord", attemptId, e, received);
     if (session.id !== id) return;
+    if (received || keepsAttempt(e, attempt.firstSentAt)) unresolved = attempt;
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);
     if (pe?.type === "no_credits") {

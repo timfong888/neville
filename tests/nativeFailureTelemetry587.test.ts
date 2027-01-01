@@ -44,29 +44,111 @@ describe("#587 re-record", () => {
   it("reports a network failure once", async () => {
     m.rerecord.mockRejectedValue(new TypeError("Network request failed"));
     await rerecord("a");
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "network_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "network_error", error_class: "other" }]]);
   });
 
   it("reports a paid recording that could not be saved", async () => {
     m.rerecord.mockResolvedValue(reply);
     m.save.mockRejectedValue(new Error("disk full"));
     await rerecord("b");
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error", error_class: "save" }]]);
   });
 
   it("reports a paid recording dropped because another item took over", async () => {
     m.rerecord.mockImplementation(async () => { initSession("other", false); return reply; });
     await rerecord("d");
     expect(m.save).not.toHaveBeenCalled();
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error", error_class: "save" }]]);
   });
 
   it("reports a server error answer", async () => {
     m.rerecord.mockRejectedValue(new ApiError("slow", 504, "timeout", undefined, { attemptId: "a" }));
     await rerecord("e");
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "timeout" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "timeout", error_class: "timeout" }]]);
   });
 
+});
+
+describe("NEV-101: the failure event names the kind of error, never its text", () => {
+  it.each([
+    ["fetch failed: The network connection was lost.", "connection_reset"],
+    ["java.net.SocketException: Connection reset", "connection_reset"],
+    ["unexpected end of stream", "connection_reset"],
+    ["fetch failed: The request timed out.", "timeout"],
+    ["fetch failed: The Internet connection appears to be offline.", "offline"],
+    ["Unable to resolve host \"getneville.vercel.app\"", "connect_failed"],
+    ["Something private about my wish", "other"],
+  ])("%s -> %s", async (message, error_class) => {
+    m.rerecord.mockRejectedValue(new Error(message));
+    await rerecord(`class-${message}`);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "network", reason_code: "network_error", error_class }]]);
+  });
+});
+
+describe("NEV-101: Try again on a failed re-record", () => {
+  const sentId = (i: number) => m.rerecord.mock.calls[i][2].attemptId as string;
+  const answered = (status: number, code: string, data = {}) => new ApiError("x", status, code, undefined, { attemptId: "a", ...data });
+  /** Fails once with `e`, then taps Record again with `again`. */
+  async function twoTaps(id: string, e: unknown, again = item(id)) {
+    m.rerecord.mockRejectedValueOnce(e).mockResolvedValue(reply);
+    await rerecord(id);
+    await startRecording(again);
+    expect(m.rerecord).toHaveBeenCalledTimes(2);
+    return sentId(0) === sentId(1);
+  }
+
+  it.each([
+    ["no answer arrived", new TypeError("Network request failed")],
+    ["the platform answered without an attempt id", new ApiError("x", 504)],
+    ["the first try is still running", answered(409, "attempt_already_used")],
+    ["the kept copy could not be read", answered(503, "replay_unavailable")],
+    ["the session had expired", answered(401, "sign_in_required")],
+  ])("sends the same attempt id when %s", async (why, e) => {
+    expect(await twoTaps(`same-${why}`, e)).toBe(true);
+  });
+
+  it.each([
+    ["the credit was returned", answered(502, "voice_failed", { creditReturned: true })],
+    ["a tester's voice failed", answered(502, "voice_failed")],
+    ["the kept recording is gone", answered(409, "attempt_fulfilled_no_replay")],
+    ["the first try was refunded", answered(409, "attempt_refunded")],
+  ])("sends a new attempt id when %s", async (why, e) => {
+    expect(await twoTaps(`new-${why}`, e)).toBe(false);
+  });
+
+  it("sends the same attempt id when the recording arrived but was not saved", async () => {
+    m.rerecord.mockResolvedValue(reply);
+    m.save.mockRejectedValueOnce(new Error("disk full"));
+    await rerecord("unsaved");
+    await startRecording(item("unsaved"));
+    expect(sentId(1)).toBe(sentId(0));
+  });
+
+  it("sends a new attempt id when the script, voice or tone changed", async () => {
+    const lost = new TypeError("Network request failed");
+    expect(await twoTaps("lines", lost, { ...item("lines"), lines: ["I am new."] })).toBe(false);
+    m.rerecord.mockClear();
+    expect(await twoTaps("tone", lost, { ...item("tone"), tone: "sleep" })).toBe(false);
+  });
+
+  it("a Record tap after a success is a new attempt", async () => {
+    await twoTaps("fresh", new TypeError("Network request failed"));
+    initSession("elsewhere", true);
+    await rerecord("fresh");
+    expect(sentId(2)).not.toBe(sentId(1));
+  });
+
+  it("stops waiting for a first try the server can no longer be running", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    m.rerecord.mockRejectedValue(answered(409, "attempt_already_used"));
+    await rerecord("dead");
+    now.mockReturnValue(1_091_000);
+    await startRecording(item("dead"));
+    await startRecording(item("dead"));
+    now.mockRestore();
+    expect(sentId(1)).toBe(sentId(0));
+    expect(sentId(2)).not.toBe(sentId(1));
+  });
 });
 
 describe("#587 deepen", () => {
@@ -74,7 +156,7 @@ describe("#587 deepen", () => {
     m.deepen.mockRejectedValue(new TypeError("Network request failed"));
     startDeepen(params);
     await wait();
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "network_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "network_error", error_class: "other" }]]);
   });
 
   it("reports a paid result that could not be saved", async () => {
@@ -82,20 +164,20 @@ describe("#587 deepen", () => {
     m.keepAndSave.mockResolvedValue({ ok: false, reason: "disk full" });
     startDeepen(params);
     await wait();
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "save", reason_code: "save_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "save", reason_code: "save_error", error_class: "save" }]]);
   });
 
   it.each([401, 404])("reports a failed audio download (%i, no attempt header)", async (status) => {
     m.deepen.mockRejectedValue(new ApiError("Not found.", status, undefined, undefined, {}));
     startDeepen(params);
     await wait();
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error" }]]);
+    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error", error_class: "server" }]]);
   });
 
   it("reports a writer failure even when the server supplied an attempt ID", async () => {
     m.deepen.mockRejectedValue(new ApiError("private script text", 422, "writer_error", undefined, { attemptId: "a" }));
     startDeepen(params);
-    await vi.waitFor(() => expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error" }]]));
+    await vi.waitFor(() => expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "network", reason_code: "server_error", error_class: "server" }]]));
   });
 
   it("stays quiet on a deliberate refusal", async () => {

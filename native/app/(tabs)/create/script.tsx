@@ -21,7 +21,7 @@ import { charOverage, editEnablesRerecord, editScriptFromMade, linesFromText, rr
 import { deriveReviewStatus, showTopNote } from "@/lib/reviewStatus";
 import { api } from "../../../src/api";
 import { ApiError } from "@/lib/api/client";
-import { type FailureRef, failureRef } from "@/lib/failureRef";
+import { type FailureRef, failureRef, keepsAttempt } from "@/lib/failureRef";
 import { space } from "../../../src/theme";
 import { useTheme } from "../../../src/appearanceContext";
 import { PAYWALL_ENABLED } from "../../../src/config";
@@ -53,6 +53,8 @@ export default function ReviewScript() {
   const [busy, setBusy] = useState<"recording" | "saving" | null>(null);
   // A ref, not state: a second tap can land before the screen re-renders (#615).
   const rrLock = useRef(false);
+  /** The failed attempt whose recording the server may still hold, and the request it was for: a retry sends its id (NEV-101). */
+  const unresolved = useRef<{ request: string; attemptId: string; firstSentAt: number } | null>(null);
   const [rrStatus, setRrStatus] = useState<RrStatus>(null);
   /** The audio whose save failed, and the choices on screen when it did. */
   const [unsaved, setUnsaved] = useState<Pick<typeof c, "voiceId" | "tone" | "speedStep" | "cadenceStep"> & { audio?: ArrayBuffer } | null>(null);
@@ -238,12 +240,18 @@ export default function ReviewScript() {
   const rerecord = async (lines: string[]): Promise<ArrayBuffer | undefined> => {
     // This re-record's own attempt id, sent with the request: a failure with no answer (network, timeout)
     // is still copied under the id of this attempt, not the generation's.
-    const attemptId = newAttemptId();
+    const voiceId = c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId;
+    const options = { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone };
+    const request = JSON.stringify([lines, voiceId, options]);
+    const attempt = unresolved.current?.request === request ? unresolved.current : { request, attemptId: newAttemptId(), firstSentAt: Date.now() };
+    unresolved.current = null;
+    const { attemptId } = attempt;
     try {
-      const r = await api.rerecord(lines, c.made?.recording?.voiceRoute === "adult" ? c.made.recording.voiceId : c.voiceId, { originalVoiceId: c.made?.recording?.voiceId, originalLines: c.made?.lines, speedStep: c.speedStep, cadenceStep: c.cadenceStep, tone: c.tone, attemptId });
+      const r = await api.rerecord(lines, voiceId, { ...options, attemptId });
       updateMade(r.audio, r.mime, r.voiceId, lines, r.starts, r.lineEnds, r.requestedVoiceId ?? c.voiceId, r.voiceRoute);
       return r.audio;
     } catch (e) {
+      if (keepsAttempt(e, attempt.firstSentAt)) unresolved.current = attempt;
       const apiCode = e instanceof ApiError ? e.code : undefined;
       setRrStatus({
         message: rrErrorMessage(apiCode, e instanceof ApiError ? e.message : undefined),
