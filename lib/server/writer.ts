@@ -6,7 +6,7 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, explicitWordIn, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { insertBeforeEnding, notSpokenLines, refusesJob, spokenWords, unusableReason } from "@/lib/server/deepenReply";
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
@@ -56,8 +56,8 @@ export function vetModels(timeoutMs?: number): Promise<string[]> {
 }
 
 /** The refrain is spoken and looped too: it passes the same content guards as the script, or the default is used. */
-function safeRefrain(refrain: string | null, wish: string): string {
-  return refrain && !grammarIssue([refrain]) && !sexualIn([refrain], wish) && !thankYouIn([refrain]) ? refrain : DEFAULT_REFRAIN;
+function safeRefrain(refrain: string | null, wish: string, explicitOnly = false): string {
+  return refrain && !grammarIssue([refrain]) && !(explicitOnly ? explicitWordIn([refrain]) : sexualIn([refrain], wish)) && !thankYouIn([refrain]) ? refrain : DEFAULT_REFRAIN;
 }
 
 /** Extract a fulfilled present-tense belief, not a wish or future promise. */
@@ -535,7 +535,11 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 // ---------------------------------------------------------------------------
 
 /** One writer call. `words` counts that call's own reply, when it could not be used as it was. */
-type WriterTry = { model: string; ms: number; outcome: string; words?: number };
+type WriterTry = {
+  model: string; ms: number; outcome: string; words?: number;
+  /** The EXPLICIT list entry that failed the script: a fixed word, never script text. */
+  matched_word?: string;
+};
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
@@ -691,7 +695,7 @@ export async function writeVisualizationScript(opts: {
       const titleParts = splitBeliefTitle(parts.script, opts.name);
       // The whole reply passes the content checks before any of it is cut for length.
       const clean = (raw: string, words: number) =>
-        cleanLines(raw, Infinity, opts.want, { lines: limits.scriptMinLines, words }, opts.isAdult ? { skipSexual: true } : undefined);
+        cleanLines(raw, Infinity, opts.want, { lines: limits.scriptMinLines, words }, opts.isAdult ? { skipSexual: true } : { explicitOnly: true });
       let reply = titleParts.script;
       let rawLines = clean(reply, limits.scriptMinWords);
       const have = rawLines ? spokenWords(rawLines) : 0;
@@ -748,16 +752,17 @@ export async function writeVisualizationScript(opts: {
             source: "model",
             model,
             costUsd: priced ? cost : null,
-            refrain: safeRefrain(parts.refrain, opts.want),
+            refrain: safeRefrain(parts.refrain, opts.want, !opts.isAdult),
             ...(titleParts?.title ? { title: titleParts.title } : {}),
           },
         };
       }
       // Judged on the last reply, which for a continuation is not the script that was short.
-      const why = issue ?? unusableReason(reply, opts.want, minWords - have, opts.isAdult);
+      const { why, word } = issue ? { why: issue } : unusableReason(reply, opts.want, minWords - have, opts.isAdult);
+      const matched = word ? { matched_word: word } : {};
       const ms = Date.now() - tryStart;
-      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: why, length: reply.length }));
-      tries.push({ model, ms, outcome: why, words: spokenWords([reply]) });
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: why, ...matched, length: reply.length }));
+      tries.push({ model, ms, outcome: why, words: spokenWords([reply]), ...matched });
       failure = { reason: why === "word_budget" ? "word_budget" : why === "refusal_detected" ? "platform_refusal" : "unusable_reply" };
     }
     return fail();

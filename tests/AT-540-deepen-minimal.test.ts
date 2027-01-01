@@ -141,6 +141,14 @@ describe("AT-540 minimal Deepen", () => {
     expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
   });
 
+  it("#1025: an explicit word on a standard account is refunded once, also when it is sent again", async () => {
+    provider = said(`${reply(45)}\nYou stand naked in the warm rain.`);
+    expect((await post("r1025")).status).toBe(503);
+    expect((await post("r1025")).status).toBe(409);
+    expect(writerCalls).toHaveLength(1);
+    expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
+  });
+
   it("C5: a charged attempt whose voice fails is refunded once, also when it is sent again", async () => {
     state.voiceOk = false;
     expect((await post("c5")).status).toBe(502);

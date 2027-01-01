@@ -1,4 +1,4 @@
-import { bannedIn, grammarIssue, sexualIn, speakerFirstPersonIn } from "@/lib/prompt";
+import { bannedIn, cleanModelRow, explicitWordIn, grammarIssue, speakerFirstPersonIn } from "@/lib/prompt";
 
 // What a Deepen writer's reply is when it is not the spoken lines that were asked for (#936).
 
@@ -64,15 +64,17 @@ export function notSpokenLines(reply: string, focus: string): string | null {
   return speakerFirstPersonIn(own) ? "first_person" : null;
 }
 
-/** Which content check `cleanLines` failed the reply on, or what it is short of. */
-export function unusableReason(reply: string, wish: string, needWords: number, skipSexual?: boolean): string {
+/** Which content check `cleanLines` failed the reply on, or what it is short of. `word` is a list entry, never script text. */
+export function unusableReason(reply: string, wish: string, needWords: number, skipSexual?: boolean): { why: string; word?: string } {
   const rows = reply.split("\n");
   const words = spokenWords(rows);
-  if (words === 0) return "empty";
-  if (bannedIn(rows, wish)) return "banned_phrase";
-  if (grammarIssue(rows)) return "grammar";
-  if (!skipSexual && sexualIn(rows, wish)) return "sexual";
-  return words < needWords ? "word_budget" : "line_count";
+  if (words === 0) return { why: "empty" };
+  if (bannedIn(rows, wish)) return { why: "banned_phrase" };
+  if (grammarIssue(rows)) return { why: "grammar" };
+  // Read as `cleanLines` read it: markdown such as "_naked_" hides the word in the raw row.
+  const word = skipSexual ? null : explicitWordIn(rows.map((row) => cleanModelRow(row)));
+  if (word) return { why: "sexual", word };
+  return { why: words < needWords ? "word_budget" : "line_count" };
 }
 
 export const spokenWords = (lines: string[]) => lines.join(" ").split(/\s+/).filter(Boolean).length;
