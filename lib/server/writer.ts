@@ -535,7 +535,11 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 // ---------------------------------------------------------------------------
 
 /** One writer call. `words` counts that call's own reply, when it could not be used as it was. */
-type WriterTry = { model: string; ms: number; outcome: string; words?: number };
+type WriterTry = {
+  model: string; ms: number; outcome: string; words?: number;
+  /** The sexual list entry that failed the script: a fixed word, never script text. */
+  matched_word?: string;
+};
 
 export type VisualizationScriptResult =
   | { ok: true; script: Script }
@@ -689,9 +693,10 @@ export async function writeVisualizationScript(opts: {
       const replyLen = text.length;
       const parts = splitRefrain(text, opts.want);
       const titleParts = splitBeliefTitle(parts.script, opts.name);
+      let matched: { matched_word?: string } = {};
       // The whole reply passes the content checks before any of it is cut for length.
       const clean = (raw: string, words: number) =>
-        cleanLines(raw, Infinity, opts.want, { lines: limits.scriptMinLines, words }, opts.isAdult ? { skipSexual: true } : undefined);
+        cleanLines(raw, Infinity, opts.want, { lines: limits.scriptMinLines, words }, opts.isAdult ? { skipSexual: true } : { onSexual: (entry) => { matched = { matched_word: entry }; } });
       let reply = titleParts.script;
       let rawLines = clean(reply, limits.scriptMinWords);
       const have = rawLines ? spokenWords(rawLines) : 0;
@@ -756,8 +761,8 @@ export async function writeVisualizationScript(opts: {
       // Judged on the last reply, which for a continuation is not the script that was short.
       const why = issue ?? unusableReason(reply, opts.want, minWords - have, opts.isAdult);
       const ms = Date.now() - tryStart;
-      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: why, length: reply.length }));
-      tries.push({ model, ms, outcome: why, words: spokenWords([reply]) });
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: why, ...matched, length: reply.length }));
+      tries.push({ model, ms, outcome: why, ...matched, words: spokenWords([reply]) });
       failure = { reason: why === "word_budget" ? "word_budget" : why === "refusal_detected" ? "platform_refusal" : "unusable_reply" };
     }
     return fail();
