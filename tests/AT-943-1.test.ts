@@ -73,7 +73,7 @@ describe("AT-943-1: each recording refusal names its own limit and when it lifts
     vi.stubEnv("PAYWALL_ENABLED", "true");
     query.mockResolvedValue({ rows: [{ spend_id: "1", fulfilled_at: null, refunded: false, balance: 1, response_meta: null }] });
     const user = { id: "u", email: "u@x.test" } as never;
-    const retry = await priorAttempt(user, "a", async () => null);
+    const retry = await priorAttempt(user, "a", async () => null, "deepen");
     withTx.mockResolvedValueOnce({ ok: false, duplicate: true, duplicateStatus: "inflight", balance: 1 });
     const raced = await charge({ enabled: true, user }, "deepen", { attemptId: "a" });
     if (!retry || !("response" in raced)) throw new Error("expected two refusals");

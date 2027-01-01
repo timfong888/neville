@@ -1,25 +1,28 @@
+import { createHash } from "node:crypto";
 import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
 import { apiKey } from "@/lib/server/openrouter";
 import { LIMITS, generationEnabled, takeSlot, underCeiling } from "@/lib/server/limits";
 import { synthesize } from "@/lib/server/tts";
 import { audioSeconds } from "@/lib/ledger";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { voiceFailure } from "@/lib/server/voiceFailure";
-import { findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
+import { type RerecordInput, findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
-import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
+import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
 import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
-import { currentUser } from "@/lib/server/accounts";
+import { currentUser, sweepStaleAudio } from "@/lib/server/accounts";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
 import { forAttempt } from "@/lib/server/logger";
 import { explicitVoiceRoute } from "@/lib/adult/explicitVoice";
 import { BUILD, attemptReply, reply } from "@/lib/server/attemptHeaders";
+import { keepCopy, replayCopy, replayHeaders } from "@/lib/server/replayCopy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -46,6 +49,10 @@ function visitor(req: Request): string {
   );
 }
 
+/** A short fingerprint of what the recording is made from, so a kept one is only sent again for the same request. */
+function inputDigest({ lines, voiceId, originalVoiceId, speedStep, cadenceStep, tone }: RerecordInput): string {
+  return createHash("sha256").update(JSON.stringify({ lines, voiceId, originalVoiceId, speedStep, cadenceStep, tone })).digest("hex").slice(0, 16);
+}
 
 // Records a script the person edited. Same guards as /api/manifest: the kill
 // switch, the daily slots, and the spend ceiling. The deterministic minor-age
@@ -57,6 +64,7 @@ export async function POST(req: Request) {
 }
 
 async function handle(req: Request, state: PaidState, attemptId: string): Promise<Response> {
+  const started = Date.now();
   const build = BUILD;
   const log = forAttempt(attemptId, build);
   if (!generationEnabled()) {
@@ -156,6 +164,19 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       error: "This voice is unavailable. Choose an available voice and try again. No credit was used.",
     });
   }
+  // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it (NEV-101).
+  const digest = inputDigest(parsed.value);
+  let prior: Response | null;
+  try {
+    prior = await priorAttempt(session, attemptId, async (stored) =>
+      stored.body.inputHash === digest && typeof stored.body.copyKey === "string" ? replayCopy("rerecord", attemptId, stored, stored.body.copyKey) : null, "rerecord");
+  } catch (e) {
+    // Unknown is not "new": going on could record a paid attempt twice.
+    console.error("[credits] prior attempt lookup failed", e instanceof Error ? e.message : e);
+    return reply(attemptId, 503, { code: "credits_unavailable", error: "Neville could not check your recording balance just now. Try again in a minute." });
+  }
+  if (prior) return prior;
+
   const slot = tester ? null : await takeSlot(visitor(req));
   if (slot?.refusal) {
     const { status, ...body } = slot.refusal;
@@ -323,6 +344,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       ...balance,
     });
   }
+  const voiceDoneAt = Date.now();
   await record({
     route: "rerecord",
     kind: "speech",
@@ -339,8 +361,6 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (voice.id !== requestedVoice.id) {
     log.info("[voice_mismatch]", { route: "rerecord", requested: requestedVoice.id, used: voice.id });
   }
-  // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
-  if (!state.timedOut) await charged.fulfil(); // a timed-out request was already refunded or left for reconciliation
   // Derive route attribution from the voice that actually produced the audio.
   // If the configured adult voice failed and the default fallback succeeded,
   // report "standard" so telemetry and the client agree with the actual provider.
@@ -348,22 +368,34 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     explicitRoute.voiceRoute === "adult" && voice.id === explicitRoute.voice.id ? "adult" : "standard";
   const effectiveProvider = effectiveVoiceRoute === "adult" ? explicitRoute.provider : null;
   log.info("[voice_route]", { route: "rerecord", attempt_id: attemptId, voice_route: effectiveVoiceRoute, provider: effectiveProvider });
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
-  return new NextResponse(speech.audio, {
-    headers: {
-      "Content-Type": speech.mime,
-      "Cache-Control": "no-store",
-      "X-Attempt-Id": attemptId,
-      "X-Support-Code": attemptId.replace(/-/g, "").slice(0, 8),
-      ...(build ? { "X-Build": build } : {}),
-      ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
-      "X-Voice-Id": voice.id,
-      "X-Requested-Voice-Id": requestedVoice.id,
-      "X-Voice-Route": effectiveVoiceRoute,
-      ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
-      "X-Chars": String(text.length),
-      ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
-      ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": speech.mime,
+    "Cache-Control": "no-store",
+    "X-Attempt-Id": attemptId,
+    "X-Support-Code": attemptId.replace(/-/g, "").slice(0, 8),
+    ...(build ? { "X-Build": build } : {}),
+    ...(charged.left !== null ? { "X-Credits-Left": charged.left, "X-Credits-Balance": charged.left } : {}),
+    "X-Voice-Id": voice.id,
+    "X-Requested-Voice-Id": requestedVoice.id,
+    "X-Voice-Route": effectiveVoiceRoute,
+    ...(effectiveProvider ? { "X-Voice-Provider": effectiveProvider } : {}),
+    "X-Chars": String(text.length),
+    ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
+    ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
+  };
+  const answer = new NextResponse(speech.audio, { headers });
+  // Only an attempt with a spend row can be retried, and a timed-out one was already refunded: neither is copied.
+  const copyKey = charged.left !== null && !state.timedOut
+    ? await keepCopy("rerecord", speech.audio, speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav", state.deadlineAt)
+    : null;
+  if (copyKey) waitUntil(sweepStaleAudio().catch(() => 0));
+  // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
+  // A timed-out request was already refunded or left for reconciliation.
+  if (!state.timedOut) await charged.fulfil(copyKey ? { body: { copyKey, inputHash: digest }, headers: replayHeaders(headers) } : undefined);
+  // handoffMs: from the voice's last byte to handing the response to the platform. Delivery to the phone is not seen here.
+  const audioBytes = speech.audio.byteLength;
+  const elapsedMs = Date.now() - started;
+  log.info("[rerecord_done]", { audioBytes, elapsedMs, handoffMs: Date.now() - voiceDoneAt, copied: copyKey !== null });
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, audioBytes, elapsedMs, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
+  return answer;
 }

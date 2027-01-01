@@ -130,7 +130,7 @@ export async function clearResponseMeta(db: Db, spendId: string): Promise<void> 
   await db.query(`update credit_ledger set response_meta = null where id = $1::bigint`, [spendId]);
 }
 
-/** Clears the stored answers whose replay copies (NEV-99) are gone: they hold the listener's script and can no longer be sent. */
+/** Clears the stored answers whose replay copies (NEV-99, NEV-101) are gone: a Deepen's holds the listener's script, and they can no longer be sent. */
 export async function clearCopyMeta(db: Db, keys: string[]): Promise<void> {
   const copies = keys.filter((k) => k.startsWith("deepen/"));
   if (!copies.length || !(await responseMetaReady(db))) return;
@@ -139,8 +139,8 @@ export async function clearCopyMeta(db: Db, keys: string[]): Promise<void> {
 
 /** Marks a spend as delivered: the recording was made and sent, so reconciliation never refunds it.
  * `responseMeta`, when given, is kept on the row so a retry of the same attempt can be answered with it (attemptOutcome).
- * Split into two queries so non-Deepen routes (manifest, rerecord) never reference the response_meta column,
- * making them safe to deploy before migration 006 is applied. */
+ * Split into two queries so the manifest route never references the response_meta column,
+ * making it safe to deploy before migration 006 is applied. */
 export async function markFulfilled(db: Db, spendId: string, responseMeta?: Record<string, unknown>): Promise<void> {
   // Never on a row that was already refunded: that recording was not delivered.
   const guard = `where id = $1::bigint and not exists (select 1 from credit_ledger r where r.source_id = 'refund:' || $1::text)`;

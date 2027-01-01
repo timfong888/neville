@@ -33,7 +33,7 @@ export type Charged = {
   /** Gives the credit back; safe to call more than once. True once the credit is back (or there was nothing to give back), false if every try failed. */
   refund: () => Promise<boolean>;
   /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
-   * A route whose answer can be sent again (Deepen's audio) passes it as `reply`; priorAttempt() replays it. */
+   * A route whose answer can be sent again (Deepen, re-record) passes it as `reply`; priorAttempt() replays it. */
   fulfil: (reply?: StoredReply) => Promise<void>;
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
@@ -60,6 +60,7 @@ export async function priorAttempt(
   session: SignedIn | null | undefined,
   attemptId: string,
   replay: (reply: StoredReply) => Promise<Response | null>,
+  action: Action,
 ): Promise<Response | null> {
   if (!paywallEnabled() || !session || !dbConfigured()) return null;
   const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
@@ -70,7 +71,7 @@ export async function priorAttempt(
     // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
     await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);
   }
-  return duplicateAnswer(prior.status, prior.balance, "deepen"); // only Deepen calls this
+  return duplicateAnswer(prior.status, prior.balance, action);
 }
 
 /** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
