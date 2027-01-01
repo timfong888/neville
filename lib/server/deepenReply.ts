@@ -66,8 +66,9 @@ export function notSpokenLines(reply: string, focus: string): string | null {
 }
 
 // Child and family words `mentionsChild` leaves out. Deliberately Deepen-only: the shared detection also decides other routes.
+// The prefixes and the last two branches catch solid compounds: "stepson", "schoolchildren", "grandkids", but not "skids".
 const DEEPEN_FAMILY_CHILD =
-  /\b(?:daughters?|sons?|bab(?:y|ies)|newborns?|nieces?|nephews?|students?|little\s+ones?|toddlers?|grandchild(?:ren)?|grandsons?|granddaughters?|kids?)\b/i;
+  /\b(?:(?:grand|step|god|school)?(?:daughters?|sons?|bab(?:y|ies)|newborns?|nieces?|nephews?|students?|toddlers?|child|kids?)|little\s+ones?|\w*children|\w{2,}kids)\b/i;
 
 /**
  * The list word that fails a standard Deepen, or null. SENSUAL words are ordinary in a scene ("her thighs"), but never
