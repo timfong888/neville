@@ -144,6 +144,7 @@ describe("AT-540 minimal Deepen", () => {
   it.each([
     ["an explicit word", "You stand naked in the warm rain."],
     ["a sensual word beside a child", "You feel a caress of wind.\nThe children laugh."],
+    ["a sensual word beside a daughter", "Your daughter watches you make love."],
   ])("#1025: %s on a standard account is refunded once, also when it is sent again", async (_name, lines) => {
     provider = said(`${reply(45)}\n${lines}`);
     expect((await post("r1025")).status).toBe(503);

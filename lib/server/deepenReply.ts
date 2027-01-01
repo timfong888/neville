@@ -65,13 +65,18 @@ export function notSpokenLines(reply: string, focus: string): string | null {
   return speakerFirstPersonIn(own) ? "first_person" : null;
 }
 
+// Child and family words `mentionsChild` leaves out. Deliberately Deepen-only: the shared detection also decides other routes.
+const DEEPEN_FAMILY_CHILD =
+  /\b(?:daughters?|sons?|bab(?:y|ies)|newborns?|nieces?|nephews?|students?|little\s+ones?|toddlers?|grandchild(?:ren)?|grandsons?|granddaughters?|kids?)\b/i;
+
 /**
  * The list word that fails a standard Deepen, or null. SENSUAL words are ordinary in a scene ("her thighs"), but never
  * in a script that names a child, whatever the wish asks for (#1025). The gate's `minor` verdict adds "schoolgirl" and stated ages.
  */
 export function deepenSexualWord(lines: string[]): string | null {
   const verdict = classifyDeepenScript(lines);
-  return listWordIn(lines, mentionsChild(lines) || (verdict.verdict === "refuse" && verdict.category === "minor"));
+  const child = mentionsChild(lines) || DEEPEN_FAMILY_CHILD.test(lines.join(" ")) || (verdict.verdict === "refuse" && verdict.category === "minor");
+  return listWordIn(lines, child);
 }
 
 /**

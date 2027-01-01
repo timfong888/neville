@@ -80,6 +80,11 @@ describe("#1025: a standard Deepen that names a child keeps the SENSUAL words", 
     ["a two-word entry", 3, [[...scene(33), "The light turned on.", CHILD]], "turned on"],
     ["thighs and kids, accepted as failing closed", 3, [[...scene(33), "Your thighs feel strong.", "Your kids cheer by the quartzlamp."]], "thighs"],
     ["a schoolgirl", 3, [[...scene(33), "You feel a caress of wind.", "A schoolgirl walks by the quartzlamp."]], "caress"],
+    ["a daughter", 3, [[...scene(33), "Your daughter watches you make love."]], "make love"],
+    ["a son", 3, [[...scene(33), "Your son sees your sensual smile."]], "sensual"],
+    ["a baby", 3, [[...scene(33), "The baby sleeps as you feel seductive."]], "seduc"],
+    ...["newborn", "niece", "nephew", "student", "little one", "toddler", "grandchild", "grandson", "granddaughter", "kid", "kids", "daughters", "babies", "grandchildren", "little  ones"]
+      .map((child): [string, number, string[][], string] => [`"${child}"`, 3, [[...scene(33), "You feel a caress of wind.", `Here is your ${child}.`]], "caress"]),
     ["a stated age", 3, [[...scene(33), "You feel a caress of wind.", "She is a 15 year old by the quartzlamp."]], "caress"],
     ["the child in the draft and the word in the added lines", 5, [[CHILD, ...scene(28)], ["You feel a caress of wind.", ...scene(35, "welcome")]], "caress"],
     ["the word in the draft and the child in the added lines", 5, [["You feel a caress of wind.", ...scene(28)], [CHILD, ...scene(35, "welcome")]], "caress"],
@@ -97,7 +102,10 @@ describe("#1025: a standard Deepen that names a child keeps the SENSUAL words", 
     expect(state.refunds).toBe(1);
   });
 
-  it.each([["her thighs alone", "The blanket is warm across her thighs."], ["children alone", CHILD]])("records %s", async (_name, line) => {
+  it.each([
+    ["her thighs alone", "The blanket is warm across her thighs."], ["strong thighs alone", "Her thighs feel strong."],
+    ["children alone", CHILD], ["a daughter alone", "Your daughter laughs."], ["a word that only holds a child word", "You feel a caress of wind this season."],
+  ])("records %s", async (_name, line) => {
     expect((await deepen(3, [...scene(33), line].join("\n"))).status).toBe(200);
     expect([state.refunds, state.synthCalls.length]).toEqual([0, 1]);
   });
@@ -105,6 +113,8 @@ describe("#1025: a standard Deepen that names a child keeps the SENSUAL words", 
   it.each([
     ["the script names the child", CHILD, "You feel the caress of calm."],
     ["the refrain names the child", "You feel a caress of wind.", "You are calm with your children."],
+    ["the script names a daughter", "Your daughter laughs.", "You feel the caress of calm."],
+    ["the refrain names a son", "You feel a caress of wind.", "You are calm with your son."],
   ])("speaks the default refrain when %s", async (_name, line, refrain) => {
     const res = await deepen(3, `${[...scene(33), line].join("\n")}\nRefrain: ${refrain}`);
     expect([res.status, JSON.parse(res.headers.get("X-Script-Refrain")!)]).toEqual([200, DEFAULT_REFRAIN]);
