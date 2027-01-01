@@ -57,11 +57,9 @@ export function notSpokenLines(reply: string, focus: string): string | null {
   const plain = straight(reply);
   if (plain.split("\n").some(isLeadIn)) return "lead_in";
   if ((plain.match(/\byou/gi) ?? []).length * 40 < spokenWords([plain])) return "not_second_person";
-  const belief = flat(straight(focus)).replace(/[.!]+$/, "").toLowerCase();
+  const belief = flat(straight(focus)).replace(/[.!]{1,3}$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let scene = flat(flat(plain).replace(/"[^"]{0,200}"/g, " "));
-  for (let at = belief ? scene.toLowerCase().indexOf(belief) : -1; at >= 0; at = scene.toLowerCase().indexOf(belief)) {
-    scene = scene.slice(0, at) + scene.slice(at + belief.length);
-  }
+  if (belief) scene = scene.replace(new RegExp(belief, "gi"), "");
   const own = scene.replace(AFFIRMATION, "").split(/(?<=[.!?]) /).filter((sentence) => !SAYS.test(sentence));
   return speakerFirstPersonIn(own) ? "first_person" : null;
 }

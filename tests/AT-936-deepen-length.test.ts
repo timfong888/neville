@@ -68,10 +68,10 @@ beforeEach(() => {
 });
 afterEach(() => { resetState(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function deepen(durationMinutes: number, answers: (string | number)[]) {
+async function deepen(durationMinutes: number, answers: (string | number)[], focus = "I am at peace") {
   replies = answers;
   asked = [];
-  return POST(deepenRequest({ durationMinutes }));
+  return POST(deepenRequest({ durationMinutes, focus }));
 }
 /** Why each writer call was not used, from the failure log. */
 const tries = (): { outcome: string; words?: number }[] =>
@@ -106,6 +106,12 @@ describe("#936: a short Deepen script is continued once", () => {
     const res = await deepen(minutes, calls === 1 ? [parts.join("\n")] : [...parts]);
     expect([res.status, asked.length, state.refunds, state.synthCalls.length]).toEqual([200, calls, 0, 1]);
     for (const words of ["AI engineer now", "AI researcher", "she says", "created twice", "old doubts", "used to say"]) expect(spoken(res)).toContain(words);
+  });
+
+  it("lets the listener's own belief be spoken in a continued script, whatever it holds", async () => {
+    const belief = "I am happy to (finally) love my life";
+    expect((await deepen(5, [`${belief}.\n${draft(28)}`, MORE], `${belief}!`)).status).toBe(200);
+    expect(asked).toHaveLength(2);
   });
 
   it("never asks a third time", async () => {
