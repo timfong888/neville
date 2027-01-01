@@ -8,6 +8,8 @@ export type SafeProps = {
   source?: string;
   route?: string;
   reason?: string;
+  /** The kind of error the app saw: a code from the events route's list, never the message. */
+  error_class?: string;
   /** Which content rule refused a script: a code, never the matched text. */
   category?: string;
   model?: string | null;

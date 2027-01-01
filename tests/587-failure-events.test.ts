@@ -118,6 +118,15 @@ describe("#587 client events carry codes only", () => {
     expect(sent[0].properties).toMatchObject({ source: "client", attempt_id: ID, route: "rerecord", step: "network", reason: "network_error", build: "abcdef01" });
   });
 
+  it("keeps a known error class and drops any other text (NEV-101)", async () => {
+    await post({ event: "attempt_failed", attempt_id: ID, route: "rerecord", error_class: "connection_reset" });
+    resetSentKeys();
+    await post({ event: "attempt_failed", attempt_id: ID, route: "rerecord", error_class: "my private wish" });
+    await flush();
+    expect(sent[0].properties.error_class).toBe("connection_reset");
+    expect(sent[1].properties).not.toHaveProperty("error_class");
+  });
+
   it("counts a client failure under its own route", async () => {
     vi.mocked(recordFailureDurable).mockClear();
     await post({ event: "attempt_failed", attempt_id: ID, route: "deepen", reason_code: "server_error" });
