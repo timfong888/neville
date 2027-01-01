@@ -130,6 +130,8 @@ describe("AT-540 minimal Deepen", () => {
   it.each([
     ["the first call fails", [down], 503, 1],
     ["the continuation fails", [said(reply(25)), down], 503, 2],
+    ["the continuation times out", [said(reply(25)), () => { throw new DOMException("late", "TimeoutError"); }], 503, 2],
+    ["the provider refuses the continuation", [said(reply(25)), () => Response.json({ choices: [{ finish_reason: "content_filter" }] })], 422, 2],
     ["the continuation is too short as well", [said(reply(25)), said(reply(3))], 422, 2],
   ] as const)("#936: when %s, a 5-minute Deepen is refunded once, also when it is sent again", async (_name, answers, status, calls) => {
     provider = () => answers[writerCalls.length - 1]();

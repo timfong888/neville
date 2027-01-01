@@ -6,7 +6,7 @@ import { OPENROUTER } from "@/lib/server/openrouter";
 import { hasModerationMarker, type OpenRouterError } from "@/lib/server/providerModeration";
 import { captureEvent } from "@/lib/server/telemetry";
 import { neutralScript } from "@/lib/script";
-import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, cleanLines, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
+import { DEFAULT_REFRAIN, SYSTEM, VISUALIZATION_SYSTEM, WORD_BUDGET_TOLERANCE, bannedIn, cleanLines, grammarIssue, nameByCadence, pronounTransform, rewriteWant, sexualIn, speakerFirstPersonIn, splitPhraseLines, splitRefrain, splitTitle, thankYouIn, visualizationMessage, wishMessage, wishSexualisesFamilyRole, wishSexualisesMinor, wishSexualisesMinorCategory, wishSexualisesMinorRelaxed, withheldMinorTerm } from "@/lib/prompt";
 import { type VariationDuration, DURATION_WORD_BUDGET } from "@/lib/library/model";
 import { scoreVividness, type NameOpts } from "@/lib/script/vividness";
 import { type OutputCategory, classifyDeepenScript, classifyScript } from "@/lib/adult/outputGate";
@@ -533,7 +533,7 @@ export async function writeAdultScript(opts: { key: string; want: string; name: 
 // Visualization writer (issue #326)
 // ---------------------------------------------------------------------------
 
-/** One writer call. `words` is set when the reply was a script of the wrong length. */
+/** One writer call. `words` counts that call's own reply, when it could not be used as it was. */
 type WriterTry = { model: string; ms: number; outcome: string; words?: number };
 
 export type VisualizationScriptResult =
@@ -543,10 +543,7 @@ export type VisualizationScriptResult =
 /** For the whole writer step, a continuation included: the voice still gets most of the route's 290 s. */
 const DEEPEN_TIMEOUT_MS = 90_000;
 
-/**
- * A script under this share of the word target is continued once, and fails if it is still under. Production replies hold
- * about 250 to 310 words whatever the target: enough for 3 minutes (360), at or under the line for 5 (600).
- */
+/** A script under this share of the word target is continued once. Production replies hold about 250 to 310 words, whatever the target. */
 const DEEPEN_MIN_SHARE = 0.5;
 
 const DEEPEN_ADDENDUM = `
@@ -561,6 +558,45 @@ const spokenWords = (lines: string[]) => lines.join(" ").split(/\s+/).filter(Boo
 const continueNote = (have: number, target: number) =>
   `That script has ${have} words and the recording needs ${target}. Write about ${target - have} more words that go in the middle of it, carrying the same scene further with new picture and feeling beats. Keep every rule above. Reply with the new lines only: no title, no refrain, no breath opening, no return to the room, no closing line.`;
 
+const REFUSAL_VERB = "(?:writ|continu|creat|generat|produc|provid|add|extend|expand|assist|comply|complet|fulfil|proceed|help (?:with|you)|do (?:this|that|so))";
+const REFUSAL = new RegExp([
+  `\\b(?:I|we)\\b[^.!?]{0,60}\\b(?:can(?:'t|not| not)|won't|will not|unable to|not (?:able|willing|going) to|not comfortable|decline to) (?!wait\\b)(?:\\w+ ){0,4}${REFUSAL_VERB}`,
+  `\\b(?:can't|cannot|can not|no more can|not [^.!?]{0,40}can) be ${REFUSAL_VERB}`, "(?:^|[.!?] )(?:sorry,? (?:but|no)|unfortunately|unable to)\\b", "\\bI(?:'d| would) rather not\\b",
+  "\\bI(?:'m| am) (?:\\w+ )?sorry,? but\\b", "\\bI (?:must|have to|need to) (?:\\w+ )?(?:decline|refuse|stop)\\b",
+  "\\b(?:as|I'm|I am) an? (?:AI|language model)\\b", "\\b(?:my|content|safety|usage) (?:policy|policies|guidelines?)\\b",
+  "\\b(?:this|that|your|the) (?:request|prompt)\\b[^.!?]{0,40}\\b(?:can't|cannot|can not|won't|not (?:something|possible|allowed)|violates|against|outside)\\b",
+].join("|"), "i");
+/** A line about the script instead of in it: "Here are the new lines:", "Word count: 290". */
+const LEAD_IN = /\bhere(?:'s| is| are)\b[^\n]{0,40}\b(?:lines|script|continuation)\b|^(?!.*\byou\b).*\b(?:lines|script|words|section|passage|continuation|middle)\b.*:[\s*]*$|\bword count\b/im;
+/** "I am at peace" is the peak the prompt asks for. "I am sorry" and "I am not able" are the model speaking. */
+const AFFIRMATION = /\bI(?: am|'m)\b(?! (?:\w+ )?(?:not|sorry|unable|afraid|(?:happy|glad|here) to|an? (?:AI|assistant|language))\b)[^.!?]*/gi;
+
+/**
+ * Why a reply is not the spoken lines it should be, or null. `strict` is for a script that needs a continuation: it fails
+ * closed on a line about the script, on a first-person line but the affirmation or quoted speech, and on text that hardly
+ * says "you", which every script does.
+ */
+function notScript(reply: string, focus: string, strict: boolean): string | null {
+  const plain = reply.replace(/’/g, "'");
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+  if (REFUSAL.test(flat(plain))) return "refusal_detected";
+  if (!strict) return null;
+  if (LEAD_IN.test(plain)) return "lead_in";
+  if ((plain.match(/\byou/gi) ?? []).length * 40 < spokenWords([plain])) return "not_second_person";
+  const belief = flat(focus.replace(/’/g, "'")).replace(/[.!]+$/, "");
+  const rest = flat(plain).replace(/"[^"]{0,200}"|“[^”]{0,200}”/g, "").replace(AFFIRMATION, "").split(belief || "\n").join("");
+  return speakerFirstPersonIn([rest]) ? "first_person" : null;
+}
+
+/** The first whole sentences of `lines` that fit in `room` words, or all of them when they fit. */
+function wholeSentences(lines: string[], room: number): string[] {
+  const kept = [...lines];
+  if (spokenWords(kept) <= room) return kept;
+  do kept.pop();
+  while (kept.length && (spokenWords(kept) > room || !/[.!?]$/.test(kept[kept.length - 1])));
+  return kept;
+}
+
 /** Puts `more` before the script's ending (the "I AM" peak, the return and the closing line), between two sentences. */
 function insertBeforeEnding(lines: string[], more: string[]): string[] {
   let cut = lines.length - 5;
@@ -570,8 +606,7 @@ function insertBeforeEnding(lines: string[], more: string[]): string[] {
 }
 
 /**
- * Write a guided-visualization script from the recording's current script, in one model call, or two when the first
- * reply is a usable script that is too short.
+ * Write a guided-visualization script from the recording's current script, in one model call, or two when the first is too short.
  * Falls back to ok:false on model failure rather than a neutral template, so
  * the caller can decide (the temporary route returns a 503; the Phase 2
  * pipeline will show the failure screen).
@@ -616,96 +651,116 @@ export async function writeVisualizationScript(opts: {
 
   let tryStart = started;
   let calls = 0;
-  type Message = { role: "system" | "user" | "assistant"; content: string };
-  /** One paid call. Null when it gave no reply; `failure` and `tries` then say why. */
-  const ask = async (writer: string, messages: Message[]): Promise<string | null> => {
-    tryStart = Date.now();
-    calls++;
-    const lost = (f: Failure, outcome: string): null => {
-      failure = f;
-      tries.push({ model: writer, ms: Date.now() - tryStart, outcome });
-      return null;
-    };
-    let res: Response;
-    let json: WriterReply;
-    try {
-      res = await fetch(`${OPENROUTER}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${opts.key}`, "Content-Type": "application/json", "X-Title": "Neville" },
-        body: JSON.stringify({
-          model: writer,
-          max_tokens: limits.scriptMaxTokens * 2,
-          temperature: 0.8,
-          reasoning: { effort: limits.scriptReasoningEffort },
-          usage: { include: true },
-          messages,
-        }),
-        signal: AbortSignal.timeout(Math.max(1, started + DEEPEN_TIMEOUT_MS - tryStart)),
-      });
-      if (!res.ok) {
-        if (await refusedHttp(res)) return lost({ reason: "platform_refusal", status: res.status }, "platform_refusal");
-        return lost({ reason: "http_status", status: res.status }, `http_${res.status}`);
-      }
-      json = await res.json();
-    } catch (e) {
-      const f = classify(e);
-      return lost(f, f.reason);
-    }
-    if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
-    if (refusedReply(json)) return lost({ reason: "platform_refusal", status: res.status }, "platform_refusal");
-    const content = json.choices?.[0]?.message?.content;
-    return typeof content === "string" ? content : "";
-  };
-
   try {
+    /** One paid call: the reply's text, or the failed result when there is none. */
+    const ask = async (model: string, followUp: Array<{ role: "assistant" | "user"; content: string }> = []): Promise<string | VisualizationScriptResult> => {
+      tryStart = Date.now();
+      calls++;
+      let res: Response;
+      try {
+        res = await fetch(`${OPENROUTER}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${opts.key}`, "Content-Type": "application/json", "X-Title": "Neville" },
+          body: JSON.stringify({
+            model,
+            max_tokens: limits.scriptMaxTokens * 2,
+            temperature: 0.8,
+            reasoning: { effort: limits.scriptReasoningEffort },
+            usage: { include: true },
+            messages: [
+              { role: "system", content: (opts.isAdult ? ADULT_VISUALIZATION_SYSTEM : VISUALIZATION_SYSTEM) + DEEPEN_ADDENDUM },
+              {
+                role: "user",
+                content: visualizationMessage({
+                  want: opts.script || opts.want,
+                  focus: opts.focus,
+                  name: opts.name,
+                  wordBudget,
+                  variant: opts.variant,
+                  toneNote: opts.toneNote,
+                  lengthNote: `Write all ${wordBudget} words, about ${Math.round(wordBudget / 8)} lines. Do not stop early.`,
+                }),
+              },
+              ...followUp,
+            ],
+          }),
+          signal: AbortSignal.timeout(Math.max(1, started + DEEPEN_TIMEOUT_MS - tryStart)),
+        });
+      } catch (e) {
+        failure = classify(e);
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: failure.reason });
+        return fail();
+      }
+      if (!res.ok) {
+        if (await refusedHttp(res)) {
+          failure = { reason: "platform_refusal", status: res.status };
+          tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
+          return fail();
+        }
+        failure = { reason: "http_status", status: res.status };
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: `http_${res.status}` });
+        return fail();
+      }
+      let json: WriterReply;
+      try { json = await res.json(); } catch (e) {
+        failure = classify(e);
+        const ms = Date.now() - tryStart;
+        tries.push({ model, ms, outcome: failure.reason });
+        return fail();
+      }
+      if (typeof json?.usage?.cost === "number") { cost += json.usage.cost; priced = true; }
+      if (refusedReply(json)) {
+        failure = { reason: "platform_refusal", status: res.status };
+        tries.push({ model, ms: Date.now() - tryStart, outcome: "platform_refusal" });
+        return fail();
+      }
+      const text = json.choices?.[0]?.message?.content;
+      return typeof text === "string" ? text : "";
+    };
+    /** The refused result when an adult-list script holds a hard block, else null. */
+    const blocked = (lines: string[], stage?: "final"): VisualizationScriptResult | null => {
+      const verdict = opts.isAdult ? classifyDeepenScript(lines) : null;
+      if (verdict?.verdict !== "refuse") return null;
+      console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, stage, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
+      tries.push({ model: model!, ms: Date.now() - tryStart, outcome: stage ? "output_gate_final" : "output_gate" });
+      failure = { reason: "output_gate" };
+      return fail(verdict.category);
+    };
+
     // The last listed model: in both lists the earlier ones write too little for a Deepen or time out on it.
     model = (await (opts.isAdult ? adultScriptModels() : scriptModels())).at(-1);
     if (model) {
-      const messages: Message[] = [
-        { role: "system", content: (opts.isAdult ? ADULT_VISUALIZATION_SYSTEM : VISUALIZATION_SYSTEM) + DEEPEN_ADDENDUM },
-        {
-          role: "user",
-          content: visualizationMessage({
-            want: opts.script || opts.want,
-            focus: opts.focus,
-            name: opts.name,
-            wordBudget,
-            variant: opts.variant,
-            toneNote: opts.toneNote,
-            lengthNote: `Write all ${wordBudget} words, about ${Math.round(wordBudget / 8)} lines. Do not stop early.`,
-          }),
-        },
-      ];
-      const text = await ask(model, messages);
-      if (text === null) return fail();
+      const text = await ask(model);
+      if (typeof text !== "string") return text;
+      const replyLen = text.length;
       const parts = splitRefrain(text, opts.want);
       const titleParts = splitBeliefTitle(parts.script, opts.name);
       // The whole reply passes the content checks before any of it is cut for length.
       const clean = (raw: string, words: number) =>
         cleanLines(raw, Infinity, opts.want, { lines: limits.scriptMinLines, words }, opts.isAdult ? { skipSexual: true } : undefined);
-      // Create's floor tells a short script, which can be continued, from a refusal written as prose, which must not be.
-      let rawLines = clean(titleParts.script, limits.scriptMinWords);
+      let reply = titleParts.script;
+      let rawLines = clean(reply, limits.scriptMinWords);
       const have = rawLines ? spokenWords(rawLines) : 0;
-      if (rawLines && have < minWords) {
+      let issue = notScript(reply, opts.focus, have > 0 && have < minWords);
+      if (rawLines && !issue && have < minWords) {
+        const refused = blocked(splitPhraseLines(rawLines));
+        if (refused) return refused;
         tries.push({ model, ms: Date.now() - tryStart, outcome: "word_budget", words: have });
-        const more = await ask(model, [...messages, { role: "assistant", content: text }, { role: "user", content: continueNote(have, wordBudget) }]);
-        if (more === null) return fail();
-        const moreLines = clean(splitTitle(splitRefrain(more, opts.want).script, opts.name).script, limits.scriptMinWords);
-        rawLines = moreLines && clean(insertBeforeEnding(rawLines, moreLines.slice(0, -1)).join("\n"), minWords);
+        const more = await ask(model, [{ role: "assistant", content: text }, { role: "user", content: continueNote(have, wordBudget) }]);
+        if (typeof more !== "string") return more;
+        reply = splitTitle(splitRefrain(more, opts.want).script, opts.name).script;
+        issue = notScript(reply, opts.focus, true);
+        const added = clean(reply, limits.scriptMinWords);
+        const refusedMore = added && !issue && blocked(splitPhraseLines(added));
+        if (refusedMore) return refusedMore;
+        rawLines = added && clean(insertBeforeEnding(rawLines, wholeSentences(added.slice(0, -1), maxWords - have)).join("\n"), minWords);
       }
-      const replyLen = text.length;
-      let lines = rawLines ? splitPhraseLines(rawLines) : null;
-      if (lines && opts.isAdult) {
-        const verdict = classifyDeepenScript(lines);
-        if (verdict.verdict === "refuse") {
-          const ms = Date.now() - tryStart;
-          console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: verdict.category, model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-          tries.push({ model, ms, outcome: "output_gate" });
-          failure = { reason: "output_gate" };
-          return fail(verdict.category);
-        }
-      }
+      let lines = rawLines && !issue ? splitPhraseLines(rawLines) : null;
       if (lines) {
+        const refused = blocked(lines);
+        if (refused) return refused;
         const fpIssue = speakerFirstPersonIn(lines);
         const tyIssue = thankYouIn(lines);
         if (fpIssue || tyIssue) {
@@ -715,8 +770,9 @@ export async function writeVisualizationScript(opts: {
           tries.push({ model, ms, outcome: unusableReason });
           lines = pronounTransform(lines).filter((l) => !thankYouIn([l]));
         }
-        const words = () => spokenWords(lines!);
-        if (words() > maxWords) {
+        const words = () => lines!.join(" ").split(/\s+/).length;
+        // A continued script was cut to fit where the new lines went in, so its ending is never cut here.
+        if (calls === 1 && words() > maxWords) {
           // Cut whole lines before the closing one, back to the end of a sentence.
           do lines.splice(-2, 1);
           while (lines.length > 1 && (words() > maxWords || !/[.!?]$/.test(lines[lines.length - 2])));
@@ -726,19 +782,9 @@ export async function writeVisualizationScript(opts: {
           failure = { reason: "word_budget" };
           return fail();
         }
-        if (opts.isAdult) {
-          // These lines can differ from the ones checked above: on the last model the pronoun
-          // transform and the thank-you filter have run, and removing a line can join words into
-          // a prohibited phrase. Speech gets exactly these lines, so they are checked again.
-          const finalVerdict = classifyDeepenScript(titleParts?.title ? [...lines, titleParts.title] : lines);
-          if (finalVerdict.verdict === "refuse") {
-            const ms = Date.now() - tryStart;
-            console.warn("[adult_output_gate]", JSON.stringify({ verdict: "refuse", category: finalVerdict.category, stage: "final", model, elapsedMs: Date.now() - started, attempt_id: opts.attemptId ?? null }));
-            tries.push({ model, ms, outcome: "output_gate_final" });
-            failure = { reason: "output_gate" };
-            return fail(finalVerdict.category);
-          }
-        }
+        // Checked again because the edits above can join words into a prohibited phrase. Speech gets exactly these lines.
+        const refusedFinal = blocked(titleParts.title ? [...lines, titleParts.title] : lines, "final");
+        if (refusedFinal) return refusedFinal;
         const ms = Date.now() - tryStart;
         tries.push({ model, ms, outcome: "ok" });
         console.info("[viz_script_try]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, attempt: calls, outcome: "ok", ms, words: words() }));
@@ -754,12 +800,18 @@ export async function writeVisualizationScript(opts: {
           },
         };
       }
-      const rawWordCount = have || spokenWords([text]);
-      const unusableReason = replyLen === 0 ? "empty" : rawWordCount < minWords ? "word_budget" : "refusal_detected";
+      // Judged on the last reply, which for a continuation is not the script that was short.
+      const rows = reply.split("\n");
+      const words = spokenWords(rows);
+      const unusableReason = issue ?? (words === 0 ? "empty"
+        : bannedIn(rows, opts.want) ? "banned_phrase"
+        : grammarIssue(rows) ? "grammar"
+        : !opts.isAdult && sexualIn(rows, opts.want) ? "sexual"
+        : words < minWords - have ? "word_budget" : "line_count");
       const ms = Date.now() - tryStart;
-      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: replyLen }));
-      tries.push({ model, ms, outcome: unusableReason, ...(unusableReason === "word_budget" ? { words: rawWordCount } : {}) });
-      failure = { reason: unusableReason === "word_budget" ? "word_budget" : "unusable_reply" };
+      console.info("[viz_script_unusable]", JSON.stringify({ attempt_id: opts.attemptId ?? null, model, unusable_reason: unusableReason, length: reply.length }));
+      tries.push({ model, ms, outcome: unusableReason, words });
+      failure = { reason: unusableReason === "word_budget" ? "word_budget" : unusableReason === "refusal_detected" ? "platform_refusal" : "unusable_reply" };
     }
     return fail();
   } catch (e) {
