@@ -4,7 +4,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { type Action, CREDITS, costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
 import { type SignedIn, accountsEnabled, currentUser } from "@/lib/server/accounts";
-import { type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
+import { type DuplicateStatus, attemptOutcome, clearResponseMeta, ensureFreeCredit, logTesterSpend, markFulfilled, releaseAttempt, reconcileUnfulfilledSpends, refundCredit, spendCredit } from "@/lib/server/creditsDb";
 import { dbConfigured, getPool, withTx } from "@/lib/server/db";
 import type { Db } from "@/lib/server/libraryDb";
 
@@ -33,7 +33,7 @@ export type Charged = {
   /** Gives the credit back; safe to call more than once. True once the credit is back (or there was nothing to give back), false if every try failed. */
   refund: () => Promise<boolean>;
   /** Marks the recording as delivered, so reconciliation never refunds this spend. Call it just before the success response.
-   * A route whose answer can be sent again (Deepen's audio) passes it as `reply`; priorAttempt() replays it. */
+   * A route whose answer can be sent again (Deepen, re-record) passes it as `reply`; priorAttempt() replays it. */
   fulfil: (reply?: StoredReply) => Promise<void>;
 };
 const nothing: Charged = { left: null, refund: async () => true, fulfil: async () => undefined };
@@ -46,8 +46,11 @@ const DUPLICATE: Record<DuplicateStatus, { code: string; error: string }> = {
 };
 /** A Deepen may run for almost 5 minutes, and only "Try again" (same attempt id) gets its recording without a second charge. */
 const DEEPEN_INFLIGHT = { ...DUPLICATE.inflight, error: "This recording is already being made, so it was not started twice. It can take up to 5 minutes. Wait 5 minutes, then tap Try again. Do not start a new one: that can use another recording." };
+/** A finished re-record is kept for its attempt id, so "Try again" gets it without a second charge (NEV-101). */
+const RERECORD_INFLIGHT = { ...DUPLICATE.inflight, error: "This recording is already being made, so it was not started twice. Wait a minute, then tap Try again. That will not use another recording." };
+const INFLIGHT: Partial<Record<Action, typeof DUPLICATE.inflight>> = { deepen: DEEPEN_INFLIGHT, rerecord: RERECORD_INFLIGHT };
 function duplicateAnswer(status: DuplicateStatus = "inflight", balance: number, action: Action): Response {
-  const body = action === "deepen" && status === "inflight" ? DEEPEN_INFLIGHT : DUPLICATE[status];
+  const body = (status === "inflight" && INFLIGHT[action]) || DUPLICATE[status];
   return NextResponse.json({ ...body, balance }, { status: 409 });
 }
 
@@ -60,6 +63,7 @@ export async function priorAttempt(
   session: SignedIn | null | undefined,
   attemptId: string,
   replay: (reply: StoredReply) => Promise<Response | null>,
+  action: Action,
 ): Promise<Response | null> {
   if (!paywallEnabled() || !session || !dbConfigured()) return null;
   const prior = await attemptOutcome(getPool() as unknown as Db, session.id, attemptId);
@@ -70,7 +74,7 @@ export async function priorAttempt(
     // File is gone: null the metadata so personal data doesn't remain on the ledger indefinitely.
     await clearResponseMeta(getPool() as unknown as Db, prior.spendId).catch(() => undefined);
   }
-  return duplicateAnswer(prior.status, prior.balance, "deepen"); // only Deepen calls this
+  return duplicateAnswer(prior.status, prior.balance, action);
 }
 
 /** Step 2, after the guards let the request through and before any paid call: spend one credit or refuse with 402. */
@@ -84,7 +88,11 @@ export async function charge(who: Who, action: Action, opts?: { attemptId?: stri
       const testerRowId = await logTesterSpend(getPool() as unknown as Db, user.id, c);
       return {
         left: "unlimited",
-        refund: async () => true,
+        refund: async () => {
+          // Nothing to give back, but the try is over: free its id, or a retry would be told it is still running.
+          if (testerRowId) await releaseAttempt(getPool() as unknown as Db, testerRowId).catch((e) => console.error("[credits] could not release tester attempt", JSON.stringify({ testerRowId }), e instanceof Error ? e.message : e));
+          return true;
+        },
         fulfil: async (reply?: StoredReply) => {
           if (!testerRowId) return;
           try {
