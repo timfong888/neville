@@ -290,12 +290,12 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       return reply(attemptId, 422, { code: "not_recordable", error: "This focus could not be recorded. Try rewording it — for example: \"I am at peace and in flow.\"", creditReturned });
     }
     if (scriptResult.reason === "output_gate") {
-      log.event("attempt_failed", { route: "deepen", step: "script", reason: "output_gate", category: scriptResult.category });
+      log.event("attempt_failed", { route: "deepen", durationMinutes, step: "script", reason: "output_gate", category: scriptResult.category });
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
     }
     if (scriptResult.reason === "writer_refused") {
       const failed = writerFailure({ source: "template", reason: "platform_refusal" })!;
-      log.event("attempt_failed", { route: "deepen", step: "script", reason: failed.reason });
+      log.event("attempt_failed", { route: "deepen", durationMinutes, step: "script", reason: failed.reason });
       return reply(attemptId, failed.status, {
         code: failed.code, reason: failed.reason,
         error: creditReturned ? `${failed.error} No credit was used.` : failed.error,
@@ -303,7 +303,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       });
     }
     const failure = writerFailure({ source: "template", reason: scriptResult.reason, unfunded: scriptResult.unfunded })!;
-    alertFailure("script_failed", { route: "deepen", reason: scriptResult.reason === "word_budget" ? "word_budget" : failure.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
+    alertFailure("script_failed", { route: "deepen", durationMinutes, reason: scriptResult.reason === "word_budget" ? "word_budget" : failure.reason, model: scriptResult.model ?? null, elapsedMs: Date.now() - started, attempt_id: attemptId, voice: voice.id, ...(scriptResult.tries?.length ? { tries: scriptResult.tries } : {}) });
     if (scriptResult.reason === "word_budget") {
       return reply(attemptId, 422, { code: "writer_error", error: "The script did not meet the length target. Try a different duration or focus.", creditReturned });
     }
@@ -339,7 +339,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       // The writer's gate passed the lines and the independent check did not: a disagreement fails closed.
       // Reason code only; never the line or the matched term.
       log.info("[adult_vet_reject]", { route: "deepen", vetCode: scriptVet.vetCode ?? null });
-      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_rejected", category: scriptVet.vetCode ?? "unknown" });
+      log.event("attempt_failed", { route: "deepen", durationMinutes, step: "script", reason: "vet_rejected", category: scriptVet.vetCode ?? "unknown" });
       const creditReturned = await charged.refund();
       // Do not release the slot: the vet call already ran and the quota cost is real.
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
@@ -347,7 +347,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     // The word gate lets ordinary words through because the model check reads them. With no answer, nobody has.
     const unvetted = scriptVet.ok ? null : classifyUnvettedScript(titled);
     if (!scriptVet.ok && unvetted?.verdict === "refuse") {
-      log.event("attempt_failed", { route: "deepen", step: "script", reason: "vet_unavailable", category: unvetted.category });
+      log.event("attempt_failed", { route: "deepen", durationMinutes, step: "script", reason: "vet_unavailable", category: unvetted.category });
       const creditReturned = await charged.refund();
       if (scriptVet.reason === "unavailable") await slot?.release();
       return reply(attemptId, 422, { code: "content_policy", error: "The script did not pass the content check. Please try again.", creditReturned });
@@ -381,7 +381,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   if (state.timedOut) {
     // The outer runPaid deadline already responded; this return is unreachable by the client but
     // stops unnecessary TTS work from continuing in the background.
-    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "script", model: script.model ?? null, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("manifest_timeout", { route: "deepen", durationMinutes, reason: "timeout", step: "script", model: script.model ?? null, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     return reply(attemptId, 504, {
       code: "timeout",
       error: TIMEOUT_MSG,
@@ -392,7 +392,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
 
   const voiceMs = voiceBudget(state, Math.max(3_000, Math.min(280_000, 295_000 - (Date.now() - started))));
   if (voiceMs === null) {
-    alertFailure("manifest_timeout", { route: "deepen", reason: "timeout", step: "audio", model: routedVoice.model, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
+    alertFailure("manifest_timeout", { route: "deepen", durationMinutes, reason: "timeout", step: "audio", model: routedVoice.model, voice: routedVoice.id, elapsedMs: Date.now() - started, attempt_id: attemptId });
     const timeoutRes = await timeoutAnswer(state);
     const timeoutBody = await parseTimeoutBody(timeoutRes);
     return reply(attemptId, 504, timeoutBody);
@@ -453,9 +453,9 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     await slot?.release();
     const vf = voiceFailure(speech.refused === true, speech.status);
     if (vf.reason === "voice_refused") {
-      log.event("attempt_failed", { route: "deepen", step: "voice", reason: vf.reason });
+      log.event("attempt_failed", { route: "deepen", durationMinutes, step: "voice", reason: vf.reason });
     } else {
-      alertFailure("voice_failed", { route: "deepen", model: routedVoice.model, voice: routedVoice.id, status: speech.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
+      alertFailure("voice_failed", { route: "deepen", durationMinutes, model: routedVoice.model, voice: routedVoice.id, status: speech.status, reason: vf.reason, elapsedMs: Date.now() - started, attempt_id: attemptId });
     }
     return reply(attemptId, vf.status, {
       code: vf.code,

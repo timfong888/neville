@@ -16,6 +16,8 @@ type SafeFields = {
   chunkIndex?: number;
   status?: number;
   elapsedMs?: number;
+  /** The length the listener chose, for a Deepen. */
+  durationMinutes?: number;
   attempt_id?: string;
   step?: string;
   try?: number;

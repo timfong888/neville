@@ -45,5 +45,5 @@ The existing CI jobs still run whole suites. Story scripts run only their own fi
 | `npx expo export --platform web` | Web build of `native/` | none: not tied to one story (`native` job) |
 | `npm run test:e2e` | Playwright on the web export | none yet: needs a build and a browser (`E2E (web)` workflow) |
 | `node .github/scripts/osv-open-issues.test.mjs` | OSV issue script | none: not a product story (`osv-script` job) |
-| `npm run eval:scripts`, `npm run eval:compare`, `npm run eval:audio`, `npm run eval:titles` | Model output quality | none: needs live credentials and is not deterministic |
+| `npm run eval:scripts`, `npm run eval:compare`, `npm run eval:audio`, `npm run eval:deepen`, `npm run eval:titles` | Model output quality | none: needs live credentials and is not deterministic |
 | `tests/WatchPlaylistLoopTests.swift` | Watch playlist loop | none: needs a Swift compiler; no CI job runs it |

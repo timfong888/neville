@@ -283,7 +283,7 @@ describe("C4: a content refusal sends one attempt_failed event, codes only", () 
     expect(failures()).toHaveLength(1);
     const { properties } = failures()[0];
     expect(properties).toMatchObject({ attempt_id: ATTEMPT, route: "deepen", step: "script", reason, category });
-    expect(Object.keys(properties).filter((k) => k !== "build").sort()).toEqual(["attempt_id", "category", "reason", "route", "step"]);
+    expect(Object.keys(properties).filter((k) => k !== "build").sort()).toEqual(["attempt_id", "category", "durationMinutes", "reason", "route", "step"]);
     expect(JSON.stringify(events)).not.toContain(line);
 
     // A second serverless instance has no memory of the first: the shared uuid lets PostHog drop the copy.

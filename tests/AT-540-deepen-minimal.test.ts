@@ -59,7 +59,8 @@ const reply = (count: number) => Array<string>(count).fill("You see dawn light s
 
 let writerCalls: string[], provider: () => Response;
 const said = (content: string) => () => Response.json({ choices: [{ message: { content } }], usage: { cost: 0.01 } });
-const post = (attemptId: string, input: { want?: string; script?: string } = {}) => POST(new Request("https://x.test/api/deepen", {
+const down = () => new Response("{}", { status: 503 });
+const post = (attemptId: string, input: { want?: string; script?: string; durationMinutes?: number } = {}) => POST(new Request("https://x.test/api/deepen", {
   method: "POST", headers: { "x-attempt-id": attemptId }, body: JSON.stringify({ parentId: PARENT_ID, want: WISH, script: SCRIPT, focus: "I am home", name: "Al", voiceId: "gemini-algieba", durationMinutes: 3, ...input }),
 }));
 const ledger = async () => (await pg.query<{ reason: string; delta: number }>(`select reason, delta from credit_ledger where reason <> 'free' order by id`)).rows;
@@ -108,7 +109,7 @@ describe("AT-540 minimal Deepen", () => {
   it.each([
     ["a reply over half the target, on the adult list", true, said(reply(21)), 200],
     ["a reply over the target", false, said(reply(60)), 200],
-    ["a reply under half the target", true, said(reply(12)), 422],
+    ["a refusal written as prose", true, said("I can't write that.\nPlease ask for something else."), 422],
     ["an outage", true, () => new Response("{}", { status: 503 }), 503],
   ] as const)("C3: one writer call for %s", async (_name, adult, answer, status) => {
     state.adult = adult;
@@ -123,6 +124,18 @@ describe("AT-540 minimal Deepen", () => {
     expect(text).toContain("Try again");
     expect(text).toContain("No credit was used.");
     expect(save).not.toHaveBeenCalled();
+    expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
+  });
+
+  it.each([
+    ["the first call fails", [down], 503, 1],
+    ["the continuation fails", [said(reply(25)), down], 503, 2],
+    ["the continuation is too short as well", [said(reply(25)), said(reply(3))], 422, 2],
+  ] as const)("#936: when %s, a 5-minute Deepen is refunded once, also when it is sent again", async (_name, answers, status, calls) => {
+    provider = () => answers[writerCalls.length - 1]();
+    expect((await post("r936", { durationMinutes: 5 })).status).toBe(status);
+    expect((await post("r936", { durationMinutes: 5 })).status).toBe(409);
+    expect(writerCalls).toHaveLength(calls);
     expect(await ledger()).toEqual([{ reason: "spend", delta: -1 }, { reason: "refund", delta: 1 }]);
   });
 
