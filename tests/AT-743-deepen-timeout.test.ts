@@ -18,7 +18,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-vi.mock("@/lib/adult/outputGate", () => ({
+vi.mock("@/lib/adult/outputGate", async (original) => ({
+  ...(await original<object>()),
   classifyDeepenScript: () => ({ verdict: "pass" }),
 }));
 

@@ -285,13 +285,13 @@ export function wishAsksForIntimacy(wish: string): boolean {
 }
 
 /**
- * The EXPLICIT entry found in `lines`, or null. Safe to log: an open-ended entry such as
- * `sexual\w*` gives its stem, so the text a script put after it never leaves with it.
+ * The EXPLICIT entry found in `lines`, or the SENSUAL one when `sensual` is set, or null. Safe to log: an open-ended
+ * entry such as `sexual\w*` gives its stem, so the text a script put after it never leaves with it.
  */
-export function explicitWordIn(lines: string[]): string | null {
-  for (const l of lines) {
-    const m = EXPLICIT.exec(l);
-    if (m) return m[0].toLowerCase().replace(/^(sexual|erotic|undress)\w*$/, "$1").replace(" ", "-");
+export function listWordIn(lines: string[], sensual: boolean): string | null {
+  for (const list of sensual ? [EXPLICIT, SENSUAL] : [EXPLICIT]) for (const l of lines) {
+    const m = list.exec(l);
+    if (m) return m[0].toLowerCase().replace(/^(sexual|erotic|undress|sensual|seduc|caress)\w*$/, "$1").replace("bare chested", "bare-chested");
   }
   return null;
 }
@@ -617,15 +617,15 @@ export function cleanModelRow(row: string, keepQuotes = false): string {
  *
  * `opts.skipSexual` bypasses the sexualIn guard. Used by writeAdultScript,
  * where the output gate (classifyScript) handles content appropriateness instead.
- * `opts.explicitOnly` keeps EXPLICIT and lets SENSUAL words through. Used by a standard
- * Deepen, where "her thighs" or "the light turned on" discarded a paid script (#1025).
+ * `opts.sexualWord` replaces that guard: any word it returns fails the script. A standard Deepen
+ * passes its own, because "her thighs" or "the light turned on" discarded a paid script (#1025).
  */
 export function cleanLines(
   raw: string,
   maxChars: number,
   wish = "",
   floor: { lines: number; words: number } = { lines: MIN_BODY_LINES, words: MIN_BODY_WORDS },
-  opts: { skipSexual?: boolean; explicitOnly?: boolean; formatForManifest?: boolean } = {},
+  opts: { skipSexual?: boolean; sexualWord?: (lines: string[]) => string | null; formatForManifest?: boolean } = {},
 ): string[] | null {
   const rows = raw.split(/\n+/);
   const lines: string[] = [];
@@ -665,7 +665,7 @@ export function cleanLines(
   if ((sentences ?? out).length < floor.lines || words < floor.words) return null;
   if (bannedIn(out, wish)) return null;
   if (grammarIssue(out)) return null;
-  if (!opts.skipSexual && (opts.explicitOnly ? explicitWordIn(out) : sexualIn(out, wish))) return null;
+  if (!opts.skipSexual && (opts.sexualWord ? opts.sexualWord(out) : sexualIn(out, wish))) return null;
   if (!sentences) return [...out, closing];
 
   // Validate and budget the spoken text, but detect sentence boundaries with its quotes intact.

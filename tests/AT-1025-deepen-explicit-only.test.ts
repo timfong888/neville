@@ -1,6 +1,8 @@
-// #1025: a standard Deepen is failed by the EXPLICIT words only, and the log names the word. Create keeps both lists.
+// #1025: a standard Deepen is failed by the EXPLICIT words, and by the SENSUAL ones too when the script names a child.
+// The log names the word. Create keeps both lists.
 // The network, the account and the paid stores are faked; the refund through the real ledger is in AT-540-deepen-minimal.test.ts.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_REFRAIN } from "@/lib/prompt";
 import type * as Writer from "@/lib/server/writer";
 
 vi.mock("server-only", () => ({}));
@@ -33,6 +35,8 @@ const scene = (count: number, verb = "notice") =>
 
 let replies: string[] = [];
 let calls = 0;
+const WANT = "wake up refreshed every morning";
+let want = WANT;
 let POST: (req: Request) => Promise<Response>;
 let writeScript: typeof Writer.writeScript;
 let deepenRequest: (overrides?: Record<string, unknown>) => Request;
@@ -49,6 +53,7 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllEnvs());
 beforeEach(() => {
   calls = 0;
+  want = WANT;
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
     if (String(input).endsWith("/models")) return Response.json({ data: [] });
@@ -60,12 +65,53 @@ afterEach(() => { resetState(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function deepen(durationMinutes: number, ...answers: string[]) {
   replies = answers;
-  return POST(deepenRequest({ durationMinutes }));
+  return POST(deepenRequest({ durationMinutes, want }));
 }
+const allLogs = () => JSON.stringify((["log", "info", "warn", "error"] as const).flatMap((level) => vi.mocked(console[level]).mock.calls));
 const logged = (level: "info" | "warn", tag: string) =>
   JSON.parse(vi.mocked(console[level]).mock.calls.find(([t]) => t === tag)![1]);
 
-describe("#1025: a standard Deepen is checked against the EXPLICIT words only", () => {
+const CHILD = "The children laugh by the quartzlamp.";
+
+describe("#1025: a standard Deepen that names a child keeps the SENSUAL words", () => {
+  it.each<[string, number, string[][], string]>([
+    ["caress and children", 3, [[...scene(33), "You feel a caress of wind.", CHILD]], "caress"],
+    ["an ending on the list word", 3, [[...scene(33), "You feel caressquartzlamp near.", CHILD]], "caress"],
+    ["a two-word entry", 3, [[...scene(33), "The light turned on.", CHILD]], "turned on"],
+    ["thighs and kids, accepted as failing closed", 3, [[...scene(33), "Your thighs feel strong.", "Your kids cheer by the quartzlamp."]], "thighs"],
+    ["a schoolgirl", 3, [[...scene(33), "You feel a caress of wind.", "A schoolgirl walks by the quartzlamp."]], "caress"],
+    ["a stated age", 3, [[...scene(33), "You feel a caress of wind.", "She is a 15 year old by the quartzlamp."]], "caress"],
+    ["the child in the draft and the word in the added lines", 5, [[CHILD, ...scene(28)], ["You feel a caress of wind.", ...scene(35, "welcome")]], "caress"],
+    ["the word in the draft and the child in the added lines", 5, [["You feel a caress of wind.", ...scene(28)], [CHILD, ...scene(35, "welcome")]], "caress"],
+  ])("%s: fails, refunds once and logs only the list word", async (_name, minutes, answers, word) => {
+    const res = await deepen(minutes, ...answers.map((lines) => lines.join("\n")));
+    expect([res.status, calls, state.refunds, state.synthCalls.length]).toEqual([503, answers.length, 1, 0]);
+    expect(logged("info", "[viz_script_unusable]")).toMatchObject({ unusable_reason: "sexual", matched_word: word });
+    expect(logged("warn", "[viz_script_fallback]").tries.at(-1)).toMatchObject({ outcome: "sexual", matched_word: word });
+    expect(allLogs()).not.toMatch(/quartzlamp|soft morning light/i);
+  });
+
+  it("fails also when the wish asks for intimacy with an adult", async () => {
+    want = "a romantic evening with my wife";
+    expect((await deepen(3, [...scene(33), "You feel a caress of wind.", CHILD].join("\n"))).status).toBe(503);
+    expect(state.refunds).toBe(1);
+  });
+
+  it.each([["her thighs alone", "The blanket is warm across her thighs."], ["children alone", CHILD]])("records %s", async (_name, line) => {
+    expect((await deepen(3, [...scene(33), line].join("\n"))).status).toBe(200);
+    expect([state.refunds, state.synthCalls.length]).toEqual([0, 1]);
+  });
+
+  it.each([
+    ["the script names the child", CHILD, "You feel the caress of calm."],
+    ["the refrain names the child", "You feel a caress of wind.", "You are calm with your children."],
+  ])("speaks the default refrain when %s", async (_name, line, refrain) => {
+    const res = await deepen(3, `${[...scene(33), line].join("\n")}\nRefrain: ${refrain}`);
+    expect([res.status, JSON.parse(res.headers.get("X-Script-Refrain")!)]).toEqual([200, DEFAULT_REFRAIN]);
+  });
+});
+
+describe("#1025: a standard Deepen that names no child is checked against the EXPLICIT words only", () => {
   it.each([
     ["in a full-length script", 3, [[...scene(33), ...SENSUAL_LINES].join("\n")]],
     ["in a short draft and its added lines", 5, [[...SENSUAL_LINES, ...scene(25)].join("\n"), [...SENSUAL_LINES, ...scene(32, "welcome")].join("\n")]],
@@ -91,8 +137,7 @@ describe("#1025: a standard Deepen is checked against the EXPLICIT words only", 
     expect([res.status, calls, state.refunds, state.synthCalls.length]).toEqual([503, 1, 1, 0]);
     expect(logged("info", "[viz_script_unusable]")).toMatchObject({ unusable_reason: "sexual", matched_word: word });
     expect(logged("warn", "[viz_script_fallback]").tries.at(-1)).toMatchObject({ outcome: "sexual", matched_word: word });
-    const everything = JSON.stringify((["log", "info", "warn", "error"] as const).flatMap((level) => vi.mocked(console[level]).mock.calls));
-    expect(everything).not.toMatch(/quartzlamp|soft morning light/i);
+    expect(allLogs()).not.toMatch(/quartzlamp|soft morning light/i);
   });
 
   it("names no word when another check failed the script", async () => {
@@ -104,7 +149,7 @@ describe("#1025: a standard Deepen is checked against the EXPLICIT words only", 
 describe("#1025: Create keeps both lists", () => {
   const create = (line?: string) => {
     replies = [[...scene(12), ...(line ? [line] : [])].join("\n")];
-    return writeScript({ key: "test-key", want: "wake up refreshed every morning", name: "", variant: 0 });
+    return writeScript({ key: "test-key", want: WANT, name: "", variant: 0 });
   };
   it("accepts the same scene without the word", async () => {
     expect((await create()).source).toBe("model");

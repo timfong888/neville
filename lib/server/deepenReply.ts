@@ -1,4 +1,5 @@
-import { bannedIn, cleanModelRow, explicitWordIn, grammarIssue, speakerFirstPersonIn } from "@/lib/prompt";
+import { classifyDeepenScript, mentionsChild } from "@/lib/adult/outputGate";
+import { bannedIn, cleanModelRow, grammarIssue, listWordIn, speakerFirstPersonIn } from "@/lib/prompt";
 
 // What a Deepen writer's reply is when it is not the spoken lines that were asked for (#936).
 
@@ -64,15 +65,27 @@ export function notSpokenLines(reply: string, focus: string): string | null {
   return speakerFirstPersonIn(own) ? "first_person" : null;
 }
 
-/** Which content check `cleanLines` failed the reply on, or what it is short of. `word` is a list entry, never script text. */
-export function unusableReason(reply: string, wish: string, needWords: number, skipSexual?: boolean): { why: string; word?: string } {
+/**
+ * The list word that fails a standard Deepen, or null. SENSUAL words are ordinary in a scene ("her thighs"), but never
+ * in a script that names a child, whatever the wish asks for (#1025). The gate's `minor` verdict adds "schoolgirl" and stated ages.
+ */
+export function deepenSexualWord(lines: string[]): string | null {
+  const verdict = classifyDeepenScript(lines);
+  return listWordIn(lines, mentionsChild(lines) || (verdict.verdict === "refuse" && verdict.category === "minor"));
+}
+
+/**
+ * Which content check `cleanLines` failed the reply on, or what it is short of. `script` is the text the sexual words were
+ * read in, which for a continuation holds the draft too; null skips them. `word` is a list entry, never script text.
+ */
+export function unusableReason(reply: string, wish: string, needWords: number, script: string | null): { why: string; word?: string } {
   const rows = reply.split("\n");
   const words = spokenWords(rows);
   if (words === 0) return { why: "empty" };
   if (bannedIn(rows, wish)) return { why: "banned_phrase" };
   if (grammarIssue(rows)) return { why: "grammar" };
   // Read as `cleanLines` read it: markdown such as "_naked_" hides the word in the raw row.
-  const word = skipSexual ? null : explicitWordIn(rows.map((row) => cleanModelRow(row)));
+  const word = script === null ? null : deepenSexualWord(script.split("\n").map((row) => cleanModelRow(row)));
   if (word) return { why: "sexual", word };
   return { why: words < needWords ? "word_budget" : "line_count" };
 }
