@@ -125,6 +125,11 @@ export async function logTesterSpend(db: Db, userId: string, c: Charge): Promise
   return rows.length > 0 ? String(rows[0].id) : null;
 }
 
+/** Frees the attempt id of a tester's failed recording. The row stays, so its cost stays countable. */
+export async function releaseAttempt(db: Db, rowId: string): Promise<void> {
+  await db.query(`update credit_ledger set once_key = null where id = $1::bigint and reason = 'tester' and fulfilled_at is null`, [rowId]);
+}
+
 /** Clears stored response metadata from a ledger row after the replay window has closed. */
 export async function clearResponseMeta(db: Db, spendId: string): Promise<void> {
   await db.query(`update credit_ledger set response_meta = null where id = $1::bigint`, [spendId]);

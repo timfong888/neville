@@ -284,6 +284,32 @@ describe("NEV-101: a retry of a finished re-record gets the kept recording", () 
     expect(await ledger()).toEqual([...spentOnce, { reason: "refund", delta: 1 }]);
   });
 
+  it("a tester's failed try does not read as still running: the same id records again, and that one is kept", async () => {
+    vi.stubEnv("UNLIMITED_USER_EMAILS", "alice@x.test");
+    voiceOk = false;
+    expect((await call("r-10")).status).toBe(502);
+    voiceOk = true;
+    const calls = synth.mock.calls.length;
+    for (let i = 0; i < 2; i++) expect(await bytesOf(await call("r-10"))).toEqual(AUDIO);
+    expect(synth).toHaveBeenCalledTimes(calls + 1);
+    // Both tries stay on the ledger, so their cost is still counted.
+    expect(await ledger()).toEqual([{ reason: "tester", delta: 0 }, { reason: "tester", delta: 0 }]);
+  });
+
+  it("a tester's try that is still running is not started twice", async () => {
+    vi.stubEnv("UNLIMITED_USER_EMAILS", "alice@x.test");
+    let finish!: (v: unknown) => void;
+    synth.mockImplementation(() => new Promise((r) => { finish = r; }));
+    const first = call("r-11");
+    await vi.waitFor(() => expect(synth).toHaveBeenCalled());
+    const again = await call("r-11");
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "attempt_already_used" });
+    finish({ ok: true, audio: new Uint8Array(AUDIO), mime: "audio/wav", sentChars: 10 });
+    expect((await first).status).toBe(200);
+    expect(synth).toHaveBeenCalledTimes(1);
+  });
+
   it("logs the size and the times as numbers, with no script text", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     await call("r-9", { lines: ["A private line."] });
