@@ -223,7 +223,7 @@ export default function LibraryDetail() {
       <>
         <Stack.Screen options={{ title: "Creating…" }} />
         {/* onRetry is only reachable from the failed view, which this page shows itself. */}
-        <GeneratingScreen wish={m.want} making onRetry={record} />
+        <GeneratingScreen wish={m.lines.join(" ")} isScript making onRetry={record} />
       </>
     );
   }
