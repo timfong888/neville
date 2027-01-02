@@ -29,7 +29,7 @@ Line numbers are for `main` at `e315036`. `[id].tsx` means `native/app/(tabs)/li
 ## Questions for Tim
 
 1. **Does 1 recording still pay for any length?** At 4,000 characters a recording can run about 3 to 10 minutes, where today a re-record stops at about 90 seconds. The voice then costs us up to about $0.03, not $0.006. (A) Yes, 1 recording for any length. Deepen already works that way: one on 2027-01-01 ran about 7 minutes for 1. (B) Long scripts cost more. **Recommend A.** Nothing changes until you answer. Slice 9 waits for it.
-2. **Should "Exactly my words" in Create also take 4,000 characters?** Today that box takes 280, and cuts the rest of a longer paste. (A) Keep 280, show the count, erase nothing, and let people grow the script in the editor. (B) Raise it too: about two more Gated PRs, because Create sends its audio in one response. **Recommend A** first. Only the optional slice 17 waits for it.
+2. **Should "Exactly my words" in Create also take 4,000 characters?** Today that box takes 280, and cuts the rest of a longer paste. (A) Keep 280, show the count, erase nothing, and let people grow the script in the editor. (B) Raise it too: about two more Gated PRs, because Create sends its audio in one response. **Recommend A** first. Only the last part of slice 17 waits for it.
 
 ## Decisions I made for you
 
@@ -37,7 +37,7 @@ Line numbers are for `main` at `e315036`. `[id].tsx` means `native/app/(tabs)/li
 - **Each Deepen adds about one minute, 120 words, until the script is full.** With the old limit it could only fill a script up to one minute. The alternative is to stop at one minute in total. It is one constant.
 - **The listener's words are never changed.** Deepen adds new lines around them. Today it rewrites the whole script.
 - **One number in the editor, not three.** Today a script is also cut at 400 characters a row and 40 rows. Now a long row is split at a sentence end, and extra rows join a neighbour. A joined row loses the pause between the two.
-- **The website, public links and Create's own writer stay at 800 characters.** The new limit is for recording an edited script in the app. Raising it on the website is one more Gated PR, because its home page cannot read a stored recording.
+- **Edit Recording in the app gets the new limit first.** Review in Create, the website, public links and Create's own writer stay at 800. Review follows in slice 17, once its paid audio is protected. Raising it on the website is one more Gated PR, because its home page cannot read a stored recording.
 - **The Focus box goes, and nothing replaces it.** The app sends no focus and no title. Section 5 says why.
 - **A paid recording whose answer is lost can be fetched for about 10 minutes, as now.** After that it is gone, and recording again costs 1. Keeping it longer is a change to how long we hold audio, so I left it out.
 - **A writer call that answered uses a daily slot, even when its lines are refused.** Today's Deepen gives the slot back. Writing is now free, so the slot is what stops endless tries.
@@ -213,15 +213,16 @@ The last column is the same rate carried on to 4,000, not a measurement. Prices 
 | **Size of one answer** | 4,000,000 bytes (`lib/delivery.ts:157`), about 83 to 91 seconds. Pauses shrink to fit, then the recording fails (`lib/server/tts.ts:429-431`). Two 830-character requests already hit it at 90.7 s | Up to about 29 MB, so it cannot go in one answer |
 | **Delivery** | Inside the answer | Over 4,000,000 bytes: stored, and the answer carries a link, as Deepen does (`deepen/route.ts:422-457`), **only for a client that says it can read one** (below). The app's code already can (`lib/api/client.ts:278-290`). Shorter ones do not change |
 | **Most that can be stored** | Not used | 50,000,000 bytes (`lib/server/accounts.ts:229`), about 17 minutes |
-| **Time** | 60 s for the route, 42 s for the voice (`rerecord/route.ts:28`, `:260`) | 300 s and 290 s, as Deepen has (`deepen/route.ts:38`, `:83`) |
+| **Time** | 60 s for the route, 42 s for the voice (`rerecord/route.ts:28`, `:260`) | 300 s and 290 s, as Deepen has (`deepen/route.ts:38`, `:83`), shared between the two voices (below) |
 | **Retention** | A private copy for about 10 minutes, then the sweep | The same 10 minutes, and one file is both the delivery and the copy for a retry. The phone keeps its own copy for good. **No longer retention** |
 | **Voice cost** | Up to about $0.006 at 800 characters | Up to about $0.03. A failed first voice can add the same again |
 | **Spend ceiling** | $10 for all use of the key (`config/limits.json:3`) | The same. Longer recordings reach it up to 5 times sooner |
 | **Price and credits** | 1 recording | **No change in this design. Question 1 is Tim's.** A credit sells for $2.00 to $2.99 |
 
-**Three rules the delivery slice must keep**
+**Four rules slices 7 to 9 must keep**
 - **The link is the owner's only.** The file goes under `rerecord/<account>/`, and a new route, `/api/rerecord/audio`, serves it after checking the account, as Deepen's does (`app/api/deepen/audio/route.ts:32-36`). It is a separate route because Deepen's goes away in slice 16. It is not put under `audio/<account>/`. That folder counts as uploads in progress, and a fourth long recording within 10 minutes would be refused after the voice was paid (`lib/server/libraryDb.ts:312-318`).
 - **A retry must not pay twice.** The app gives up on an attempt that is "still running" after 90 s, because the route's limit is 60 s (`lib/failureRef.ts:25`). With 290 s that would start a second paid recording. The app's number goes to 330 s.
+- **The second voice needs real time.** When the first voice fails, Orpheus takes over, with at most 20 s today (`rerecord/route.ts:304`). It needs about 107 s for 4,000 characters. So for a script over 800, the first voice stops at 150 s and leaves 130 s for Orpheus. When Orpheus is the first voice there is no second, and it gets the full time. Scripts up to 800 keep today's split.
 - **One request header opens all of it:** the link, the 290 s and the 4,000 characters. Only the new app sends it. The server already reads a header this way for the fixed voice (`rerecord/route.ts:132`). Without the header nothing changes: 800 characters, 50 s, pauses shortened to fit, and never a link. This protects two clients:
   - Old apps still have the 90 s rule.
   - **The website's home page** calls the same route and treats every answer as audio (`app/page.tsx:495`). A link would leave a listener who paid with nothing to play.
@@ -229,14 +230,15 @@ The last column is the same rate carried on to 4,000, not a measurement. Prices 
 ### What the editors do
 
 - The count is always there: "1,240 of 4,000 characters".
-- Above the limit, typing and pasting still work. The text stays. The count turns to "120 characters to cut", and **Save is off**. Re-Record is off too on Review in Create, which records without a Save.
+- Above the limit, typing and pasting still work. The text stays. The count turns to "120 characters to cut", and **Save is off**.
+- **Review in Create stays at 800 for now**, and shows "640 of 800 characters". Its attempt id and its paid audio live only in that screen, so a wait of minutes could lose a paid recording. Slices 5 and 6 protect the Library page only. The listener can save the recording, then grow it on Edit Recording. Review goes to 4,000 after the Create part of issue 1035 (slice 17).
 - The count reads what was typed, not what is left after a cut.
 - Save never drops a word. Rows over 400 characters split at a sentence end, or at a space when there is none. Rows past 40 join the shortest neighbours. `formatScriptLines` already joins that way (`lib/script/formatLines.ts:37-46`).
 - A change to the title alone can always be saved, even on an old script over the limit.
 - Create's first box drops its hard stop at 280. It shows the count, and Create is off while it is over. The saved draft is no longer cut either (`lib/draftStore.ts:41`, `lib/create.ts:89`).
-- Long scripts need a true wait message. Today it says 30 to 60 seconds (`GeneratingScreen.tsx:261`). Over 800 characters it says "Long scripts can take up to 3 minutes."
+- Long scripts need a true wait message. Today it says 30 to 60 seconds (`GeneratingScreen.tsx:261`), or half a minute (`[id].tsx:276`). Over 800 characters it says "Long scripts can take up to 3 minutes."
 
-`maxScriptChars` stays 800 for Create's writer and for public links. A new `maxRecordChars`, 4,000, is for Re-Record and the editors.
+`maxScriptChars` stays 800 for Create's writer and for public links. A new `maxRecordChars`, 4,000, is for Edit Recording.
 
 ## 5. Money and safety
 
@@ -276,7 +278,7 @@ Since 1031 and 1032, the server keeps the audio for about 10 minutes and the app
   - **Different script, voice, tone, speed or pauses:** it saves the kept copy first, then starts the new paid recording. So the new result can never replace a paid one that was not saved.
   - **The save fails again:** the copy stays, no paid request starts, and the page says "Your last recording is paid for but could not be saved. Free some space on this phone, then tap Re-Record. No recording was used."
 
-Issue 1035 also names Create's Review screen. Deepen does not use it, so these slices leave that part open.
+Issue 1035 also names Create's Review screen. Deepen does not use it, and it stays at 800 characters (section 4), so these slices leave that part open.
 
 **What a free writer call exposes**
 - Cost: Deepen writer calls in PostHog cost $0.008 and $0.037, and $0.023 for a failed one. The new call asks for far fewer words, and reads at most 4,000 characters, so I expect about $0.01. **Not measured.**
@@ -377,8 +379,8 @@ Every slice is one PR from `main`, at most 10 files and 400 changed lines. Line 
 | # | Slice | Path | After | Files, lines | Tests that fail first |
 |---|---|---|---|---|---|
 | 7 | The server stores a long re-record and answers with a link, only when the request has the new header. The limit is still 800, and no client sends the header yet | **Gated**: delivery of paid audio | Alone | 7, 390 | **Without the header the answer is never a link: the pauses shorten to fit, as today.** With it, audio over 4,000,000 bytes comes back as a link, with its pauses not shortened. One byte under is sent as today. Another account gets 404. A retry of the same attempt gets the same link and no second charge. A storage failure gives the credit back. Four long ones within 10 minutes all work. After the sweep the link is gone |
-| 8 | The server takes 4,000 characters, and up to 290 s, from a request with the header | **Gated**: charge and time limit | 7 | 7, 300 | With the header: 4,000 is recorded, and 4,001 gets 400 with no charge. Without it: 801 gets today's 400. A short script keeps the 50 s limit. Out of time gives the credit back. The second voice still gets its turn. Create's writer and public links still stop at 800 |
-| 9 | The app shows the limit, stops Save above it, and sends the header | **Gated**: it opens the longer paid recording | 3, 6, 8, **Tim's question 1** and the listening test | 8, 320 | "4,000 of 4,000" can be saved. 4,001 shows 1 to cut, Save is off and the text is still there. A title alone can be saved on a 4,500-character script. An attempt still running at 120 s keeps its id. Review in Create behaves the same |
+| 8 | The server takes 4,000 characters, and up to 290 s, from a request with the header | **Gated**: charge and time limit | 7 | 7, 300 | With the header: 4,000 is recorded, and 4,001 gets 400 with no charge. Without it: 801 gets today's 400. A short script keeps the 50 s limit. Out of time gives the credit back. The first voice fails at 150 s and a second voice that takes 110 s still delivers. Create's writer and public links still stop at 800 |
+| 9 | The app shows the limit, stops Save above it, and sends the header | **Gated**: it opens the longer paid recording | 3, 6, 8, **Tim's question 1** and the listening test | 8, 320 | "4,000 of 4,000" can be saved. 4,001 shows 1 to cut, Save is off and the text is still there. A title alone can be saved on a 4,500-character script. An attempt still running at 120 s keeps its id. Review in Create still stops at 800 and sends no header |
 
 **Change Deepen**
 
@@ -391,10 +393,10 @@ Every slice is one PR from `main`, at most 10 files and 400 changed lines. Line 
 | 14 | The website stops offering Deepen | **Gated**: removes a paid caller | 13 | 4, 180 | The website's recording page has no Deepen button, and no other page shows the panel |
 | 15 | Delete the code nobody can reach | Standard | 14 | See below | No new tests. The type check and the paid-callers test prove there is no caller |
 | 16 | Replace `/api/deepen` with a stub | **Gated** | 15 and 14 quiet days | See below | The stub answers 426 with the body below, for any request. No ledger row, no slot, no model call |
-| 17 | Optional: "Exactly my words" takes 4,000 | **Gated**, two PRs | 9 and **Tim's question 2** | Not sized | Written when Tim says yes |
+| 17 | Create goes to 4,000: first Review, with its attempt id and paid audio kept on the phone (issue 1035, Create part), then "Exactly my words" | **Gated**, about three PRs | 9. "Exactly my words" also needs **Tim's question 2** | Not sized | Written when it is scheduled |
 
 - **Order:** 1, 5, 6 in a row. 2, 3, 4 and 7 beside them. Then 8 and 9. Slice 10 can start as soon as 1027 merges. Then 11 to 16 in a row.
-- **Waits for Tim:** slice 9 (question 1), and through it 13 to 16. Slice 17 (question 2). Nothing else.
+- **Waits for Tim:** slice 9 (question 1), and through it 13 to 16. The "Exactly my words" part of 17 (question 2). Nothing else.
 - Slice 12 is at the size limit. If it goes over, the input limits and the source check go first, as a route that answers 503 after them.
 - Slice 8 also updates `README.md:143`, which explains the 800 limit.
 - `tests/AT-952-paid-callers.test.ts` lists every client caller of a paid route. Its table on [#1009](https://github.com/timfong888/neville/issues/1009) must be updated before slices 13 and 14. Its pattern does not match `/api/deepen/script` today (`:34`), so slice 13 widens it.
