@@ -4,11 +4,17 @@ import type { Manifestation } from "@/lib/library/model";
 
 const m = vi.hoisted(() => ({
   rerecord: vi.fn(), deepen: vi.fn(), clientEvent: vi.fn(), save: vi.fn(), keepAndSave: vi.fn(),
+  /** The phone's storage. It outlives a restart. */
+  disk: new Map<string, string>(),
 }));
 
 vi.mock("@/native/src/api", () => ({ api: { rerecord: m.rerecord, deepen: m.deepen, clientEvent: m.clientEvent } }));
 vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: false }));
-vi.mock("@/native/src/seams/kv", () => ({ kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn(), remove: vi.fn() } }));
+vi.mock("@/native/src/seams/kv", () => ({ kv: {
+  get: async (k: string) => m.disk.get(k) ?? null,
+  set: async (k: string, v: string) => m.disk.set(k, v) !== undefined,
+  remove: async (k: string) => void m.disk.delete(k),
+} }));
 vi.mock("@/native/src/seams/library", () => ({ library: { save: m.save, get: vi.fn(), audioUri: vi.fn() } }));
 vi.mock("@/native/src/seams/audio", () => ({ audio: { play: vi.fn() } }));
 vi.mock("@/native/src/player/nowPlayingStore", () => ({ nowPlaying: { play: vi.fn() } }));
@@ -35,7 +41,8 @@ async function rerecord(id: string) {
 }
 
 beforeEach(() => {
-  Object.values(m).forEach((f) => f.mockReset());
+  Object.values(m).forEach((f) => { if (typeof f === "function") f.mockReset(); });
+  m.disk.clear();
   m.clientEvent.mockResolvedValue(undefined);
   m.keepAndSave.mockResolvedValue({ ok: true });
 });
@@ -70,6 +77,7 @@ describe("#587 re-record", () => {
       const hung = startRecording(item("hung"));
       await startRecording(item("hung"));
       await startRecording(item("next"));
+      await vi.advanceTimersByTimeAsync(0);
       expect(m.rerecord).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(90_000);
@@ -197,6 +205,76 @@ describe("NEV-101: Try again on a failed re-record", () => {
     now.mockRestore();
     expect(sentId(1)).toBe(sentId(0));
     expect(sentId(2)).not.toBe(sentId(1));
+  });
+});
+
+describe("NEV-102 (5): the attempt id of an unfinished re-record is saved on the phone", () => {
+  const lost = new TypeError("Network request failed");
+  const refunded = new ApiError("x", 502, "voice_failed", undefined, { attemptId: "a", creditReturned: true });
+  const ids = () => m.rerecord.mock.calls.map((c) => c[2].attemptId as string);
+  const rec = (over: Partial<Manifestation> = {}): Manifestation => ({ ...item("kept"), hasAudio: true, recordedAt: 5, ...over });
+  const restart = async () => { vi.resetModules(); return import("@/native/src/rerecordSession"); };
+
+  it("is saved with its request before the request is sent", async () => {
+    let saved = "";
+    m.rerecord.mockImplementation(async () => { saved = [...m.disk.values()].join(); throw lost; });
+    await startRecording(rec({ id: "before" }));
+    expect(saved).toContain(ids()[0]);
+    expect(saved).toContain("I am calm.");
+  });
+
+  it.each([
+    ["the same request", {}, true],
+    ["a new title", { title: "Renamed", updatedAt: 9 }, true],
+    ["an edit that was undone", { hasUnrecordedEdit: true }, true],
+    ["a changed script", { lines: ["I am new."] }, false],
+    ["a changed tone", { tone: "sleep" }, false],
+    ["a changed speed", { speedStep: "faster" }, false],
+    ["changed pauses", { cadenceStep: "long" }, false],
+    ["a newer recording already saved", { recordedAt: 6 }, false],
+  ] as [string, Partial<Manifestation>, boolean][])("after a restart, %s", async (_name, over, same) => {
+    m.rerecord.mockRejectedValue(lost);
+    await (await restart()).startRecording(rec());
+    await (await restart()).startRecording(rec(over));
+    expect(ids()).toHaveLength(2);
+    expect(ids()[1] === ids()[0]).toBe(same);
+  });
+
+  it("a changed voice sends a new id, and a refund of that one does not drop the first", async () => {
+    m.rerecord.mockRejectedValueOnce(lost).mockRejectedValueOnce(refunded).mockRejectedValue(lost);
+    const first = rec({ id: "two" });
+    await startRecording(first, "heygen-nadine");
+    await startRecording(first, "heygen-tabitha");
+    await startRecording(first, "heygen-nadine");
+    await startRecording(first, "heygen-tabitha");
+    expect(ids()[2]).toBe(ids()[0]);
+    expect(new Set(ids()).size).toBe(3);
+  });
+
+  it("a phone that refuses to store anything still records, and keeps the id until the app closes", async () => {
+    const full = vi.spyOn(m.disk, "set").mockReturnValue(undefined as never);
+    m.rerecord.mockRejectedValue(lost);
+    await startRecording(rec({ id: "full" }));
+    await startRecording(rec({ id: "full" }));
+    full.mockRestore();
+    expect(ids()).toHaveLength(2);
+    expect(ids()[1]).toBe(ids()[0]);
+  });
+
+  it("a refunded attempt leaves no id behind, and the next tap after a restart sends a new one", async () => {
+    m.rerecord.mockRejectedValue(refunded);
+    await startRecording(rec({ id: "refunded" }));
+    expect(m.disk.size).toBe(0);
+    await (await restart()).startRecording(rec({ id: "refunded" }));
+    expect(ids()[1]).not.toBe(ids()[0]);
+  });
+
+  it("a saved recording leaves no id behind, also of an earlier lost attempt", async () => {
+    m.rerecord.mockRejectedValueOnce(lost).mockResolvedValue(reply);
+    await startRecording(rec({ id: "saved" }), "heygen-nadine");
+    expect(m.disk.size).toBe(1);
+    await startRecording(rec({ id: "saved" }), "heygen-tabitha");
+    expect(m.disk.size).toBe(0);
   });
 });
 
