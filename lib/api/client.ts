@@ -341,10 +341,12 @@ export function createApi(opts: ApiOptions) {
         ...(disclosedVoiceId !== undefined ? { "X-Neville-Disclosed-Voice": disclosedVoiceId } : {}),
       } }));
     },
-    /** Records an existing script again, in one voice. */
-    async rerecord(lines: string[], voiceId: string, opts: { originalVoiceId?: string; originalLines?: string[]; hadRecording?: boolean; hasUnrecordedEdit?: true; speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string } = {}): Promise<Recording> {
-      const { attemptId, hasUnrecordedEdit = false, ...rest } = opts;
-      return recording(await call("/api/rerecord", withAttemptId(json({ lines, voiceId, hasUnrecordedEdit, ...rest }), attemptId)), lines);
+    /** Records an existing script again, in one voice. `onAnswer` runs when the server has answered, before the audio downloads. */
+    async rerecord(lines: string[], voiceId: string, opts: { originalVoiceId?: string; originalLines?: string[]; hadRecording?: boolean; hasUnrecordedEdit?: true; speedStep?: unknown; cadenceStep?: unknown; tone?: string; listenerName?: string; attemptId?: string; signal?: AbortSignal; onAnswer?: () => void } = {}): Promise<Recording> {
+      const { attemptId, signal, onAnswer, hasUnrecordedEdit = false, ...rest } = opts;
+      const res = await call("/api/rerecord", { ...withAttemptId(json({ lines, voiceId, hasUnrecordedEdit, ...rest }), attemptId), ...(signal ? { signal } : {}) });
+      onAnswer?.();
+      return recording(res, lines);
     },
 
     /** Creates a guided-visualization variation of a recording. */

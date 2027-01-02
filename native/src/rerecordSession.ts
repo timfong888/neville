@@ -22,11 +22,27 @@ import { reportUnanswered } from "./reportFailure";
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
 
-/** The failed attempt whose recording the server may still hold, and the request it was for. Try again sends its id (NEV-101). */
-let unresolved: { request: string; attemptId: string; firstSentAt: number } | null = null;
+/**
+ * A request with no answer by now has failed (as in Create), so it cannot hold the session for good. The server's limit
+ * is 60 s. The download of the answer, which may be paid for, then gets the same time again.
+ */
+const GIVE_UP_MS = 90_000;
+
+/**
+ * By recording id: the failed attempt whose recording the server may still hold, and the request it was for. The next
+ * tap for that request sends its id (NEV-101), also after another recording took the session.
+ */
+const unresolved = new Map<string, { request: string; attemptId: string; firstSentAt: number }>();
 
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
+
+/** A paid request is out, or its recording is being saved. Nothing else may take the session until it ends (NEV-102). */
+const inFlight = () => session.state.status === "recording" || session.state.status === "charged";
+
+/** What a recording shows when the session is not its own. */
+const SAVED_NOT_RECORDED = savedNotRecorded();
+const resting = (hasAudio: boolean, hasUnrecordedEdit?: boolean) => (hasAudio && !hasUnrecordedEdit ? INITIAL_STATE : SAVED_NOT_RECORDED);
 
 function setState(id: string, state: RerecordState): void {
   session = { id, state };
@@ -41,13 +57,13 @@ function dispatch(id: string, event: RerecordEvent): RerecordState {
 }
 
 /**
- * Called when the library detail screen mounts. If the item is the active
- * session, its in-flight state is kept. Otherwise resets for this id,
- * restoring saved_not_recorded from the durable library flag when present.
+ * Called when the library detail screen is shown. Keeps the session if it is this item's, or if any
+ * recording is in flight. Otherwise resets for this id, restoring saved_not_recorded from the durable
+ * library flag when present.
  */
 export function initSession(id: string, hasAudio: boolean, hasUnrecordedEdit?: boolean): void {
-  if (session.id === id) return; // already tracking: keep state across nav
-  setState(id, hasAudio && !hasUnrecordedEdit ? INITIAL_STATE : savedNotRecorded());
+  if (session.id === id || inFlight()) return;
+  setState(id, resting(hasAudio, hasUnrecordedEdit));
 }
 
 /** Clears the "no recordings left" refusal after a purchase, or once the balance shows recordings again. */
@@ -55,21 +71,18 @@ export function purchaseSettled(id: string, hasAudio: boolean, hasUnrecordedEdit
   dispatch(id, { type: "purchase_settled", hasRecording: hasAudio && !hasUnrecordedEdit });
 }
 
-/** Fire after saving an edit that removes the audio. */
+/** Fire after saving an edit. While another recording is in flight the library flag alone carries the edit. */
 export function editSaved(id: string): void {
-  if (session.id !== id) {
-    setState(id, savedNotRecorded());
-  } else {
-    dispatch(id, { type: "edit_saved" });
-  }
+  if (session.id === id || !inFlight()) setState(id, SAVED_NOT_RECORDED);
 }
 
-/** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Idempotent if already recording (double-tap guard). */
+/** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Sends nothing while any recording is in flight. */
 export async function startRecording(m: Manifestation, chosenVoiceId?: string, originalVoiceId = m.voiceId): Promise<void> {
   const id = m.id;
-  const retrying = session.id === id && session.state.status === "failed";
+  if (inFlight()) return;
+  initSession(id, m.hasAudio, m.hasUnrecordedEdit); // another page may have taken the session since this one was shown
   const after = dispatch(id, { type: "record_tap" });
-  if (after.status !== "recording") return; // guard rejected (double-tap or wrong state)
+  if (after.status !== "recording") return; // wrong state
 
   const voiceId = chosenVoiceId ?? resolveVoice(m.voiceId).id;
 
@@ -83,20 +96,19 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
   };
   // The server returns a kept recording only for the request it was made from, so a changed one is a new attempt.
   const request = JSON.stringify([id, m.lines, voiceId, options]);
-  const attempt = retrying && unresolved?.request === request ? unresolved : { request, attemptId: newAttemptId(), firstSentAt: Date.now() };
-  unresolved = null;
+  const kept = unresolved.get(id);
+  const attempt = kept?.request === request ? kept : { request, attemptId: newAttemptId(), firstSentAt: Date.now() };
+  unresolved.delete(id);
   const { attemptId } = attempt;
+  const controller = new AbortController();
+  const startGiveUp = () => setTimeout(() => controller.abort(), GIVE_UP_MS);
+  let giveUp = startGiveUp();
+  const onAnswer = () => { clearTimeout(giveUp); giveUp = startGiveUp(); };
   let received = false;
   try {
-    const r = await api.rerecord(m.lines, voiceId, { ...options, attemptId });
+    const r = await api.rerecord(m.lines, voiceId, { ...options, attemptId, signal: controller.signal, onAnswer }).finally(() => clearTimeout(giveUp));
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
-    }
-
-    // Another item took over the session while in flight: this paid recording is dropped, so report it.
-    if (session.id !== id) {
-      reportUnanswered("rerecord", attemptId, undefined, true);
-      return;
     }
 
     const balance = r.creditsBalance !== undefined ? r.creditsBalance : null;
@@ -129,7 +141,6 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     received = true;
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
 
-    if (session.id !== id) return;
     dispatch(id, { type: "server_done" });
 
     // Autoplay through the app-level controller.
@@ -150,10 +161,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
       },
     });
   } catch (e) {
-    // Before the navigation guard: a failure counts even when the screen has moved on (#587).
     reportUnanswered("rerecord", attemptId, e, received);
-    if (session.id !== id) return;
-    if (received || keepsAttempt(e, attempt.firstSentAt)) unresolved = attempt;
+    if (received || keepsAttempt(e, attempt.firstSentAt)) unresolved.set(id, attempt);
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);
     if (pe?.type === "no_credits") {
@@ -174,15 +183,21 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
   }
 }
 
-export function useRerecordState(id: string): RerecordState {
-  return useSyncExternalStore(
-    (fn) => {
-      subs.add(fn);
-      return () => void subs.delete(fn);
-    },
-    () => (session.id === id ? session.state : INITIAL_STATE),
-    () => (session.id === id ? session.state : INITIAL_STATE),
-  );
+const subscribe = (fn: () => void) => {
+  subs.add(fn);
+  return () => void subs.delete(fn);
+};
+
+/** The state of this recording: the session's when it is this recording's, otherwise read from the saved recording `m`. */
+export function useRerecordState(id: string, m?: Manifestation | null): RerecordState {
+  const state = () => (session.id === id ? session.state : m ? resting(m.hasAudio, m.hasUnrecordedEdit) : INITIAL_STATE);
+  return useSyncExternalStore(subscribe, state, state);
+}
+
+/** True while another recording is in flight: Re-Record here would send nothing. */
+export function useAnotherInFlight(id: string): boolean {
+  const another = () => session.id !== id && inFlight();
+  return useSyncExternalStore(subscribe, another, another);
 }
 
 /** Returns the current state snapshot without React hooks. For use in tests only. */
