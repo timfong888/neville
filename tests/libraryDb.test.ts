@@ -168,11 +168,26 @@ describe("input from the browser", () => {
   it("rejects empty scripts and caps sizes", () => {
     expect(cleanManifestation({ title: "x", lines: [] }, A)).toBeNull();
     expect(cleanManifestation({ title: "  ", lines: ["a"] }, A)).toBeNull();
-    const c = cleanManifestation({ title: "t".repeat(200), lines: ["a", 5], want: "w".repeat(500), createdAt: 9e15 }, A)!;
+    const c = cleanManifestation({ title: "t".repeat(200), lines: ["a", 5], createdAt: 9e15 }, A)!;
     expect(c.title).toHaveLength(80);
     expect(c.lines).toEqual(["a"]);
-    expect(c.want).toHaveLength(280);
     expect(c.createdAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("never cuts a wish: one that fits as Create counts it keeps every word (#1052)", async () => {
+    // 300 characters as typed, 276 once each run of spaces or line breaks counts as one, as Create does.
+    const typed = "I am calm.\n\n\n".repeat(21) + "I am calm and I am free now.".padEnd(27, "!");
+    const collapsed = typed.replace(/\s+/g, " ");
+    expect([typed.length > 280, collapsed.length <= 280]).toEqual([true, true]);
+    await db.query(`insert into "user" (id, name, email, "emailVerified") values ('u-dee', 'Dee', 'dee@x.test', true)`);
+    const dee = await ensureProfile(db, "u-dee");
+    const id = "66666666-6666-4666-8666-666666666666";
+    await putManifestation(db, dee, cleanManifestation({ title: "t", lines: ["a"], want: typed }, id)!, null);
+    expect((await loadLibrary(db, dee)).manifestations[0].want).toBe(collapsed);
+  });
+
+  it("refuses a wish over the limit, so the device keeps the whole copy", () => {
+    expect(cleanManifestation({ title: "t", lines: ["a"], want: "w".repeat(281) }, A)).toBeNull();
   });
 
   it("passes known tone values through and drops unknown ones", () => {

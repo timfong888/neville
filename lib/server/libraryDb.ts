@@ -15,6 +15,7 @@ import {
   type Playlist,
 } from "@/lib/library/model";
 import { type ToneId } from "@/lib/delivery";
+import { MAX_WANT } from "@/lib/draftStore";
 
 const TONE_IDS: ReadonlySet<string> = new Set(["energetic", "calm", "soft", "sleep"]);
 
@@ -109,7 +110,11 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
   const lines = Array.isArray(r.lines)
     ? r.lines.filter((l): l is string => typeof l === "string").map((l) => l.trim().slice(0, MAX_LINE)).filter(Boolean)
     : [];
-  if (!title || !lines.length || lines.length > MAX_LINES) return null;
+  // The wish is never cut. The column holds 280; runs of spaces or line breaks are folded only when
+  // they would not fit, which is how Create counts it. Longer still is refused, not shortened.
+  const typed = typeof r.want === "string" ? r.want : "";
+  const want = typed.length > MAX_WANT ? typed.replace(/\s+/g, " ").trim() : typed;
+  if (!title || !lines.length || lines.length > MAX_LINES || want.length > MAX_WANT) return null;
   const now = Date.now();
   const t = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= now + 60_000 ? v : now);
   const rawDur = r.durationMinutes;
@@ -118,7 +123,7 @@ export function cleanManifestation(raw: unknown, id: string): Manifestation | nu
   return {
     id,
     title,
-    want: typeof r.want === "string" ? r.want.slice(0, 280) : "",
+    want,
     firstName: typeof r.firstName === "string" ? r.firstName.slice(0, 40) : "",
     lines,
     voiceId: typeof r.voiceId === "string" ? r.voiceId.slice(0, 80) : "",

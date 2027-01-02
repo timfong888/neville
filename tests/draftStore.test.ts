@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DRAFT_STORAGE_KEY, clearDraft, hasDraft, readDraft, startingDraft, writeDraft } from "@/lib/draftStore";
+import { DRAFT_STORAGE_KEY, clearDraft, hasDraft, readDraft, startingDraft, wantOver, writeDraft } from "@/lib/draftStore";
 
 // A minimal browser: localStorage only, as the create page uses it.
 let store: Map<string, string>;
@@ -57,4 +57,13 @@ describe("the wish draft (#100)", () => {
     expect(readDraft()).toEqual({ want: "", name: "" });
     expect(() => writeDraft({ want: "a", name: "" })).not.toThrow();
   });
+});
+
+it("a wish that fits only once its line breaks count as one comes back exactly as typed (#1052)", () => {
+  const typed = "I am calm.\n\n\n".repeat(22);
+  expect([typed.length > 280, wantOver(typed)]).toEqual([true, 0]);
+  const disk = new Map<string, string>();
+  (globalThis as { window?: unknown }).window = { localStorage: { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => void disk.set(k, v) } };
+  writeDraft({ want: typed, name: "" });
+  expect(readDraft().want).toBe(typed);
 });
