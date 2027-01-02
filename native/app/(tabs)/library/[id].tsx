@@ -21,7 +21,7 @@ import { PAYWALL_ENABLED } from "../../../src/config";
 import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../src/creditsStore";
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
-import { editSaved, initSession, purchaseSettled, startRecording, useRerecordState } from "../../../src/rerecordSession";
+import { editSaved, initSession, purchaseSettled, startRecording, useAnotherInFlight, useRerecordState } from "../../../src/rerecordSession";
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
@@ -74,7 +74,8 @@ export default function LibraryDetail() {
   const [rrCadence, setRrCadence] = useState<CadenceStep>(DEFAULT_CADENCE_STEP);
   const [rrTone, setRrTone] = useState<ToneId>(DEFAULT_TONE_ID);
   const credits = useCredits();
-  const rrState = useRerecordState(id);
+  const rrState = useRerecordState(id, m);
+  const anotherInFlight = useAnotherInFlight(id);
   // NEV-89: recording a saved script edit shows the Creating screen, then returns Home.
   const [creating, setCreating] = useState(false);
   const focused = useIsFocused();
@@ -113,9 +114,13 @@ export default function LibraryDetail() {
     if (signedIn) void replayPendingEditCount(id, kv, api.library.notifyScriptEdit);
   }, [id, signedIn]);
 
+  // Only the page on screen takes the session; one still open under another page must not.
+  useEffect(() => {
+    if (m && focused) initSession(id, m.hasAudio, m.hasUnrecordedEdit);
+  }, [id, m, focused]);
+
   useEffect(() => {
     if (m != null) {
-      initSession(id, m.hasAudio, m.hasUnrecordedEdit);
       setRrVoiceId(m.voiceId || null);
       setRrSpeed(resolveSpeed(m.speedStep).id);
       setRrCadence(resolveCadence(m.cadenceStep).id);
@@ -272,7 +277,8 @@ export default function LibraryDetail() {
       {PAYWALL_ENABLED && m.hasAudio && (rrState.status === "saved_not_recorded" || rrState.status === "idle") && (credits === null || (credits.paywallEnabled && !credits.unlimited)) ? (
         <Text testID="uses-copy" style={type.muted}>Uses 1 recording.</Text>
       ) : null}
-      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice} onPress={record} /> : null}
+      {(rrState.status === "saved_not_recorded" || rrState.status === "idle" || rrState.status === "failed" || rrState.status === "no_credits") && !isRecording ? <Button kind="primary" label={recordLabel} disabled={!canRecordVoice || anotherInFlight} onPress={record} /> : null}
+      {anotherInFlight ? <Text accessibilityLiveRegion="polite" style={type.muted}>Another recording is being made. Wait for it to finish.</Text> : null}
       {rrState.status === "recording" ? <Text accessibilityLiveRegion="polite" style={type.muted}>Recording in progress. This takes up to half a minute.</Text> : null}
       {rrState.status === "charged" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{chargeMessage}</Text> : null}
       {rrState.status === "done" ? <Text accessibilityLiveRegion="polite" style={type.muted}>{doneMessage(recording.editCount)}</Text> : null}

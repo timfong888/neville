@@ -128,6 +128,7 @@ jest.mock("../rerecordSession", () => ({
   editSaved: jest.fn(),
   initSession: jest.fn(),
   startRecording: jest.fn(),
+  useAnotherInFlight: () => false,
   useRerecordState: () => ({
     status: mockRrStatus,
     balance: null, failReason: null, failHint: null, failCode: null,
