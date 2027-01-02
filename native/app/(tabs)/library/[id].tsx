@@ -2,7 +2,7 @@ import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, type ScrollViewInstance, View } from "react-native";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { MAX_TITLE, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
+import { MAX_LINES, MAX_TITLE, SCRIPT_TOO_LONG, type Manifestation, applyRename, cleanTitle, doneMessage, linesFromText, sameLines } from "@/lib/library/model";
 import { displayTitle } from "@/lib/script";
 import { isEditScriptGated, needsRecordingFirst, shouldShowPaywall } from "@/lib/paywall";
 import { createDisabledWhileCreditsLoading, isSignedIn, shouldGateDeepenPanel } from "@/lib/createGate";
@@ -160,6 +160,7 @@ export default function LibraryDetail() {
 
   const save = async () => {
     if (!newLines.length) return setMsg("The script needs at least one line.");
+    if (newLines.length > MAX_LINES) return setMsg(SCRIPT_TOO_LONG);
     const editCount = scriptChanged ? (m.editCount ?? 0) + 1 : (m.editCount ?? 0);
     // Preserve a stable recording timestamp for legacy items before updatedAt is bumped.
     const preservedRecordedAt = m.hasAudio && m.recordedAt === undefined ? { recordedAt: m.updatedAt } : {};

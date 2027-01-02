@@ -167,3 +167,13 @@ it("NEV-89-5: a result that lands on another tab does not move the user until th
   await screen.rerender(<LibraryDetail />);
   expect(mockDismissTo).toHaveBeenCalledWith("/library");
 });
+
+it("NEV-102: a script too long for 40 rows is not saved, and stays in the editor", async () => {
+  const screen = await open("too-long");
+  const script = Array.from({ length: 41 }, () => "calm ".repeat(60).trim()).join("\n");
+  await saveScript(screen, script);
+
+  expect(jest.requireMock("../seams/library").library.save).not.toHaveBeenCalled();
+  expect(screen.getByText("This script is too long to save. Shorten it a little.")).toBeTruthy();
+  expect(screen.getByLabelText("Script").props.value).toBe(script);
+});

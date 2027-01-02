@@ -9,7 +9,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useReducer, useRef, useState } from "react";
 import PlaylistPlayer from "@/app/components/PlaylistPlayer";
 import SharePanel from "@/app/components/SharePanel";
-import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_TITLE, sameLines, withRecordingTiming } from "@/lib/library/model";
+import { addItem, cleanTitle, doneMessage, linesFromText, makePlaylist, MAX_LINES, MAX_TITLE, sameLines, SCRIPT_TOO_LONG, withRecordingTiming } from "@/lib/library/model";
 import { useLibrary } from "@/lib/library/useLibrary";
 import { DeepenPanel } from "@/app/components/DeepenPanel";
 import { describeVoice, resolveVoice } from "@/lib/voices";
@@ -98,6 +98,10 @@ export default function ManifestationPage() {
     const t = cleanTitle(title);
     if (!t || !newLines.length) {
       setMsg("A title and at least one line are needed.");
+      return;
+    }
+    if (newLines.length > MAX_LINES) {
+      setMsg(SCRIPT_TOO_LONG);
       return;
     }
     editSaveLock.current = true;

@@ -128,14 +128,43 @@ export function applyRename(m: Manifestation, rawTitle: string, now = Date.now()
   return { ...m, title: cleaned, updatedAt: now };
 }
 
-/** Script text from an editor: one line per non-empty row, capped. */
-export function linesFromText(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\s+/g, " ").trim().slice(0, MAX_LINE))
-    .filter(Boolean)
-    .slice(0, MAX_LINES);
+/** A row over MAX_LINE, cut at its last sentence end that fits, else its last space. */
+function splitRow(row: string): string[] {
+  const rows: string[] = [];
+  while (row.length > MAX_LINE) {
+    const head = row.slice(0, MAX_LINE + 1);
+    // A run with no space has nowhere better to break.
+    const cut = (head.match(/^.*[.!?…]["'”’)\]]* /)?.[0].length ?? head.lastIndexOf(" ") + 1) || MAX_LINE;
+    rows.push(row.slice(0, cut).trimEnd());
+    row = row.slice(cut);
+  }
+  if (row) rows.push(row);
+  return rows;
 }
+
+/**
+ * Script text from an editor: one line per non-empty row, and never a word dropped.
+ * Long rows are split, then the shortest neighbours joined. A script that cannot
+ * fit comes back with more than MAX_LINES rows, which an editor must not save.
+ */
+export function linesFromText(text: string): string[] {
+  const rows = text
+    .split(/\r?\n/)
+    .flatMap((l) => splitRow(l.replace(/\s+/g, " ").trim()));
+  while (rows.length > MAX_LINES) {
+    let best = -1;
+    let size = MAX_LINE + 1;
+    for (let i = 0; i < rows.length - 1; i++) {
+      const joined = rows[i].length + 1 + rows[i + 1].length;
+      if (joined < size) [best, size] = [i, joined];
+    }
+    if (best < 0) break;
+    rows.splice(best, 2, `${rows[best]} ${rows[best + 1]}`);
+  }
+  return rows;
+}
+
+export const SCRIPT_TOO_LONG = "This script is too long to save. Shorten it a little.";
 
 /** Replaces the measured timing: it belongs to one recording, so what is not given is cleared. */
 export function withRecordingTiming(m: Manifestation, lineStarts?: number[], lineEnds?: number[]): Manifestation {
