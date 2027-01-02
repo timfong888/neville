@@ -31,13 +31,16 @@ jest.mock("../api", () => ({ api: { voices: jest.fn(() => Promise.resolve({ voic
 jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
+jest.mock("../create/MagicDust", () => ({ MagicDust: () => null }));
+jest.mock("../create/WaitingPhrases", () => ({ WaitingPhrases: () => null }));
 jest.mock("../ui/Button", () => {
   const { Pressable, Text } = require("react-native");
   return { Button: ({ label, onPress }: { label: string; onPress?: () => void }) => <Pressable accessibilityRole="button" onPress={onPress}><Text>{label}</Text></Pressable> };
 });
 jest.mock("../create/GeneratingScreen", () => {
   const { Text } = require("react-native");
-  return { GeneratingScreen: () => <Text>creating-screen</Text> };
+  const { GeneratingScreen } = jest.requireActual("../create/GeneratingScreen");
+  return { GeneratingScreen: (props: object) => <><Text>creating-screen</Text><GeneratingScreen {...props} /></> };
 });
 jest.mock("../ui/Screen", () => {
   const { View } = require("react-native");
@@ -46,6 +49,7 @@ jest.mock("../ui/Screen", () => {
 jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: {} }) }));
 
 import LibraryDetail from "../../app/(tabs)/library/[id]";
+import { GeneratingScreen } from "../create/GeneratingScreen";
 
 const item = { title: "Sample", want: "calm", firstName: "User", lines: ["I am calm."], voiceId: "v1", voiceName: "Sample Voice", hasAudio: true, createdAt: 1, updatedAt: 1 };
 const rerecord = () => jest.requireMock("../api").api.rerecord as jest.Mock;
@@ -57,9 +61,9 @@ beforeEach(() => {
 });
 
 /** The re-record session is app-wide, so each test opens its own recording. */
-async function open(id: string) {
+async function open(id: string, over: object = {}) {
   mockId = id;
-  jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...item, id });
+  jest.requireMock("../seams/library").library.get.mockResolvedValue({ ...item, ...over, id });
   const screen = await render(<LibraryDetail />);
   await act(async () => {});
   return screen;
@@ -72,12 +76,12 @@ async function saveScript(screen: Awaited<ReturnType<typeof open>>, script: stri
   await fireEvent.press(screen.getByText("Save"));
 }
 
-async function recordEdit(id: string) {
+async function recordEdit(id: string, over: object = {}, script = "I am ready.") {
   let resolve!: (value: unknown) => void;
   let reject!: (error: Error) => void;
   rerecord().mockReturnValue(new Promise((res, rej) => { resolve = res; reject = rej; }));
-  const screen = await open(id);
-  await saveScript(screen, "I am ready.");
+  const screen = await open(id, over);
+  await saveScript(screen, script);
   await fireEvent.press(screen.getByText("Review Voice Options"));
   await fireEvent.press(screen.getByText("Re-Record"));
   return { screen, resolve, reject };
@@ -120,6 +124,25 @@ it("NEV-89-3: Record on an edited script shows Creating, then returns Home", asy
   expect(mockDismissTo).toHaveBeenCalledWith("/library");
   expect(jest.requireMock("../player/nowPlayingStore").nowPlaying.play).toHaveBeenCalledWith(expect.objectContaining({ id: "success" }));
   expect(rerecord()).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["a recording", "script-a", { want: "a red door by the harbor" }],
+  ["a deepened recording", "deepened", { want: "the first parent's wish", parentId: "parent" }],
+])("NEV-102: recording edited %s shows the saved script, not the wish", async (_name, id, over) => {
+  const { screen } = await recordEdit(id, over, "I open script A.\nIt is done.");
+
+  expect(screen.getByText("Current script")).toBeTruthy();
+  expect(screen.getByText("I open script A. It is done.")).toBeTruthy();
+  expect(screen.queryByText("Your wish")).toBeNull();
+  expect(screen.queryByText(over.want)).toBeNull();
+});
+
+it("NEV-102: the Creating screen still shows Your wish for Create", async () => {
+  const screen = await render(<GeneratingScreen wish="a red door" making onRetry={jest.fn()} />);
+
+  expect(screen.getByText("Your wish")).toBeTruthy();
+  expect(screen.getByText("a red door")).toBeTruthy();
 });
 
 it("NEV-89-4: a failed recording leaves the Creating screen and stays on the recording", async () => {
