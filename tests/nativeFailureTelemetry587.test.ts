@@ -251,6 +251,57 @@ describe("NEV-102 (5): the attempt id of an unfinished re-record is saved on the
     expect(new Set(ids()).size).toBe(3);
   });
 
+  describe("how long a resumed id waits for a run that is still being made", () => {
+    const stillMade = "attempt_already_used";
+    const T0 = 1_000_000;
+    /** Taps Record at each time, restarting the app before the taps named in `restarts`. */
+    async function taps(id: string, steps: [seconds: number, answer: unknown][], restarts: number[] = []) {
+      const now = vi.spyOn(Date, "now");
+      let session = await restart();
+      for (const [i, [seconds, answer]] of steps.entries()) {
+        if (restarts.includes(i)) session = await restart();
+        now.mockReturnValue(T0 + seconds * 1000);
+        // A restart loads the ApiError class again, so the answer is built from the one the session checks against.
+        const { ApiError: Current } = await import("@/lib/api/client");
+        m.rerecord.mockRejectedValueOnce(answer === stillMade ? new Current("x", 409, stillMade, undefined, { attemptId: "a" }) : answer);
+        await session.startRecording(rec({ id }));
+      }
+      now.mockRestore();
+      expect(ids()).toHaveLength(steps.length);
+      return ids().map((sent) => ids().indexOf(sent));
+    }
+
+    it.each([["in one app run", [1]], ["with a restart before every tap", [1, 2, 3]]])("the wait starts at the send that reached the server, %s", async (_name, restarts) => {
+      // Offline; 5 minutes later the send is charged and its answer lost; 15 s later the server is still making it.
+      expect(await taps("resumed", [[0, lost], [300, lost], [315, stillMade], [330, lost]], restarts)).toEqual([0, 0, 0, 0]);
+    });
+
+    it("asking again does not extend the wait, so a run that died on the server does not block Re-Record", async () => {
+      expect(await taps("died", [[0, lost], [300, lost], [315, stillMade], [380, stillMade], [391, stillMade], [400, lost]], [3, 5])).toEqual([0, 0, 0, 0, 0, 5]);
+    });
+  });
+
+  it.each(["not json", '"id"', "null", "{}", "7", "[null]", "[{}]", '[{"attemptId":"x","sentAt":1,"request":null}]'])("a stored value that is not a list of attempts counts as empty: %s", async (value) => {
+    m.disk.set("unfinishedRerecord:kept", value);
+    m.rerecord.mockRejectedValue(lost);
+    const session = await restart();
+    const { loadAttempts, unfinishedChoices } = await import("@/native/src/unfinishedRerecord");
+    await loadAttempts("kept");
+    expect(unfinishedChoices(rec())).toBeUndefined();
+    await session.startRecording(rec());
+    expect(ids()).toEqual([attemptId]);
+    expect(session.getRerecordState("kept").status).toBe("failed");
+  });
+
+  it("an attempt stored beside a broken entry is still used", async () => {
+    m.rerecord.mockRejectedValue(lost);
+    await (await restart()).startRecording(rec());
+    const [key, value] = [...m.disk][0];
+    m.disk.set(key, JSON.stringify([null, ...JSON.parse(value)]));
+    await (await restart()).startRecording(rec());
+    expect(ids()[1]).toBe(ids()[0]);
+  });
+
   it("a phone that refuses to store anything still records, and keeps the id until the app closes", async () => {
     const full = vi.spyOn(m.disk, "set").mockReturnValue(undefined as never);
     m.rerecord.mockRejectedValue(lost);
