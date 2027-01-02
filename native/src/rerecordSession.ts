@@ -17,7 +17,8 @@ import { nowPlaying } from "./player/nowPlayingStore";
 import { MUSIC_ENABLED } from "./player/musicStore";
 import { markCreditsSpent, refreshCredits } from "./creditsStore";
 import { reportUnanswered } from "./reportFailure";
-import { beginAttempt, endAttempt, forgetAttempts, restoreAttempt } from "./unfinishedRerecord";
+import { keepAndSave, onRerecordSaved, saveKept } from "./create/saveRecovery";
+import { type RerecordRequest, beginAttempt, endAttempt, requestFor, restoreAttempt, sameRequest } from "./unfinishedRerecord";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
@@ -70,6 +71,32 @@ export function editSaved(id: string): void {
   if (session.id === id || !inFlight()) setState(id, SAVED_NOT_RECORDED);
 }
 
+// A kept copy can also be saved from Home. "Tap Re-Record" must not stay on the page then: that tap would pay again.
+onRerecordSaved((m) => {
+  if (session.id === m.id && !inFlight()) setState(m.id, resting(m.hasAudio, m.hasUnrecordedEdit));
+});
+
+const NOT_SAVED = "is paid for but could not be saved. Free some space on this phone, then tap Re-Record.";
+
+function playSaved({ id, title }: Manifestation): void {
+  void nowPlaying.play({
+    id,
+    title: title || "Neville",
+    route: `/library/${id}`,
+    empty: "",
+    prepare: async () => {
+      const src = await library.audioUri(id);
+      if (!src) return null;
+      return {
+        clips: [src],
+        loop: false,
+        music: MUSIC_ENABLED,
+        at: (_i: number) => ({ title: title || "Neville", position: 1, total: 1, itemId: id }),
+      };
+    },
+  });
+}
+
 /** Start a re-recording for `m`. `chosenVoiceId` overrides the stored voice (defaults to stored). Sends nothing while any recording is in flight. */
 export async function startRecording(m: Manifestation, chosenVoiceId?: string, originalVoiceId = m.voiceId): Promise<void> {
   const id = m.id;
@@ -79,6 +106,35 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
   if (after.status !== "recording") return; // wrong state
 
   const voiceId = chosenVoiceId ?? resolveVoice(m.voiceId).id;
+
+  // A paid copy that was never saved comes first. Nothing is sent unless it is in the library.
+  try {
+    const choices = { speedStep: m.speedStep, cadenceStep: m.cadenceStep, tone: m.tone };
+    const same = (kept?: RerecordRequest) => !!kept && sameRequest(kept, requestFor(m, voiceId, originalVoiceId));
+    // The page reads its choices again once the copy is saved, so the new ones are put on the phone before that.
+    const last = await saveKept(id, async (kept) => {
+      if (!same(kept.rerecord)) await beginAttempt({ ...m, hasAudio: true, recordedAt: kept.recordedAt }, voiceId, kept.voiceId);
+    });
+    if (last && !last.saved.ok) {
+      dispatch(id, { type: "server_failed", reason: `Your last recording ${NOT_SAVED} No recording was used.`, creditReturned: false });
+      return;
+    }
+    if (last && same(last.kept.rerecord)) {
+      dispatch(id, { type: "server_charged", balance: null });
+      dispatch(id, { type: "server_done" });
+      playSaved(m);
+      return;
+    }
+    if (last) {
+      const held = await library.get(id);
+      if (!held) throw new Error("deleted");
+      m = { ...held, ...choices };
+      originalVoiceId = held.voiceId;
+    }
+  } catch {
+    dispatch(id, { type: "server_failed", reason: "Your saved recordings could not be checked. Tap Re-Record to try again. No recording was used.", creditReturned: false });
+    return;
+  }
 
   const pendingEdit = m.hasAudio && m.hasUnrecordedEdit && !isFixedRecordingVoice(originalVoiceId);
   const options = {
@@ -129,28 +185,13 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
       ...(endsOk ? { lineEnds: r.lineEnds } : { lineEnds: undefined }),
     };
     received = true;
-    await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
-    await forgetAttempts(id);
+    const saved = await keepAndSave({ variation: { ...updated, rerecord: attempt.request }, bytes: new Uint8Array(r.audio), mime: r.mime });
+    if (!saved.ok) throw new Error(saved.reason);
 
     dispatch(id, { type: "server_done" });
 
     // Autoplay through the app-level controller.
-    void nowPlaying.play({
-      id,
-      title: m.title || "Neville",
-      route: `/library/${id}`,
-      empty: "",
-      prepare: async () => {
-        const src = await library.audioUri(id);
-        if (!src) return null;
-        return {
-          clips: [src],
-          loop: false,
-          music: MUSIC_ENABLED,
-          at: (_i: number) => ({ title: m.title || "Neville", position: 1, total: 1, itemId: id }),
-        };
-      },
-    });
+    playSaved(m);
   } catch (e) {
     reportUnanswered("rerecord", attemptId, e, received);
     const startedEarlier = e instanceof ApiError && e.code === "attempt_already_used" ? earlier : undefined;
@@ -165,7 +206,8 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     }
 
     const reason =
-      e instanceof ApiError && e.message
+      received ? `Your recording ${NOT_SAVED}`
+      : e instanceof ApiError && e.message
         ? e.message
         : "The recording could not be made just now.";
     const creditReturned = e instanceof ApiError && e.data?.creditReturned === true;

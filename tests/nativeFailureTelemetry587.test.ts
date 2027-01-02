@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Manifestation } from "@/lib/library/model";
 
 const m = vi.hoisted(() => ({
-  rerecord: vi.fn(), deepen: vi.fn(), clientEvent: vi.fn(), save: vi.fn(), keepAndSave: vi.fn(),
+  rerecord: vi.fn(), deepen: vi.fn(), clientEvent: vi.fn(), save: vi.fn(),
   /** The phone's storage. It outlives a restart. */
   disk: new Map<string, string>(),
+  items: new Map<string, Manifestation>(), pending: new Map<string, { variation: Manifestation }>(),
 }));
 
 vi.mock("@/native/src/api", () => ({ api: { rerecord: m.rerecord, deepen: m.deepen, clientEvent: m.clientEvent } }));
@@ -15,13 +16,22 @@ vi.mock("@/native/src/seams/kv", () => ({ kv: {
   set: async (k: string, v: string) => m.disk.set(k, v) !== undefined,
   remove: async (k: string) => void m.disk.delete(k),
 } }));
-vi.mock("@/native/src/seams/library", () => ({ library: { save: m.save, get: vi.fn(), audioUri: vi.fn() } }));
+vi.mock("@/native/src/seams/library", () => ({ library: {
+  save: async (x: Manifestation, audio: unknown) => { await m.save(x, audio); m.items.set(x.id, x); },
+  get: async (id: string) => m.items.get(id) ?? item(id),
+  audioUri: vi.fn(),
+} }));
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: {
+  put: async (x: { variation: Manifestation }) => void m.pending.set(x.variation.id, x),
+  list: async () => [...m.pending.values()],
+  remove: async (id: string) => void m.pending.delete(id),
+} }));
 vi.mock("@/native/src/seams/audio", () => ({ audio: { play: vi.fn() } }));
 vi.mock("@/native/src/player/nowPlayingStore", () => ({ nowPlaying: { play: vi.fn() } }));
 vi.mock("@/native/src/creditsStore", () => ({ refreshCredits: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@/native/src/create/saveRecovery", () => ({ keepAndSave: m.keepAndSave, retryPendingSave: vi.fn() }));
 
 import { editSaved, startRecording, initSession } from "@/native/src/rerecordSession";
+import { SAVE_DELAYS_MS } from "@/native/src/create/saveRecovery";
 import { startDeepen } from "@/native/src/create/deepenSession";
 import { ApiError, createApi } from "@/lib/api/client";
 
@@ -42,9 +52,9 @@ async function rerecord(id: string) {
 
 beforeEach(() => {
   Object.values(m).forEach((f) => { if (typeof f === "function") f.mockReset(); });
-  m.disk.clear();
+  for (const store of [m.disk, m.items, m.pending]) store.clear();
+  SAVE_DELAYS_MS.length = 1;
   m.clientEvent.mockResolvedValue(undefined);
-  m.keepAndSave.mockResolvedValue({ ok: true });
 });
 
 describe("#587 re-record", () => {
@@ -173,12 +183,13 @@ describe("NEV-101: Try again on a failed re-record", () => {
     expect(await twoTaps(`new-${why}`, e)).toBe(false);
   });
 
-  it("sends the same attempt id when the recording arrived but was not saved", async () => {
+  it("sends nothing when the recording arrived but was not saved: the kept copy is saved", async () => {
     m.rerecord.mockResolvedValue(reply);
     m.save.mockRejectedValueOnce(new Error("disk full"));
     await rerecord("unsaved");
     await startRecording(item("unsaved"));
-    expect(sentId(1)).toBe(sentId(0));
+    expect(m.rerecord).toHaveBeenCalledTimes(1);
+    expect(m.items.get("unsaved")?.hasAudio).toBe(true);
   });
 
   it("sends a new attempt id when the script, voice or tone changed", async () => {
@@ -322,6 +333,7 @@ describe("NEV-102 (5): the attempt id of an unfinished re-record is saved on the
 
   it("a saved recording leaves no id behind, also of an earlier lost attempt", async () => {
     m.rerecord.mockRejectedValueOnce(lost).mockResolvedValue(reply);
+    m.items.set("saved", rec({ id: "saved" }));
     await startRecording(rec({ id: "saved" }), "heygen-nadine");
     expect(m.disk.size).toBe(1);
     await startRecording(rec({ id: "saved" }), "heygen-tabitha");
@@ -339,7 +351,7 @@ describe("#587 deepen", () => {
 
   it("reports a paid result that could not be saved", async () => {
     m.deepen.mockResolvedValue(reply);
-    m.keepAndSave.mockResolvedValue({ ok: false, reason: "disk full" });
+    m.save.mockRejectedValue(new Error("disk full"));
     startDeepen(params);
     await wait();
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "deepen", stage: "save", reason_code: "save_error", error_class: "save" }]]);
