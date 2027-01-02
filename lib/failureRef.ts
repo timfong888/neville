@@ -21,7 +21,7 @@ export function failureRef(e: unknown, fallback: Omit<FailureRef, "build"> = {})
   };
 }
 
-/** A re-record the server still calls "running" this long after it was first sent is dead: its limit is 60 s. */
+/** A re-record the server still calls "running" this long after the send that started it is dead: its limit is 60 s. */
 const RUN_OVER_MS = 90_000;
 
 /**
@@ -29,8 +29,8 @@ const RUN_OVER_MS = 90_000;
  * paid recording, which it returns for that id with no second charge. False once the server said how the attempt
  * ended: a used id would then only be refused, so the next try needs a new one.
  */
-export function keepsAttempt(e: unknown, firstSentAt: number): boolean {
+export function keepsAttempt(e: unknown, sentAt: number): boolean {
   if (!(e instanceof ApiError) || !e.data?.attemptId) return true; // no answer, or not our server's
-  if (e.code === "attempt_already_used") return Date.now() - firstSentAt < RUN_OVER_MS;
+  if (e.code === "attempt_already_used") return Date.now() - sentAt < RUN_OVER_MS;
   return e.status === 401 || e.status === 503;
 }

@@ -15,7 +15,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ dismissTo: jest.fn(), navigate: jest.fn(), push: jest.fn(), back: jest.fn() }),
 }));
 jest.mock("../seams/library", () => ({ library: { get: jest.fn(), subscribe: () => () => {}, save: jest.fn() } }));
-jest.mock("../seams/kv", () => ({ kv: {} }));
+jest.mock("../seams/kv", () => ({ kv: { get: async () => null, set: async () => true, remove: async () => {} } }));
 jest.mock("../seams/audio", () => ({ audio: {} }));
 jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { play: jest.fn() } }));
 jest.mock("../player/musicStore", () => ({ MUSIC_ENABLED: false }));

@@ -12,6 +12,7 @@ vi.mock("@/native/src/creditsStore", () => ({ refreshCredits: vi.fn() }));
 vi.mock("@/native/src/seams/kv", () => ({ kv: {
   get: async (key: string) => key === "nv_music" ? "morning-light" : null,
   set: async () => true,
+  remove: async () => {},
 } }));
 vi.mock("@/native/src/seams/library", () => ({ library: {
   save: async () => {},

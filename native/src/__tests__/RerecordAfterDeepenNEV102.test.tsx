@@ -22,8 +22,14 @@ jest.mock("../seams/library", () => ({ library: {
   get: async (id: string) => ({ ...mockItems.get(id) }),
   subscribe: (f: () => void) => { mockSubs.add(f); return () => mockSubs.delete(f); },
   save: async (m: { id: string }) => { mockItems.set(m.id, m); mockSubs.forEach((f) => f()); },
+  remove: async (id: string) => { mockItems.delete(id); },
 } }));
-jest.mock("../seams/kv", () => ({ kv: {} }));
+const mockDisk = new Map<string, string>();
+jest.mock("../seams/kv", () => ({ kv: {
+  get: async (k: string) => mockDisk.get(k) ?? null,
+  set: async (k: string, v: string) => !!mockDisk.set(k, v),
+  remove: async (k: string) => void mockDisk.delete(k),
+} }));
 jest.mock("../seams/audio", () => ({ audio: {} }));
 jest.mock("../player/nowPlayingStore", () => ({ nowPlaying: { play: jest.fn(() => Promise.resolve()) } }));
 jest.mock("../player/musicStore", () => ({ MUSIC_ENABLED: false }));
@@ -33,8 +39,12 @@ jest.mock("../creditsStore", () => ({ useCredits: () => null, fetchCredits: jest
 jest.mock("../paywall/purchaseClient", () => ({ purchaseClient: {} }));
 jest.mock("../paywall/PaywallSheet", () => ({ PaywallSheet: () => null }));
 jest.mock("../accountStore", () => ({ useAccountView: () => ({ account: {} }) }));
-jest.mock("../api", () => ({ api: { voices: jest.fn(() => Promise.resolve({ voices: [] })), rerecord: jest.fn() } }));
-jest.mock("../ui/DeliverySection", () => ({ DeliverySection: () => null }));
+const mockRerecord = jest.fn();
+jest.mock("../api", () => ({ api: { voices: jest.fn(() => Promise.resolve({ voices: [] })), rerecord: (...a: unknown[]) => mockRerecord(...a) } }));
+jest.mock("../ui/DeliverySection", () => ({ DeliverySection: (p: Record<string, (v: string) => void>) => {
+  const { Text } = require("react-native");
+  return <Text onPress={() => { p.onPickVoice("heygen-nadine"); p.onPickTone("sleep"); p.onPickSpeed("faster"); p.onPickCadence("long"); }}>Pick others</Text>;
+} }));
 jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
 jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
@@ -49,10 +59,22 @@ jest.mock("../ui/Screen", () => {
 jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: {} }) }));
 
 import { View } from "react-native";
-import LibraryDetail from "../../app/(tabs)/library/[id]";
+import CurrentDetail from "../../app/(tabs)/library/[id]";
+
+let LibraryDetail = CurrentDetail;
+/** Loads the app's own modules again, so only what is on the phone is left. React itself is shared with the renderer. */
+async function restart() {
+  await screen.unmount();
+  const shared = { react: React, native: jest.requireActual("react-native") };
+  jest.resetModules();
+  jest.doMock("react", () => shared.react);
+  jest.doMock("react-native", () => shared.native);
+  LibraryDetail = require("../../app/(tabs)/library/[id]").default;
+  screen = await render(<Pages ids={[]} />);
+}
 
 const WAIT = "Another recording is being made. Wait for it to finish.";
-const rerecord = () => jest.requireMock("../api").api.rerecord as jest.Mock;
+const rerecord = () => mockRerecord;
 const answer = (lines: string[]) => ({ audio: new ArrayBuffer(1), mime: "audio/wav", voiceId: "v1", lines });
 
 /** The open pages, oldest first. Only the last has focus; the others stay mounted under it, as in the app. */
@@ -135,4 +157,34 @@ it("an answer lost before another recording was made is asked for again with the
   expect(ids).toHaveLength(3);
   expect(ids[2]).toBe(ids[0]);
   expect(ids[1]).not.toBe(ids[0]);
+});
+
+it.each(["opening it again", "an app restart"])("an answer lost with other choices picked: after %s the choices and the attempt id come back", async (how) => {
+  const id = `picked ${how}`;
+  await start(id, "other");
+  rerecord().mockRejectedValue(new Error("network"));
+  await fireEvent.press(page(id).getByText("Pick others"));
+  await tapRecord(id);
+  await show("other");
+  if (how === "an app restart") await restart();
+  await show(id);
+  await tapRecord(id);
+
+  const [first, second] = rerecord().mock.calls;
+  expect(first).toMatchObject([["I am calm."], "heygen-nadine", { tone: "sleep", speedStep: "faster", cadenceStep: "long" }]);
+  expect(second.slice(0, 2)).toEqual(first.slice(0, 2));
+  expect(second[2]).toMatchObject({ attemptId: first[2].attemptId, tone: "sleep", speedStep: "faster", cadenceStep: "long" });
+});
+
+it("deleting the recording removes its unfinished attempt, script included, from the phone", async () => {
+  await start("deleted");
+  mockDisk.clear();
+  rerecord().mockRejectedValue(new Error("network"));
+  await tapRecord("deleted");
+  expect(mockDisk.size).toBe(1);
+  await fireEvent.press(page("deleted").getByRole("tab", { name: "Edit" }));
+  await fireEvent.press(page("deleted").getByText("Delete"));
+  await fireEvent.press(page("deleted").getByText("Delete for good"));
+  await act(async () => {});
+  expect(mockDisk.size).toBe(0);
 });
