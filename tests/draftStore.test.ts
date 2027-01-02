@@ -43,9 +43,10 @@ describe("the wish draft (#100)", () => {
     expect(hasDraft()).toBe(false);
     expect(startingDraft("")).toEqual({ want: "", name: "", shared: false });
   });
-  it("caps lengths and ignores a corrupt or blocked store", () => {
+  it("keeps the whole wish, caps the name, and ignores a corrupt or blocked store", () => {
     writeDraft({ want: "w".repeat(400), name: "n".repeat(60) });
-    expect(readDraft()).toEqual({ want: "w".repeat(280), name: "n".repeat(40) });
+    expect(readDraft()).toEqual({ want: "w".repeat(400), name: "n".repeat(40) });
+    expect(startingDraft(`?w=${"s".repeat(400)}`).want).toBe("s".repeat(400));
     store.set(DRAFT_STORAGE_KEY, "{not json");
     expect(readDraft()).toEqual({ want: "", name: "" });
     (globalThis as { window?: unknown }).window = {

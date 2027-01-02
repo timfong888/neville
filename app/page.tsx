@@ -22,7 +22,7 @@ import { readStarts, readEnds, type ServerVoice, type VoicesResponse } from "@/l
 import { REPEAT_MINUTES } from "@/lib/repetition";
 import { composeSession, savedRecording, scriptOnly, scriptTiming, trimmedShares } from "@/lib/repetitionClient";
 import { readBellOn, readRepeatMinutes, writeBellOn, writeRepeatMinutes } from "@/lib/repetitionStore";
-import { startingDraft, writeDraft } from "@/lib/draftStore";
+import { startingDraft, wantCount, wantOver, writeDraft } from "@/lib/draftStore";
 import { followClock, lineStarts } from "@/lib/audio";
 import { CLOSING } from "@/lib/prompt";
 import { DEFAULT_MUSIC, type Segment } from "@/lib/music";
@@ -575,7 +575,7 @@ export default function DemoPage() {
   };
 
   const create = async () => {
-    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim()) return;
+    if (voiceStatus !== "ready" || refusal?.signIn || !want.trim() || wantOver(want)) return;
     if (!(await takeFreeCount())) return;
     setGate(false);
     setShared(false);
@@ -667,7 +667,7 @@ export default function DemoPage() {
               {refusal.message}{" "}
               {refusal.signIn
                 ? <Link className="chip" href="/account">Sign in</Link>
-                : <button className="chip" disabled={voiceStatus !== "ready" || !want.trim()} onClick={create}>Try again</button>}
+                : <button className="chip" disabled={voiceStatus !== "ready" || !want.trim() || wantOver(want) > 0} onClick={create}>Try again</button>}
             </p>
             {attemptId.current && (
               <p className="small muted">
@@ -687,10 +687,10 @@ export default function DemoPage() {
             id="want"
             aria-label="Write Your I AM"
             value={want}
-            maxLength={280}
             placeholder="I am calm and confident when I speak"
             onChange={(e) => editWant(e.target.value)}
           />
+          <p className="small muted" style={wantOver(want) ? { color: "var(--warn)" } : undefined}>{wantCount(want)}</p>
           <div className="chips" aria-label="Examples">
             {EXAMPLES.map((e) => (
               <button key={e} type="button" className="chip" onClick={() => editWant(e)}>
@@ -834,7 +834,7 @@ export default function DemoPage() {
               </button>
             ))}
           </div>
-          <button className="btn primary block" disabled={voiceStatus !== "ready" || refusal?.signIn || !want.trim()} onClick={create}>
+          <button className="btn primary block" disabled={voiceStatus !== "ready" || refusal?.signIn || !want.trim() || wantOver(want) > 0} onClick={create}>
             Create my manifestation
           </button>
           <p className="banner">
