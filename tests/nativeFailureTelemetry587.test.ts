@@ -15,7 +15,7 @@ vi.mock("@/native/src/player/nowPlayingStore", () => ({ nowPlaying: { play: vi.f
 vi.mock("@/native/src/creditsStore", () => ({ refreshCredits: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/native/src/create/saveRecovery", () => ({ keepAndSave: m.keepAndSave, retryPendingSave: vi.fn() }));
 
-import { startRecording, initSession } from "@/native/src/rerecordSession";
+import { editSaved, startRecording, initSession } from "@/native/src/rerecordSession";
 import { startDeepen } from "@/native/src/create/deepenSession";
 import { ApiError } from "@/lib/api/client";
 
@@ -54,11 +54,30 @@ describe("#587 re-record", () => {
     expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error", error_class: "save" }]]);
   });
 
-  it("reports a paid recording dropped because another item took over", async () => {
-    m.rerecord.mockImplementation(async () => { initSession("other", false); return reply; });
+  it("saves a paid recording when another item is opened while it is made (NEV-102)", async () => {
+    m.rerecord.mockImplementation(async () => { initSession("other", false); editSaved("other"); return reply; });
     await rerecord("d");
-    expect(m.save).not.toHaveBeenCalled();
-    expect(m.clientEvent.mock.calls).toEqual([["attempt_failed", { attempt_id: attemptId, route: "rerecord", stage: "save", reason_code: "save_error", error_class: "save" }]]);
+    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ id: "d", hasAudio: true }), expect.anything());
+    expect(m.clientEvent).not.toHaveBeenCalled();
+  });
+
+  it("sends one request at a time, and a request that never answers gives up its place (NEV-102)", async () => {
+    vi.useFakeTimers();
+    try {
+      m.rerecord.mockImplementationOnce((_lines, _voice, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      })).mockResolvedValue(reply);
+      const hung = startRecording(item("hung"));
+      await startRecording(item("hung"));
+      await startRecording(item("next"));
+      expect(m.rerecord).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(90_000);
+      await hung;
+      await startRecording(item("next"));
+      expect(m.rerecord).toHaveBeenCalledTimes(2);
+      expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ id: "next" }), expect.anything());
+    } finally { vi.useRealTimers(); }
   });
 
   it("reports a server error answer", async () => {
