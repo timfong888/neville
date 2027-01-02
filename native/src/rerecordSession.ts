@@ -17,7 +17,7 @@ import { nowPlaying } from "./player/nowPlayingStore";
 import { MUSIC_ENABLED } from "./player/musicStore";
 import { markCreditsSpent, refreshCredits } from "./creditsStore";
 import { reportUnanswered } from "./reportFailure";
-import { beginAttempt, endAttempt, forgetAttempts } from "./unfinishedRerecord";
+import { beginAttempt, endAttempt, forgetAttempts, restoreAttempt } from "./unfinishedRerecord";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
@@ -88,7 +88,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}),
     listenerName: m.firstName || undefined,
   };
-  const attempt = await beginAttempt(m, voiceId, originalVoiceId);
+  const { attempt, earlier } = await beginAttempt(m, voiceId, originalVoiceId);
   const { attemptId } = attempt;
   const controller = new AbortController();
   const startGiveUp = () => setTimeout(() => controller.abort(), GIVE_UP_MS);
@@ -153,7 +153,9 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     });
   } catch (e) {
     reportUnanswered("rerecord", attemptId, e, received);
-    if (!received && !keepsAttempt(e, attempt.firstSentAt)) await endAttempt(id, attempt);
+    const startedEarlier = e instanceof ApiError && e.code === "attempt_already_used" ? earlier : undefined;
+    if (!received && !keepsAttempt(e, (startedEarlier ?? attempt).sentAt)) await endAttempt(id, attempt);
+    else if (startedEarlier) await restoreAttempt(id, attempt, startedEarlier);
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);
     if (pe?.type === "no_credits") {
