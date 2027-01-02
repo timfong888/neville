@@ -20,12 +20,14 @@ sends a trace to Braintrust: org `Fong888`, project `coding-agents`, tags `sinat
 
 **Traces contain prompts, model replies, tool inputs and outputs, and the contents of files
 the agent reads.** They also carry the working directory path, session id and model name. Do not
-print secrets in a task. The key itself stays in the environment and is never written to a file.
+print secrets in a task. Tracing never prints the key or writes it to a file.
 Captured events also stay in the sandbox, in `$HOME/.braintrust/state/bt-daemon/`, for up to 7 days.
 
 - `scripts/sinatra-braintrust.sh` runs when the sandbox is created. It installs `bt` 0.37.0 and
   `@braintrust/pi-extension` 2.5.0, both checksum-verified, then a loader that starts capture.
-- Without the key, or with a blank one, it does nothing, and an earlier install captures nothing.
+- It installs with or without the key. The loader reads the key when the agent starts: from the
+  environment, else from `~/.sinatra/personal-secrets.sh`. With no key, or a blank one, it captures
+  nothing.
 - If a download, checksum or install fails, it warns, tracing stays off and the task continues.
 - It never changes a checkout file and never opens the checkout's `.braintrust.json`. The `bt` daemon
   itself opens `.bt/config.json` in the checkout, read-only. That is vendor behavior; traces still go
