@@ -8,14 +8,16 @@ import { synthesize } from "@/lib/server/tts";
 import { audioSeconds } from "@/lib/ledger";
 import { estimateSpeech, record } from "@/lib/server/ledger";
 import { voiceFailure } from "@/lib/server/voiceFailure";
-import { type RerecordInput, findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
+import { type RerecordInput, acceptsRecordingLink, findMinorAgeLine, minorAgeResponse, parseRerecord } from "@/lib/rerecord";
 import { sameLines } from "@/lib/library/model";
 import { ALL_VOICES, DEFAULT_VOICE_ID, resolveVoice } from "@/lib/voices";
 import { TIMEOUT_MSG, parseTimeoutBody, type PaidState, charge, priorAttempt, runPaid, timeoutAnswer, voiceBudget, whoIsAsking } from "@/lib/server/paywall";
-import { pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
+import { MAX_AUDIO_BYTES, pauseFor, resolvePace, resolveTone, speedFor, styleInstruction, tonePause } from "@/lib/delivery";
 import { resolveCadence, resolveSpeed } from "@/lib/voice/options";
 import { costOf, isUnlimited, paywallEnabled } from "@/lib/credits";
-import { currentUser, sweepStaleAudio } from "@/lib/server/accounts";
+import { MAX_STORED_AUDIO_BYTES, currentUser, reserveRerecordKey, storeAudio, sweepStaleAudio } from "@/lib/server/accounts";
+import { getPool } from "@/lib/server/db";
+import { type Db, isPendingUpload } from "@/lib/server/libraryDb";
 import { isAdultTierUser } from "@/lib/adult/tier";
 import { alertFailure } from "@/lib/server/alertFailure";
 import { captureEvent } from "@/lib/server/telemetry";
@@ -52,6 +54,14 @@ function visitor(req: Request): string {
 /** A short fingerprint of what the recording is made from, so a kept one is only sent again for the same request. */
 function inputDigest({ lines, voiceId, originalVoiceId, speedStep, cadenceStep, tone }: RerecordInput): string {
   return createHash("sha256").update(JSON.stringify({ lines, voiceId, originalVoiceId, speedStep, cadenceStep, tone })).digest("hex").slice(0, 16);
+}
+
+/** The answer for a recording too long for one response: where to fetch it, under the recording's own headers. */
+function linkAnswer(key: string, headers: Record<string, string>): Response {
+  return NextResponse.json(
+    { audioUrl: `/api/rerecord/audio?key=${encodeURIComponent(key)}`, mime: headers["Content-Type"] },
+    { headers: { ...headers, "Content-Type": "application/json" } },
+  );
 }
 
 // Records a script the person edited. Same guards as /api/manifest: the kill
@@ -164,12 +174,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       error: "This voice is unavailable. Choose an available voice and try again. No credit was used.",
     });
   }
+  // Only a client that says it can read a link gets one, and only for an account, which /api/rerecord/audio checks.
+  const linkOwner = acceptsRecordingLink(req.headers) ? session?.id : undefined;
   // A retry of an attempt this account already paid for is answered from the ledger before any guard counts it (NEV-101).
   const digest = inputDigest(parsed.value);
   let prior: Response | null;
   try {
-    prior = await priorAttempt(session, attemptId, async (stored) =>
-      stored.body.inputHash === digest && typeof stored.body.copyKey === "string" ? replayCopy("rerecord", attemptId, stored, stored.body.copyKey) : null, "rerecord");
+    prior = await priorAttempt(session, attemptId, async (stored) => {
+      const copy = stored.body.copyKey;
+      if (stored.body.inputHash !== digest || typeof copy !== "string") return null;
+      if (!linkOwner || !copy.startsWith("rerecord/")) return replayCopy("rerecord", attemptId, stored, copy);
+      return (await isPendingUpload(getPool() as unknown as Db, copy)) ? linkAnswer(copy, stored.headers) : null;
+    }, "rerecord");
   } catch (e) {
     // Unknown is not "new": going on could record a paid attempt twice.
     console.error("[credits] prior attempt lookup failed", e instanceof Error ? e.message : e);
@@ -274,6 +290,8 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       compact: true,
       timeoutMs: ms,
       format,
+      // Past the response cap the recording is stored (below), so its pauses are not shortened to fit.
+      ...(linkOwner ? { maxBytes: MAX_STORED_AUDIO_BYTES } : {}),
       ...(v.atomic === true
         ? {
             lines,
@@ -309,6 +327,18 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     }
   }
 
+  const giveBack = async () => {
+    const refunded = await charged.refund();
+    const creditReturned = refunded && charged.left !== null && charged.left !== "unlimited";
+    const balanceAfterRefund = refunded && charged.left !== null
+      ? charged.left === "unlimited" ? "unlimited" : String(Number(charged.left) + costOf("rerecord"))
+      : undefined;
+    return {
+      ...(creditReturned ? { creditReturned: true } : {}),
+      ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
+    };
+  };
+
   if (!speech.ok) {
     // A failed recording may still have been billed in part (several requests
     // for a long script), so it is recorded, unpriced.
@@ -320,15 +350,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
       console.warn("[voice_failed]", JSON.stringify({ route: "rerecord", model: voice.model, voiceId: voice.id, status: speech.status, message: speech.message }));
       alertFailure("voice_failed", { route: "rerecord", model: voice.model, voice: voice.id, status: speech.status, attempt_id: attemptId });
     }
-    const refunded = await charged.refund();
-    const creditReturned = refunded && charged.left !== null && charged.left !== "unlimited";
-    const balanceAfterRefund = refunded && charged.left !== null
-      ? charged.left === "unlimited" ? "unlimited" : String(Number(charged.left) + costOf("rerecord"))
-      : undefined;
-    const balance = {
-      ...(creditReturned ? { creditReturned: true } : {}),
-      ...(balanceAfterRefund !== undefined ? { creditsBalance: balanceAfterRefund } : {}),
-    };
+    const balance = await giveBack();
     const vf = voiceFailure(refused, speech.status);
     if (vf.code === "budget_spent") return reply(attemptId, vf.status, { code: vf.code, error: vf.error, ...balance });
     return reply(attemptId, refused ? 422 : 502, {
@@ -383,11 +405,24 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
     ...(speech.starts ? { "X-Line-Starts": JSON.stringify(speech.starts) } : {}),
     ...(speech.lineEnds ? { "X-Line-Ends": JSON.stringify(speech.lineEnds) } : {}),
   };
-  const answer = new NextResponse(speech.audio, { headers });
+  const mime = speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav";
+  // One stored file is both the delivery and the copy a retry gets.
+  let linkKey: string | null = null;
+  if (linkOwner && speech.audio.byteLength > MAX_AUDIO_BYTES && !state.timedOut) {
+    try {
+      linkKey = await reserveRerecordKey(linkOwner, mime);
+      await storeAudio(linkKey, new Blob([speech.audio], { type: mime }), mime);
+    } catch (e) {
+      console.warn("[rerecord_store_fail]", e instanceof Error ? e.message : e);
+      alertFailure("voice_failed", { route: "rerecord", step: "store", reason: "storage_failed", model: voice.model, voice: voice.id, attempt_id: attemptId });
+      return reply(attemptId, 502, { code: "voice_failed", error: "The recording was made but could not be stored. Try again.", ...(await giveBack()) });
+    }
+  }
+  const answer = linkKey ? linkAnswer(linkKey, headers) : new NextResponse(speech.audio, { headers });
   // Only an attempt with a spend row can be retried, and a timed-out one was already refunded: neither is copied.
-  const copyKey = charged.left !== null && !state.timedOut
-    ? await keepCopy("rerecord", speech.audio, speech.mime === "audio/mpeg" ? "audio/mpeg" : "audio/wav", state.deadlineAt)
-    : null;
+  const copyKey = linkKey ?? (charged.left !== null && !state.timedOut
+    ? await keepCopy("rerecord", speech.audio, mime, state.deadlineAt)
+    : null);
   if (copyKey) waitUntil(sweepStaleAudio().catch(() => 0));
   // The recording is made: mark the spend delivered so it is never refunded by reconciliation.
   // A timed-out request was already refunded or left for reconciliation.
@@ -395,7 +430,7 @@ async function handle(req: Request, state: PaidState, attemptId: string): Promis
   // handoffMs: from the voice's last byte to handing the response to the platform. Delivery to the phone is not seen here.
   const audioBytes = speech.audio.byteLength;
   const elapsedMs = Date.now() - started;
-  log.info("[rerecord_done]", { audioBytes, elapsedMs, handoffMs: Date.now() - voiceDoneAt, copied: copyKey !== null });
-  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, audioBytes, elapsedMs, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
+  log.info("[rerecord_done]", { audioBytes, elapsedMs, handoffMs: Date.now() - voiceDoneAt, copied: copyKey !== null, stored: linkKey !== null });
+  captureEvent("attempt_done", { route: "rerecord", attempt_id: attemptId, audioBytes, elapsedMs, stored: linkKey !== null, ...(effectiveProvider ? { provider: effectiveProvider } : {}) });
   return answer;
 }

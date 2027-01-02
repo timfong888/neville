@@ -222,9 +222,19 @@ export async function reserveGuestAudioKey(mime: "audio/wav" | "audio/mpeg"): Pr
 }
 
 /**
+ * A storage key for a re-record too long for one answer. Outside `audio/<userId>/`, whose reserved keys count as
+ * uploads in progress: there, a fourth long recording within ten minutes would be refused after the voice was paid.
+ */
+export async function reserveRerecordKey(userId: string, mime: "audio/wav" | "audio/mpeg"): Promise<string> {
+  const key = `rerecord/${userId}/${randomUUID()}.${mime === "audio/mpeg" ? "mp3" : "wav"}`;
+  await addTombstones(getPool() as unknown as Db, [key], "upload");
+  return key;
+}
+
+/**
  * The most a recording the server made and stored itself may be. Such a file
  * never passes through a request or response body, so the body caps do not
- * apply; this only bounds what one Deepen may put in the store.
+ * apply; this only bounds what one Deepen or re-record may put in the store.
  */
 export const MAX_STORED_AUDIO_BYTES = 50_000_000;
 

@@ -137,7 +137,7 @@ export async function clearResponseMeta(db: Db, spendId: string): Promise<void> 
 
 /** Clears the stored answers whose replay copies (NEV-99, NEV-101) are gone: a Deepen's holds the listener's script, and they can no longer be sent. */
 export async function clearCopyMeta(db: Db, keys: string[]): Promise<void> {
-  const copies = keys.filter((k) => k.startsWith("deepen/"));
+  const copies = keys.filter((k) => k.startsWith("deepen/") || k.startsWith("rerecord/"));
   if (!copies.length || !(await responseMetaReady(db))) return;
   await db.query(`update credit_ledger set response_meta = null where response_meta->'body'->>'copyKey' = any($1::text[])`, [copies]);
 }

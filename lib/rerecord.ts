@@ -15,6 +15,13 @@ export type RerecordInput = { originalVoiceId?: string; lines: string[]; origina
 
 export type Parsed = { ok: true; value: RerecordInput } | { ok: false; error: string };
 
+/** Sent by a client that can fetch a recording too long for one answer from a link. Without it the answer is always audio. */
+export const RECORDING_LINK_HEADERS = { "X-Neville-Recording-Link": "link-v1" };
+
+export function acceptsRecordingLink(headers: Headers): boolean {
+  return headers.get("X-Neville-Recording-Link") === RECORDING_LINK_HEADERS["X-Neville-Recording-Link"];
+}
+
 const MAX_LINES = 40;
 
 /** Validates the browser's request. `maxChars` is config/limits.json's maxScriptChars. */
