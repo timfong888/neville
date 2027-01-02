@@ -22,7 +22,10 @@ import { reportUnanswered } from "./reportFailure";
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
 
-/** A request with no answer by now has failed (as in Create), so it cannot hold the session for good. The server's limit is 60 s. */
+/**
+ * A request with no answer by now has failed (as in Create), so it cannot hold the session for good. The server's limit
+ * is 60 s. The download of the answer, which may be paid for, then gets the same time again.
+ */
 const GIVE_UP_MS = 90_000;
 
 /**
@@ -98,10 +101,12 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
   unresolved.delete(id);
   const { attemptId } = attempt;
   const controller = new AbortController();
-  const giveUp = setTimeout(() => controller.abort(), GIVE_UP_MS);
+  const startGiveUp = () => setTimeout(() => controller.abort(), GIVE_UP_MS);
+  let giveUp = startGiveUp();
+  const onAnswer = () => { clearTimeout(giveUp); giveUp = startGiveUp(); };
   let received = false;
   try {
-    const r = await api.rerecord(m.lines, voiceId, { ...options, attemptId, signal: controller.signal }).finally(() => clearTimeout(giveUp));
+    const r = await api.rerecord(m.lines, voiceId, { ...options, attemptId, signal: controller.signal, onAnswer }).finally(() => clearTimeout(giveUp));
     if (r.voiceId && r.voiceId !== voiceId) {
       console.warn("[voice_mismatch]", { requested: voiceId, used: r.voiceId, id });
     }

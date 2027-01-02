@@ -130,12 +130,14 @@ it.each([
   ["a recording", "script-a", { want: "a red door by the harbor" }],
   ["a deepened recording", "deepened", { want: "the first parent's wish", parentId: "parent" }],
 ])("NEV-102: recording edited %s shows the saved script, not the wish", async (_name, id, over) => {
-  const { screen } = await recordEdit(id, over, "I open script A.\nIt is done.");
+  const { screen, resolve } = await recordEdit(id, over, "I open script A.\nIt is done.");
 
   expect(screen.getByText("Current script")).toBeTruthy();
   expect(screen.getByText("I open script A. It is done.")).toBeTruthy();
   expect(screen.queryByText("Your wish")).toBeNull();
   expect(screen.queryByText(over.want)).toBeNull();
+  // A request still out would hold the app-wide session into the next test.
+  await act(async () => { resolve(answer()); });
 });
 
 it("NEV-102: the Creating screen still shows Your wish for Create", async () => {

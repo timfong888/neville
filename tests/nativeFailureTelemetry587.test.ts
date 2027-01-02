@@ -17,7 +17,7 @@ vi.mock("@/native/src/create/saveRecovery", () => ({ keepAndSave: m.keepAndSave,
 
 import { editSaved, startRecording, initSession } from "@/native/src/rerecordSession";
 import { startDeepen } from "@/native/src/create/deepenSession";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, createApi } from "@/lib/api/client";
 
 const item = (id: string): Manifestation => ({
   id, title: "t", want: "w", firstName: "", lines: ["I am calm."], voiceId: "v", voiceName: "V",
@@ -77,6 +77,36 @@ describe("#587 re-record", () => {
       await startRecording(item("next"));
       expect(m.rerecord).toHaveBeenCalledTimes(2);
       expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ id: "next" }), expect.anything());
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the download of an answer gets its own time limit, and a stalled one gives up its place (NEV-102)", async () => {
+    vi.useFakeTimers();
+    try {
+      // The real client: headers arrive after 80 s, and the audio `downloadMs` later.
+      const answering = (downloadMs: number) => async (...args: Parameters<ReturnType<typeof createApi>["rerecord"]>) => createApi({
+        baseUrl: "https://x.test",
+        fetch: (async (_url: string, init: RequestInit) => {
+          await new Promise((r) => setTimeout(r, 80_000));
+          return new Response(new ReadableStream({ start(c) {
+            const done = setTimeout(() => { c.enqueue(new Uint8Array([1])); c.close(); }, downloadMs);
+            init.signal?.addEventListener("abort", () => { clearTimeout(done); c.error(new DOMException("Aborted", "AbortError")); });
+          } }), { headers: { "content-type": "audio/mpeg", "X-Voice-Id": "v" } });
+        }) as typeof fetch,
+      }).rerecord(...args);
+
+      m.rerecord.mockImplementationOnce(answering(60_000));
+      const slow = startRecording(item("slow"));
+      await vi.advanceTimersByTimeAsync(140_000);
+      await slow;
+      expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ id: "slow" }), expect.anything());
+
+      m.rerecord.mockImplementationOnce(answering(10 * 60_000)).mockResolvedValue(reply);
+      const stalled = startRecording(item("stalled"));
+      await vi.advanceTimersByTimeAsync(170_000);
+      await stalled;
+      await startRecording(item("after"));
+      expect(m.save.mock.calls.map(([saved]) => saved.id)).toEqual(["slow", "after"]);
     } finally { vi.useRealTimers(); }
   });
 
