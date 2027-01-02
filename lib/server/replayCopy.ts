@@ -4,6 +4,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { type Db, isPendingUpload } from "@/lib/server/libraryDb";
 import { getPool } from "@/lib/server/db";
+import { MAX_AUDIO_BYTES } from "@/lib/delivery";
 import { readAudio, reserveGuestAudioKey, storeAudio } from "@/lib/server/accounts";
 import { BUILD, reply } from "@/lib/server/attemptHeaders";
 import { forAttempt } from "@/lib/server/logger";
@@ -57,7 +58,8 @@ export async function replayCopy(route: "deepen" | "rerecord", attemptId: string
     // Read whole before answering, so a failure part-way is this 503 and not a cut-off recording.
     const audio = await new Response(stream).arrayBuffer();
     forAttempt(attemptId, BUILD).info("[replay_sent]", { route, audioBytes: audio.byteLength, elapsedMs: Date.now() - started });
-    return new NextResponse(audio, { headers: stored.headers });
+    // The platform caps a buffered answer but not a streamed one.
+    return new NextResponse(audio.byteLength > MAX_AUDIO_BYTES ? new Blob([audio]).stream() : audio, { headers: stored.headers });
   } catch (e) {
     console.warn(`[${route}_replay_fail]`, e instanceof Error ? e.message : e);
     return reply(attemptId, 503, { code: "replay_unavailable", error: "Your recording is made and paid for, but it could not be fetched just now. Tap Try again in a minute. It will not use another recording." });
