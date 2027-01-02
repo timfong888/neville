@@ -12,6 +12,7 @@ export function createCreditsMock() {
 
 export function createPaywallMock(email: string) {
   return {
+    priorAttempt: async () => null,
     runPaid: (fn: (s: { deadlineAt?: number }) => Promise<Response>) => fn({ deadlineAt: Date.now() + 60_000 }),
     charge: async () => ({ left: null, refund: async () => {}, fulfil: async () => {} }),
     whoIsAsking: async () => ({ email }),

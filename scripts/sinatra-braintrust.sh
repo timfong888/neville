@@ -1,7 +1,7 @@
 # Sinatra tracing, opt-in by BRAINTRUST_API_KEY. See "Sinatra session tracing" in README.md.
 # .sinatrarc.json holds a copy, because Sinatra runs it before the repository is cloned.
+# Always installs, because a personal secret can arrive after this runs. The loader checks for the key.
 (
-case "${BRAINTRUST_API_KEY:-}" in *[![:space:]]*) ;; *) exit 0 ;; esac
 lib="$HOME/.omp/braintrust"
 loader="$HOME/.omp/agent/extensions/braintrust.js"
 fetch() {
@@ -24,10 +24,16 @@ install_tracing() {
   "$lib/bt-x86_64-unknown-linux-gnu/bt" --version || return 1
   step="loader install"
   cat > "$lib/loader.js" <<'JS' && mv "$lib/loader.js" "$loader"
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 export default async function sinatraBraintrust(pi) {
-  if (!process.env.BRAINTRUST_API_KEY?.trim()) return;
+  if (!process.env.BRAINTRUST_API_KEY?.trim()) {
+    const read = '. "$HOME/.sinatra/personal-secrets.sh" >/dev/null && printf %s "$BRAINTRUST_API_KEY"';
+    const { stdout } = spawnSync("sh", ["-c", read], { encoding: "utf8" });
+    if (!stdout?.trim()) return;
+    process.env.BRAINTRUST_API_KEY = stdout;
+  }
   const lib = join(homedir(), ".omp/braintrust");
   const { default: extension } = await import(join(lib, "package/dist/index.mjs"));
   // First, so the extension's plain `bt` is the checksum-verified one.

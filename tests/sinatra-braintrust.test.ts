@@ -27,6 +27,7 @@ beforeEach(() => {
   writeFileSync(join(root, "bt-x86_64-unknown-linux-gnu/bt"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   // Stands in for the vendor entry point: reports what it was started with.
   writeFileSync(join(root, "package/dist/index.mjs"), `export default (pi) => pi.on(JSON.stringify({
+    hasKey: process.env.BRAINTRUST_API_KEY === "synthetic" + "-key", // split, so the key grep skips this file
     cwd: process.cwd(), firstOnPath: process.env.PATH.split(":")[0], settings: JSON.parse(process.env.BT_TRACE_INVOCATION_SETTINGS) }));`);
   for (const [name, dir] of [["bt.tgz", "bt-x86_64-unknown-linux-gnu"], ["extension.tgz", "package"]])
     expect(spawnSync("tar", ["-czf", join(root, name), "-C", root, dir]).status).toBe(0);
@@ -48,7 +49,7 @@ const env = (key?: string) => ({
   HOME: home, PATH: `${root}/bin:${process.env.PATH}`, NODE_ENV: "test" as const,
   ...(key === undefined ? {} : { BRAINTRUST_API_KEY: key }),
 });
-function setup({ key = "synthetic-key" as string | undefined, pinFixtures = true } = {}) {
+function setup({ key, pinFixtures = true }: { key?: string; pinFixtures?: boolean } = {}) {
   const pinned = command.replace(BT_SHA, sha(join(root, "bt.tgz"))).replace(EXTENSION_SHA, sha(join(root, "extension.tgz")));
   const run = spawnSync("sh", ["-c", pinFixtures ? pinned : command], { cwd: checkout, env: env(key), encoding: "utf8" });
   expect(run.status).toBe(0);
@@ -62,6 +63,7 @@ function launch(key?: string) {
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { cwd: checkout, env: env(key), encoding: "utf8" });
   expect(run.status).toBe(0);
   expect(run.stderr).toContain(checkout);
+  expect(run.stdout + run.stderr).not.toContain("synthetic-key");
   return run.stdout && JSON.parse(run.stdout);
 }
 
@@ -69,16 +71,25 @@ it("ships scripts/sinatra-braintrust.sh unchanged as the pre_clone command", () 
   expect(command).toBe(script);
 });
 
-it.each([undefined, "", "  "])("does nothing without a key (%j)", (key) => {
-  const run = spawnSync("sh", ["-c", command], { cwd: checkout, env: env(key), encoding: "utf8" });
-  expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
-  expect(requests()).toBe("");
-  expect(existsSync(join(home, ".omp"))).toBe(false);
+/** What Sinatra writes for a personal secret, after the setup command has run. */
+function writeSecrets(text: string) {
+  mkdirSync(join(home, ".sinatra"), { recursive: true });
+  writeFileSync(join(home, ".sinatra/personal-secrets.sh"), text);
+}
+
+it.each([undefined, "", "  "])("captures once the key file arrives after setup (env %j)", (key) => {
+  expect(setup({ key }).stderr).toBe("");
+  writeSecrets("export BRAINTRUST_API_KEY='synthetic-key'\n");
+  expect(launch(key)).toMatchObject({ hasKey: true });
+  expect(spawnSync("grep", ["-rl", "synthetic-key", home], { encoding: "utf8" }).stdout)
+    .toBe(`${join(home, ".sinatra/personal-secrets.sh")}\n`);
 });
 
 it("captures to the fixed project and tags, without looking at the checkout", () => {
   expect(setup().stderr).toBe("");
+  writeSecrets("export BRAINTRUST_API_KEY='stale-file-key'\n"); // the environment wins
   expect(launch("synthetic-key")).toEqual({
+    hasKey: true,
     cwd: join(home, ".omp/braintrust"),
     firstOnPath: join(home, ".omp/braintrust/bt-x86_64-unknown-linux-gnu"),
     settings: {
@@ -95,10 +106,14 @@ it("captures to the fixed project and tags, without looking at the checkout", ()
   expect(spawnSync("grep", ["-r", "synthetic-key", home]).status).toBe(1);
 });
 
-it.each([undefined, "", "  "])("captures nothing in a retained sandbox without a key (%j)", (key) => {
-  setup();
-  expect(launch(key)).toBe("");
-});
+it.each([undefined, "export OTHER=1\n", "export BRAINTRUST_API_KEY='  '\n"])(
+  "captures nothing without a key (secrets file %j)",
+  (secrets) => {
+    setup({ key: undefined });
+    if (secrets !== undefined) writeSecrets(secrets);
+    for (const key of [undefined, "", "  "]) expect(launch(key)).toBe("");
+  },
+);
 
 it.each(["checksum", "download"])("turns tracing off after a failed %s, also over a previous install", (failure) => {
   for (const previous of [false, true]) {

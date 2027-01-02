@@ -296,6 +296,10 @@ export function sexualIn(lines: string[], wish = ""): string | null {
   return null;
 }
 
+/** The list entry behind a `sexualIn` match, safe to log: an open-ended entry such as `caress\w*` gives its stem, without the script text after it. */
+const listEntry = (match: string) =>
+  match.toLowerCase().replace(/^(sexual|erotic|undress|sensual|seduc|caress)\w*$/, "$1").replace("bare chested", "bare-chested");
+
 /**
  * Transforms first-person speaker pronouns to second-person in one sentence.
  * "I am" → "you are", "I'm" → "you are", "my" → "your", "me" → "you", "myself" → "yourself".
@@ -605,13 +609,14 @@ function cleanModelRow(row: string, keepQuotes = false): string {
  *
  * `opts.skipSexual` bypasses the sexualIn guard. Used by writeAdultScript,
  * where the output gate (classifyScript) handles content appropriateness instead.
+ * `opts.onSexual` is told the list entry when that guard fails the script.
  */
 export function cleanLines(
   raw: string,
   maxChars: number,
   wish = "",
   floor: { lines: number; words: number } = { lines: MIN_BODY_LINES, words: MIN_BODY_WORDS },
-  opts: { skipSexual?: boolean; formatForManifest?: boolean } = {},
+  opts: { skipSexual?: boolean; onSexual?: (entry: string) => void; formatForManifest?: boolean } = {},
 ): string[] | null {
   const rows = raw.split(/\n+/);
   const lines: string[] = [];
@@ -651,7 +656,11 @@ export function cleanLines(
   if ((sentences ?? out).length < floor.lines || words < floor.words) return null;
   if (bannedIn(out, wish)) return null;
   if (grammarIssue(out)) return null;
-  if (!opts.skipSexual && sexualIn(out, wish)) return null;
+  const sexual = opts.skipSexual ? null : sexualIn(out, wish);
+  if (sexual) {
+    opts.onSexual?.(listEntry(sexual));
+    return null;
+  }
   if (!sentences) return [...out, closing];
 
   // Validate and budget the spoken text, but detect sentence boundaries with its quotes intact.

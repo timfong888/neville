@@ -20,6 +20,7 @@ const ALLOWED_EVENTS = new Set(["attempt_failed", "attempt_started"]);
 const KNOWN_REASON_CODES = new Set(["network_error", "network", "timeout", "settings_error", "save_error", "server_error"]);
 const KNOWN_ROUTES = new Set(["manifest", "deepen", "rerecord"]);
 const KNOWN_STAGES = new Set(["network", "settings", "save"]);
+const KNOWN_ERROR_CLASSES = new Set(["timeout", "offline", "connection_reset", "connect_failed", "server", "save", "other"]);
 const IP_RATE_LIMIT = 20; // max events per IP per 60-second window (all event types)
 const MAX_BODY_BYTES = 2048; // 2 KB cap — all fields in this endpoint are short strings
 
@@ -81,13 +82,14 @@ export async function POST(req: Request) {
   const attemptId = typeof b.attempt_id === "string" && isValidAttemptId(b.attempt_id) ? b.attempt_id : undefined;
   const route = code(b.route, KNOWN_ROUTES);
   const reason = code(b.reason_code, KNOWN_REASON_CODES) ?? "network";
+  const errorClass = code(b.error_class, KNOWN_ERROR_CLASSES);
   await withTelemetryIdentity(req, async () => {
     captureEvent(event, {
       source: "client",
       ...(attemptId ? { attempt_id: attemptId } : {}),
       ...(route ? { route } : {}),
       ...(BUILD ? { build: BUILD } : {}),
-      ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason } : {}),
+      ...(event === "attempt_failed" ? { step: code(b.stage, KNOWN_STAGES) ?? "network", reason, ...(errorClass ? { error_class: errorClass } : {}) } : {}),
     });
   });
   if (event === "attempt_failed") {

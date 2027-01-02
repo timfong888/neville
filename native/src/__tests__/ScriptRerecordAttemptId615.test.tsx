@@ -118,7 +118,7 @@ jest.mock("../ui/DeliverySection", () => ({
 import ReviewScript from "../../app/(tabs)/create/script";
 import { api } from "../api";
 
-it("#615: a double-tap sends one request; the next tap sends a new attempt id", async () => {
+it("#615: a double-tap sends one request; a retry with no answer keeps its attempt id, one after a failure answer does not (NEV-101)", async () => {
   const mockRerecord = api.rerecord as jest.Mock;
   let fail!: (e: Error) => void;
   mockRerecord.mockImplementation(() => new Promise((_r, reject) => { fail = reject; }));
@@ -135,5 +135,12 @@ it("#615: a double-tap sends one request; the next tap sends a new attempt id", 
   await act(async () => { fail(new Error("network")); });
   await act(async () => { fireEvent.press(screen.getByText("Record")); });
   expect(mockRerecord).toHaveBeenCalledTimes(2);
-  expect(mockRerecord.mock.calls[1][2].attemptId).not.toBe(mockRerecord.mock.calls[0][2].attemptId);
+  const sentId = (i: number) => mockRerecord.mock.calls[i][2].attemptId;
+  expect(sentId(1)).toBe(sentId(0));
+
+  const { ApiError } = jest.requireMock("@/lib/api/client");
+  await act(async () => { fail(Object.assign(new ApiError("voice"), { status: 502, code: "voice_failed", data: { attemptId: "a" } })); });
+  await act(async () => { fireEvent.press(screen.getByText("Record")); });
+  expect(mockRerecord).toHaveBeenCalledTimes(3);
+  expect(sentId(2)).not.toBe(sentId(1));
 });
