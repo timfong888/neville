@@ -27,6 +27,7 @@ vi.mock("@/native/src/config", () => ({ PAYWALL_ENABLED: true }));
 vi.mock("@/native/src/seams/kv", () => ({
   kv: { get: vi.fn().mockResolvedValue(null), set: vi.fn().mockResolvedValue(true), remove: vi.fn() },
 }));
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: { put: async () => {}, list: async () => [], remove: async () => {} } }));
 vi.mock("@/native/src/seams/library", () => ({
   library: {
     save: vi.fn().mockResolvedValue(undefined),

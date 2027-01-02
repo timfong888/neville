@@ -120,7 +120,9 @@ export function makeFileLibrary(files: LibraryFiles, tag: () => string = randomT
   const load = async () => (await tidy().catch(() => undefined), (await read()).lib);
   return {
     load,
-    get: async (id) => (await load()).manifestations.find((m) => m.id === id) ?? null,
+    // Rejects when the records cannot be read: null means deleted, and a paid copy is dropped on it.
+    // In turn, so an edit whose save has begun is in the answer.
+    get: (id) => change(async () => (await readStrict()).lib.manifestations.find((m) => m.id === id) ?? null),
     save: (m: Manifestation, audio?: AudioBytes | null) => change(async () => {
       // An id becomes part of a file name, so only the id format the app itself makes is accepted.
       if (!isUuid(m.id)) throw new Error("That item has an id this device cannot store.");

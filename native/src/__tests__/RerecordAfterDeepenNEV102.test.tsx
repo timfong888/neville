@@ -19,11 +19,27 @@ jest.mock("expo-router", () => {
 const mockItems = new Map<string, Record<string, unknown>>();
 const mockSubs = new Set<() => void>();
 jest.mock("../seams/library", () => ({ library: {
-  get: async (id: string) => ({ ...mockItems.get(id) }),
+  get: async (id: string) => (mockItems.has(id) ? { ...mockItems.get(id) } : null),
   subscribe: (f: () => void) => { mockSubs.add(f); return () => mockSubs.delete(f); },
-  save: async (m: { id: string }) => { mockItems.set(m.id, m); mockSubs.forEach((f) => f()); },
+  save: async (m: { id: string }, audio?: { bytes: Uint8Array }) => {
+    if (audio && mockFull) throw new Error("disk full");
+    if (audio) mockSaved.push(audio.bytes[0]);
+    mockItems.set(m.id, m);
+    mockSubs.forEach((f) => f());
+  },
   remove: async (id: string) => { mockItems.delete(id); },
 } }));
+let mockFull = false;
+/** The first byte of every recording the library took, in order. */
+const mockSaved: number[] = [];
+const mockFiles = new Map<string, string | Uint8Array>();
+jest.mock("../seams/pendingStore", () => ({ pendingStore: require("../seams/pendingStoreCore").makeFilePendingStore({
+  list: async () => [...mockFiles.keys()],
+  readText: async (n: string) => mockFiles.get(n) ?? null,
+  readBytes: async (n: string) => mockFiles.get(n) ?? null,
+  write: async (n: string, d: string | Uint8Array) => void mockFiles.set(n, d),
+  remove: async (n: string) => void mockFiles.delete(n),
+}) }));
 const mockDisk = new Map<string, string>();
 jest.mock("../seams/kv", () => ({ kv: {
   get: async (k: string) => mockDisk.get(k) ?? null,
@@ -45,7 +61,10 @@ jest.mock("../ui/DeliverySection", () => ({ DeliverySection: (p: Record<string, 
   const { Text } = require("react-native");
   return <Text onPress={() => { p.onPickVoice("heygen-nadine"); p.onPickTone("sleep"); p.onPickSpeed("faster"); p.onPickCadence("long"); }}>Pick others</Text>;
 } }));
-jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: () => null }));
+jest.mock("../ui/RerecordFailureFeedback", () => ({ RerecordFailureFeedback: ({ message }: { message: string }) => {
+  const { Text } = require("react-native");
+  return <Text>{message}</Text>;
+} }));
 jest.mock("../components/DeepenPanel", () => ({ DeepenPanel: () => null }));
 jest.mock("../create/GeneratingScreen", () => ({ GeneratingScreen: () => null }));
 jest.mock("../ui/Button", () => {
@@ -59,6 +78,7 @@ jest.mock("../ui/Screen", () => {
 jest.mock("../appearanceContext", () => ({ useTheme: () => ({ colors: {}, type: {} }) }));
 
 import { View } from "react-native";
+import { makeFileLibrary } from "../seams/libraryCore";
 import CurrentDetail from "../../app/(tabs)/library/[id]";
 
 let LibraryDetail = CurrentDetail;
@@ -75,7 +95,7 @@ async function restart() {
 
 const WAIT = "Another recording is being made. Wait for it to finish.";
 const rerecord = () => mockRerecord;
-const answer = (lines: string[]) => ({ audio: new ArrayBuffer(1), mime: "audio/wav", voiceId: "v1", lines });
+const answer = (lines: string[], byte = 0) => ({ audio: new Uint8Array([byte]).buffer, mime: "audio/wav", voiceId: "v1", lines });
 
 /** The open pages, oldest first. Only the last has focus; the others stay mounted under it, as in the app. */
 const Pages = ({ ids }: { ids: string[] }) => <>{ids.map((id, i) => (
@@ -187,4 +207,119 @@ it("deleting the recording removes its unfinished attempt, script included, from
   await fireEvent.press(page("deleted").getByText("Delete for good"));
   await act(async () => {});
   expect(mockDisk.size).toBe(0);
+});
+
+describe("the paid audio of a re-record is kept on the phone until it is saved (#1061)", () => {
+  let n = 0;
+  let id = "";
+  const UNSAVED = "is paid for but could not be saved. Free some space on this phone, then tap Re-Record.";
+  const recovery = () => require("../create/saveRecovery") as typeof import("../create/saveRecovery");
+  const oneTry = () => { recovery().SAVE_DELAYS_MS.length = 1; };
+  const replay = () => act(async () => { await recovery().replayPendingSaves(); });
+  const relaunch = async () => { await restart(); oneTry(); };
+
+  /** A paid recording (byte 1) arrived and the library refused it. */
+  beforeEach(async () => {
+    id = `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+    oneTry();
+    mockSaved.length = 0;
+    await start(id);
+    mockFull = true;
+    rerecord().mockResolvedValueOnce(answer(["I am calm."], 1));
+    await tapRecord(id);
+    expect(page(id).getByText(`Your recording ${UNSAVED}`)).toBeTruthy();
+    expect(mockFiles.size).toBe(2);
+    mockFull = false;
+  });
+  afterEach(() => { mockFull = false; mockFiles.clear(); jest.restoreAllMocks(); });
+
+  it("after a restart it replaces the old recording with no request, and leaves nothing behind", async () => {
+    await relaunch();
+    await replay();
+    expect(mockSaved).toEqual([1]);
+    expect(mockItems.get(id)).toMatchObject({ hasAudio: true, recordedAt: expect.any(Number), hasUnrecordedEdit: false });
+    expect(mockItems.get(id)).not.toHaveProperty("rerecord");
+    expect(mockFiles.size).toBe(0);
+    expect(mockDisk.has(`unfinishedRerecord:${id}`)).toBe(false);
+    expect(rerecord()).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("Re-Record 11 minutes later saves it and sends nothing (after a restart: %s)", async (again) => {
+    if (again) { await relaunch(); await show(id); }
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+    await tapRecord(id);
+    expect(mockSaved).toEqual([1]);
+    expect(mockFiles.size).toBe(0);
+    expect(rerecord()).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the save fails again the copy stays and nothing is sent, also with another voice", async () => {
+    mockFull = true;
+    await tapRecord(id);
+    await fireEvent.press(page(id).getByText("Pick others"));
+    await tapRecord(id);
+    expect(page(id).getByText(`Your last recording ${UNSAVED} No recording was used.`)).toBeTruthy();
+    expect(mockFiles.size).toBe(2);
+    expect(rerecord()).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the phone cannot say whether it keeps a copy, nothing is sent", async () => {
+    await relaunch();
+    jest.spyOn(require("../seams/pendingStore").pendingStore, "list").mockRejectedValue(new Error("unreadable"));
+    await show(id);
+    await tapRecord(id);
+    expect(page(id).getByText(/could not be checked/)).toBeTruthy();
+    expect(rerecord()).toHaveBeenCalledTimes(1);
+  });
+
+  it("with another voice it is saved first, then one request is sent, and a lost answer keeps that voice and id", async () => {
+    await fireEvent.press(page(id).getByText("Pick others"));
+    rerecord().mockImplementationOnce(async () => { expect(mockSaved).toEqual([1]); throw new Error("network"); });
+    // The page shows the saved copy before the new request starts.
+    let removed!: () => void;
+    jest.spyOn(require("../seams/pendingStore").pendingStore, "remove").mockReturnValueOnce(new Promise<void>((r) => { removed = r; }));
+    await tapRecord(id);
+    await act(async () => { removed(); });
+    expect(rerecord()).toHaveBeenCalledTimes(2);
+    rerecord().mockResolvedValueOnce(answer(["I am calm."], 2));
+    await tapRecord(id);
+    const [, second, third] = rerecord().mock.calls;
+    expect(second[1]).toBe("heygen-nadine");
+    expect(third[1]).toBe("heygen-nadine");
+    expect(third[2].attemptId).toBe(second[2].attemptId);
+    expect(mockSaved).toEqual([1, 2]);
+  });
+
+  it("an edit made meanwhile stays, with its mark", async () => {
+    await edit(id, "I am ready.");
+    await replay();
+    expect(mockSaved).toEqual([1]);
+    expect(mockItems.get(id)).toMatchObject({ lines: ["I am ready."], hasUnrecordedEdit: true });
+    expect(page(id).getByTestId("edited-not-recorded-banner")).toBeTruthy();
+  });
+
+  it("a newer recording is not overwritten", async () => {
+    mockItems.set(id, { ...mockItems.get(id), recordedAt: 9 });
+    await replay();
+    expect(mockItems.get(id)).toMatchObject({ recordedAt: 9 });
+    expect(mockFiles.size).toBe(0);
+  });
+
+  it("a deleted recording does not come back", async () => {
+    mockItems.delete(id);
+    await replay();
+    expect(mockItems.has(id)).toBe(false);
+    expect(mockSaved).toEqual([]);
+    expect(mockFiles.size).toBe(0);
+  });
+
+  it("saved from Home, the page no longer asks for a tap, which would pay again", async () => {
+    await replay();
+    expect(page(id).queryByText(`Your recording ${UNSAVED}`)).toBeNull();
+  });
+});
+
+it("the phone's library rejects when it cannot be read, so a kept copy is never dropped as deleted", async () => {
+  const files = { list: async () => [], read: async () => "{broken", write: jest.fn(), move: jest.fn(), remove: jest.fn(), uri: async () => null };
+  await expect(makeFileLibrary(files).get("any")).rejects.toThrow("could not be read");
 });

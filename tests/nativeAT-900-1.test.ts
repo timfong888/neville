@@ -14,8 +14,10 @@ vi.mock("@/native/src/seams/kv", () => ({ kv: {
   set: async () => true,
   remove: async () => {},
 } }));
+vi.mock("@/native/src/seams/pendingStore", () => ({ pendingStore: { put: async () => {}, list: async () => [], remove: async () => {} } }));
 vi.mock("@/native/src/seams/library", () => ({ library: {
   save: async () => {},
+  get: async () => ({ lines: ["I am focused."], hasAudio: true, updatedAt: 1000 }),
   audioUri: async () => "new-voice.mp3",
   subscribe: () => () => {},
 } }));
