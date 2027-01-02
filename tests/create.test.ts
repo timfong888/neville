@@ -21,9 +21,9 @@ describe("the Create flow (#120)", () => {
     await makeManifestation(api(rec(), seen), { ...wish, voiceId: "no-such-voice", variant: 2, pace: "slow", tone: "warm" }, true);
     expect(seen).toEqual([{ want: "I want to be calm", name: "Tim", voiceId: DEFAULT_VOICE_ID, variant: 2, pace: "slow", tone: "warm" }]);
   });
-  it("cuts the wish and name to the web limits", () => {
+  it("cuts the name to its limit and never the wish", () => {
     const r = wishRequest({ want: "w".repeat(400), name: "n".repeat(80) });
-    expect([r.want.length, r.name?.length, r.variant]).toEqual([280, 40, 0]);
+    expect([r.want.length, r.name?.length, r.variant]).toEqual([400, 40, 0]);
   });
   it("returns the recording with the server's line starts", async () => {
     const m = await makeManifestation(api(rec({ starts: [0, 0.3, 0.8], title: "I am calm" })), wish, true);
@@ -108,8 +108,8 @@ describe("the Create flow (#120)", () => {
     expect([nextVariant(0), nextVariant(2)]).toEqual([1, 0]);
     expect([0, 0.29, 0.3, 0.99].map((t) => lineAt([0, 0.3, 0.8], t))).toEqual([0, 0, 1, 2]);
   });
-  it("reads a stored draft within the limits", () => {
-    expect(parseDraft(JSON.stringify({ want: "w".repeat(300), name: 7 }))).toEqual({ want: "w".repeat(280), name: "" });
+  it("reads a stored draft with the whole wish", () => {
+    expect(parseDraft(JSON.stringify({ want: "w".repeat(300), name: 7 }))).toEqual({ want: "w".repeat(300), name: "" });
     expect(parseDraft("{bad")).toEqual({ want: "", name: "" });
   });
   it("builds the Library item as the website's Save does", async () => {

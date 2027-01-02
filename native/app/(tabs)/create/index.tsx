@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, Text, View } from "react-native";
 import { Link, useFocusEffect, useRouter } from "expo-router";
-import { EXAMPLES, MAX_WANT } from "@/lib/create";
+import { EXAMPLES } from "@/lib/create";
 import { createAccess, createButtonProps, createDisabledWhileCreditsLoading, freeNoteFor, isSignedIn, nameHintInfo, showResetDemo } from "@/lib/createGate";
+import { wantCount, wantOver } from "@/lib/draftStore";
 import { refreshAccount, useAccountView } from "../../../src/accountStore";
 import { create, edit, load, pickCadence, pickSpeed, pickTone, pickVoice, reset, setScriptMode, useCreate } from "../../../src/create/session";
 import { loadProfileName, useFirstName } from "../../../src/profileNameStore";
@@ -37,6 +38,7 @@ export default function Wish() {
   const credits = useCredits();
   const { colors } = useTheme();
   const s = useCreateStyles();
+  const over = wantOver(c.want);
   const firstName = useFirstName();
   const nameHint = nameHintInfo(firstName);
   const [gateCopyLabel, setGateCopyLabel] = useState("Copy");
@@ -113,7 +115,7 @@ export default function Wish() {
           <>
             {c.gate ? <Gate signedIn={signedIn} /> : null}
             {checking ? <Text accessibilityLiveRegion="polite" style={s.muted}>Checking your account…</Text> : null}
-            <Button {...createButtonProps(c.want, !voiceReady || checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making, PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits))} onPress={go} />
+            <Button {...createButtonProps(c.want, over > 0 || !voiceReady || checking || createDisabledWhileCreditsLoading(credits, signedIn, PAYWALL_ENABLED, creditsError), c.making, PAYWALL_ENABLED && signedIn && needsRecordingFirst(credits))} onPress={go} />
             {isActive(np) ? <PlaybackBar np={np} /> : null}
           </>
         }
@@ -133,11 +135,11 @@ export default function Wish() {
             returnKeyType="done"
             submitBehavior="blurAndSubmit"
             value={c.want}
-            maxLength={MAX_WANT}
             placeholder={EXAMPLES[0]}
             placeholderTextColor={colors.muted}
             onChangeText={(want) => edit({ want })}
           />
+          <Text style={[s.muted, { fontSize: 12 }, over > 0 ? { color: colors.warn } : null]}>{wantCount(c.want)}</Text>
           {/* The listener's name, so they don't type it themselves (#315). */}
           <View style={s.row}>
             {nameHint.nameLabel ? (

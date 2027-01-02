@@ -86,7 +86,7 @@ export type Wish = Draft & { voiceId?: string | null; variant?: number; pace?: u
 /** The body of `POST /api/manifest`. The server checks every field again. */
 export function wishRequest(w: Wish): WishRequest {
   return {
-    want: w.want.trim().slice(0, MAX_WANT),
+    want: w.want.trim(),
     name: w.name.trim().slice(0, MAX_NAME),
     voiceId: resolveVoice(w.voiceId).id,
     variant: w.variant ?? 0,
