@@ -22,6 +22,7 @@ import { fetchCredits, settleCreditsAfterPurchase, useCredits } from "../../../s
 import { purchaseClient } from "../../../src/paywall/purchaseClient";
 import { PaywallSheet } from "../../../src/paywall/PaywallSheet";
 import { editSaved, initSession, purchaseSettled, startRecording, useAnotherInFlight, useRerecordState } from "../../../src/rerecordSession";
+import { forgetAttempts, loadAttempts, unfinishedChoices } from "../../../src/unfinishedRerecord";
 import { api } from "../../../src/api";
 import { queueAndReplayEditCount, replayPendingEditCount } from "@/lib/library/editCountSync";
 import { computeFailMessage } from "@/lib/rerecordState";
@@ -100,8 +101,8 @@ export default function LibraryDetail() {
   useEffect(() => {
     let live = true;
     const load = () =>
-      library.get(id).then(
-        (x) => live && !(deleting.current && !x) && setM(x),
+      Promise.all([library.get(id), loadAttempts(id)]).then(
+        ([x]) => live && !(deleting.current && !x) && setM(x),
         () => live && !deleting.current && setM(null),
       );
     void load();
@@ -121,10 +122,12 @@ export default function LibraryDetail() {
 
   useEffect(() => {
     if (m != null) {
-      setRrVoiceId(m.voiceId || null);
-      setRrSpeed(resolveSpeed(m.speedStep).id);
-      setRrCadence(resolveCadence(m.cadenceStep).id);
-      setRrTone((m as { tone?: ToneId }).tone ?? DEFAULT_TONE_ID);
+      // An unfinished re-record may be paid for, and only the same choices get it back.
+      const from = unfinishedChoices(m) ?? m;
+      setRrVoiceId(from.voiceId || null);
+      setRrSpeed(resolveSpeed(from.speedStep).id);
+      setRrCadence(resolveCadence(from.cadenceStep).id);
+      setRrTone((from as { tone?: ToneId }).tone ?? DEFAULT_TONE_ID);
     }
   }, [id, m]);
 
@@ -202,7 +205,7 @@ export default function LibraryDetail() {
 
   const remove = async () => {
     deleting.current = true;
-    try { await library.remove(m.id); router.dismissTo("/library"); }
+    try { await library.remove(m.id); await forgetAttempts(m.id); router.dismissTo("/library"); }
     catch (e) { deleting.current = false; setMsg(e instanceof Error ? e.message : "Could not delete."); }
   };
 

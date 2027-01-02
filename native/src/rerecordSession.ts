@@ -6,7 +6,6 @@ import { type RerecordEvent, type RerecordState, INITIAL_STATE, savedNotRecorded
 import { ApiError } from "@/lib/api/client";
 import { failureRef, keepsAttempt } from "@/lib/failureRef";
 import { detectPaywallError } from "@/lib/paywall";
-import { newAttemptId } from "@/lib/attemptId";
 import { resolveVoice, describeVoice } from "@/lib/voices";
 import { isFixedRecordingVoice } from "@/lib/adult/voiceContract";
 import type { Manifestation } from "@/lib/library/model";
@@ -18,6 +17,7 @@ import { nowPlaying } from "./player/nowPlayingStore";
 import { MUSIC_ENABLED } from "./player/musicStore";
 import { markCreditsSpent, refreshCredits } from "./creditsStore";
 import { reportUnanswered } from "./reportFailure";
+import { beginAttempt, endAttempt, forgetAttempts } from "./unfinishedRerecord";
 
 type Session = { id: string; state: RerecordState };
 let session: Session = { id: "", state: INITIAL_STATE };
@@ -27,12 +27,6 @@ let session: Session = { id: "", state: INITIAL_STATE };
  * is 60 s. The download of the answer, which may be paid for, then gets the same time again.
  */
 const GIVE_UP_MS = 90_000;
-
-/**
- * By recording id: the failed attempt whose recording the server may still hold, and the request it was for. The next
- * tap for that request sends its id (NEV-101), also after another recording took the session.
- */
-const unresolved = new Map<string, { request: string; attemptId: string; firstSentAt: number }>();
 
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
@@ -94,11 +88,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     speedStep: m.speedStep, cadenceStep: m.cadenceStep, ...(m.tone ? { tone: m.tone } : {}),
     listenerName: m.firstName || undefined,
   };
-  // The server returns a kept recording only for the request it was made from, so a changed one is a new attempt.
-  const request = JSON.stringify([id, m.lines, voiceId, options]);
-  const kept = unresolved.get(id);
-  const attempt = kept?.request === request ? kept : { request, attemptId: newAttemptId(), firstSentAt: Date.now() };
-  unresolved.delete(id);
+  const attempt = await beginAttempt(m, voiceId, originalVoiceId);
   const { attemptId } = attempt;
   const controller = new AbortController();
   const startGiveUp = () => setTimeout(() => controller.abort(), GIVE_UP_MS);
@@ -140,6 +130,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     };
     received = true;
     await library.save(updated, { bytes: new Uint8Array(r.audio), mime: r.mime });
+    await forgetAttempts(id);
 
     dispatch(id, { type: "server_done" });
 
@@ -162,7 +153,7 @@ export async function startRecording(m: Manifestation, chosenVoiceId?: string, o
     });
   } catch (e) {
     reportUnanswered("rerecord", attemptId, e, received);
-    if (received || keepsAttempt(e, attempt.firstSentAt)) unresolved.set(id, attempt);
+    if (!received && !keepsAttempt(e, attempt.firstSentAt)) await endAttempt(id, attempt);
 
     const pe = detectPaywallError(e, PAYWALL_ENABLED);
     if (pe?.type === "no_credits") {
